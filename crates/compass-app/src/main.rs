@@ -8,7 +8,6 @@ mod logging;
 mod news;
 mod runtime;
 mod store;
-mod terminal;
 mod ui;
 
 use std::path::Path;

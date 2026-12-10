@@ -9,9 +9,6 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server_mode.hosted: 托管 is a guess; meaning of "Hosted" (a remote Open Shen server someone else runs?) is unclear from the source.
 - home.banners, home.banner_name: 横幅 for launcher carousel images; 轮播图 is an alternative. Avoid confusion with wish banners (祈愿).
 - launch_options.runner_label (and every "runner"): 运行器 has no established Chinese term for Wine/Proton runners.
-- server.keys_missing: "stock keys" rendered as 自带的密钥 (keys shipped with Open Shen); confirm meaning.
-- terminal.paste_description: 括号粘贴模式 is the usual term for bracketed paste but obscure to most users.
-- server.error_region: "region name" here is Open Shen's config region, rendered as 区服名称 like the game regions; may need a distinct term.
 - job.phase_validating vs job.phase_verifying: 正在检查文件 / 正在校验; source distinction between the two is unclear.
 - Source: home.news vs home.posts_info: "News" heading over tabs including "Info" makes 新闻/资讯 close in meaning.
 - game_settings.text_language, game_settings.voice_language, game_settings.windowed: 文本语言/语音语言/窗口 should match the game's own settings menu; confirm against the client.
@@ -24,8 +21,6 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server_mode.hosted: 託管 is a guess; meaning of "Hosted" is unclear from the source.
 - launch_options.runner_label (and every "runner"): 執行器 has no established term for Wine/Proton runners.
 - settings.data_folder: 資料目錄 chosen to avoid the awkward 資料資料夾.
-- server.keys_missing: "stock keys" rendered as 隨附的金鑰; confirm meaning.
-- terminal.paste_description: 括號貼上模式 for bracketed paste, obscure to most users.
 - voice.*: 中文/英文/日文/韓文 assumed to match the zh-tw game's voice-language list; verify against the client.
 - game_settings.text_language, game_settings.voice_language, game_settings.windowed: 文字語言/語音語言/視窗 should match the game's own settings menu; confirm against the client.
 
@@ -40,14 +35,10 @@ Typography: U+00A0 (no-break space) before `:` `;` `?` `!` `%` and inside « »,
 - home.version_unknown: "Inconnue" assumes it labels a version (feminine). If shown next to other nouns, gender may not fit.
 - job.cancelled: "Annulée" agrees with "tâche" (feminine); wrong if displayed against a masculine noun.
 - notify.job_*: "{job} de {name} annulée/terminée" relies on every `job.*` noun being feminine (Installation, Mise à jour, Réparation, Pré-installation). A new masculine job name would break agreement.
-- server.exit_killed: "tué" is standard for processes but blunt; "arrêté de force" is an alternative, but would clash with server.exit_forced.
-- server.keys_missing: "clés d'origine" for "stock keys"; meaning of "stock" (default vs. shipped by upstream) is unclear.
-- terminal.paste_description: "collage délimité (bracketed paste)"; no established French term, English kept in parentheses.
 - quit.keep: rendered "Ne pas quitter" (keep the app running), since "Continuer" was ambiguous next to a running download.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (Off = when disabled? or "Off" is a value?). Translated as "when off, follows the system setting".
-- server.uptime_label: unclear whether {time} is a duration or a start timestamp; translated as duration.
 - job.sizes: "{phase} {done} of {total} GB" reads awkwardly without a separator after {phase}; kept the source shape.
 - home.social_link: "Social link" is vague; rendered "Réseau social".
 - installs.unavailable / home.news_unavailable / mods.unavailable: "lands" is an idiom (ships); translated as "becomes available".
@@ -57,9 +48,6 @@ Source issues:
 - format.percent: uses "{value} %" (DIN 5008 space); a no-break space would be better if the renderer wraps there.
 - home.preload / job.preload: "Vorab-Download"; not verified against the current German Genshin/HoYoPlay wording.
 - home.posts_notices: "Mitteilungen"; the German launcher's tab name may differ.
-- server.another_ctrl_c / server.console_hint: kept "Ctrl" per the rules, though German keyboards label the key "Strg".
-- server.error_advertise_port: "nach außen gemeldete Port" is a paraphrase of "advertised port"; check against the settings label it refers to.
-- server.exit_killed: "von außen beendet" to separate it from exit_forced; source "killed" is jargon.
 - server_mode.hosted: "Gehostet"; unclear whether this means a remote Open Shen server or a hosting service.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous (does "Off" mean the toggle state?); rendered as "when off, the system setting applies".
 - remove.kept_more.one: "1 weiteres Element" adds a noun since the kept items' gender is unknown.
@@ -73,8 +61,6 @@ Source issues:
 - settings.title, titlebar.launcher_settings, add.detect_hint: "launcher" kept in English; "lanzador" is the alternative.
 - notify.job_done, notify.job_cancelled: "finalizada"/"cancelada" agree with the feminine job nouns (Instalación, Preinstalación, Reparación, Actualización); a new masculine job name would break agreement.
 - region.cn: rendered "China"; the source "CN" may be meant as a short server tag.
-- server.keys_missing: "claves de serie" for "stock keys" is a guess at the meaning (default keys shipped with Open Shen).
-- terminal.paste_description: "pegado entre corchetes" is a literal rendering of "bracketed paste"; English term kept in parentheses.
 - format.percent: "{value} %" with a space, per RAE; drop the space if the app prefers.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous (does "Off" mean the toggle is off?); translated literally.
 
@@ -86,9 +72,6 @@ Source issues:
 - home.choose_runner, launch_options.runner_*, launch.*runner*: "runner" kept in English; "executor" is the alternative.
 - settings.title, titlebar.launcher_settings, add.detect_hint: "launcher" kept in English, common in pt-BR gaming.
 - region.cn: rendered "China"; the source "CN" may be meant as a short server tag.
-- server.keys_missing: "chaves padrão" for "stock keys" is a guess at the meaning.
-- server.exit_killed: "encerrado à força" for "killed" (process kill); reads slightly stronger than force stop.
-- terminal.paste_description: "colagem entre colchetes" is literal; English term "bracketed paste" kept in parentheses.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated literally.
 
 ## ru-ru
@@ -100,10 +83,7 @@ Source issues:
 - home.preload: "Предзагрузка" used as both button and job name.
 - notify.job_*: wrapped as "Задача «{job}» для {name} …" because job nouns differ in gender (Установка f, Обновление n).
 - runner: transliterated "раннер" (Lutris usage); may read as jargon.
-- server.error_region: added "латинских" to "lowercase letters"; assumes the server only accepts ASCII.
-- server.error_advertise_port: "Публикуемый порт" for "advertised port"; check against the field label.
 - server_mode.hosted: "На хостинге"; meaning of "Hosted" is unclear in the source.
-- server.exit_killed: "убит" is Linux jargon, chosen to differ from exit_forced.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; rendered as "when off, the system setting is used".
 - settings.speed_limit_unit: "КБ/с" (Russian unit convention) instead of "kB/s".
 
@@ -116,8 +96,6 @@ Source issues:
 - home.update / job.update: 更新 chosen over アップデート; HoYoPlay JP uses both in places.
 - notify.job_cancelled / job_done / job_failed: `{job}` is a noun (インストール, 更新, 修復, 事前ダウンロード) inserted after の; reads fine for those four, would break if `{job}` ever holds a verb phrase.
 - server_mode.hosted: ホスト is ambiguous (host vs. hosted); meaning of "Hosted" mode isn't clear from the source.
-- terminal.paste_description: ブラケットペースト is a technical calque; terminal users may know it, others won't.
-- server.keys_missing: 標準キー for "stock keys" is a guess at the meaning (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
 - game_settings.voice_language, game_settings.window_mode: ボイス言語/ウィンドウモード should match the game's own settings menu; confirm against the client.
 
@@ -130,8 +108,6 @@ Source issues:
 - Particles after placeholders: used 은(는), 이(가), 을(를), (으)로 forms since the final consonant of `{path}`, `{name}`, `{version}` etc. is unknown at translation time; native review may prefer rephrasing to avoid them.
 - notify.job_cancelled / job_done / job_failed: `{job}` assumed to be a noun (설치, 업데이트, 복구, 사전 다운로드).
 - server_mode.hosted: 호스팅 is ambiguous; the meaning of "Hosted" mode isn't clear from the source.
-- terminal.paste_description: 브래킷 붙여넣기 is a technical calque for bracketed paste.
-- server.keys_missing: 기본 키 for "stock keys" is a guess (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
 - game_settings.window_mode, game_settings.windowed: 화면 모드 for the field and 창 모드 for the windowed option, to keep the two apart; confirm against the game's display settings.
 
@@ -148,7 +124,6 @@ Thai sentences end without a period (Thai convention); the source's sentence bre
 - home.play: "เริ่มเกม" assumed from the official launcher; not verified.
 - job.phase_validating vs job.phase_verifying: source distinction unclear, used "ตรวจสอบไฟล์" vs "ยืนยันความถูกต้อง".
 - settings.title / titlebar.launcher_settings: "ตัวเปิดเกม" for launcher; "Launcher" loanword also common.
-- server.exit_killed: "ถูกปิดกะทันหัน" softens "killed" (process killed); confirm tone.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (off = toggle off? or "Off" state follows system?).
@@ -163,9 +138,7 @@ Source issues:
 - notify.job_cancelled / job_done / job_failed: `{job}` arrives capitalised ("Cài đặt", "Cập nhật") mid-sentence; reads acceptably but a native should check.
 - home.play: "Bắt đầu"; the official launcher may use "Bắt đầu trò chơi".
 - add.voice_packs: "Gói lồng tiếng"; game's vi term for voice-over packs not confirmed.
-- server.console_hint / terminal.label: "bảng điều khiển" for console; also means "control panel", may be ambiguous.
 - home.banner_name / job.part / sizes keys: "X trên Y" for "X of Y"; "X/Y" is a terser alternative.
-- server.keys_missing: "khóa gốc" for "stock keys"; "khóa mặc định" may be clearer.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous.
@@ -191,7 +164,6 @@ Source issues:
 - home.banners / home.banner_name: "Afişler" for launcher promo banners; HoYoPlay Turkish might keep "Banner".
 - region.cn / region.global: kept "CN" / "Global"; no official Turkish names known.
 - server_mode.hosted: "Barındırılan" is a guess at the source's meaning (a remote server someone else runs).
-- server.exit_code: rephrased to "Sunucu kapandı (kod {code})" to avoid suffixing `{code}`.
 - launch_options.prefix: "Wine prefix'i" kept as jargon; "runner" translated as "çalıştırıcı", which may be unfamiliar to Linux users.
 - job.speed / settings.speed_limit_unit: kept "MB/s" / "kB/s"; Turkish software often writes "MB/sn".
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; translated as "when off, follows your system setting".
@@ -207,15 +179,10 @@ Register: informal "tu" imperative, the norm in Italian consumer software. Decim
 - notify.job_cancelled / job_done / job_failed: rewritten as "Operazione annullata/completata/non riuscita: {job} di {name}" because `job.*` nouns mix genders (Aggiornamento is masculine, the rest feminine), so a past participle after {job} can't agree.
 - job.cancelled: "Annullata" agrees with "operazione"; wrong if shown against a masculine noun.
 - home.version_unknown: "Sconosciuta" assumes a version label (feminine).
-- server.exit_killed: "terminato forzatamente" to avoid "ucciso"; near-duplicate of exit_forced wording.
-- server.keys_missing: "chiavi predefinite" for "stock keys"; meaning of "stock" unclear.
-- terminal.paste_description: "bracketed paste" kept in English; no common Italian term.
 - quit.keep: "Non uscire" for "Keep running".
-- server.error_advertise_port: "porta pubblicata" for "advertised port"; "annunciata" is the alternative.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated as "when off, follows the system setting".
-- server.uptime_label: unclear whether {time} is a duration or a timestamp; translated as duration.
 - job.sizes: no separator after {phase}; kept source shape.
 - home.social_link: "Social link" is vague.
 - installs.unavailable / home.news_unavailable / mods.unavailable: "lands" idiom (ships) translated as "arrives".

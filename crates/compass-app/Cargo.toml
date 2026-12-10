@@ -10,13 +10,11 @@ name = "ys-compass"
 path = "src/main.rs"
 
 [dependencies]
-alacritty_terminal = { workspace = true }
 anyhow = { workspace = true }
 compass-core = { workspace = true }
 gpui-kit = { workspace = true }
 interprocess = { workspace = true }
 open-shen-install = { workspace = true }
-polling = { workspace = true }
 reqwest = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -27,11 +25,8 @@ tracing = { workspace = true }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true }
 
-[target.'cfg(unix)'.dependencies]
-libc = { workspace = true }
-
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
