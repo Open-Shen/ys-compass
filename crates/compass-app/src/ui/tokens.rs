@@ -548,6 +548,8 @@ pub(crate) const SOCIAL_PAD: Pixels = px(4.);
 /// The rail overhangs the page margin to sit this far from the window's edge.
 pub(crate) const SOCIAL_EDGE: Pixels = px(8.);
 pub(crate) const SOCIAL_BOTTOM: Pixels = px(16.);
+/// From the band to the social rail's top.
+pub(crate) const SOCIAL_TOP: Pixels = px(28.);
 pub(crate) const RADIUS_QR: Pixels = px(5.);
 pub(crate) const QR: Pixels = px(128.);
 pub(crate) const FLYOUT_WIDTH: Pixels = px(240.);

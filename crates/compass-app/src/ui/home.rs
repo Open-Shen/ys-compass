@@ -968,7 +968,7 @@ impl Home {
             .into_any_element()
     }
 
-    /// Collapse's social rail: the region's community icons, centred on the right edge.
+    /// Collapse's social rail: the region's community icons, under the band on the right edge.
     fn render_social(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let Remote::Ready(news) = &self.news else {
             return None;
@@ -983,29 +983,26 @@ impl Home {
             .iter()
             .map(|social| social_tile(social, window, cx))
             .collect();
+        let bottom = tokens::PAGE_MARGIN_X + tokens::BUTTON_HEIGHT + tokens::SOCIAL_BOTTOM;
+        let room = window.viewport_size().height - tokens::TOP_BAND - tokens::SOCIAL_TOP - bottom;
 
         Some(
+            // Collapse's rail scrolls, hiding its bar, when the window is too short for it.
             v_flex()
+                .id("social-rail")
                 .absolute()
-                .top(tokens::HOME_MARGIN_TOP)
-                .bottom(tokens::PAGE_MARGIN_X + tokens::BUTTON_HEIGHT + tokens::SOCIAL_BOTTOM)
+                .top(tokens::SOCIAL_TOP)
                 .right(tokens::SOCIAL_EDGE)
-                .justify_center()
-                .child(
-                    // Collapse's rail scrolls, hiding its bar, when the window is too short for it.
-                    v_flex()
-                        .id("social-rail")
-                        .max_h_full()
-                        .overflow_y_scroll()
-                        .role(Role::Group)
-                        .aria_label(t("home.social"))
-                        .p(tokens::SOCIAL_PAD * 2.)
-                        .gap(tokens::SOCIAL_PAD * 2.)
-                        .rounded(tokens::RADIUS_PANEL)
-                        .bg(palette.social_rail)
-                        .shadow(tokens::shadow_z32())
-                        .children(tiles),
-                )
+                .max_h(social_rail_height(room))
+                .overflow_y_scroll()
+                .role(Role::Group)
+                .aria_label(t("home.social"))
+                .p(tokens::SOCIAL_PAD * 2.)
+                .gap(tokens::SOCIAL_PAD * 2.)
+                .rounded(tokens::RADIUS_PANEL)
+                .bg(palette.social_rail)
+                .shadow(tokens::shadow_z32())
+                .children(tiles)
                 .into_any_element(),
         )
     }
@@ -1722,6 +1719,15 @@ fn social_link(
     .child(Icon::new(Glyph::ChevronRight).with_size(tokens::ICON_SMALL))
 }
 
+/// The social rail's height for as many whole tiles as fit in `room`, so none shows cut off.
+fn social_rail_height(room: Pixels) -> Pixels {
+    let pad = tokens::SOCIAL_PAD * 2.;
+    let pitch = tokens::SOCIAL_TILE + pad;
+    let tiles = ((room - pad) / pitch).floor().max(1.);
+
+    pad + pitch * tiles
+}
+
 /// The folder as Home shows it, plus the region the folder itself names.
 fn read_disk(folder: &Path) -> (Disk, Option<Region>) {
     match game::Install::open(folder) {
@@ -1763,6 +1769,7 @@ mod tests {
     use std::fs;
 
     use compass_core::hyp::Image;
+    use gpui_kit::px;
 
     use super::*;
 
@@ -1818,6 +1825,17 @@ mod tests {
             "site"
         );
         assert_eq!(social_name(&media("", "", "")), "Social link", "nothing");
+    }
+
+    #[test]
+    fn the_social_rail_fits_only_whole_tiles() {
+        assert_eq!(
+            social_rail_height(px(411.)),
+            px(400.),
+            "seven of 56 px, plus 8"
+        );
+        assert_eq!(social_rail_height(px(400.)), px(400.), "exactly seven");
+        assert_eq!(social_rail_height(px(20.)), px(64.), "always one");
     }
 
     #[test]
