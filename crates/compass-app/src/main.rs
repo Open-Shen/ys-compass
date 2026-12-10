@@ -9,6 +9,7 @@ mod news;
 mod runtime;
 mod store;
 mod ui;
+mod video;
 
 use std::path::Path;
 use std::process::ExitCode;
