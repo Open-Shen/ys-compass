@@ -74,6 +74,46 @@ lists every check nobody has run yet.
 
 ### GAME: installs and jobs
 
+- [ ] **GAME-1** Install: downloads the live build and the chosen voice packs into a new folder.
+  - [ ] **In-app (Windows):** install into an empty folder with English; progress counts manifests
+    1 to 2, then `config.ini` reads the live `game_version` and `audio_lang_14` lists `English(US)`.
+  - [ ] **In-app (Linux):** same into a scratch folder.
+  - [ ] **In-app (Linux):** cancel an install part way, rerun it, and it resumes.
+  - [ ] **In-app (Windows):** pick a folder under `C:\Program Files`; the install refuses as not
+    writable before it downloads anything.
+- [ ] **GAME-2** Update: patches from a version in `diff_tags`, repairs from anything older.
+  - [ ] **In-app (Windows):** update a previous-version install; it patches and `game_version`
+    reads the live version, with every other `config.ini` key unchanged.
+  - [ ] **In-app (Linux):** same, on a scratch copy.
+  - [ ] **In-app (Linux):** update a scratch install older than every `diff_tags` entry; it
+    repairs to the live version.
+  - [ ] **In-app (Linux):** cancel an update part way, then Update again; it patches only the
+    manifests left instead of repairing.
+- [ ] **GAME-3** Preload: stages the next version, then Update applies it without downloading.
+  - [ ] **In-app (Windows):** preload while `pre_download` is up; once live, Update patches
+    without a download and `.patching` is gone afterwards.
+  - [ ] **In-app (Linux):** same, on a scratch copy.
+  - [ ] **In-app (Linux):** on an install behind the live version, Preload refuses and says to
+    update first.
+- [ ] **GAME-4** Repair: fixes the game and every installed voice pack, deleting nothing else.
+  - [ ] **In-app (Windows):** delete a game file and add a `dxvk.conf` the manifests don't list;
+    repair restores the first, and the `dxvk.conf`, `ScreenShot/`, `BeyondAssets/`, `config.ini`
+    and the voice packs survive.
+  - [ ] **In-app (Linux):** same, on a scratch copy.
+- [ ] **GAME-5** Launch on official servers, with Running while the game is up.
+  - [ ] **In-app (Windows):** press Play; the UAC prompt appears, the game starts, Running shows
+    until it exits and the session's length is reported.
+  - [ ] **In-app (Linux):** press Play through the install's runner; Running shows until the game
+    exits and the session's length is reported.
+  - [ ] **In-app (Linux):** Play is disabled while an update runs on that install.
+- [ ] **GAME-6** Every job refuses while the game is running.
+  - [ ] **In-app (Windows):** with the game open, start a repair; it refuses with "the game is
+    running" and touches nothing.
+  - [ ] **In-app (Linux):** same, with the game running under its runner.
+- [ ] **GAME-7** Jobs start on a vanilla folder: the patch and placed mods are removed first.
+  - [ ] **In-app (Linux):** with the client patch and a mod applied, start a repair; it starts
+    only after the original `Astrolabe.dll` is back and the mod files are gone.
+
 ### LINUX: runners and launching
 
 - [ ] **LINUX-1** Runners: downloaded GE-Proton, Proton-CachyOS and Proton-EM, Steam's own Protons

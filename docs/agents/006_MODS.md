@@ -22,7 +22,7 @@ Mod files enter the game folder only for the length of a launch. Before launch C
 game isn't running (`GenshinImpact.exe` or `YuanShen.exe`, matched exactly), refusing with that
 reason if it is, and places the enabled mods; after the game exits, and before any job (`002`), it
 removes them, with the placed paths recorded in the install's entry first so a crash is cleaned up
-on the next start. A repair's prune never meets a mod file, and an update never patches over one.
+on the next start. A repair never meets a mod file, and an update never patches over one.
 
 ## Kinds
 

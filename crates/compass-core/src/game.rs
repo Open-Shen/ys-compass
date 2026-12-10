@@ -1,0 +1,46 @@
+//! One game folder: what's installed, what an update needs, and launching it.
+
+mod config_ini;
+mod install;
+mod launch;
+mod plan;
+mod version;
+mod voice;
+
+use std::io;
+use std::path::PathBuf;
+
+pub use install::{Install, PatchRecord};
+pub use launch::{GameState, LaunchSpec, launch_elevated, watch_game};
+pub use plan::{Categorized, Hold, UpdatePlan, check_space, select_manifests, update_plan};
+pub use version::{BadVersion, Version};
+pub use voice::VoicePack;
+
+#[derive(Debug, thiserror::Error)]
+pub enum GameError {
+    #[error("file access: {0}")]
+    Io(#[from] io::Error),
+    #[error("{0} doesn't hold the game executable and its data folder")]
+    NotAGameFolder(PathBuf),
+    #[error(
+        "refusing {0}: a drive root, the home folder or a folder above it can't be a game folder"
+    )]
+    RefusedFolder(PathBuf),
+    #[error("{0} is a link, and jobs don't run on a game folder holding one")]
+    Link(PathBuf),
+    #[error("can't write to {0}")]
+    NotWritable(PathBuf),
+    #[error("the build has no {0:?} manifest")]
+    ManifestMissing(String),
+    #[error("needs {needed} bytes free, the volume has {available}")]
+    NoSpace { needed: u64, available: u64 },
+    #[cfg(not(windows))]
+    #[error("launching on official servers isn't built for this platform here")]
+    LaunchNotBuiltHere,
+    #[cfg(windows)]
+    #[error("an elevated launch can't carry environment variables")]
+    LaunchEnvUnsupported,
+    #[cfg(windows)]
+    #[error("ShellExecuteW failed with code {0}")]
+    LaunchFailed(isize),
+}

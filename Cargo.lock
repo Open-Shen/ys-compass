@@ -1049,6 +1049,7 @@ dependencies = [
  "toml 0.8.23",
  "toml_edit 0.25.21+spec-1.1.0",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
