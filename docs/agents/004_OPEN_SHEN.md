@@ -491,3 +491,57 @@ discarded then patched again, a user's chainload entry kept, the part file on su
 failed copy, the Wine drive match, the local address, `wait_until_healthy` against a stub on a
 free port and a closed one, and the Settling play state. The rest is in-app (GAME-5, GAME-10,
 OS-6, MOD-3).
+
+## Launch safety, round 3
+
+[12-10-2026] (21:00:00) Design for the last review round on `feat/open-shen`: no path leaves a
+game folder patched, and no path deletes the game's only original.
+
+`compass-core`:
+
+- An original left beside the game is `AstrolabeOrig.dll`, or the older installer layout's
+  `<Data>/Plugins/Astrolabe.dll.orig`. `stage` refuses an Official launch while either exists.
+- `swap::known_clients(data_dir)` is every client patch Compass has fetched: the sha256 of each
+  `<data>/client/<edition>/Astrolabe.dll`, plus `<data>/client/fetched.sha256`, which
+  `fetch_client` appends each downloaded release's sha256 to.
+- `restore_leftover_patch(game, backup_root, known, files, persist)` moves the original back only
+  when `Plugins/Astrolabe.dll` is missing or hashes to a known client (or the record's). Otherwise
+  it renames every original it finds to `<name>.aside` (`.aside-2` and so on when taken) and
+  returns `LaunchFilesError::MovedAside`, so the user runs Repair. Either way it drops the swap
+  record and cleans the mods, so a kept record can't block Repair.
+- `settle` keeps the swap record whenever the restore leaves an original beside the game, even
+  when the backup copy is missing. It's `StaleBackup` only when `config.ini`'s version differs from
+  the record's; with the same version it's `LeftoverPatch` (a client Compass didn't put there),
+  which offers Restore files.
+- `discard_stale_backup` renames the stale original aside instead of deleting it.
+- `LaunchFilesError::is_transient`: a sharing violation (Windows 32 and 33) or `ResourceBusy`.
+- `Install::is_running` reads a Wine process's `WINEPREFIX` and resolves a `C:`-style path
+  through `<prefix>/dosdevices/<drive>:`, comparing whole paths. With no readable prefix it falls
+  back to the folder's last names. An executable at a drive root never matches.
+
+`compass-app`:
+
+- Restore files passes `known_clients` and the install's record. `MovedAside` reaches the user
+  as a notice naming Repair.
+- A waiting settle retries a transient error after 1, 2, 4, 8 and 16 s, then offers Restore files.
+  A session's settle that fails with one queues a waiting settle instead of a notice.
+- A waiting settle reports that it waits for the game: Home's button reads Cancel with the reason
+  as its tooltip, and Cancel drops the wait, leaving the record for the next start.
+- Remove and Change Game Location, refused by `LeftoverPatch` or `StaleBackup`, open the launch's
+  own dialog instead of a notice.
+- A folder is gone only when it's missing and its parent folder exists. A missing parent (an
+  unplugged drive, an unmounted share) or an empty folder where the game was keeps the record.
+- One Local Server runs at a time. A Local launch while it runs or starts for another install is
+  refused, naming that install, before anything starts.
+- The Local launch waits for the server's own verdict: ready, stopped, or its `READY_TIMEOUT`
+  silence notice, so the two never disagree.
+- A press on any `Press` control commits the focused `TextBox` first, on mouse down, before the
+  click runs. The Server and Network pages queue a commit that lands while the server is busy and
+  save it once it stops.
+
+Unit tests: the leftover check for both layouts; Restore files with a known client, a missing
+`Astrolabe.dll` and an unknown one (renamed aside, record dropped); `settle` keeping the record
+when the backup copy is missing; stale only on a version change; Discard renaming aside;
+`known_clients`; `is_transient`; the Wine drive match within one prefix, across two and at a
+drive root; `folder_gone` for a deleted folder, a missing parent and an empty folder. The rest is
+in-app (OS-6).
