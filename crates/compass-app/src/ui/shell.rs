@@ -355,6 +355,7 @@ impl Shell {
             ..band_press(label.clone().into(), palette)
         };
         let back = band_button("back", press, Glyph::Back, window, cx)
+            .occlude()
             .tooltip(tooltip(label))
             .when(!first, |el| {
                 el.on_click(cx.listener(|this, _, _, cx| this.back(cx)))
@@ -368,8 +369,8 @@ impl Shell {
             .relative()
             .flex_shrink_0()
             .h(tokens::TOP_BAND)
+            // Controls occlude the band, or Windows' hit test reads them as caption too.
             .window_control_area(WindowControlArea::Drag)
-            // Every control prevents the default on press, so only bare band starts a move.
             .on_mouse_down(MouseButton::Left, |_, window, _| {
                 if !window.default_prevented() {
                     window.start_window_move();
@@ -390,7 +391,7 @@ impl Shell {
                     .left_0()
                     .size_full()
                     .justify_center()
-                    .child(self.render_selector(cx)),
+                    .child(div().occlude().child(self.render_selector(cx))),
             )
             .child(
                 h_flex()
@@ -445,6 +446,7 @@ impl Shell {
             cx,
         )
         .relative()
+        .occlude()
         .when(self.unread > 0, |el| {
             el.child(
                 div()
@@ -783,6 +785,7 @@ fn caption_pill(
     };
 
     h_flex()
+        .occlude()
         .rounded(tokens::RADIUS_OVERLAY)
         .overflow_hidden()
         .bg(palette.caption)
