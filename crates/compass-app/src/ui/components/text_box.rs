@@ -56,7 +56,7 @@ impl TextBox {
         self
     }
 
-    /// Called once focus leaves the box, by Tab or a click elsewhere.
+    /// Called once focus leaves the box, by Tab or a click on another control.
     pub(crate) fn on_commit(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_commit = Some(Rc::new(handler));
         self
