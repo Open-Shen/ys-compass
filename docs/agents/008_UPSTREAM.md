@@ -23,7 +23,7 @@ files cite them.
 | 8 | Open Shen (server) | Withdrawn: already supported. `[gate]` has `advertise_domain` and `advertise_port`, and `[sdk] gate_address` accepts `name:port` (`005`) | Nothing | Withdrawn |
 | 9 | Open Shen (client patch) | Build the offline edition: read the installer's registry keys and start the downloaded server. On Linux the patch runs inside Wine and the server is a native binary, so starting it needs a design of its own | Offline mode (phase 4) | Not built yet, per the human; not sent |
 | 10 | Open Shen (server) | Treat SIGHUP like SIGTERM (save, then exit), since a PTY hangs up the server when Compass dies; `shutdown.rs` handles only INT and TERM today | A Compass crash losing unsaved players (phase 4) | Not sent |
-| 11 | Open Shen installer | Expose the region of a given game folder, telling CN from Bilibili (`detect::region` is private and only knows Global vs China) | Compass dropping its own `config.ini` read (phase 1) | Not sent; the installer work is Compass's own (`fix/*` branches there) |
+| 11 | Open Shen installer | Expose the region of a given game folder, telling CN from Bilibili (`detect::region` is private and only knows Global vs China) | Compass dropping its own `config.ini` read (phase 1) | Done 12-10-2026 in installer main (92a863f, not pushed): public `detect::region`; Compass uses it |
 
 ## Notes on the items
 
