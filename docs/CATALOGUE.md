@@ -466,12 +466,12 @@ lists every check nobody has run yet.
     `--server <host>:<port>` on its command line.
   - [x] **In-app (Linux):** Hosted with no address refuses with "Type the server's address in Game
     Settings first." and touches no file.
-  - [x] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
+  - [ ] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
     swaps the patch in, fails with the runner message and leaves the folder as it was, the
     original's backup in `<data>/astrolabe/<install id>/<version>/`.
   - [ ] **In-app (Linux):** kill Compass while the game runs patched, close the game, start Compass
     again; the original `Astrolabe.dll` is back and `patch_swap` is gone from `compass.toml`.
-  - [x] **In-app (Linux):** a `patch_swap` record left in `compass.toml`, with the patch in
+  - [ ] **In-app (Linux):** a `patch_swap` record left in `compass.toml`, with the patch in
     `Plugins` and the original as `AstrolabeOrig.dll`, is put back when Compass starts.
   - [x] **In-app (Linux):** with autopatch's client manifest unreachable, an Open Shen launch uses
     the kept patch; with no kept patch it refuses with the download error.
