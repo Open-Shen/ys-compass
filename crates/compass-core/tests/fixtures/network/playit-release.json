@@ -1,23 +1,85 @@
 {
-  "tag_name": "v2.1.0",
+  "tag_name": "v0.15.26",
   "assets": [
     {
       "name": "playit-linux-aarch64",
-      "size": 9418952,
-      "digest": "sha256:b72725a627685e0064ba3c5ccf3ac5ba45278620e3fc1bba1bb5d9f8ec40a538",
-      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playit-linux-aarch64"
+      "size": 5959264,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-linux-aarch64"
     },
     {
       "name": "playit-linux-amd64",
-      "size": 8948464,
-      "digest": "sha256:86f36c295f281b575269c216d58268c4ebdb7efa7fe9d012542295cc7d043e24",
-      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playit-linux-amd64"
+      "size": 5520320,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-linux-amd64"
+    },
+    {
+      "name": "playit-linux-armv7",
+      "size": 5029800,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-linux-armv7"
+    },
+    {
+      "name": "playit-linux-i686",
+      "size": 4966156,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-linux-i686"
+    },
+    {
+      "name": "playit-windows-x86-signed.exe",
+      "size": 3509520,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86-signed.exe"
+    },
+    {
+      "name": "playit-windows-x86-signed.msi",
+      "size": 2285568,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86-signed.msi"
+    },
+    {
+      "name": "playit-windows-x86.exe",
+      "size": 3503616,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86.exe"
+    },
+    {
+      "name": "playit-windows-x86.msi",
+      "size": 2277376,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86.msi"
     },
     {
       "name": "playit-windows-x86_64-signed.exe",
-      "size": 7902304,
-      "digest": "sha256:a39ce69272301b6a5b69b5e0d1bab0cf9348918864e8bd28f87352103908b47b",
-      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playit-windows-x86_64-signed.exe"
+      "size": 4591376,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86_64-signed.exe"
+    },
+    {
+      "name": "playit-windows-x86_64-signed.msi",
+      "size": 2568192,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86_64-signed.msi"
+    },
+    {
+      "name": "playit-windows-x86_64.exe",
+      "size": 4585472,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86_64.exe"
+    },
+    {
+      "name": "playit-windows-x86_64.msi",
+      "size": 2560000,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-windows-x86_64.msi"
+    },
+    {
+      "name": "playit_amd64.deb",
+      "size": 2403884,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit_amd64.deb"
+    },
+    {
+      "name": "playit_arm64.deb",
+      "size": 2562568,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit_arm64.deb"
+    },
+    {
+      "name": "playit_armhf.deb",
+      "size": 2136178,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit_armhf.deb"
+    },
+    {
+      "name": "playit_i386.deb",
+      "size": 2184916,
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit_i386.deb"
     }
   ]
 }

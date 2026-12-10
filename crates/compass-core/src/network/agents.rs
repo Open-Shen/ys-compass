@@ -14,6 +14,8 @@ use crate::openshen::autopatch::{blocking, is_version};
 
 /// frp's checksum asset, `<sha256>  <asset name>` per line.
 pub const FRP_CHECKSUMS: &str = "frp_sha256_checksums.txt";
+/// playit 2.x prints its tunnels only in its TUI, so Compass runs the last 0.15 release.
+pub const PLAYIT_VERSION: &str = "0.15.26";
 /// GitHub's API refuses requests without one.
 const API_USER_AGENT: &str = "ys-compass";
 
@@ -89,8 +91,6 @@ pub struct GithubRelease {
 pub struct GithubAsset {
     pub name: String,
     pub size: u64,
-    /// `sha256:<hex>`, filled in by GitHub for assets uploaded since mid-2025.
-    pub digest: Option<String>,
     pub browser_download_url: String,
 }
 
@@ -133,6 +133,24 @@ pub fn binary_path(version_dir: &Path, tool: Tool, version: &str, platform: Plat
     }
 }
 
+/// sha256 and size of each pinned playit build, whose release predates GitHub's asset digests.
+const fn playit_build(platform: Platform) -> (&'static str, u64) {
+    match platform {
+        Platform::WindowsX86 => (
+            "dd1acb19e47bca4a935f2f72a68390bd2fc3a8ed608af7c9c247d3a69d7fba0a",
+            4_591_376,
+        ),
+        Platform::LinuxX86 => (
+            "db7f02937fbfd8a6b3bf74d3dea730825e24196c6b7dcc028aa410d9ead9865d",
+            5_520_320,
+        ),
+        Platform::LinuxArm64 => (
+            "db07c541695dd1937c40bf7e99a480bc4513f9a97018dcab485f96d52e692a2f",
+            5_959_264,
+        ),
+    }
+}
+
 pub fn frp_checksum<'a>(checksums: &'a str, asset: &str) -> Option<&'a str> {
     checksums.lines().find_map(
         |line| match line.split_whitespace().collect::<Vec<_>>()[..] {
@@ -142,14 +160,15 @@ pub fn frp_checksum<'a>(checksums: &'a str, asset: &str) -> Option<&'a str> {
     )
 }
 
-pub async fn latest_release(
-    client: &reqwest::Client,
-    tool: Tool,
-) -> Result<GithubRelease, AgentError> {
-    let url = format!(
-        "https://api.github.com/repos/{}/releases/latest",
-        tool.repository()
-    );
+/// The latest frp release, or the pinned playit one.
+pub async fn release(client: &reqwest::Client, tool: Tool) -> Result<GithubRelease, AgentError> {
+    let repository = tool.repository();
+    let url = match tool {
+        Tool::Frpc => format!("https://api.github.com/repos/{repository}/releases/latest"),
+        Tool::Playit => {
+            format!("https://api.github.com/repos/{repository}/releases/tags/v{PLAYIT_VERSION}")
+        }
+    };
     let response = client
         .get(url)
         .header(USER_AGENT, API_USER_AGENT)
@@ -223,14 +242,9 @@ async fn stage(
             fs::remove_file(&archive).await?;
         }
         Tool::Playit => {
-            let digest = asset
-                .digest
-                .as_deref()
-                .and_then(|digest| digest.strip_prefix("sha256:"));
-            let sha256 = digest.ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
-
+            let (sha256, size) = playit_build(platform);
             let binary = binary_path(staging, tool, version, platform);
-            download(url, &binary, sha256, asset.size, progress).await?;
+            download(url, &binary, sha256, size, progress).await?;
             #[cfg(unix)]
             make_executable(&binary)?;
         }
@@ -352,23 +366,19 @@ mod tests {
     }
 
     #[test]
-    fn every_playit_asset_name_is_in_the_real_release_with_a_digest() {
+    fn every_playit_asset_is_in_the_pinned_release_at_its_pinned_size() {
         let release: GithubRelease = serde_json::from_str(include_str!(
             "../../tests/fixtures/network/playit-release.json"
         ))
         .expect("release JSON");
-        assert_eq!(release.version(), "2.1.0");
+        assert_eq!(release.version(), PLAYIT_VERSION);
         for platform in PLATFORMS {
             let asset = release
-                .asset(&asset_name(Tool::Playit, "2.1.0", platform))
+                .asset(&asset_name(Tool::Playit, PLAYIT_VERSION, platform))
                 .expect("listed");
-            assert!(
-                asset
-                    .digest
-                    .as_deref()
-                    .is_some_and(|d| d.starts_with("sha256:")),
-                "{asset:?}"
-            );
+            let (sha256, size) = playit_build(platform);
+            assert_eq!(asset.size, size, "{platform:?}");
+            assert_eq!(sha256.len(), 64, "{platform:?}");
         }
     }
 
@@ -433,7 +443,7 @@ mod tests {
             dir.join("frp_0.72.0_windows_amd64").join("frpc.exe")
         );
         assert_eq!(
-            binary_path(dir, Tool::Playit, "2.1.0", Platform::WindowsX86),
+            binary_path(dir, Tool::Playit, PLAYIT_VERSION, Platform::WindowsX86),
             dir.join("playit.exe")
         );
     }
