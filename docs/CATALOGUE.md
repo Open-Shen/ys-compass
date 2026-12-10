@@ -291,13 +291,23 @@ lists every check nobody has run yet.
     gone after Stop.
   - [ ] **In-app (Linux):** behind carrier-grade NAT, or with UPnP off in the router, the page
     shows the reason and points at frp or playit; Restart maps again without a "refused" error.
+  - [ ] **In-app (Linux):** press Stop while the page still says "Starting…"; once the mapping
+    finishes the router lists nothing for this machine.
+  - [ ] **In-app (Linux):** with both ports mapped, stop the server and quit; Compass exits within
+    a few seconds and the router lists nothing.
 - [ ] **NET-2** Tunnel agents: frpc and playit downloaded into `<data>/bin/<tool>/<version>/` and
   checked before they run.
   - [ ] **In-app (Linux):** install frpc; it lands under `bin/frpc/<version>/` and runs
     `frpc --version`.
+  - [ ] **In-app (Linux):** with frpc installed and the network unplugged, start the server with
+    frp; frpc starts without "Couldn't download".
+  - [ ] **In-app (Linux):** after an frp and a playit run, `<data>/network/` is `drwx------`,
+    and `frpc.toml` and `playit.toml` are `-rw-------`, even after `chmod 644` and a restart.
 - [ ] **NET-3** Private networks: the Tailscale and ZeroTier addresses are offered as the
   advertised host.
   - [ ] **In-app (Linux):** with Tailscale connected, the page shows its `100.x` address.
+  - [ ] **In-app (Linux):** with Tailscale saved as the method, launching Compass runs no
+    `tailscale` process until the Network tab opens.
   - [ ] **In-app (Windows):** same, with the Tailscale client.
   - [ ] **In-app (Linux):** with Tailscale stopped, picking Tailscale says it isn't installed or
     connected, and starting the server shows "Not reachable" with that reason.
@@ -308,7 +318,10 @@ lists every check nobody has run yet.
 - [ ] **NET-4** frp tunnel: frpc connects to the user's frps and the page shares the public
   address from `frpc status`.
   - [ ] **In-app (Linux):** against a test frps, both proxies run and the page shows
-    `<frps host>:8080`; `curl 127.0.0.1:7400/api/status` without the password is refused.
+    `<frps host>:8080`; `curl` to the `webServer.port` in `frpc.toml` without the password is
+    refused, and the port differs between two starts.
+  - [ ] **In-app (Linux):** with frp running, `open-shen.toml` binds `127.0.0.1` and a second
+    machine on the LAN can't reach port 8080 directly.
   - [ ] **In-app (Windows):** same.
 - [ ] **NET-5** playit tunnel: the pinned agent shows its claim link, then the public addresses.
   - [ ] **In-app (Linux):** first run shows the claim link; after claiming, a UDP tunnel to 22102
@@ -317,6 +330,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same claim and reconnect.
   - [ ] **In-app (Linux):** "Claim the agent in the browser…" opens the claim link; the playit
     log shows under the methods and stops when the server stops.
+  - [ ] **In-app (Linux):** leave playit reachable for several minutes of log output; the page
+    stays on "Reachable" with the same address.
 - [ ] **NET-6** Network page: the methods in the plan's order, the running method's state, the
   public port as the key figure and the address to share with Copy.
   - [ ] **In-app (Linux):** on a Local server install the Network tab shows beside Server; on an
@@ -324,8 +339,16 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the server stopped the page says it isn't running; Start on the
     Server page, and once Ready the state turns to "Only this machine can join" for This machine
     only, with `127.0.0.1:8080` and Copy putting exactly that on the clipboard.
-  - [ ] **In-app (Linux):** while the server runs the method radios and frp fields are disabled
-    with "Stop the server to change how players reach it."
+  - [ ] **In-app (Linux):** from the press of Start until the server has stopped, the method
+    radios, frp fields and new-accounts switch are disabled with "Stop the server to change how
+    players reach it."
+  - [ ] **In-app (Linux):** pick Same network, turn on "Let new players create an account" and
+    start; `open-shen.toml` has `auto_create = true`, and a new player can log in. It starts off.
+  - [ ] **In-app (Linux):** with `method = "relay"` in `compass.toml`'s `[network]`, the page
+    shows the newer-version note, nothing can be changed, and the table is kept after a save.
+  - [ ] **In-app (Linux):** with Orca, Copy says "Copied", and moving through the methods reads
+    each description.
+  - [ ] **In-app (Linux):** Same network lists each private address with its own Copy.
   - [ ] **In-app (Linux):** switch to Same network and start; `open-shen.toml` binds `0.0.0.0`,
     the page asks for a restart to hand out the LAN address, and after Restart the note is gone
     and `[gate] advertise_host` is that address.
@@ -340,7 +363,8 @@ lists every check nobody has run yet.
 - [ ] **NET-8** Firewall: Windows adds both inbound rules after one UAC prompt; Linux shows the
   `firewall-cmd` and `ufw` lines.
   - [ ] **In-app (Windows):** press "Allow through Windows Firewall…" twice and approve; Windows
-    Defender Firewall lists one TCP and one UDP rule named "YS Compass Open Shen", not four.
+    Defender Firewall lists one TCP and one UDP rule named "YS Compass Open Shen", not four,
+    each limited to the server's program.
   - [ ] **In-app (Windows):** cancel the UAC prompt; the page says Windows didn't run the command.
   - [ ] **In-app (Linux):** with Same network picked, both commands show the install's ports and
     Copy copies each; frp and playit show no firewall section.
