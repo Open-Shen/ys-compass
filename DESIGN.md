@@ -1,5 +1,10 @@
 # YS Compass design
 
+> On `feat/collapse-design` the launcher is moving to Collapse Launcher's design language; the
+> full rewrite of this file comes with the restyle. Until then the code draws the Tasteful deal
+> below, minus what this branch removed: the install switcher and its Ctrl+1 to Ctrl+9 (a region
+> `Select` holds its column), the server mode picker, and the Server, Network and Mods tabs.
+
 System: Tasteful
 Deal: palette=blueprint type=space radius=sharp density=regular signature=numeral-display layout=board. As dealt; the board's tile column becomes the install switcher HoYoPlay users already know, and the navy ground sits well under game art. Four exceptions to the board archetype are listed under "Shell".
 Rebuild: `design.py deal --kind game --name 'YS Compass' --palette blueprint --type space --radius sharp --density regular --signature numeral-display --layout board`

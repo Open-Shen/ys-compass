@@ -22,35 +22,29 @@ lists every check nobody has run yet.
 
 ### APP: shell, settings, locales
 
-- [x] **APP-1** Window: Kit title bar with the page tabs, the install switcher and the focus pane.
-  - [x] **In-app (Linux):** start with no `compass.toml`; the window opens at 80 by 45 rem in dark
+- [x] **APP-1** Window: Kit title bar with the page tabs, the region select and the focus pane.
+  - Removed from the UI on `feat/collapse-design`: the install switcher, its icon rail, its
+    folder-gone badge and Ctrl+1 to Ctrl+9. Their checks are deleted here.
+  - [ ] **In-app (Linux):** start with no `compass.toml`; the window opens at 80 by 45 rem in dark
     mode, showing "Add an install" with Detect installs and Download… enabled.
-  - [x] **In-app (Linux):** shrink the window to its 60 by 36 rem minimum; the switcher folds to a
-    3.5 rem icon rail and nothing is clipped.
-  - [ ] **In-app (Linux):** with an install added to `compass.toml` by hand, the page tabs appear,
-    Home shows the news and play panels, and Ctrl+1 selects the install.
-  - [x] **In-app (Linux):** with no installs, the switcher shows "Add an install…" and "Detect
-    installs", both enabled.
+  - [ ] **In-app (Linux):** shrink the window to its 60 by 36 rem minimum; nothing is clipped.
+  - [ ] **In-app (Linux):** with an install added to `compass.toml` by hand, the page tabs (Home,
+    Game settings) appear and Home shows the news and play panels.
   - [ ] **In-app (Linux):** the Add an install dialog's Detect installs tab runs a detection,
     closes the dialog and reports the result as a notification.
-  - [x] **In-app (Linux):** start with installs listed; the selected install's play button has
+  - [ ] **In-app (Linux):** start with installs listed; the shown install's play button has
     focus.
   - [ ] **In-app (Linux):** on Home, Enter runs the play button's action without a click first.
   - [x] **In-app (Linux):** after a failed install, the bell lists it with the install's name and
     its age; Clear all empties the list and the empty text shows.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
     newest first.
-  - [x] **In-app (Linux):** an install whose folder is gone shows a warning badge on its switcher
-    tile at start.
-  - [ ] **In-app (Linux):** rename an install's folder, then focus the window again; its tile
-    gains the warning badge.
   - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 80 by 45 rem in
     dark mode with Kit's caption buttons, showing "Add an install" with Detect installs and
     Download… enabled.
-  - [ ] **In-app (Windows):** shrink the window to its 60 by 36 rem minimum; the switcher folds to
-    a 3.5 rem icon rail and nothing is clipped.
+  - [ ] **In-app (Windows):** shrink the window to its 60 by 36 rem minimum; nothing is clipped.
   - [ ] **In-app (Windows):** with an install added to `compass.toml` by hand, the page tabs
-    appear, Home shows the news and play panels, and Ctrl+1 selects the install.
+    appear and Home shows the news and play panels.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
     dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
@@ -68,7 +62,7 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** type `12a` in the speed limit and Tab away; the field shows "Enter a
     whole number, or leave it empty for no limit" in red and `compass.toml` keeps the old limit.
     `2500` then Enter, or Escape, saves it.
-  - [x] **In-app (Linux):** Ctrl+Q quits, with or without the settings dialog open, and so does
+  - [ ] **In-app (Linux):** Ctrl+Q quits, with or without the settings dialog open, and so does
     "Quit YS Compass" at the foot of launcher settings.
   - [ ] **In-app (Windows):** same.
   - [x] **In-app (Linux):** with the data folder read-only, toggle High contrast; the theme
@@ -86,8 +80,20 @@ lists every check nobody has run yet.
   switch the UI face to the system font.
   - [x] **In-app (Linux):** pick 日本語; the window redraws in the system face and the language
     list still draws every native name.
-  - [ ] **In-app (Linux):** pick each of the 14 translated languages in turn; Home, Settings and
-    the Server page show no English and no text clipped out of its button or label.
+  - [ ] **In-app (Linux):** pick each of the 14 translated languages in turn; Home and Settings
+    show no English and no text clipped out of its button or label.
+- [ ] **APP-6** Region select: Global, Mainland China or Bilibili, each with at most one install;
+  the region's install is the one Home shows, and the pick is saved as `launcher.region`.
+  - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; the focus pane shows
+    "Add an install" with Detect installs and Download…, and `compass.toml` reads `region = "cn"`.
+    Pick Global again; Home returns with its play button.
+  - [ ] **In-app (Linux):** with a Global install, "Use an existing folder" on a second Global game
+    folder says "This region already has an install" and adds nothing; so does "Download a new
+    install" with Global picked.
+  - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
+    and after a setting changes both are still in the file.
+  - [ ] **In-app (Linux):** switch the language; the select's region names follow it.
+  - [ ] **In-app (Windows):** same as the first.
 
 ### GAME: installs and jobs
 
@@ -153,8 +159,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** remove the newest install, add another; `compass.toml` gives it a new
     id, not the removed one's.
 - [ ] **GAME-9** Detect installs: finds the installs other launchers know about and lists the new ones.
-  - [x] **In-app (Linux):** with no installs, Detect installs adds the install another launcher
-    knows about as "Genshin Impact (Global)" and selects it.
+  - [ ] **In-app (Linux):** with no installs, Detect installs adds the install another launcher
+    knows about as "Genshin Impact (Global)" and shows it.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
   - [ ] **In-app (Linux):** with every detected install already listed, Detect installs says "No
     new installs found".
@@ -238,47 +244,14 @@ lists every check nobody has run yet.
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
-  - [ ] **In-app (Linux):** start the Local server; Play unlocks only after `/healthz` answers.
-  - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
-    unchanged afterwards.
-  - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
-    `shutdown requested` and the server exits 0.
-  - [x] **In-app (Linux):** type Ctrl+C at an empty prompt; the page switches to Stopping, Stop
-    sends nothing more, and the server saves and exits 0.
-  - [ ] **In-app (Windows):** with text typed at the prompt, press Stop; the typed line clears and
-    after 2 s with no `shutdown requested` the page offers another Ctrl+C.
-  - [ ] **In-app (Windows):** press "Send Ctrl+C again" after a Stop the typed line ate; the server
-    exits 0.
-  - [ ] **In-app (Linux):** start the Local server with a config it refuses; the exit-2 error
-    shows at once instead of after the `/healthz` timeout.
-  - [x] **In-app (Linux):** start a server that exits 1 on startup; the page shows the failed exit
-    at once instead of waiting for `/healthz`.
-  - [x] **In-app (Linux):** with another program bound to the HTTP port, press Start; nothing is
-    spawned and the page names the busy port.
-  - [x] **In-app (Linux):** on the Server page press Start; the state reads Starting, then Ready
-    with the bound ports and an uptime figure once `/healthz` answers.
-  - [x] **In-app (Linux):** with the server running, press Stop and then Force stop…; the dialog
-    warns about unsaved progress.
-  - [x] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
-    the process is gone and its ports are free.
-  - [x] **In-app (Linux):** with the server running, quit Compass; it asks first, and "Stop and
-    quit" stops the server gracefully before the window closes.
-  - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks,
-    and confirming cancels the download and stops the server with exit 0 before Compass closes.
-  - [x] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
-    ends too.
-  - [ ] **In-app (Windows):** with the server running, quit Compass and confirm; the server
-    stops with exit 0 and no console window is left behind.
-  - [ ] **In-app (Windows):** end Compass from Task Manager while the server runs; the job object
-    takes the server down with it.
-  - [x] **In-app (Linux):** with the server running, open another install; a title bar chip shows,
-    and pressing it opens the running install's Server page.
+  - Removed from the UI on `feat/collapse-design`: the Server page, its title bar chip and the
+    server half of the quit prompt. The core code stays; its checks are deleted here.
 - [ ] **OS-2** Autopatch downloads: the server binary, resources and client patch are fetched and
   checked against the manifest's size and sha256.
   - [ ] **In-app (Linux):** download the latest server binary; a corrupted `.part` is deleted and
     the error names the hash mismatch.
-  - [ ] **In-app (Linux):** with no server binary, the Server page shows Download; pressing it
-    shows a progress bar with the size, and Cancel stops it and leaves no `.part` behind.
+  - Removed from the UI on `feat/collapse-design`: the Server page's Download. Its check is
+    deleted here.
 - [ ] **OS-3** Server exposure follows the network method: Local only binds `127.0.0.1` and creates
   accounts on login, every other method binds `0.0.0.0` with account creation off unless allowed.
   - [ ] **In-app (Linux):** on Local only, a second machine can't reach port 8080; switched to LAN,
@@ -287,25 +260,10 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
-- [x] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
+- [ ] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
   colours, prompt, completion and history.
-  - [x] **In-app (Linux):** the log shows its ANSI colours on the dark ground in both themes.
-  - [x] **In-app (Linux):** Tab completes a command at the prompt.
-  - [x] **In-app (Linux):** Up recalls the last command.
-  - [x] **In-app (Linux):** Ctrl+U clears the typed line.
-  - [x] **In-app (Linux):** drag across log text; on release it's on the clipboard.
-  - [x] **In-app (Linux):** Ctrl+Shift+V pastes the clipboard into the prompt.
-  - [x] **In-app (Linux):** paste text holding an ESC or Ctrl+C character; it arrives without it
-    and the server doesn't react to it.
-  - [x] **In-app (Linux):** the wheel scrolls back through the log.
-  - [x] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped.
-  - [x] **In-app (Linux):** in a narrow window, Shift+wheel scrolls the log sideways.
-  - [x] **In-app (Linux):** the hint under the console reads that Ctrl+Tab leaves it, and Ctrl+Tab
-    moves focus out.
-  - [ ] **In-app (Linux):** with high contrast on, dim log text draws in the lighter muted colour.
-  - [ ] **In-app (Windows):** the log shows its ANSI colours under ConPTY.
-  - [ ] **In-app (Windows):** type `help` and Enter; the server runs it and prints its commands.
-  - [ ] **In-app (Windows):** paste two lines; Compass asks before sending them.
+  - Removed from the UI on `feat/collapse-design`: the Server page's terminal. Its checks are
+    deleted here.
 
 ### NET: network
 
@@ -368,7 +326,7 @@ lists every check nobody has run yet.
     announced as it changes.
   - [ ] **In-app (Linux):** in 日本語, Home's news, social and play panels draw every label in the
     system face without clipping.
-  - [x] **In-app (Linux):** at the 60 by 36 rem minimum, the news, social and play panels fit
+  - [ ] **In-app (Linux):** at the 60 by 36 rem minimum, the news, social and play panels fit
     without overlapping the title bar.
   - [ ] **In-app (Linux):** offline, the news panel shows "Couldn't load news" with Retry, and
     the last background still shows.
