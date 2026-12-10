@@ -167,9 +167,9 @@ pub(crate) fn offer_fix(
         return false;
     }
 
-    let fix = match leftover {
-        Leftover::Patch => t("launch.restore_files"),
-        Leftover::StaleBackup => t("launch.discard_backup"),
+    let (title, fix) = match leftover {
+        Leftover::Patch => (t("launch.leftover_title"), t("launch.restore_files")),
+        Leftover::StaleBackup => (t("launch.stale_title"), t("launch.discard_backup")),
     };
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -191,7 +191,7 @@ pub(crate) fn offer_fix(
         dialog_shell(
             dialog.w(width),
             DialogTheme::Error,
-            t("launch.leftover_title"),
+            title.clone(),
             div().child(text!(leftover_text(leftover))),
             buttons,
             cx,
