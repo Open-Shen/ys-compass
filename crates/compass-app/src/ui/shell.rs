@@ -818,6 +818,7 @@ fn caption_pill(
                 window,
                 cx,
             )
+            .rounded_l(tokens::RADIUS_OVERLAY)
             .on_click(|event, window, _| {
                 if caption_click(event) {
                     window.minimize_window();
@@ -835,6 +836,7 @@ fn caption_pill(
                 window,
                 cx,
             )
+            .rounded_r(tokens::RADIUS_OVERLAY)
             .on_click(cx.listener(|this, event, window, cx| {
                 if caption_click(event) && this.should_close(window, cx) {
                     window.remove_window();
