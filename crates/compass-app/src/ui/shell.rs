@@ -88,17 +88,15 @@ impl SwitcherWidth {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
-    Mods,
     GameSettings,
 }
 
 impl Page {
-    const ALL: [Self; 3] = [Self::Home, Self::Mods, Self::GameSettings];
+    const ALL: [Self; 2] = [Self::Home, Self::GameSettings];
 
     fn label(self) -> String {
         match self {
             Self::Home => t("page.home"),
-            Self::Mods => t("page.mods"),
             Self::GameSettings => t("page.game_settings"),
         }
     }
@@ -548,9 +546,6 @@ impl Shell {
 
         match self.page {
             Page::Home => pane.child(home),
-            Page::Mods => pane
-                .p_4()
-                .child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
             Page::GameSettings => pane.p_4().children(self.game_settings.clone()),
         }
     }
@@ -774,31 +769,6 @@ fn follow_selection(selected: Option<usize>, before: usize, count: usize) -> Opt
     }
 
     selected
-}
-
-fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let title = page.label();
-
-    v_flex()
-        .gap_2()
-        .child(
-            div()
-                .id("page-title")
-                .role(Role::Heading)
-                .aria_level(1)
-                .aria_label(title.clone())
-                .text_xl()
-                .font_family(theme::DISPLAY_FONT)
-                .font_weight(FontWeight::BOLD)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(text!(body)),
-        )
 }
 
 #[cfg(test)]
