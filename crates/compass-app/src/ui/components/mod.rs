@@ -12,8 +12,6 @@ mod pips;
 mod progress_bar;
 mod radio_group;
 mod selector;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
-mod settings_row;
 mod side_sheet;
 mod tabs;
 mod toggle_switch;
@@ -32,13 +30,11 @@ pub(crate) use self::icon::{AppAssets, Glyph};
 pub(crate) use self::info_bar::{InfoBar, Severity};
 pub(crate) use self::menu_flyout::{MenuTrigger, choice_menu};
 pub(crate) use self::nav::{NavHeader, NavItem, NavRail};
-pub(crate) use self::pill_button::PillButton;
+pub(crate) use self::pill_button::{PillButton, glass_pill};
 pub(crate) use self::pips::PipsPager;
 pub(crate) use self::progress_bar::ProgressBar;
 pub(crate) use self::radio_group::RadioGroup;
 pub(crate) use self::selector::SelectorPill;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
-pub(crate) use self::settings_row::SettingsRow;
 pub(crate) use self::side_sheet::side_sheet;
 pub(crate) use self::tabs::UnderlineTabs;
 pub(crate) use self::toggle_switch::ToggleSwitch;

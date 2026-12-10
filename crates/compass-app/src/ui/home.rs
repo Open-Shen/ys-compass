@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 use super::add_install::{self, Entry};
 use super::components::{
     Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, Severity,
-    UnderlineTabs, glass_card, tooltip,
+    UnderlineTabs, glass_card, glass_pill, tooltip,
 };
 use super::errors::job_failure_text;
 use super::play::{
@@ -1217,52 +1217,6 @@ fn screenshots_folder(folder: &Path) -> PathBuf {
     } else {
         folder.to_owned()
     }
-}
-
-/// A glass pill with a glyph before its label, built bare so a flyout can open from it.
-fn glass_pill(
-    id: &'static str,
-    glyph: Glyph,
-    label: String,
-    window: &mut Window,
-    cx: &mut App,
-) -> Stateful<Div> {
-    let palette = tokens::palette(cx);
-    let radius = tokens::pill(tokens::BUTTON_HEIGHT);
-
-    Press {
-        role: Role::Button,
-        label: label.clone().into(),
-        fills: Fills {
-            rest: palette.glass_button,
-            hover: palette.glass_button_hover,
-            pressed: palette.glass_button_pressed,
-            disabled: palette.glass_button_disabled,
-        },
-        text: Fills::text(palette),
-        disabled: false,
-        focus: None,
-    }
-    .build(id, window, cx)
-    .relative()
-    .h(tokens::BUTTON_HEIGHT)
-    .px(tokens::BUTTON_PAD_X)
-    .gap(tokens::BUTTON_GAP)
-    .rounded(radius)
-    .shadow(tokens::shadow_z32())
-    .text_size(tokens::TEXT_BODY)
-    .font_weight(FontWeight::SEMIBOLD)
-    .child(
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .rounded(radius)
-            .bg(palette.pill),
-    )
-    .child(Icon::new(glyph).with_size(tokens::ICON_LARGE))
-    .child(Text::new_inaccessible(label.into()))
 }
 
 /// A small round button that only fills under the pointer, for the pager's steps.

@@ -44,10 +44,6 @@ const fn rgba(hex: u32) -> Hsla {
 
 /// The "acrylic off" fills, text and state colours of one mode.
 #[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "the Home and settings bodies read the rest once restyled"
-)]
 pub(crate) struct Palette {
     /// Under the art, and everywhere the art hasn't loaded.
     pub(crate) window: Hsla,
@@ -100,9 +96,7 @@ pub(crate) struct Palette {
     pub(crate) info_bar: Hsla,
     pub(crate) carousel: Hsla,
     pub(crate) carousel_pips: Hsla,
-    pub(crate) progress_disc: Hsla,
     pub(crate) dialog: Hsla,
-    pub(crate) dialog_smoke: Hsla,
     /// The minimize and close pill.
     pub(crate) caption: Hsla,
     pub(crate) caption_hover: Hsla,
@@ -115,19 +109,11 @@ pub(crate) struct Palette {
     pub(crate) smoke: Hsla,
     /// Blended into the band's glass fills over the smoke, which would hide them in dark mode.
     pub(crate) smoke_lift: Hsla,
-    /// The side of the dimming behind the notifications sheet nearest the page.
-    pub(crate) sheet_dim_start: Hsla,
-    pub(crate) sheet_dim_end: Hsla,
     pub(crate) stroke: Hsla,
     pub(crate) stroke_strong: Hsla,
-    pub(crate) divider: Hsla,
-    pub(crate) caution: Hsla,
     pub(crate) critical: Hsla,
     /// Behind an Error info bar.
     pub(crate) critical_background: Hsla,
-    pub(crate) success: Hsla,
-    /// The accent until the art's own colour is known.
-    pub(crate) accent_fallback: Hsla,
 }
 
 pub(crate) const DARK: Palette = Palette {
@@ -173,9 +159,7 @@ pub(crate) const DARK: Palette = Palette {
     info_bar: rgba(0x3333_33FF),
     carousel: rgba(0x1111_11FF),
     carousel_pips: rgba(0x3333_33EE),
-    progress_disc: rgba(0x2222_22AA),
     dialog: rgba(0x2222_22FF),
-    dialog_smoke: rgba(0x0000_007F),
     caption: rgba(0x2222_22C0),
     caption_hover: rgba(0x0000_0060),
     caption_pressed: rgba(0x2222_2222),
@@ -184,16 +168,10 @@ pub(crate) const DARK: Palette = Palette {
     close_glyph: rgba(0xFFFF_FFFF),
     smoke: rgba(0x2222_22EE),
     smoke_lift: rgba(0xFFFF_FF30),
-    sheet_dim_start: rgba(0x0000_007F),
-    sheet_dim_end: rgba(0x0000_00FF),
     stroke: rgba(0xFFFF_FF18),
     stroke_strong: rgba(0xFFFF_FF8B),
-    divider: rgba(0x0000_0019),
-    caution: rgba(0xFCE1_00FF),
     critical: rgba(0xFF99_A4FF),
     critical_background: rgba(0x4427_26FF),
-    success: rgba(0x6CCB_5FFF),
-    accent_fallback: rgba(0xFFD5_2AFF),
 };
 
 pub(crate) const LIGHT: Palette = Palette {
@@ -239,9 +217,7 @@ pub(crate) const LIGHT: Palette = Palette {
     info_bar: rgba(0xFFFF_FFCC),
     carousel: rgba(0xEEEE_EEFF),
     carousel_pips: rgba(0xFFFF_FFDD),
-    progress_disc: rgba(0xFFFF_FFCC),
     dialog: rgba(0xEAEA_EAFF),
-    dialog_smoke: rgba(0x0000_007F),
     caption: rgba(0xFFFF_FF88),
     caption_hover: rgba(0xFFFF_FFA0),
     caption_pressed: rgba(0xFFFF_FF40),
@@ -250,16 +226,10 @@ pub(crate) const LIGHT: Palette = Palette {
     close_glyph: rgba(0xFFFF_FFFF),
     smoke: rgba(0xEEEE_EEE0),
     smoke_lift: rgba(0x0000_0000),
-    sheet_dim_start: rgba(0xFFFF_FF7F),
-    sheet_dim_end: rgba(0xFFFF_FFFF),
     stroke: rgba(0x0000_000F),
     stroke_strong: rgba(0x0000_0072),
-    divider: rgba(0x0000_000F),
-    caution: rgba(0x9D5D_00FF),
     critical: rgba(0xC42B_1CFF),
     critical_background: rgba(0xFDE7_E9FF),
-    success: rgba(0x0F7B_0FFF),
-    accent_fallback: rgba(0x6937_58FF),
 };
 
 /// High contrast: opaque fills, full-strength text and solid strokes.
@@ -277,7 +247,6 @@ pub(crate) const CONTRAST_DARK: Palette = Palette {
     info_bar: rgba(0x0000_00FF),
     carousel: rgba(0x0000_00FF),
     carousel_pips: rgba(0x0000_00FF),
-    progress_disc: rgba(0x0000_00FF),
     dialog: rgba(0x0000_00FF),
     caption: rgba(0x0000_00FF),
     smoke: rgba(0x0000_00FF),
@@ -312,7 +281,6 @@ pub(crate) const CONTRAST_DARK: Palette = Palette {
     close_pressed: rgba(0xB000_00FF),
     stroke: rgba(0xFFFF_FFFF),
     stroke_strong: rgba(0xFFFF_FFFF),
-    divider: rgba(0xFFFF_FFFF),
     ..DARK
 };
 
@@ -330,7 +298,6 @@ pub(crate) const CONTRAST_LIGHT: Palette = Palette {
     info_bar: rgba(0xFFFF_FFFF),
     carousel: rgba(0xFFFF_FFFF),
     carousel_pips: rgba(0xFFFF_FFFF),
-    progress_disc: rgba(0xFFFF_FFFF),
     dialog: rgba(0xFFFF_FFFF),
     caption: rgba(0xFFFF_FFFF),
     smoke: rgba(0xFFFF_FFFF),
@@ -365,7 +332,6 @@ pub(crate) const CONTRAST_LIGHT: Palette = Palette {
     close_pressed: rgba(0xC000_00FF),
     stroke: rgba(0x0000_00FF),
     stroke_strong: rgba(0x0000_00FF),
-    divider: rgba(0x0000_00FF),
     ..LIGHT
 };
 

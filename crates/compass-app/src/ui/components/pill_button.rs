@@ -7,8 +7,8 @@ use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, Pixels, Role, SharedString, Text,
-    Window, div,
+    App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, Hsla, Pixels, Role, SharedString,
+    Stateful, Text, Window, div,
 };
 
 use super::{Fills, Glyph, Press, tooltip};
@@ -17,7 +17,6 @@ use crate::ui::tokens::{self, Palette};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Accent,
-    Glass,
     Icon,
     Standard,
 }
@@ -55,15 +54,6 @@ impl PillButton {
     /// The one accent action on a screen, with its label on the left and the glyph on the right.
     pub(crate) fn accent(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self::new(id, Kind::Accent, label)
-    }
-
-    /// A translucent pill that floats over the art, its glyph before the label.
-    #[expect(
-        dead_code,
-        reason = "Home builds its glass pills bare, to open flyouts"
-    )]
-    pub(crate) fn glass(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
-        Self::new(id, Kind::Glass, label)
     }
 
     /// A round glass button showing only `glyph`.
@@ -134,7 +124,7 @@ fn fills(kind: Kind, accent: Hsla, palette: &Palette) -> (Fills, Fills) {
                 disabled: palette.on_accent_disabled,
             },
         ),
-        Kind::Glass | Kind::Standard => (
+        Kind::Standard => (
             Fills {
                 rest: palette.control,
                 hover: palette.control_hover,
@@ -206,7 +196,7 @@ impl RenderOnce for PillButton {
             tokens::BUTTON_HEIGHT
         };
         let shadow = match self.kind {
-            Kind::Accent | Kind::Glass if !self.compact => tokens::shadow_z32(),
+            Kind::Accent if !self.compact => tokens::shadow_z32(),
             Kind::Icon => tokens::shadow_z8(),
             _ => Vec::new(),
         };
@@ -229,17 +219,6 @@ impl RenderOnce for PillButton {
         } else {
             tokens::pill(height)
         };
-        // A glass pill is a plain button under a near-opaque fill, so its states barely show.
-        let glass = (self.kind == Kind::Glass).then(|| {
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .rounded(radius)
-                .bg(palette.pill)
-        });
-
         let button = Press {
             role: Role::Button,
             label: self.label.clone(),
@@ -264,8 +243,7 @@ impl RenderOnce for PillButton {
                 .justify_between()
                 .children(label)
                 .children(icon),
-            Kind::Glass | Kind::Standard => el
-                .children(glass)
+            Kind::Standard => el
                 .px(tokens::BUTTON_PAD_X)
                 .gap(tokens::BUTTON_GAP)
                 .justify_center()
@@ -288,4 +266,51 @@ impl RenderOnce for PillButton {
             .on_hover(move |inside, _, cx| hovered.update(cx, |state, _| *state = *inside))
             .child(button)
     }
+}
+
+/// A glass pill with a glyph before its label, built bare so a flyout can open from it.
+pub(crate) fn glass_pill(
+    id: &'static str,
+    glyph: Glyph,
+    label: String,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let palette = tokens::palette(cx);
+    let radius = tokens::pill(tokens::BUTTON_HEIGHT);
+
+    Press {
+        role: Role::Button,
+        label: label.clone().into(),
+        fills: Fills {
+            rest: palette.glass_button,
+            hover: palette.glass_button_hover,
+            pressed: palette.glass_button_pressed,
+            disabled: palette.glass_button_disabled,
+        },
+        text: Fills::text(palette),
+        disabled: false,
+        focus: None,
+    }
+    .build(id, window, cx)
+    .relative()
+    .h(tokens::BUTTON_HEIGHT)
+    .px(tokens::BUTTON_PAD_X)
+    .gap(tokens::BUTTON_GAP)
+    .rounded(radius)
+    .shadow(tokens::shadow_z32())
+    .text_size(tokens::TEXT_BODY)
+    .font_weight(FontWeight::SEMIBOLD)
+    // A plain button under a near-opaque fill, so its states barely show, as in Collapse.
+    .child(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .rounded(radius)
+            .bg(palette.pill),
+    )
+    .child(Icon::new(glyph).with_size(tokens::ICON_LARGE))
+    .child(Text::new_inaccessible(label.into()))
 }
