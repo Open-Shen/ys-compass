@@ -102,6 +102,8 @@ pub(crate) fn blocked_item(label: SharedString, reason: SharedString) -> PopupMe
     PopupMenuItem::element(move |_, cx| {
         let palette = tokens::palette(cx);
         v_flex()
+            .ml(-tokens::MENU_ROW_REACH)
+            .pl(tokens::MENU_ITEM_INSET)
             .py(tokens::MENU_ITEM_INSET)
             .child(label.clone())
             .child(
