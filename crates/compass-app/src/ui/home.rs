@@ -23,6 +23,7 @@ use reqwest::Url;
 use tokio::sync::oneshot;
 
 use super::add_install::{self, Entry};
+use super::backdrop::Backdrop;
 use super::components::{
     Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, Severity,
     UnderlineTabs, glass_card, glass_pill, tooltip,
@@ -37,7 +38,7 @@ use super::tokens::{self, SidePanel, WindowProfile};
 use crate::art;
 use crate::games::{Games, JobKind, region_code};
 use crate::i18n::{self, t, tf};
-use crate::news::{News, Social, fetch_backgrounds, fetch_news};
+use crate::news::{BackgroundArt, News, Social, fetch_backgrounds, fetch_news};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
@@ -56,6 +57,10 @@ pub(crate) enum HomeEvent {
     OpenGameSettings,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent hover and fetch flags"
+)]
 pub(crate) struct Home {
     /// The region the news comes from: the folder's own once it's read.
     region: Region,
@@ -67,10 +72,13 @@ pub(crate) struct Home {
     disk: Disk,
     branches: Remote<GameBranches>,
     news: Remote<News>,
-    backgrounds: Vec<PathBuf>,
+    backgrounds: Vec<BackgroundArt>,
     background: usize,
     /// The art last shown for this region, until the fetched backgrounds arrive.
-    cached_background: Option<PathBuf>,
+    cached_background: Option<BackgroundArt>,
+    /// Is the background list still downloading?
+    backgrounds_pending: bool,
+    backdrop: Entity<Backdrop>,
     post_tab: usize,
     /// Shared by every button the Start slot shows, so focus survives a state change.
     play_focus: FocusHandle,
@@ -121,6 +129,7 @@ impl Home {
         install: Option<&Install>,
         store: Entity<SettingsStore>,
         games: Entity<Games>,
+        backdrop: Entity<Backdrop>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -135,7 +144,8 @@ impl Home {
             .and_then(|install| install.region.known().copied())
             .unwrap_or(selected);
         let dir = art::art_dir(store.read(cx).data_dir());
-        let cached_background = art::last_background(&dir, region_code(region), language.code());
+        let cached_background = art::last_background(&dir, region_code(region), language.code())
+            .map(|image| BackgroundArt { image, video: None, theme: None });
 
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
@@ -172,6 +182,8 @@ impl Home {
             backgrounds: Vec::new(),
             background: 0,
             cached_background,
+            backgrounds_pending: true,
+            backdrop,
             post_tab: 0,
             play_focus,
             carousel: cx.new(|_| CarouselState::new(0).with_looping(true)),
@@ -213,11 +225,22 @@ impl Home {
     }
 
     /// The launcher art, which the shell draws behind every page.
-    pub(crate) fn background(&self) -> Option<&Path> {
+    pub(crate) fn background(&self) -> Option<&BackgroundArt> {
         self.backgrounds
             .get(self.background)
             .or(self.cached_background.as_ref())
-            .map(PathBuf::as_path)
+    }
+
+    /// Every background's poster, decoded ahead so the pager switches at once.
+    pub(crate) fn posters(&self) -> Vec<PathBuf> {
+        self.backgrounds
+            .iter()
+            .map(|background| background.image.clone())
+            .collect()
+    }
+
+    pub(crate) fn backgrounds_pending(&self) -> bool {
+        self.backgrounds_pending
     }
 
     fn install(&self, cx: &App) -> Option<Install> {
@@ -274,6 +297,7 @@ impl Home {
 
     fn fetch_news(&mut self, cx: &mut Context<'_, Self>) {
         self.news = Remote::Loading;
+        self.backgrounds_pending = true;
         let games = self.games.read(cx);
         let (client, http) = (games.client().clone(), games.http().clone());
         let dir = art::art_dir(self.store.read(cx).data_dir());
@@ -283,6 +307,7 @@ impl Home {
             cx,
             async move { fetch_backgrounds(&art_client, &art_http, &art_dir, region, language).await },
             |home, backgrounds, _| {
+                home.backgrounds_pending = false;
                 if !backgrounds.is_empty() {
                     home.backgrounds = backgrounds;
                     home.background = 0;
@@ -510,9 +535,10 @@ impl Render for Home {
                 )
             })
             .children(self.render_social(window, cx))
-            .when(self.backgrounds.len() > 1, |el| {
-                el.child(self.render_pager(window, cx))
-            })
+            .when(
+                self.backgrounds.len() > 1 || self.backdrop.read(cx).playing_video(),
+                |el| el.child(self.render_pager(window, cx)),
+            )
     }
 }
 
@@ -1002,11 +1028,22 @@ impl Home {
         )
     }
 
-    /// The background pager, shown on hover over the top of the art or after keyboard input.
+    /// The background pager, then the video's controls, shown on hover over the top of the art.
     fn render_pager(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Div {
         let shown = self.pager_hovered || window.last_input_was_keyboard();
+        let video = shown
+            .then(|| self.render_video_controls(window, cx))
+            .flatten();
         let palette = tokens::palette(cx);
-        let count = self.backgrounds.len();
+        let custom = self
+            .store
+            .read(cx)
+            .settings()
+            .launcher
+            .background
+            .known()
+            .is_some_and(|background| background.custom && background.custom_path.is_some());
+        let count = if custom { 0 } else { self.backgrounds.len() };
         let current = self.background;
         let names = (0..count)
             .map(|index| background_name(index, count).into())
@@ -1022,10 +1059,9 @@ impl Home {
                 let _ = home.update(cx, |home, cx| home.select_background(index, cx));
             },
         );
-        let previous = (current + count - 1) % count;
-        let next = (current + 1) % count;
-
-        let pill = shown.then(|| {
+        let pill = (shown && count > 1).then(|| {
+            let previous = (current + count - 1) % count;
+            let next = (current + 1) % count;
             h_flex()
                 .max_w(tokens::INFO_BAR_MAX)
                 .px(tokens::PAGER_PAD.width)
@@ -1085,8 +1121,47 @@ impl Home {
                         this.pager_hovered = *hovered;
                         cx.notify();
                     }))
-                    .children(pill),
+                    .child(
+                        v_flex()
+                            .items_center()
+                            .gap(tokens::CARD_PAD)
+                            .children(pill)
+                            .children(video),
+                    ),
             )
+    }
+
+    /// Play or Pause in their own glass pill, while a video background plays.
+    fn render_video_controls(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Div> {
+        let backdrop = self.backdrop.read(cx);
+        if !backdrop.playing_video() {
+            return None;
+        }
+
+        let (glyph, label) = if backdrop.user_paused() {
+            (Glyph::Play, t("home.video_play"))
+        } else {
+            (Glyph::Pause, t("home.video_pause"))
+        };
+        let backdrop = self.backdrop.clone();
+        let toggle = round_button("background-video-play", glyph, label, window, cx).on_click(
+            cx.listener(move |_, _, _, cx| {
+                backdrop.update(cx, Backdrop::toggle_pause);
+                cx.notify();
+            }),
+        );
+
+        Some(
+            h_flex()
+                .p(tokens::CAROUSEL_INSET)
+                .rounded(tokens::RADIUS_OVERLAY)
+                .bg(tokens::palette(cx).combo)
+                .child(toggle),
+        )
     }
 }
 

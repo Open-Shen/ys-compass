@@ -1,15 +1,17 @@
 //! The App Settings page, laid out like Collapse's: sections on the left, About on the right.
 
-use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use compass_core::compat::{Runner, list_runners};
-use compass_core::settings::{Appearance, CloseBehaviour, Launcher, WindowSize};
+use compass_core::settings::{
+    Appearance, BackgroundSettings, CloseBehaviour, Launcher, WindowSize,
+};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, Pixels, Role, SharedString, Size, Subscription, Task,
-    Text, Window, div, text,
+    AnyElement, App, Div, Entity, FontWeight, PathPromptOptions, Pixels, Role, SharedString, Size,
+    Subscription, Task, Text, Window, div, text,
 };
 
 use super::components::{ComboBox, Glyph, PillButton, RadioGroup, ToggleSwitch};
@@ -18,6 +20,7 @@ use super::tokens::{self, WindowProfile};
 use crate::games::runners_dir;
 use crate::i18n::{Locale, t};
 use crate::store::SettingsStore;
+use crate::video;
 
 const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
 const CLOSE_BEHAVIOURS: [CloseBehaviour; 2] = [CloseBehaviour::Quit, CloseBehaviour::Minimize];
@@ -30,6 +33,8 @@ pub(crate) struct LauncherSettings {
     runners: Option<Vec<Runner>>,
     _subscriptions: Vec<Subscription>,
     _list: Option<Task<()>>,
+    /// The open file or folder picker, if any.
+    pick: Option<Task<()>>,
 }
 
 impl LauncherSettings {
@@ -54,6 +59,7 @@ impl LauncherSettings {
             runners: None,
             _subscriptions: subscriptions,
             _list: list,
+            pick: None,
         }
     }
 }
@@ -181,6 +187,141 @@ impl LauncherSettings {
         .when(on, ToggleSwitch::on);
 
         labelled(label, toggle)
+    }
+
+    fn app_background(&self, launcher: &Launcher, cx: &mut Context<'_, Self>) -> Div {
+        let settings = launcher.background.get_or_default();
+        let custom = self.switch(
+            "custom-background",
+            t("settings.custom_background"),
+            launcher,
+            |launcher| &mut launcher.background_mut().custom,
+        );
+        let select = settings.custom.then(|| {
+            let pick = PillButton::accent("select-background", t("settings.select"))
+                .glyph(Glyph::Image)
+                .on_click(cx.listener(|this, _, _, cx| this.pick_background(cx)));
+            let path = settings.custom_path.as_deref().unwrap_or(Path::new(""));
+
+            h_flex()
+                .gap(tokens::BUTTON_GAP)
+                .child(pick)
+                .child(path_text(path, cx))
+        });
+
+        let flags = [
+            self.switch(
+                "force-static-background",
+                t("settings.force_static_background"),
+                launcher,
+                |launcher| &mut launcher.background_mut().force_static,
+            ),
+            self.switch(
+                "keep-video-playing",
+                t("settings.keep_video_playing"),
+                launcher,
+                |launcher| &mut launcher.background_mut().keep_playing_unfocused,
+            ),
+            self.switch(
+                "use-ffmpeg",
+                t("settings.use_ffmpeg"),
+                launcher,
+                |launcher| &mut launcher.background_mut().use_ffmpeg,
+            ),
+        ];
+
+        section("section-app-background", t("settings.app_background"))
+            .child(custom)
+            .children(select)
+            .child(subheading(
+                "video-background",
+                t("settings.video_background"),
+            ))
+            .children(flags)
+            .when(settings.use_ffmpeg, |el| {
+                el.child(Self::ffmpeg(&settings, cx))
+            })
+    }
+
+    /// Whether `ffmpeg` was found, where, and a button to locate another.
+    fn ffmpeg(settings: &BackgroundSettings, cx: &mut Context<'_, Self>) -> Div {
+        let palette = tokens::palette(cx);
+        let path_var = env::var_os("PATH");
+        let found = video::find_ffmpeg(settings.ffmpeg_path.as_deref(), path_var.as_deref());
+        let (status, colour) = if found.is_some() {
+            (t("settings.ffmpeg_installed"), palette.success)
+        } else {
+            (t("settings.ffmpeg_not_installed"), palette.critical)
+        };
+        let locate = PillButton::standard("locate-ffmpeg", t("settings.ffmpeg_locate"))
+            .on_click(cx.listener(|this, _, _, cx| this.locate_ffmpeg(cx)));
+
+        v_flex()
+            .items_start()
+            .gap(tokens::SECTION_GAP)
+            .child(
+                h_flex()
+                    .gap(tokens::LABEL_GAP)
+                    .text_size(tokens::TEXT_BODY)
+                    .child(text!(t("settings.ffmpeg_status")))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(colour)
+                            .child(text!(status)),
+                    )
+                    .when_some(found, |el, found| {
+                        el.child("-").child(path_text(&found, cx))
+                    }),
+            )
+            .child(locate)
+    }
+
+    fn pick_background(&mut self, cx: &mut Context<'_, Self>) {
+        self.pick_path(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: None,
+            },
+            |launcher, path| launcher.background_mut().custom_path = Some(path),
+            cx,
+        );
+    }
+
+    fn locate_ffmpeg(&mut self, cx: &mut Context<'_, Self>) {
+        self.pick_path(
+            PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some(t("settings.ffmpeg_locate_prompt").into()),
+            },
+            |launcher, path| launcher.background_mut().ffmpeg_path = Some(path),
+            cx,
+        );
+    }
+
+    /// Opens the system picker, then saves the picked path with `apply`.
+    fn pick_path(
+        &mut self,
+        options: PathPromptOptions,
+        apply: fn(&mut Launcher, PathBuf),
+        cx: &mut Context<'_, Self>,
+    ) {
+        let picked = cx.prompt_for_paths(options);
+        let store = self.store.clone();
+        self.pick = Some(cx.spawn(async move |_, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+
+            cx.update(|cx| save(&store, |launcher| apply(launcher, path), cx));
+        }));
     }
 
     fn window_size(&self, window: &Window) -> Div {
@@ -317,6 +458,7 @@ impl Render for LauncherSettings {
             .child(self.language(cx))
             .child(self.behaviour(&launcher))
             .child(self.themes(&launcher, cx))
+            .child(self.app_background(&launcher, cx))
             .child(self.window_size(window))
             .child(self.app_files(cx))
             .when(cfg!(target_os = "linux"), |el| el.child(self.runners(cx)));
@@ -346,6 +488,18 @@ fn heading(id: &'static str, title: String) -> impl IntoElement {
         .aria_level(2)
         .aria_label(title.clone())
         .text_size(tokens::TEXT_SUBTITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(Text::new_inaccessible(title.into()))
+}
+
+/// Collapse's 16 px subsection title inside a section.
+fn subheading(id: &'static str, title: String) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Heading)
+        .aria_level(3)
+        .aria_label(title.clone())
+        .text_size(tokens::TEXT_DIALOG_TITLE)
         .font_weight(FontWeight::SEMIBOLD)
         .child(Text::new_inaccessible(title.into()))
 }

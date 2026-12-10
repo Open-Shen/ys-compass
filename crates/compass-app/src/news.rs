@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use compass_core::hyp::{Banner, GameContent, HypClient, Language, Post, Region, SocialMedia};
+use compass_core::hyp::{
+    Background, BackgroundKind, Banner, GameContent, HypClient, Language, Post, Region, SocialMedia,
+};
 
 use crate::art;
 use crate::games::region_code;
@@ -12,6 +14,15 @@ pub(crate) struct News {
     pub(crate) banners: Vec<(Banner, PathBuf)>,
     pub(crate) posts: Vec<Post>,
     pub(crate) social: Vec<Social>,
+}
+
+/// One background's files, all on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BackgroundArt {
+    /// The poster, which stands in for the video.
+    pub(crate) image: PathBuf,
+    pub(crate) video: Option<PathBuf>,
+    pub(crate) theme: Option<PathBuf>,
 }
 
 pub(crate) struct Social {
@@ -29,13 +40,13 @@ pub(crate) async fn fetch_backgrounds(
     dir: &Path,
     region: Region,
     language: Language,
-) -> Vec<PathBuf> {
+) -> Vec<BackgroundArt> {
     let mut backgrounds = Vec::new();
     match client.basic_info(region, language).await {
         Ok(info) => {
             for entry in &info.backgrounds {
-                match art::fetch(http, dir, &entry.background.url).await {
-                    Ok(path) => backgrounds.push(path),
+                match fetch_background(http, dir, entry).await {
+                    Ok(art) => backgrounds.push(art),
                     Err(error) => tracing::warn!("can't download a background: {error:#}"),
                 }
             }
@@ -44,9 +55,37 @@ pub(crate) async fn fetch_backgrounds(
     }
 
     if let Some(first) = backgrounds.first() {
-        art::remember_background(dir, region_code(region), language.code(), first);
+        art::remember_background(dir, region_code(region), language.code(), &first.image);
     }
     backgrounds
+}
+
+/// The poster, then the video and overlay when the entry has them; only the poster must arrive.
+async fn fetch_background(
+    http: &reqwest::Client,
+    dir: &Path,
+    entry: &Background,
+) -> anyhow::Result<BackgroundArt> {
+    let image = art::fetch(http, dir, &entry.background.url).await?;
+    let video = match entry.kind {
+        BackgroundKind::Video if !entry.video.url.is_empty() => {
+            art::fetch_video(http, dir, &entry.video.url)
+                .await
+                .inspect_err(|error| tracing::warn!("can't download a background video: {error:#}"))
+                .ok()
+        }
+        _ => None,
+    };
+    let theme = if entry.theme.url.is_empty() {
+        None
+    } else {
+        art::fetch(http, dir, &entry.theme.url)
+            .await
+            .inspect_err(|error| tracing::warn!("can't download a background overlay: {error:#}"))
+            .ok()
+    };
+
+    Ok(BackgroundArt { image, video, theme })
 }
 
 /// Fetches the news and every image it shows.

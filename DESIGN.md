@@ -58,6 +58,12 @@ overlays and popup menu.
   its left edge shaded, closed by picking an item, pressing outside it or Escape.
 - Art host: the launcher art fills the whole window behind every layer. Leaving Home zooms it 64px
   over 500ms (expo out) and fades a smoke layer in over 300ms. Under reduced motion both jump.
+  A new background is decoded first, then fades in over 250ms while the old one waits 125ms and
+  fades out over 250ms; the accent changes in the frame it lands. While art downloads or its
+  accent isn't cached, a "Loading Background Image" toast with a 20px ring sits 60px in from the
+  top left, on Home only. A video background (the region's, or a custom one) plays through the
+  user's `ffmpeg` executable, looped and paced by its frame rate, with a play/pause pill under the
+  pager; it pauses while the window is unfocused unless Keep Play Video When Unfocused is on.
 - Notifications: the bell toggles a 608px drawer from the right, under the band, holding the
   inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
   drawer is open, and its badge doesn't count meanwhile.
@@ -73,11 +79,13 @@ One scrolling page with no cards, after Collapse's settings page: a left column 
 a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
 on the right. Sections, in Collapse's order: App Language (combo), App Behaviour (close combo,
 Quit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
-Window Size (Normal/Small radios with Font Awesome's expand and compress glyphs), App Files (the
-App Data Folder's path, Open Folder), and on Linux, Linux Runners. About holds the name and
-version, the licence line and the not-affiliated disclaimer. Combos are 32 high, radius 14 and at
-least 256 wide, in WinUI's control fill with a 1px stroke; Game Settings and the runner picker use
-the same combo.
+App Background (Use Custom Background with Select and the path, then Video Background Settings:
+Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use FFmpeg for Video
+Decoding with its install status and Locate & Use Existing Install), Window Size (Normal/Small
+radios with Font Awesome's expand and compress glyphs), App Files (the App Data Folder's path,
+Open Folder), and on Linux, Linux Runners. About holds the name and version, the licence line and
+the not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide, in WinUI's
+control fill with a 1px stroke; Game Settings and the runner picker use the same combo.
 
 ## Values copied
 
@@ -116,6 +124,8 @@ The accent is taken from the background art, as Collapse does: the most populous
 median cut over a 5-bit histogram, then saturation x1.2 and a lift halfway to white (dark) or a
 darkening (light) in Windows Forms' integer HLS. `ui/accent.rs` has golden tests. Until the art is
 read, and when there is none, the accent is the fallback `#FFD52A` dark and `#693758` light.
+Each art file's accent is saved beside it as `<hash>.accent` and read again only when the art is
+newer, so a switch to cached art never waits on a full decode for its colour.
 Collapse weights boxes by volume as well as count, which can pick a minority colour; Compass takes
 the most populous box. Collapse's saturation can overflow past 240 and wrap; Compass clamps it.
 
@@ -158,6 +168,12 @@ Each one matches Collapse Launcher, the user's direction.
 - Game Repair's two steps: Collapse checks, lists the broken files (Name, Type, Source, Size, CRC),
   then repairs on a second press. The core checks and repairs in one job and reports only the files
   it couldn't fetch, so the page runs one Full Check and lists those.
+- Backgrounds: Windows Media Foundation decoding, the FFmpeg install wizard (Locate only),
+  parallax, video audio with its toggle and volume (no audio dependency), the seek bar, Waifu2X
+  upscaling, the swap-chain renderer settings and the per-region custom background.
+- Keep Play Video When Unfocused sits in App Settings, not in the art's context menu.
+- The accent jumps to the new art's colour instead of animating, since re-applying the theme
+  every frame isn't cheap; the pager also stays live while art loads.
 - On Home: the event sprite, the carousel's prev/next arrows and countdown ring, Community Tools,
   the side panel's hover zoom, playtime editing and sync, Files Clean-up, Move and Force Close
   (the core has no move or kill), and the job progress rings (a bar instead; the not-installed
@@ -236,6 +252,7 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | --- | --- | --- | --- | --- |
 | Art host | window ground | cached art while new art loads | keeps the cached art | n/a |
 | Accent | fallback colour | fallback until the art is read | fallback, warning in the log | n/a |
+| Video background | n/a | the current art until the first frame | its poster, warning in the log | static image when ffmpeg is missing or Force Static is on |
 | Back | n/a | n/a | n/a | until a page has been left |
 | Region combo | n/a | n/a | n/a | no menu with a single region |
 | Bell | no badge, "No new notifications" in the drawer | n/a | n/a | n/a |

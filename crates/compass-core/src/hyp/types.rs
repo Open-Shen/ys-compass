@@ -39,15 +39,32 @@ pub struct GameRef {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Background {
     pub id: String,
+    /// The poster, drawn in place of the video when there is one.
     pub background: Image,
     pub icon: Image,
+    #[serde(default)]
     pub video: Video,
+    /// A transparent overlay drawn over the poster or video.
+    #[serde(default)]
     pub theme: Image,
+    #[serde(rename = "type", default)]
+    pub kind: BackgroundKind,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Video {
+    #[serde(default)]
     pub url: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum BackgroundKind {
+    #[serde(rename = "BACKGROUND_TYPE_VIDEO")]
+    Video,
+    /// `BACKGROUND_TYPE_UNSPECIFIED`, or a type this version doesn't know.
+    #[default]
+    #[serde(other)]
+    Image,
 }
 
 #[derive(Clone, Debug, Deserialize)]

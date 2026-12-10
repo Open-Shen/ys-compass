@@ -490,3 +490,23 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** with no install for the region, the folder, repair, uninstall and
     start-up items are disabled, and Locate Game stays enabled.
   - [ ] **In-app (Windows):** same as the first two.
+- [ ] **UI-4** Backgrounds: cross-faded art switches, the accent cached per art file, the loading
+  toast, and video backgrounds through the user's `ffmpeg`.
+  - [x] **In-app (Linux):** with the art cached, a pager chevron cross-fades to the next background
+    over about a quarter second, and the accent changes in the same frame the new art appears.
+  - [x] **In-app (Linux):** with the art cache emptied, "Loading Background Image" with a spinning
+    ring shows top left until the art lands; a restart with the cache full shows no toast.
+  - [x] **In-app (Linux):** a custom `.webm` background plays: two frames a second apart differ and
+    the video's own clock advances about a second.
+  - [x] **In-app (Linux):** the pause button under the pager freezes the video and play resumes it;
+    with a custom background the pager shows no region pips.
+  - [x] **In-app (Linux):** Force Static Image over Dynamic Background stops `ffmpeg` and shows the
+    region's art with its accent.
+  - [x] **In-app (Linux):** App Background lists Use Custom Background with Select and the path,
+    then the three video switches and "Install Status: Installed - /usr/bin/ffmpeg".
+  - [ ] **In-app (Linux):** with Keep Play Video When Unfocused off, the video pauses when another
+    window takes focus and plays again on return.
+  - [ ] **In-app (Linux):** with no `ffmpeg` on PATH, the status reads "Not Installed", a video
+    background shows its poster, and Locate & Use Existing Install picks a folder holding one.
+  - [ ] **In-app (Linux):** a region whose background is a video plays it, with its poster first.
+  - [ ] **In-app (Windows):** same as the first four, with `ffmpeg.exe` and no console window.
