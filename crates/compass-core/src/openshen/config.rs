@@ -121,7 +121,11 @@ pub fn open_shen_toml(
     // Open Shen's docs: never let untrusted players create accounts by logging in.
     let local_only = method == Method::LocalOnly;
     let auto_create = local_only || settings.allow_new_accounts;
-    let bind = if local_only { "127.0.0.1" } else { "0.0.0.0" };
+    // frpc and playit reach the server on loopback, so only the direct methods bind wider.
+    let bind = match method {
+        Method::LocalOnly | Method::Frp | Method::Playit => "127.0.0.1",
+        Method::Lan | Method::Upnp | Method::Tailscale | Method::ZeroTier => "0.0.0.0",
+    };
 
     Ok(format!(
         r#"# Written by YS Compass. Edits made here stop Compass from rewriting this file.
@@ -359,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reachable_server_binds_every_interface_and_creates_accounts_only_when_allowed() {
+    fn a_reachable_server_creates_accounts_only_when_allowed() {
         for method in [
             Method::Lan,
             Method::Upnp,
@@ -372,15 +376,38 @@ mod tests {
                 let settings = ServerSettings { allow_new_accounts, ..settings() };
                 let text = open_shen_toml(&settings, Path::new("res.zip"), method).expect("valid");
                 let table: toml::Table = text.parse().expect("valid TOML");
-                let sdk = &table["sdk"];
                 assert_eq!(
-                    sdk["auto_create"].as_bool(),
+                    table["sdk"]["auto_create"].as_bool(),
                     Some(allow_new_accounts),
                     "{method:?}"
                 );
-                assert_eq!(sdk["http"]["listen"].as_str(), Some("0.0.0.0:8080"));
-                assert_eq!(table["gate"]["listen"].as_str(), Some("0.0.0.0:22102"));
             }
+        }
+    }
+
+    #[test]
+    fn only_the_direct_methods_bind_every_interface() {
+        for (method, bind) in [
+            (Method::LocalOnly, "127.0.0.1"),
+            (Method::Lan, "0.0.0.0"),
+            (Method::Upnp, "0.0.0.0"),
+            (Method::Frp, "127.0.0.1"),
+            (Method::Playit, "127.0.0.1"),
+            (Method::Tailscale, "0.0.0.0"),
+            (Method::ZeroTier, "0.0.0.0"),
+        ] {
+            let text = open_shen_toml(&settings(), Path::new("res.zip"), method).expect("valid");
+            let table: toml::Table = text.parse().expect("valid TOML");
+            assert_eq!(
+                table["sdk"]["http"]["listen"].as_str(),
+                Some(format!("{bind}:8080").as_str()),
+                "{method:?} HTTP"
+            );
+            assert_eq!(
+                table["gate"]["listen"].as_str(),
+                Some(format!("{bind}:22102").as_str()),
+                "{method:?} game"
+            );
         }
     }
 

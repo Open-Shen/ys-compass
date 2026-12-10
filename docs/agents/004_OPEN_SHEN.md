@@ -66,7 +66,8 @@ server resolves its data and key paths from its working directory.
 **Config.** The server starts only the components whose sections exist and requires
 `[server] region`, so Compass writes a complete `open-shen.toml` from the install's server settings
 with one plain function. Defaults Compass writes: HTTP on 8080 and the game's KCP on UDP 22102,
-bound to `127.0.0.1` while the network method (`005`) is Local only and to `0.0.0.0` otherwise,
+bound to `127.0.0.1` while the network method (`005`) is Local only, frp or playit (both agents
+reach it on loopback) and to `0.0.0.0` for the direct methods,
 metrics off, the admin gRPC API on `127.0.0.1` at the install's admin port (22400 by default)
 with a 32-byte random token Compass keeps in
 its settings and passes through the environment. `[sdk] auto_create` is on only for Local only;
