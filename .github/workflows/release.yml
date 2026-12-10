@@ -1,0 +1,82 @@
+# Asset names must match the autopatch stream's `/compass/{platform}/{version}` links.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            bin: ys-compass.exe
+            asset: ys-compass-windows-x86.exe
+          # Oldest supported runner, so the binary and AppImage run on older glibc.
+          - os: ubuntu-22.04
+            bin: ys-compass
+            asset: ys-compass-linux-x86
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ys-compass
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: ys-compass
+          persist-credentials: false
+      - id: installer
+        run: echo "rev=$(cat .github/installer-rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Open-Shen/installer
+          ref: ${{ steps.installer.outputs.rev }}
+          path: open-shen-installer
+          token: ${{ secrets.INSTALLER_TOKEN || github.token }}
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev
+      - run: rustup toolchain install
+      - run: cargo test --locked -p compass-core -p compass-app
+      - run: cargo build --release --locked
+      - run: cp "target/release/${{ matrix.bin }}" "${{ matrix.asset }}"
+      - if: runner.os == 'Linux'
+        run: |
+          if [[ -f assets/icon/ys-compass.png ]]; then
+            scripts/appimage.sh "target/release/${{ matrix.bin }}" "${{ matrix.asset }}.AppImage"
+          else
+            echo "::warning::No assets/icon/ys-compass.png, so no AppImage in this release."
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.asset }}
+          path: ys-compass/${{ matrix.asset }}*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          merge-multiple: true
+      # A tag like v1.0.0-rc.1 is a pre-release; a re-run replaces the assets.
+      - run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber ys-compass-*
+          else
+            pre=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || true)
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes $pre \
+              ys-compass-*
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
