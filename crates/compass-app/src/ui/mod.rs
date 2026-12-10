@@ -94,6 +94,7 @@ fn apply_launcher(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     i18n::set_locale(Locale::from_code(&launcher.language).unwrap_or_default());
     window.set_window_title(&i18n::t("app.title"));
     theme::apply(launcher, window, cx);
+    cx.set_global(crate::terminal::HighContrast(launcher.high_contrast));
     cx.refresh_windows();
 }
 
@@ -106,6 +107,7 @@ fn look_changed(old: &Launcher, new: &Launcher) -> bool {
 }
 
 fn bind_keys(cx: &mut App) {
+    crate::terminal::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-,", OpenLauncherSettings, None),
         KeyBinding::new("ctrl-q", Quit, None),
