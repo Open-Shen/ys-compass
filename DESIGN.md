@@ -9,7 +9,8 @@ duration, named by role, dark and light. Nothing outside it and `themes/` writes
 literal.
 Theme files: `themes/theme.json` (`YS Compass Light`, `YS Compass Dark`) maps the same values onto
 Kit's roles, so stock Kit pieces (inputs, scroll bars, menus, notifications, dialogs) match.
-High contrast: `themes/theme-contrast.json`. Loaded by `crates/compass-app/src/ui/theme.rs`.
+High contrast: `themes/theme-contrast.json` for Kit, loaded by `crates/compass-app/src/ui/theme.rs`,
+and the opaque `CONTRAST_DARK` and `CONTRAST_LIGHT` palettes in `tokens.rs` for the shell.
 Components: `crates/compass-app/src/ui/components/`, Collapse's controls built on Kit's focus,
 overlays and popup menu.
 
@@ -19,8 +20,10 @@ overlays and popup menu.
 - Object being viewed or changed: the Genshin Impact install of the region picked in the top band.
 - Actions that stay visible: the region selector, the bell, and the navigation rail; on Home, the
   play button.
-- Keyboard path: Tab runs top band, then navigation rail, then page. `Ctrl+,` opens App Settings,
-  `Ctrl+Q` quits. Every control answers Enter and Space and shows a ring on keyboard focus only.
+- Keyboard path: Tab runs top band, then navigation rail, then page. Up and Down move between the
+  rail's items; while its pane is open, Tab stays inside it and Escape closes it. `Ctrl+,` opens
+  App Settings, `Ctrl+Q` quits. Every control answers Enter and Space and shows a ring on keyboard
+  focus only. Disabled controls aren't tab stops.
 
 ## Shell
 
@@ -37,18 +40,21 @@ overlays and popup menu.
 +---------------------------------------------------------------------------+
 ```
 
-- Window: 1280x720 (the Normal profile), fixed size, client-drawn, no system title bar. The Small
-  profile (1024x576) is in `WindowProfile` for App Settings to offer later.
+- Window: 1280x720 (the Normal profile), fixed size, client-drawn, no system title bar. When the
+  display's work area can't hold it, the window opens at the Small profile (1024x576), shrunk to
+  the work area if even that won't fit.
 - Top band, 48px, is the title bar: a press on bare band moves the window, there's no double-click
   maximise. Back (disabled until a page has been left), the logo pill (text wordmark and version,
   a plain label), the centred selector pill (the fixed game name joined to the region combo), the
   bell with its unread badge, and the minimize and close caption pill (close turns red on hover).
-- Navigation rail, 48px: menu button, Launcher, a Utilities header, Game Repair, Game Settings,
-  and App Settings pinned to the bottom. Hovering slides in a glass strip; the menu button opens
-  a 300px pane with labels over the page, closed by picking an item or pressing outside it.
+- Navigation rail, 48px: menu button, Launcher, Game Repair, Game Settings, and App Settings
+  pinned to the bottom; the Utilities header shows only in the open pane. Hovering slides in a
+  glass strip rounded on its right; the menu button opens a 300px pane with labels over the page,
+  its left edge shaded, closed by picking an item, pressing outside it or Escape.
 - Art host: the launcher art fills the whole window behind every layer. Leaving Home zooms it 64px
   over 500ms (expo out) and fades a smoke layer in over 300ms. Under reduced motion both jump.
-- Notifications: the bell opens a 420px side sheet under the band, holding the inbox rows.
+- Notifications: the bell opens a 608px side sheet under the band, holding the inbox rows. The
+  bell stays filled while the sheet is open, and its badge doesn't count meanwhile.
 - Pages: Launcher (Home, or the add-an-install page when the region has no install), Game Repair
   (placeholder), Game Settings (the existing page, or the add-an-install page), App Settings
   (the launcher settings and Quit, under a page title).
@@ -59,16 +65,18 @@ All colours are `0xRRGGBBAA` in `tokens.rs`; the spec's WinUI `#AARRGGBB` was co
 
 - Ground: window `#242424` dark, `#ECECEC` light. Text `#FFFFFF` and `#000000E4`, then 77%, 54%
   and 36% alphas for secondary, tertiary and disabled.
-- Glass fills (Collapse with acrylic off): cards `#303030EE` / `#FFFFFFCC`, pills `#222222EE`,
+- Glass fills (Collapse with acrylic off): cards `#303030EE` / `#FFFFFFCC`, pills `#222222EE` over
+  a plain control button (so their hover barely shows, as in Collapse), bell `#222222AA` to `#DD`,
   combos `#22222288` to `#DD`, nav pane `#222222AA`, notification sheet `#222222DD`, caption pill
   `#222222C0`, smoke `#222222EE`.
-- Radii: card 20, tile 12, overlay 8, control 4; pills take half their height.
+- Radii: card 20, panel 16 (social rail, carousel), field 14 (settings combos, dialog and settings
+  buttons), tile 12, overlay 8, control 4, version badge 3; pills take half their height.
 - Sizes: band 48, rail 48 and 300 open, nav item 36 with a 3x16 indicator, icon 16, caption
   buttons 40x32, selector 32 high (game 167 and region 148 minimum), bell 32 with a 16px badge,
-  sheet 420, page margins 32 and 40 top, buttons 41 high, controls 32.
+  caption glyphs 10, sheet 608, page margins 32 and 40 top, buttons 41 high, controls 32.
 - Shadows: WinUI `ThemeShadow` at Z 8, 12, 16 and 32.
-- Motion: nav strip 150ms, fades 200ms, smoke 300ms, art zoom 500ms; Fluent's fast-out-slow-in
-  and an expo out.
+- Motion: pill fills 83ms, nav strip 150ms, fades 200ms, accent pill's 4px hover lift 250ms,
+  smoke 300ms, art zoom 500ms; Fluent's fast-out-slow-in and an expo out.
 - Type: Selawik (Segoe UI's open metric twin) at 400, 600 and 700; on Windows the loader swaps
   in Segoe UI Variable when it's installed. Ramp in rem: badge 0.625, caption 0.75, body 0.875,
   dialog title 1, page title 2.5.
@@ -98,8 +106,9 @@ Each one matches Collapse Launcher, the user's direction.
 
 ## Not copied
 
-- Collapse's 83ms brush transitions on hover fills: GPUI's hover styles switch instantly.
-- The Start button's scale on hover: GPUI can't scale a div.
+- The 83ms brush transitions on every control but the pills: GPUI's hover styles switch instantly,
+  so only `PillButton` animates its fill.
+- The Start button's scale on hover: GPUI can't scale a div. It keeps the 4px lift.
 - Acrylic and Mica blur: GPUI draws none, so the acrylic-off fills are the design, not a fallback.
 - Mono: Space Mono stays for versions and paths, Collapse has no mono role.
 
@@ -118,6 +127,7 @@ version in Space Mono at `text_3xl`.
 | Back | n/a | n/a | n/a | until a page has been left |
 | Region combo | n/a | n/a | n/a | no menu with a single region |
 | Bell | no badge, "No notifications" in the sheet | n/a | n/a | n/a |
+| Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
 | Game Settings | add-an-install page | the page's own reading state | the page's own error | n/a |
 
 ## Lexicon
@@ -133,8 +143,9 @@ version in Space Mono at `text_3xl`.
 
 ## Platform notes
 
-Windows: the band and caption buttons are hit-tested as caption areas, so the system moves,
-minimizes and closes the window. Linux: the band starts a compositor move; minimize and close are
+Windows: the bare band and the caption buttons are hit-tested as caption areas, so the system
+moves, minimizes and closes the window; every other band control occludes the band, so it isn't
+read as caption. Enter and Space on the caption buttons minimize and close from the app. Linux: the band starts a compositor move; minimize and close are
 clicks. Wayland raises the window only with an activation token, which GPUI 0.3.15 can't take.
 Run on: Linux (Hyprland), dark and light, Home and App Settings. Not verified on: Windows.
 
