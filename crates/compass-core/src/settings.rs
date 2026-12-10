@@ -67,7 +67,9 @@ pub struct Launcher {
     pub download_speed_limit_kb: Option<u32>,
     #[serde(deserialize_with = "or_default")]
     pub close: CloseBehaviour,
-    /// The `n` the next install id takes; it never goes down, so no prefix is inherited.
+    /// The `n` the next install id takes.
+    ///
+    /// It never goes down, so a new install can't inherit a removed one's prefix.
     pub next_install_number: u32,
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -123,7 +125,9 @@ pub struct Install {
     pub version_hold: bool,
     pub launch_args: Vec<String>,
     pub env: BTreeMap<String, String>,
-    /// What a fresh install downloads; once installed, `audio_lang_14` is the truth.
+    /// What a fresh install downloads.
+    ///
+    /// Once it's installed, the game's `audio_lang_14` is the truth.
     pub voice_packs: Vec<Lenient<VoicePack>>,
     pub linux: Lenient<LinuxOptions>,
     pub mods: Lenient<InstallMods>,
