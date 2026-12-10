@@ -7,6 +7,7 @@ use std::time::Duration;
 use compass_core::game::{self, GameError, Hold};
 use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLink, SocialMedia};
 use compass_core::jobs::JobProgress;
+use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
@@ -1895,6 +1896,16 @@ fn background_name(index: usize, count: usize) -> String {
         "home.background_name",
         &[("number", &(index + 1)), ("count", &count)],
     )
+}
+
+pub(super) fn server_mode_name(mode: Option<ServerMode>) -> String {
+    match mode {
+        Some(ServerMode::Official) => t("server_mode.official"),
+        Some(ServerMode::Offline) => t("server_mode.offline"),
+        Some(ServerMode::Hosted) => t("server_mode.hosted"),
+        Some(ServerMode::LocalServer) => t("server_mode.local"),
+        None => t("server_mode.unknown"),
+    }
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ mod logging;
 mod news;
 mod runtime;
 mod store;
+mod terminal;
 mod ui;
 mod video;
 

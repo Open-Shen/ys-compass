@@ -11,6 +11,8 @@ The 14 non-English locales are machine translations; every one needs native revi
 - job.phase_validating vs job.phase_verifying: 正在检查文件 / 正在校验; source distinction between the two is unclear.
 - Source: home.news vs home.posts_info: "News" heading over tabs including "Info" makes 新闻/资讯 close in meaning.
 - game_settings.text_language, game_settings.voice_language: 文本语言/语音语言 should match the game's own settings menu; confirm against the client.
+- mods.kind_chainload, mods.kind_companion: 链式加载 DLL / 伴随程序 are coined; no established Chinese terms for these mod kinds.
+- network.playit_claim, network.state_claim: 认领 for "claim", 代理 for agent; 代理 also means proxy, which frp uses elsewhere ({proxy}).
 
 ## zh-tw
 
@@ -21,6 +23,10 @@ The 14 non-English locales are machine translations; every one needs native revi
 - settings.data_folder: 資料目錄 chosen to avoid the awkward 資料資料夾.
 - voice.*: 中文/英文/日文/韓文 assumed to match the zh-tw game's voice-language list; verify against the client.
 - game_settings.text_language, game_settings.voice_language: 文字語言/語音語言 should match the game's own settings menu; confirm against the client.
+- mods.kind_chainload, mods.kind_companion: 鏈式載入 DLL / 伴隨程式 are coined; no established terms.
+- mods.patch: 用戶端修補程式 follows Microsoft zh-tw style; 客戶端補丁 is the more casual gaming wording.
+- network.error_files and tunnel keys: "tunnel" rendered 通道; 隧道 is also common in Taiwan networking docs.
+- network.playit_claim, network.state_claim: 認領 for "claim".
 
 ## fr-fr
 
@@ -33,10 +39,14 @@ Typography: U+00A0 (no-break space) before `:` `;` `?` `!` `%` and inside « »,
 - job.cancelled: "Annulée" agrees with "tâche" (feminine); wrong if displayed against a masculine noun.
 - notify.job_*: "{job} de {name} annulée/terminée" relies on every `job.*` noun being feminine (Installation, Mise à jour, Réparation, Pré-installation). A new masculine job name would break agreement.
 - quit.keep: rendered "Ne pas quitter" (keep the app running), since "Continuer" was ambiguous next to a running download.
+- mods.kind_chainload: "DLL en chargement chaîné" is a coined calque of "chainload".
+- mods.patch_on: "Chargé en mode {mode}" assumes {mode} is a `server_mode.*` label ("Serveur local", "Hébergé").
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (Off = when disabled? or "Off" is a value?). Translated as "when off, follows the system setting".
 - home.social_link: "Social link" is vague; rendered "Réseau social".
+- network.playit_claim, network.state_claim: "revendiquer" for playit's "claim"; "associer" may read more natural.
+- network.frps_token: "Jeton" rather than "Token"; frp's docs and users mostly say "token".
 
 ## de-de
 
@@ -46,6 +56,9 @@ Source issues:
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous (does "Off" mean the toggle state?); rendered as "when off, the system setting applies".
 - remove.kept_more.one: "1 weiteres Element" adds a noun since the kept items' gender is unknown.
 - job.phase_*: infinitives ("Herunterladen") so they read in "{phase} {done} von {total} GB".
+- mods.kind_chainload: "Chainload-DLL" keeps the English jargon; no common German term.
+- network.playit_claim, network.state_claim: "beanspruchen" for playit's "claim"; "zuordnen" or "verknüpfen" may read more natural.
+- network.method_upnp, network.error_upnp*: "Portweiterleitung" for port mapping; some routers say "Portfreigabe".
 
 ## es-es
 
@@ -56,6 +69,10 @@ Source issues:
 - region.cn: "China continental"; no official Spanish name for the server group is known.
 - format.percent: "{value} %" with a space, per RAE; drop the space if the app prefers.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous (does "Off" mean the toggle is off?); translated literally.
+- mods.kind_chainload: "DLL de carga encadenada" is a coined calque.
+- mods.ban_*: "banear"/"baneada" is gamer slang; "suspender" is the formal alternative.
+- network.restart_needed: "anunciando" for "hands out" (the address given to clients); "facilitando" is an alternative.
+- network.playit_claim, network.state_claim: "reclamar" for playit's "claim"; unverified against playit's own Spanish wording (if any).
 
 ## pt-pt
 
@@ -65,6 +82,10 @@ Source issues:
 - home.choose_runner, launch_options.runner_*, launch.*runner*: "runner" kept in English; "executor" is the alternative.
 - region.cn: "China continental"; no official pt-BR name for the server group is known.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated literally.
+- mods.kind_chainload: "DLL de carregamento encadeado" is a coined calque.
+- mods.ban_*: "banir"/"banida" is gamer usage; "suspender" is the formal alternative.
+- Written in pt-BR like the rest of the file (baixar, arquivo, log).
+- network.playit_claim, network.state_claim: "reivindicar" for playit's "claim"; "vincular" may read more natural.
 
 ## ru-ru
 
@@ -76,6 +97,9 @@ Source issues:
 - notify.job_*: wrapped as "Задача «{job}» для {name} …" because job nouns differ in gender (Установка f, Обновление n).
 - runner: transliterated "раннер" (Lutris usage); may read as jargon.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; rendered as "when off, the system setting is used".
+- mods.kind_chainload, mods.kind_companion: "DLL цепной загрузки" / "Сопутствующая программа" are coined; no established terms.
+- network.playit_claim, network.state_claim: "привязать" for "claim" (bind the agent to the account), not a literal translation.
+- network.log: "Журнал {tool}" puts the tool name in nominative after a noun; fine for Latin names, odd if {tool} ever becomes a Russian word.
 
 ## ja-jp
 
@@ -86,6 +110,9 @@ Source issues:
 - notify.job_cancelled / job_done / job_failed: `{job}` is a noun (インストール, 更新, 修復, 事前ダウンロード) inserted after の; reads fine for those four, would break if `{job}` ever holds a verb phrase.
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
 - game_settings.voice_language: ボイス言語 should match the game's own settings menu; confirm against the client.
+- mods.kind_companion: 同時起動プログラム describes what it does rather than translating "companion"; mods.kind_chainload チェーンロード is a transliteration.
+- network.playit_claim, network.state_claim: 登録 for "claim"; literal 申請/取得 read wrong, but 登録 loses the ownership nuance.
+- network.error_upnp_not_public: "public" rendered as グローバルアドレス (the usual JP term) rather than 公開アドレス.
 
 ## ko-kr
 
@@ -95,6 +122,9 @@ Source issues:
 - Particles after placeholders: used 은(는), 이(가), 을(를), (으)로 forms since the final consonant of `{path}`, `{name}`, `{version}` etc. is unknown at translation time; native review may prefer rephrasing to avoid them.
 - notify.job_cancelled / job_done / job_failed: `{job}` assumed to be a noun (설치, 업데이트, 복구, 사전 다운로드).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
+- mods.kind_chainload: 체인로드 is a transliteration; mods.kind_companion 동반 프로그램 is a literal calque.
+- network.method_upnp and router keys: "router" rendered 공유기 (home-router term), not 라우터.
+- network.playit_claim, network.state_claim: 등록 for "claim".
 
 ## th-th
 
@@ -105,10 +135,16 @@ Thai sentences end without a period (Thai convention); the source's sentence bre
 - home.choose_runner / launch_options.runner_label (and other "runner" keys): "รันเนอร์" transliteration; no established Thai term.
 - add.voice_packs: "แพ็กเสียงพากย์"; the game's Thai wording for voice-over packs not confirmed.
 - job.phase_validating vs job.phase_verifying: source distinction unclear, used "ตรวจสอบไฟล์" vs "ยืนยันความถูกต้อง".
+- server.exit_killed: "ถูกปิดกะทันหัน" softens "killed" (process killed); confirm tone.
+- mods.kind_chainload: "DLL แบบโหลดต่อกัน (chainload)" keeps the English term in parentheses; no Thai term exists.
+- mods.ban_confirm: "ยืนยันเปิดใช้" (confirm turning on) drops the "anyway" nuance.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (off = toggle off? or "Off" state follows system?).
 - job.phase_validating vs job.phase_verifying: two near-synonyms without context.
+- server_mode.hosted: no context for what "Hosted" means.
+- network.playit_claim, network.state_claim: "เคลม" transliteration for "claim".
+- network.restart_needed: "แจก" (hand out) for the address the server gives clients; may read too casual.
 
 ## vi-vn
 
@@ -117,10 +153,15 @@ Source issues:
 - notify.job_cancelled / job_done / job_failed: `{job}` arrives capitalised ("Cài đặt", "Cập nhật") mid-sentence; reads acceptably but a native should check.
 - add.voice_packs: "Gói lồng tiếng"; game's vi term for voice-over packs not confirmed.
 - home.banner_name / job.part / sizes keys: "X trên Y" for "X of Y"; "X/Y" is a terser alternative.
+- server.keys_missing: "khóa gốc" for "stock keys"; "khóa mặc định" may be clearer.
+- mods.ban_*: "khóa" (lock) used for banning accounts; "cấm" is the literal alternative.
+- mods.*: "nạp" for loading a DLL, since "tải" already means download elsewhere; mods.kind_chainload "DLL nạp chuỗi" is coined.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous.
 - job.phase_validating vs job.phase_verifying: near-synonyms without context.
+- network.playit_claim, network.state_claim: "Nhận agent" keeps "agent" in English; "tác nhân" is the literal alternative.
+- network.restart_needed: "đưa ra" for "hands out"; "cung cấp" may be clearer.
 
 ## id-id
 
@@ -132,6 +173,7 @@ Source issues:
 - notify.job_*: "{job} {name}" (e.g. "Pembaruan Genshin Impact (Global) selesai") reads fine only if `{name}` is an install name; unverified.
 - "runner" and "prefix" kept in English as Linux gaming jargon; a native reviewer may prefer translations.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous (is "Off" a state of this toggle, or a choice in a selector?); translated as "when off, follows your system setting".
+- mods.kind_chainload: "DLL chainload" kept in English; mods.ban_* use "diblokir" for banned.
 
 ## tr-tr
 
@@ -143,6 +185,10 @@ Source issues:
 - launch_options.prefix: "Wine prefix'i" kept as jargon; "runner" translated as "çalıştırıcı", which may be unfamiliar to Linux users.
 - job.speed: kept "MB/s"; Turkish software often writes "MB/sn".
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; translated as "when off, follows your system setting".
+- mods.add_hidden, mods.patch_on: Turkish "mod" means both mode and mod, so server modes are written "sunucu modu" here; check `server_mode.unknown` ("Bilinmeyen mod") for the same clash.
+- mods.kind_chainload: "Zincirleme yüklenen DLL" is coined.
+- network.error_download, error_exited, error_spawn, error_unsupported, log, state_downloading, restart_needed: restructured as "...: {placeholder}" so no case suffix attaches to a placeholder; reads stiff.
+- network.playit_claim, network.state_claim: "sahiplen" for "claim"; "ajan" for agent may read odd ("aracı" is the alternative).
 
 ## it-it
 
@@ -155,10 +201,14 @@ Register: informal "tu" imperative, the norm in Italian consumer software. Decim
 - notify.job_cancelled / job_done / job_failed: rewritten as "Operazione annullata/completata/non riuscita: {job} di {name}" because `job.*` nouns mix genders (Aggiornamento is masculine, the rest feminine), so a past participle after {job} can't agree.
 - job.cancelled: "Annullata" agrees with "operazione"; wrong if shown against a masculine noun.
 - quit.keep: "Non uscire" for "Keep running".
+- server.error_advertise_port: "porta pubblicata" for "advertised port"; "annunciata" is the alternative.
+- mods.kind_chainload, mods.kind_companion: "DLL a caricamento concatenato" / "Programma di accompagnamento" are coined.
+- mods.*: "mod" treated as feminine (la mod), as the existing strings do; agreement follows (aggiunta, disattivala).
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated as "when off, follows the system setting".
 - home.social_link: "Social link" is vague.
+- network.playit_claim, network.state_claim: "rivendicare" for playit's "claim"; "associare" is the alternative.
 
 ## Every locale: Collapse pages, round 1
 

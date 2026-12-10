@@ -27,7 +27,7 @@ use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
-const DIALOG_REM: f32 = 32.;
+pub(super) const DIALOG_REM: f32 = 32.;
 
 /// How a folder is taken on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

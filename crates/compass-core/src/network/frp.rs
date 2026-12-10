@@ -1,5 +1,13 @@
 //! frp: the `frpc.toml` Compass writes, and what `frpc status` reports back.
 
+use std::io;
+use std::net::{Ipv4Addr, TcpListener};
+use std::path::Path;
+use std::time::Duration;
+
+use tokio::process::Command;
+use tokio::time::timeout;
+
 use crate::openshen::{AddressError, ServerAddress, parse_host_port};
 
 use super::{Ports, endpoint};
@@ -7,9 +15,8 @@ use super::{Ports, endpoint};
 pub const HTTP_PROXY: &str = "open-shen-http";
 pub const GAME_PROXY: &str = "open-shen-game";
 pub const DEFAULT_FRPS_PORT: u16 = 7000;
-/// frpc's admin API. `frpc status` reads it, and frpc tells the remote address nowhere else.
-pub const ADMIN_PORT: u16 = 7400;
 const ADMIN_USER: &str = "compass";
+const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One row of `frpc status`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,8 +36,15 @@ pub fn frps_address(text: &str) -> Result<ServerAddress, AddressError> {
 
 /// `frpc.toml` with a TCP proxy for HTTP and a UDP one for the game, each on its own port number.
 ///
-/// `admin_password` locks frpc's admin API: pass a fresh `generate_admin_token()`.
-pub fn frpc_toml(frps: &ServerAddress, token: &str, ports: Ports, admin_password: &str) -> String {
+/// The admin API on `admin_port` is how `frpc status` learns the remote addresses.
+/// `admin_password` locks it: pass a fresh `generate_admin_token()`.
+pub fn frpc_toml(
+    frps: &ServerAddress,
+    token: &str,
+    ports: Ports,
+    admin_port: u16,
+    admin_password: &str,
+) -> String {
     let quote = |text: &str| toml::Value::String(text.to_owned()).to_string();
     let auth = match token {
         "" => String::new(),
@@ -41,7 +55,7 @@ pub fn frpc_toml(frps: &ServerAddress, token: &str, ports: Ports, admin_password
         r#"serverAddr = {host}
 serverPort = {server_port}
 {auth}webServer.addr = "127.0.0.1"
-webServer.port = {ADMIN_PORT}
+webServer.port = {admin_port}
 webServer.user = "{ADMIN_USER}"
 webServer.password = {password}
 
@@ -65,6 +79,12 @@ remotePort = {game}
         http = ports.http,
         game = ports.game,
     )
+}
+
+/// A loopback port for frpc's admin API, free when asked.
+pub fn free_admin_port() -> io::Result<u16> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    Ok(listener.local_addr()?.port())
 }
 
 /// The proxies in `frpc status` output, whose tables pad each column to a fixed width.
@@ -95,6 +115,30 @@ pub fn parse_frpc_status(text: &str) -> Vec<FrpProxy> {
     }
 
     proxies
+}
+
+/// Asks the running frpc for its proxies through `frpc status -c config`.
+pub async fn status(frpc: &Path, config: &Path) -> io::Result<Vec<FrpProxy>> {
+    let mut command = Command::new(frpc);
+    command
+        .arg("status")
+        .arg("-c")
+        .arg(config)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(super::CREATE_NO_WINDOW);
+
+    let output = timeout(STATUS_TIMEOUT, command.output())
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    if !output.status.success() {
+        let status = output.status;
+        return Err(io::Error::other(format!(
+            "frpc status exited with {status}"
+        )));
+    }
+
+    Ok(parse_frpc_status(&String::from_utf8_lossy(&output.stdout)))
 }
 
 /// Where each column after `Name` starts in its table's header.
@@ -140,7 +184,7 @@ mod tests {
     #[test]
     fn the_frpc_config_matches_the_golden_file() {
         let frps = frps_address("frps.example.org").expect("valid address");
-        let text = frpc_toml(&frps, "s3cret\"token", PORTS, "adm1n'pass");
+        let text = frpc_toml(&frps, "s3cret\"token", PORTS, 7400, "adm1n'pass");
         assert_eq!(text, include_str!("../../tests/fixtures/network/frpc.toml"));
         assert!(text.parse::<toml::Table>().is_ok(), "valid TOML");
     }
@@ -148,11 +192,21 @@ mod tests {
     #[test]
     fn an_empty_token_leaves_auth_out() {
         let frps = frps_address("203.0.113.9:7100").expect("valid address");
-        let text = frpc_toml(&frps, "", PORTS, "pass");
+        let text = frpc_toml(&frps, "", PORTS, 7400, "pass");
         assert!(!text.contains("auth"), "{text}");
         assert!(
             text.starts_with("serverAddr = \"203.0.113.9\"\nserverPort = 7100\n"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn the_admin_port_is_one_nothing_else_holds_on_loopback() {
+        let port = free_admin_port().expect("a free port");
+        assert_ne!(port, 0);
+        assert!(
+            TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok(),
+            "{port} is free"
         );
     }
 

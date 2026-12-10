@@ -187,6 +187,40 @@ fn github() -> Result<reqwest::Client, AgentError> {
     Ok(client)
 }
 
+/// The newest complete install of `tool` in `<data>/bin/<tool>/`, found without GitHub.
+pub async fn installed(data_dir: &Path, tool: Tool, platform: Platform) -> Option<PathBuf> {
+    let tool_dir = data_dir.join("bin").join(tool.folder());
+    let mut versions = Vec::new();
+    match tool {
+        Tool::Playit => versions.push(PLAYIT_VERSION.to_owned()),
+        Tool::Frpc => {
+            let mut entries = fs::read_dir(&tool_dir).await.ok()?;
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                versions.extend(entry.file_name().into_string().ok());
+            }
+        }
+    }
+
+    // Newest first, numerically, so 0.72.0 beats 0.9.0.
+    versions.retain(|version| is_version(version) && !version.ends_with(".partial"));
+    versions.sort_by_cached_key(|version| std::cmp::Reverse(version_numbers(version)));
+    for version in versions {
+        let binary = binary_path(&tool_dir.join(&version), tool, &version, platform);
+        if fs::try_exists(&binary).await.unwrap_or(false) {
+            return Some(binary);
+        }
+    }
+
+    None
+}
+
+fn version_numbers(version: &str) -> Vec<u64> {
+    version
+        .split('.')
+        .map(|part| part.parse().unwrap_or(0))
+        .collect()
+}
+
 /// Puts `tool` from `release` into `<data>/bin/<tool>/<version>/` and returns its binary.
 ///
 /// An already installed version is returned without a download.
@@ -439,6 +473,50 @@ mod tests {
         assert!(
             !dir.join("half").exists() && !staging.exists(),
             "leftovers kept"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_newest_complete_install_is_used_without_asking_github() {
+        let data = tempfile::tempdir().expect("temp dir");
+        let platform = Platform::LinuxX86;
+        let tools = data.path().join("bin").join("frpc");
+        let place = |version: &str| {
+            let binary = binary_path(&tools.join(version), Tool::Frpc, version, platform);
+            std::fs::create_dir_all(binary.parent().expect("folder")).expect("folder");
+            std::fs::write(&binary, "frpc").expect("binary");
+            binary
+        };
+
+        assert_eq!(installed(data.path(), Tool::Frpc, platform).await, None);
+
+        place("0.9.0");
+        let newest = place("0.72.0");
+        std::fs::create_dir_all(tools.join("0.80.0")).expect("empty version");
+        std::fs::create_dir_all(tools.join("0.90.0.partial")).expect("staging");
+        assert_eq!(
+            installed(data.path(), Tool::Frpc, platform).await,
+            Some(newest),
+            "0.72.0 beats 0.9.0, and folders without a binary don't count"
+        );
+    }
+
+    #[tokio::test]
+    async fn playit_is_installed_only_at_its_pinned_version() {
+        let data = tempfile::tempdir().expect("temp dir");
+        let platform = Platform::LinuxX86;
+        let tools = data.path().join("bin").join("playit");
+        let at = |version: &str| binary_path(&tools.join(version), Tool::Playit, version, platform);
+
+        std::fs::create_dir_all(tools.join("0.15.0")).expect("folder");
+        std::fs::write(at("0.15.0"), "old").expect("binary");
+        assert_eq!(installed(data.path(), Tool::Playit, platform).await, None);
+
+        std::fs::create_dir_all(tools.join(PLAYIT_VERSION)).expect("folder");
+        std::fs::write(at(PLAYIT_VERSION), "pinned").expect("binary");
+        assert_eq!(
+            installed(data.path(), Tool::Playit, platform).await,
+            Some(at(PLAYIT_VERSION))
         );
     }
 
