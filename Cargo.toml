@@ -74,6 +74,22 @@ enum_glob_use = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 
+# Debug builds decode the 2560x1440 launcher art in ~1.5 s without these.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.image-webp]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
 [profile.release]
 opt-level = "z"
 lto = true
