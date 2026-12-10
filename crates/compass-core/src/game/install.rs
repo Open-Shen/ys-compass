@@ -1,9 +1,6 @@
-use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-
-use serde::Deserialize;
 
 use super::voice::{audio_lang_text, parse_audio_lang};
 use super::{GameError, Version, VoicePack, config_ini};
@@ -12,15 +9,11 @@ use crate::hyp::Region;
 const CONFIG_INI: &str = "config.ini";
 const GAME_VERSION: &str = "game_version";
 const STAGED_PRELOAD: &str = ".patching/compass_preload";
-const SDK_PKG_VERSION: &str = "sdk_pkg_version";
 const AUDIO_LANG: &str = "audio_lang_14";
 const AUDIO_ASSETS: &str = "StreamingAssets/AudioAssets";
 
 /// Present while a patch runs, so a failed one reads as an unknown version.
 const PATCHING_MARKER: &str = ".compass_patching";
-
-/// Files in no Sophon manifest that a repair keeps: Compass's, and the editor's version list.
-const KEPT_FILES: [&str; 3] = [CONFIG_INI, "config.toml", "beyond_pkg_version"];
 
 /// Folders in no Sophon manifest: screenshots, and the editor the official launcher installs.
 const KEPT_FOLDERS: [&str; 2] = ["ScreenShot", "BeyondAssets"];
@@ -45,12 +38,6 @@ pub struct StagedPreload {
 pub struct Install {
     folder: PathBuf,
     region: Region,
-}
-
-#[derive(Deserialize)]
-struct SdkFile {
-    #[serde(rename = "remoteName")]
-    remote_name: String,
 }
 
 impl Install {
@@ -143,7 +130,7 @@ impl Install {
 
     /// Packs `audio_lang_14` names, plus any whose voice folder is on disk.
     ///
-    /// The folders count so a repair never prunes a pack the list forgot.
+    /// The folders count so a repair still fixes a pack the list forgot.
     pub fn voice_packs(&self) -> Result<Vec<VoicePack>, GameError> {
         let text = read_optional(&self.audio_lang_path())?;
         let mut packs = text.map_or_default(|text| parse_audio_lang(&text));
@@ -212,35 +199,6 @@ impl Install {
         }
     }
 
-    /// Relative paths a repair keeps besides the manifests' files, with the caller's `extras`.
-    pub fn keep_files(&self, extras: &[String]) -> Result<HashSet<String>, GameError> {
-        let mut keep: HashSet<String> = KEPT_FILES.iter().map(|&file| file.to_owned()).collect();
-        keep.extend(extras.iter().map(|extra| relative_key(extra)));
-
-        let persistent = format!("{}/{PERSISTENT}", self.region.data_folder());
-        for folder in KEPT_FOLDERS.into_iter().chain([persistent.as_str()]) {
-            walk_files(
-                &self.folder,
-                &self.folder.join(folder),
-                &mut |relative, _| {
-                    keep.insert(relative);
-                },
-            )?;
-        }
-
-        if let Some(list) = read_optional(&self.folder.join(SDK_PKG_VERSION))? {
-            keep.insert(SDK_PKG_VERSION.to_owned());
-            for line in list.lines().filter(|line| !line.trim().is_empty()) {
-                match serde_json::from_str::<SdkFile>(line) {
-                    Ok(file) => _ = keep.insert(relative_key(&file.remote_name)),
-                    Err(error) => tracing::warn!("skipping an sdk_pkg_version line: {error}"),
-                }
-            }
-        }
-
-        Ok(keep)
-    }
-
     /// Bytes the game's files take, links not followed.
     ///
     /// Skips fischl's staging and the folders no manifest holds.
@@ -256,7 +214,7 @@ impl Install {
         Ok(total)
     }
 
-    /// Refuses any link under the folder: fischl writes through them, and a prune deletes them.
+    /// Refuses any link under the folder, since fischl writes through them.
     fn check_links(&self) -> Result<(), GameError> {
         match first_link(&self.folder)? {
             Some(link) => Err(GameError::Link(link)),
@@ -333,17 +291,6 @@ fn write_replacing(path: &Path, text: &str) -> Result<(), GameError> {
 
 fn holds_entries(dir: &Path) -> bool {
     fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
-}
-
-/// `.\mods\a.txt` and `/mods/a.txt` both become `mods/a.txt`, the form the keep set holds.
-fn relative_key(path: &str) -> String {
-    let path = path.replace('\\', "/");
-    let mut rest = path.as_str();
-    while let Some(next) = rest.strip_prefix("./").or_else(|| rest.strip_prefix('/')) {
-        rest = next;
-    }
-
-    rest.to_owned()
 }
 
 /// The first link under `dir`, links not followed; a missing `dir` holds none.
@@ -625,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn a_half_finished_patch_hides_the_version_and_isnt_kept() {
+    fn a_half_finished_patch_hides_the_version() {
         let dir = game_folder(Region::Global);
         let install = Install::open(dir.path()).expect("opens");
         install.write_version(&version("7.1.0")).expect("writes");
@@ -635,8 +582,6 @@ mod tests {
             Some(None),
             "unknown mid-patch"
         );
-        let keep = install.keep_files(&[]).expect("walks");
-        assert!(!keep.contains(PATCHING_MARKER), "{keep:?}");
 
         install.clear_patching_mark().expect("clears");
         assert_eq!(
@@ -644,60 +589,6 @@ mod tests {
             Some(version("7.1.0")),
             "known again"
         );
-    }
-
-    #[test]
-    fn keep_files_normalises_backslashes_and_leading_dots() {
-        let dir = game_folder(Region::Global);
-        fs::write(
-            dir.path().join(SDK_PKG_VERSION),
-            "{\"remoteName\": \"./PCGameSDK.dll\"}\r\n",
-        )
-        .expect("sdk list");
-        let install = Install::open(dir.path()).expect("opens");
-        let keep = install
-            .keep_files(&[r"mods\a.txt".to_owned()])
-            .expect("walks");
-        assert!(keep.contains("mods/a.txt"), "{keep:?}");
-        assert!(keep.contains("PCGameSDK.dll"), "{keep:?}");
-    }
-
-    #[test]
-    fn keep_files_holds_everything_outside_the_manifests_a_repair_must_not_prune() {
-        let dir = game_folder(Region::Global);
-        let shots = dir.path().join("ScreenShot/2026");
-        fs::create_dir_all(&shots).expect("shots");
-        fs::write(shots.join("a.png"), b"").expect("shot");
-        fs::write(dir.path().join("ScreenShot/b.png"), b"").expect("shot");
-        fs::create_dir_all(dir.path().join("BeyondAssets/Editor")).expect("editor");
-        fs::write(dir.path().join("BeyondAssets/Editor/Beyond.exe"), b"").expect("editor");
-        let persistent = dir.path().join("GenshinImpact_Data/Persistent");
-        fs::create_dir_all(&persistent).expect("persistent");
-        fs::write(persistent.join("audio_lang_14"), b"Chinese\r\n").expect("audio");
-        fs::write(
-            dir.path().join(SDK_PKG_VERSION),
-            "{\"remoteName\": \"PCGameSDK.dll\", \"md5\": \"x\", \"fileSize\": 1}\r\n",
-        )
-        .expect("sdk list");
-
-        let install = Install::open(dir.path()).expect("opens");
-        let keep = install
-            .keep_files(&["mods/note.txt".to_owned()])
-            .expect("walks");
-        for path in [
-            "config.ini",
-            "config.toml",
-            "ScreenShot/2026/a.png",
-            "ScreenShot/b.png",
-            "BeyondAssets/Editor/Beyond.exe",
-            "beyond_pkg_version",
-            "GenshinImpact_Data/Persistent/audio_lang_14",
-            "sdk_pkg_version",
-            "PCGameSDK.dll",
-            "mods/note.txt",
-        ] {
-            assert!(keep.contains(path), "{path} should be kept: {keep:?}");
-        }
     }
 
     #[test]

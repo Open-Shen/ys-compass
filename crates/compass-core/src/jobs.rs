@@ -72,13 +72,9 @@ pub enum Job {
         voice_packs: Vec<VoicePack>,
     },
     /// Patches when it can, repairs against the live build when it can't.
-    Update {
-        keep_files: Vec<String>,
-    },
+    Update,
     Preload,
-    Repair {
-        keep_files: Vec<String>,
-    },
+    Repair,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -187,9 +183,9 @@ impl JobSlot {
         let run = Run { install, client, progress, cancel };
         match job {
             Job::Install { voice_packs } => run.install(&branches.main, &voice_packs).await,
-            Job::Update { keep_files } => run.update(&branches.main, &keep_files).await,
+            Job::Update => run.update(&branches.main).await,
             Job::Preload => run.preload(branches.pre_download.as_ref()).await,
-            Job::Repair { keep_files } => run.repair(&branches.main, &keep_files).await,
+            Job::Repair => run.repair(&branches.main).await,
         }
     }
 }
@@ -226,12 +222,12 @@ impl Run<'_> {
         Ok(())
     }
 
-    async fn update(&self, live: &Branch, keep_files: &[String]) -> Result<(), JobError> {
+    async fn update(&self, live: &Branch) -> Result<(), JobError> {
         let installed = self.install.installed_version()?;
         match update_plan(installed.as_ref(), live, Hold::Off) {
             UpdatePlan::UpToDate | UpdatePlan::Held => Ok(()),
             UpdatePlan::Patch { from } => self.patch(live, from).await,
-            UpdatePlan::Repair => self.repair(live, keep_files).await,
+            UpdatePlan::Repair => self.repair(live).await,
         }
     }
 
@@ -328,17 +324,13 @@ impl Run<'_> {
         Ok(())
     }
 
-    async fn repair(&self, live: &Branch, extra_keep: &[String]) -> Result<(), JobError> {
+    async fn repair(&self, live: &Branch) -> Result<(), JobError> {
         let build = self.client.build(self.install.region(), live, None).await?;
         let packs = self.install.voice_packs()?;
         let manifests = select_manifests(&build.manifests, &packs)?;
 
         let install = self.install.clone();
-        let extra_keep = extra_keep.to_vec();
-        let (present, keep) = tokio::task::spawn_blocking(move || {
-            Ok::<_, GameError>((install.size_on_disk()?, install.keep_files(&extra_keep)?))
-        })
-        .await??;
+        let present = tokio::task::spawn_blocking(move || install.size_on_disk()).await??;
 
         let total = manifests
             .iter()
@@ -346,12 +338,8 @@ impl Run<'_> {
             .fold(0, u64::saturating_add);
         check_space(self.install.folder(), total.saturating_sub(present))?;
 
-        // One set across every manifest, or each repair would prune the others' files.
-        let shared = Arc::new(Mutex::new(keep));
-        let options = GameDownloadOptions {
-            keep_files: Some(Arc::clone(&shared)),
-            ..self.options()
-        };
+        // fischl prunes every file outside its manifest unless we hand it a keep set.
+        let options = GameDownloadOptions { keep_files: Some(Arc::default()), ..self.options() };
         let runs = manifests
             .iter()
             .map(|manifest| (build_sophon(manifest, build.tag), options.clone()))
@@ -360,15 +348,6 @@ impl Run<'_> {
         self.run_manifests(runs, Operation::Repair).await?;
 
         self.finish(JobPhase::Finishing);
-        let keep = shared
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let removed = fischl::utils::prune_unlisted(self.install.folder(), &keep).await?;
-        tracing::info!(
-            "repair pruned {} files outside the manifests",
-            removed.len()
-        );
         self.install.write_version(&build.tag)?;
         self.install.clear_patching_mark()?;
         if self
