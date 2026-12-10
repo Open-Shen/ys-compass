@@ -606,8 +606,14 @@ pub(crate) fn prefixes_dir(data_dir: &Path) -> PathBuf {
 
 #[cfg(windows)]
 async fn launch(install: &Install, game: &game::Install, _data_dir: &Path) -> Result<()> {
-    let mut spec = game.launch_spec(install.launch_args.clone());
-    spec.env = install.env.clone().into_iter().collect();
+    let spec = game.launch_spec(install.launch_args.clone());
+    if !install.env.is_empty() {
+        warn!(
+            "ignoring {} environment variables: an elevated launch can't carry them",
+            install.env.len()
+        );
+    }
+
     tokio::task::spawn_blocking(move || game::launch_elevated(&spec)).await??;
 
     Ok(())

@@ -22,6 +22,7 @@
   "home.banners": "Banners",
   "home.cancel": "Cancel",
   "home.choose_runner": "Choose a runner…",
+  "home.env_ignored": "Environment variables are ignored on Windows",
   "home.folder_missing": "Couldn't find the game in {folder}. Remove the install, or put the folder back.",
   "home.install": "Install",
   "home.install_label": "{region}, {mode}",

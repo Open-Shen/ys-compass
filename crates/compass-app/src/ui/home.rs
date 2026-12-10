@@ -756,9 +756,12 @@ impl Home {
             state,
             PlayState::Job | PlayState::Running | PlayState::Removing
         );
-        let folder = self
-            .install(cx)
-            .map_or_else(PathBuf::new, |install| install.folder);
+        let install = self.install(cx);
+        let env_ignored = cfg!(windows)
+            && install
+                .as_ref()
+                .is_some_and(|install| !install.env.is_empty());
+        let folder = install.map_or_else(PathBuf::new, |install| install.folder);
 
         Button::new("install-options")
             .large()
@@ -782,7 +785,10 @@ impl Home {
                         PopupMenuItem::new(t("home.open_folder"))
                             .on_click(move |_, _, cx| cx.open_with_system(&folder)),
                     );
-                let menu = if cfg!(windows) {
+                let menu = if env_ignored {
+                    menu.separator()
+                        .item(PopupMenuItem::label(t("home.env_ignored")))
+                } else if cfg!(windows) {
                     menu
                 } else {
                     menu.item(PopupMenuItem::new(t("home.launch_options")).on_click(
