@@ -61,6 +61,16 @@ pub(crate) struct Fills {
 }
 
 impl Fills {
+    /// The same fill in every state.
+    pub(crate) fn solid(fill: Hsla) -> Self {
+        Self {
+            rest: fill,
+            hover: fill,
+            pressed: fill,
+            disabled: fill,
+        }
+    }
+
     /// Primary text, dimmed while pressed and greyed when disabled.
     pub(crate) fn text(palette: &Palette) -> Self {
         Self {

@@ -463,36 +463,41 @@ impl Shell {
     fn render_bell(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let palette = tokens::palette(cx);
         let label = t("titlebar.notifications");
+        let fills = if self.inbox_shown(window, cx) {
+            Fills::solid(palette.toggle_active)
+        } else {
+            Fills {
+                rest: palette.toggle,
+                hover: palette.toggle_hover,
+                pressed: palette.toggle_pressed,
+                disabled: palette.toggle,
+            }
+        };
+        let press = Press { fills, ..band_press(label.clone().into(), palette) };
 
-        band_button(
-            "bell",
-            band_press(label.clone().into(), palette),
-            Glyph::Bell,
-            window,
-            cx,
-        )
-        .relative()
-        .occlude()
-        .when(self.unread > 0, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .top(tokens::BADGE_OFFSET)
-                    .right(tokens::BADGE_OFFSET)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(tokens::BADGE)
-                    .rounded(tokens::pill(tokens::BADGE))
-                    .bg(tokens::accent(cx))
-                    .text_color(palette.on_accent)
-                    .text_size(tokens::TEXT_BADGE)
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.unread.min(99).to_string()),
-            )
-        })
-        .tooltip(tooltip(label))
-        .on_click(cx.listener(|this, _, window, cx| this.open_notifications(window, cx)))
+        band_button("bell", press, Glyph::Bell, window, cx)
+            .relative()
+            .occlude()
+            .when(self.unread > 0, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(tokens::BADGE_OFFSET)
+                        .right(tokens::BADGE_OFFSET)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(tokens::BADGE)
+                        .rounded(tokens::pill(tokens::BADGE))
+                        .bg(tokens::accent(cx))
+                        .text_color(palette.on_accent)
+                        .text_size(tokens::TEXT_BADGE)
+                        .font_weight(FontWeight::BOLD)
+                        .child(self.unread.min(99).to_string()),
+                )
+            })
+            .tooltip(tooltip(label))
+            .on_click(cx.listener(|this, _, window, cx| this.open_notifications(window, cx)))
     }
 
     fn render_rail(&self, cx: &mut Context<'_, Self>) -> NavRail {
