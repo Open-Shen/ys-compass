@@ -604,14 +604,15 @@ impl Shell {
             .absolute()
             .size_full()
             .when_some(self.art.clone(), |el, art| {
+                // An absolute img takes no size from its insets, so the wrapper sizes it.
                 el.child(
-                    img(art)
+                    div()
                         .absolute()
                         .top(bleed)
                         .left(bleed)
                         .right(bleed)
                         .bottom(bleed)
-                        .object_fit(ObjectFit::Cover),
+                        .child(img(art).size_full().object_fit(ObjectFit::Cover)),
                 )
             })
             .child(
