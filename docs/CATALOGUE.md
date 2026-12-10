@@ -404,6 +404,8 @@ lists every check nobody has run yet.
     button, 340 wide: banners on top with their pips, then the tabs and posts with dates in bold
     accent; the social rail is centred on the right edge. Dark mode.
   - [ ] **In-app (Linux):** same in light mode; the social icons draw black on the light rail.
+  - [ ] **In-app (Linux):** with the art cache emptied, the banners, posts and social rail show
+    before every background has downloaded.
   - [ ] **In-app (Linux):** the banners advance every 10 s; a pip jumps to its banner.
   - [ ] **In-app (Linux):** with reduced motion on, the banners don't advance on their own.
   - [ ] **In-app (Linux):** with the pointer over the carousel, or a banner focused, the banners

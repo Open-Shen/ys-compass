@@ -36,7 +36,7 @@ use super::tokens;
 use crate::art;
 use crate::games::{Games, JobKind, region_code};
 use crate::i18n::{self, t, tf};
-use crate::news::{News, Social, fetch_news};
+use crate::news::{News, Social, fetch_backgrounds, fetch_news};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
@@ -85,6 +85,8 @@ pub(crate) struct Home {
     disk_read: Option<Task<()>>,
     branches_fetch: Option<Fetch>,
     news_fetch: Option<Fetch>,
+    /// Apart from the news, so a slow 20 MB background doesn't hold the banners back.
+    backgrounds_fetch: Option<Fetch>,
     carousel_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -180,6 +182,7 @@ impl Home {
             disk_read: None,
             branches_fetch: None,
             news_fetch: None,
+            backgrounds_fetch: None,
             carousel_timer: None,
             _subscriptions: subscriptions,
         };
@@ -274,16 +277,22 @@ impl Home {
         let (client, http) = (games.client().clone(), games.http().clone());
         let dir = art::art_dir(self.store.read(cx).data_dir());
         let (region, language) = (self.region, self.language);
+        let (art_client, art_http, art_dir) = (client.clone(), http.clone(), dir.clone());
+        self.backgrounds_fetch = Some(Self::fetch_on_runtime(
+            cx,
+            async move { fetch_backgrounds(&art_client, &art_http, &art_dir, region, language).await },
+            |home, backgrounds, _| {
+                if !backgrounds.is_empty() {
+                    home.backgrounds = backgrounds;
+                    home.background = 0;
+                }
+            },
+        ));
         self.news_fetch = Some(Self::fetch_on_runtime(
             cx,
             async move { fetch_news(&client, &http, &dir, region, language).await },
             |home, fetched, cx| match fetched {
-                Ok((news, backgrounds)) => {
-                    if !backgrounds.is_empty() {
-                        home.backgrounds = backgrounds;
-                        home.background = 0;
-                    }
-
+                Ok(news) => {
                     let banners = news.banners.len();
                     home.carousel
                         .update(cx, |carousel, cx| carousel.set_item_count(banners, cx));

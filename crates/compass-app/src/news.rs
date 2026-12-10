@@ -22,14 +22,14 @@ pub(crate) struct Social {
     pub(crate) qr: Option<PathBuf>,
 }
 
-/// Fetches the news and every image it shows, plus the region's backgrounds in API order.
-pub(crate) async fn fetch_news(
+/// Fetches the region's backgrounds in API order, remembering the first for the next start.
+pub(crate) async fn fetch_backgrounds(
     client: &HypClient,
     http: &reqwest::Client,
     dir: &Path,
     region: Region,
     language: Language,
-) -> anyhow::Result<(News, Vec<PathBuf>)> {
+) -> Vec<PathBuf> {
     let mut backgrounds = Vec::new();
     match client.basic_info(region, language).await {
         Ok(info) => {
@@ -46,7 +46,17 @@ pub(crate) async fn fetch_news(
     if let Some(first) = backgrounds.first() {
         art::remember_background(dir, region_code(region), language.code(), first);
     }
+    backgrounds
+}
 
+/// Fetches the news and every image it shows.
+pub(crate) async fn fetch_news(
+    client: &HypClient,
+    http: &reqwest::Client,
+    dir: &Path,
+    region: Region,
+    language: Language,
+) -> anyhow::Result<News> {
     let GameContent { banners, posts, social_media_list, .. } =
         client.content(region, language).await?;
 
@@ -84,5 +94,5 @@ pub(crate) async fn fetch_news(
         news.social.push(Social { media, icon, icon_dark, qr });
     }
 
-    Ok((news, backgrounds))
+    Ok(news)
 }
