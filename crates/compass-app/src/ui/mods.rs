@@ -43,13 +43,8 @@ fn target(mode: Option<ServerMode>) -> Target {
     }
 }
 
-/// Runs the planner on the enabled mods plus `candidate`, which goes last so a holder is named.
-fn conflict(
-    library: &[Mod],
-    enabled: &[ModId],
-    candidate: &ModId,
-    target: Target,
-) -> Option<Conflict> {
+/// Plans the enabled mods plus `candidate`, last so a holder is named, for both targets.
+fn conflict(library: &[Mod], enabled: &[ModId], candidate: &ModId) -> Option<Conflict> {
     let mut would_be: Vec<Mod> = library
         .iter()
         .filter(|loaded| loaded.id != *candidate && enabled.contains(&loaded.id))
@@ -62,10 +57,12 @@ fn conflict(
             .cloned(),
     );
 
-    match plan(&would_be, target) {
-        Err(ModsError::ProxyConflict { name, holder, .. }) => Some(Conflict { name, holder }),
-        _ => None,
-    }
+    [Target::Official, Target::OpenShen]
+        .into_iter()
+        .find_map(|target| match plan(&would_be, target) {
+            Err(ModsError::ProxyConflict { name, holder, .. }) => Some(Conflict { name, holder }),
+            _ => None,
+        })
 }
 
 /// Does anything in the mod load on `target`?
@@ -160,7 +157,7 @@ impl ModsPage {
 
         let install_id = install.id.clone();
         let target = target(install.server_mode.known().copied());
-        if let Some(conflict) = conflict(&self.mods, &mods.enabled, &id, target) {
+        if let Some(conflict) = conflict(&self.mods, &mods.enabled, &id) {
             let reason = tf(
                 "mods.conflict",
                 &[("holder", &conflict.holder), ("name", &conflict.name)],
@@ -671,7 +668,7 @@ mod tests {
             library_mod("reshade", Preset::ReShade.manifest("ReShade64.dll")),
         ];
 
-        let found = conflict(&library, &[id("reshade")], &id("a-other"), Target::Official);
+        let found = conflict(&library, &[id("reshade")], &id("a-other"));
 
         let expected = Conflict {
             name: "dxgi.dll".to_owned(),
@@ -687,10 +684,23 @@ mod tests {
             library_mod("second", Preset::ReShade.manifest("b.dll")),
         ];
 
-        assert_eq!(
-            conflict(&library, &[], &id("second"), Target::Official),
-            None
-        );
+        assert_eq!(conflict(&library, &[], &id("second")), None);
+    }
+
+    #[test]
+    fn a_conflict_only_the_official_servers_would_meet_is_found() {
+        let library = [
+            library_mod("first", Preset::GiDlss.manifest("a.dll")),
+            library_mod("second", Preset::GiDlss.manifest("b.dll")),
+        ];
+
+        let found = conflict(&library, &[id("first")], &id("second"));
+
+        let expected = Conflict {
+            name: "Astrolabe.dll".to_owned(),
+            holder: "gi-dlss".to_owned(),
+        };
+        assert_eq!(found, Some(expected));
     }
 
     #[test]
