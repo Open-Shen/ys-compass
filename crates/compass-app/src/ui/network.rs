@@ -9,7 +9,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use compass_core::network::agents::{self, AgentError, Platform, Tool};
 use compass_core::network::frp::{self, FrpProxy};
@@ -22,18 +22,21 @@ use compass_core::network::{
 use compass_core::openshen::{
     DEFAULT_GAME_PORT, DEFAULT_HTTP_PORT, ServerSettings, generate_admin_token,
 };
-use compass_core::settings::{InstallId, Lenient};
+use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::radio::{Radio, RadioGroup};
-use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Entity, FontWeight, Role, SharedString, Subscription, Task, Text,
-    WeakEntity, Window, div, rems, text,
+    AnyElement, App, AsyncApp, ElementId, Entity, FontWeight, Global, Role, SharedString,
+    Subscription, Task, Text, WeakEntity, Window, div, rems, text,
 };
+use tokio::sync::oneshot;
+use tokio::sync::oneshot::error::TryRecvError;
 use tracing::{debug, info, warn};
 
 use super::server::ServerPage;
@@ -61,6 +64,11 @@ const POLL_EVERY: Duration = Duration::from_secs(2);
 const PLAYIT_LINES: usize = 100;
 const PLAYIT_TUNNELS_URL: &str = "https://playit.gg/account/tunnels";
 const LOG_HEIGHT_REM: f32 = 16.;
+/// How long quitting waits for the router to drop the last mapping.
+const UNMAP_WAIT: Duration = Duration::from_secs(5);
+const UNMAP_POLL: Duration = Duration::from_millis(100);
+/// Matches how long Kit's Clipboard shows its check mark.
+const COPIED_FOR: Duration = Duration::from_secs(2);
 #[cfg(any(windows, test))]
 const FIREWALL_RULE_HTTP: &str = "YS Compass Open Shen HTTP";
 #[cfg(any(windows, test))]
@@ -169,7 +177,11 @@ fn frp_state(proxies: &[FrpProxy], ports: Ports) -> RunState {
     }
 }
 
-fn playit_state(output: &PlayitOutput, ports: Ports) -> RunState {
+/// Once reachable it stays so until playit exits, since its tunnel lines scroll away.
+fn playit_state(previous: &RunState, output: &PlayitOutput, ports: Ports) -> RunState {
+    if matches!(previous, RunState::Active(_)) {
+        return previous.clone();
+    }
     if let Some(reach) = net::choose(&Active::Playit(output.tunnels.clone()), ports) {
         return RunState::Active(reach);
     }
@@ -186,14 +198,15 @@ fn needs_restart(server: &ServerSettings, advertised: &Advertised) -> bool {
         || server.advertise_port != advertised.advertise_port
 }
 
-/// `cmd.exe` arguments that replace both inbound rules, each removed by name first.
+/// `cmd.exe` arguments that replace both inbound rules for `program`, each removed by name first.
 #[cfg(any(windows, test))]
-fn windows_firewall_arguments(ports: Ports) -> String {
+fn windows_firewall_arguments(ports: Ports, program: &Path) -> String {
+    let program = program.display();
     let rule = |name: &str, protocol: &str, port: u16| {
         format!(
             "netsh advfirewall firewall delete rule name=\"{name}\" >nul & \
              netsh advfirewall firewall add rule name=\"{name}\" dir=in action=allow \
-             protocol={protocol} localport={port}"
+             program=\"{program}\" protocol={protocol} localport={port}"
         )
     };
 
@@ -216,19 +229,41 @@ fn linux_firewall_commands(ports: Ports) -> [String; 2] {
     ]
 }
 
-/// Runs `program` through the UAC prompt, and says whether Windows started it.
+/// Runs System32's `cmd.exe` with `arguments` through the UAC prompt, if Windows started it.
+///
+/// Spelled out in full, so a `cmd.exe` planted on the search path never runs elevated.
 #[cfg(windows)]
-fn run_elevated(program: &str, arguments: &str) -> bool {
+fn run_elevated_cmd(arguments: &str) -> bool {
+    use std::ffi::{OsStr, OsString};
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
     use std::ptr;
 
+    use windows_sys::Win32::Foundation::MAX_PATH;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
     /// Win16's convention: any value above it means success.
     const SHELL_EXECUTE_FAILED_MAX: usize = 32;
 
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (verb, program, arguments) = (wide("runas"), wide(program), wide(arguments));
+    let mut buffer = [0_u16; MAX_PATH as usize];
+    // SAFETY: the buffer holds `MAX_PATH` units, the length passed with it.
+    let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), MAX_PATH) };
+    // Zero is a failure, and a length past the buffer is the size it would have needed.
+    let Some(length) = usize::try_from(length)
+        .ok()
+        .filter(|length| (1..buffer.len()).contains(length))
+    else {
+        warn!("Windows didn't give its system folder");
+        return false;
+    };
+    let system_dir = PathBuf::from(OsString::from_wide(&buffer[..length]));
+
+    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let verb = wide(OsStr::new("runas"));
+    let program = wide(system_dir.join("cmd.exe").as_os_str());
+    let arguments = wide(OsStr::new(arguments));
+    let directory = wide(system_dir.as_os_str());
     // SAFETY: every string is NUL-terminated and outlives the call.
     let instance = unsafe {
         ShellExecuteW(
@@ -236,7 +271,7 @@ fn run_elevated(program: &str, arguments: &str) -> bool {
             verb.as_ptr(),
             program.as_ptr(),
             arguments.as_ptr(),
-            ptr::null(),
+            directory.as_ptr(),
             SW_HIDE,
         )
     };
@@ -244,10 +279,29 @@ fn run_elevated(program: &str, arguments: &str) -> bool {
     instance.addr() > SHELL_EXECUTE_FAILED_MAX
 }
 
+/// Limits a folder to `0o700` and a file to `0o600`, so other users can't read the secrets.
+#[cfg(unix)]
+fn make_private(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mode = if path.is_dir() { 0o700 } else { 0o600 };
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the Unix version its callers share"
+)]
+fn make_private(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 /// Writes `contents` readable by this user only, since it holds the frps token.
 fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
+        make_private(dir)?;
     }
 
     let mut options = fs::OpenOptions::new();
@@ -255,12 +309,25 @@ fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
 
-    options.open(path)?.write_all(contents.as_bytes())
+    // The mode above applies only to a new file, so an older one is tightened too.
+    let mut file = options.open(path)?;
+    make_private(path)?;
+    file.write_all(contents.as_bytes())
+}
+
+/// Creates playit's folder for this user only, and tightens a secret an earlier run left.
+fn prepare_playit_files(dir: &Path, secret: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    make_private(dir)?;
+    if secret.exists() {
+        make_private(secret)?;
+    }
+
+    Ok(())
 }
 
 enum Started {
     Direct(IpAddr),
-    Mapped(PortMapping),
     Agent {
         tool: Tool,
         spawned: Spawned,
@@ -285,7 +352,8 @@ struct Run {
     /// Saved for the next start, while the running server still hands out the old address.
     restart_for: Option<String>,
     agent: Option<Agent>,
-    mapping: Option<PortMapping>,
+    /// Dropped with the run, which tells its port mapping task to unmap.
+    _unmap_on_drop: Option<oneshot::Sender<()>>,
     cancel: Arc<AtomicBool>,
     _start: Option<Task<()>>,
     polling: Option<Task<()>>,
@@ -297,6 +365,60 @@ enum Detection {
     Lan(Vec<Ipv4Addr>),
     Tailscale(Option<Ipv4Addr>),
     ZeroTier(ZeroTier),
+}
+
+/// The latest port mapping task, owned here so a stop or a new run can't abort its unmap.
+#[derive(Default)]
+struct UpnpTask(Option<RuntimeTask<()>>);
+
+impl Global for UpnpTask {}
+
+/// Quits once the last port mapping is removed, or after `UNMAP_WAIT`.
+pub(crate) fn quit_after_unmap(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let deadline = Instant::now() + UNMAP_WAIT;
+        while Instant::now() < deadline && cx.update(unmapping) {
+            cx.background_executor().timer(UNMAP_POLL).await;
+        }
+
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+fn unmapping(cx: &mut App) -> bool {
+    cx.try_global::<UpnpTask>()
+        .and_then(|task| task.0.as_ref())
+        .is_some_and(|task| !task.is_finished())
+}
+
+/// Maps the ports once `previous` has unmapped, then holds them until `stop` is dropped.
+///
+/// A stop during the map lets it finish, so its unmap still runs.
+async fn upnp_run(
+    previous: Option<RuntimeTask<()>>,
+    ports: Ports,
+    mapped: oneshot::Sender<Result<IpAddr, UpnpError>>,
+    mut stop: oneshot::Receiver<()>,
+) {
+    if let Some(previous) = previous {
+        let _ = previous.await;
+    }
+    if stop.try_recv() == Err(TryRecvError::Closed) {
+        return;
+    }
+
+    let mapping = match PortMapping::map(ports).await {
+        Ok(mapping) => mapping,
+        Err(error) => {
+            let _ = mapped.send(Err(error));
+            return;
+        }
+    };
+
+    let _ = mapped.send(Ok(mapping.external_ip()));
+    let _ = stop.await;
+    mapping.unmap().await;
 }
 
 #[cfg(windows)]
@@ -313,12 +435,13 @@ pub(crate) struct NetworkPage {
     frps_address: Entity<InputState>,
     frps_token: Entity<InputState>,
     frps_invalid: bool,
-    /// The server runs, so the method and its fields can't change.
+    /// The server starts, runs or stops, so the method and its fields can't change.
     locked: bool,
     detection: Option<Detection>,
     run: Option<Run>,
-    /// The last run's mapping being removed, which a new mapping waits for.
-    unmapping: Option<RuntimeTask<()>>,
+    /// A Copy button was just pressed, which the live region announces.
+    copied: bool,
+    copied_reset: Option<Task<()>>,
     #[cfg(windows)]
     firewall: Option<FirewallAsk>,
     detecting: Option<Task<()>>,
@@ -363,7 +486,7 @@ impl NetworkPage {
             }),
         ];
 
-        let mut page = Self {
+        Self {
             store,
             server,
             frps_address,
@@ -372,34 +495,57 @@ impl NetworkPage {
             locked: false,
             detection: None,
             run: None,
-            unmapping: None,
+            copied: false,
+            copied_reset: None,
             #[cfg(windows)]
             firewall: None,
             detecting: None,
             #[cfg(windows)]
             asking_firewall: None,
             _subscriptions: subscriptions,
-        };
-        page.detect(network.method, cx);
+        }
+    }
 
-        page
+    /// Looks for the selected method's addresses, which only the shown page needs.
+    pub(crate) fn shown(&mut self, cx: &mut Context<'_, Self>) {
+        self.detect(self.network(cx).method, cx);
     }
 
     fn network(&self, cx: &App) -> NetworkSettings {
         self.store.read(cx).settings().network.get_or_default()
     }
 
+    /// A newer version wrote `[network]`, so the page shows it and never writes over it.
+    fn read_only(&self, cx: &App) -> bool {
+        matches!(self.store.read(cx).settings().network, Lenient::Unknown(_))
+    }
+
     fn update_network(&self, change: impl FnOnce(&mut NetworkSettings), cx: &mut App) {
         self.store.update(cx, |store, cx| {
             store.update_settings(
                 |settings| {
-                    let mut network = settings.network.get_or_default();
-                    change(&mut network);
-                    settings.network = Lenient::Known(network);
+                    if let Lenient::Known(network) = &mut settings.network {
+                        change(network);
+                    }
                 },
                 cx,
             );
         });
+    }
+
+    /// The running install, or the one selected while it's stopped.
+    fn install<'a>(&'a self, cx: &'a App) -> Option<&'a Install> {
+        let id = match &self.run {
+            Some(run) => Some(&run.install),
+            None => self.server.read(cx).install(),
+        }?;
+
+        self.store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .find(|install| &install.id == id)
     }
 
     /// The running server's ports, or the selected install's while it's stopped.
@@ -408,21 +554,56 @@ impl NetworkPage {
             return run.ports;
         }
 
-        let selected = self.server.read(cx).install();
-        let installs = &self.store.read(cx).settings().installs;
-        let server = installs
-            .iter()
-            .find(|install| Some(&install.id) == selected)
-            .map(|install| &install.server);
-
-        server.map_or(
+        self.install(cx).map_or(
             Ports { http: DEFAULT_HTTP_PORT, game: DEFAULT_GAME_PORT },
-            |server| Ports { http: server.http_port, game: server.game_port },
+            |install| Ports {
+                http: install.server.http_port,
+                game: install.server.game_port,
+            },
         )
     }
 
+    fn update_server(
+        &mut self,
+        change: impl FnOnce(&mut ServerSettings),
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(id) = self.install(cx).map(|install| install.id.clone()) else {
+            return;
+        };
+        if self.server.read(cx).busy() {
+            return;
+        }
+
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(found) = installs.iter_mut().find(|install| install.id == id) {
+                        change(&mut found.server);
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
+    fn copied(&mut self, cx: &mut Context<'_, Self>) {
+        self.copied = true;
+        self.copied_reset = Some(cx.spawn(async move |page, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            page.update(cx, |page, cx| {
+                page.copied = false;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
     fn select_method(&mut self, method: Method, cx: &mut Context<'_, Self>) {
-        if self.locked || self.network(cx).method == method {
+        // Read live: the Server page may have started since this page last drew.
+        let locked = self.server.read(cx).busy() || self.read_only(cx);
+        if locked || self.network(cx).method == method {
             return;
         }
 
@@ -489,7 +670,7 @@ impl NetworkPage {
         let ready = server
             .ready()
             .map(|(install, ports)| (install.clone(), ports));
-        let locked = server.running_install().is_some();
+        let locked = server.busy();
         if locked != self.locked {
             self.locked = locked;
             cx.notify();
@@ -522,16 +703,22 @@ impl NetworkPage {
             Some(reach) if method == Method::LocalOnly => RunState::Active(reach),
             _ => RunState::Waiting(Waiting::Starting),
         };
+        let (mapped, unmap_on_drop) = if method == Method::Upnp {
+            let (mapped_sender, mapped) = oneshot::channel();
+            let (stop, stopped) = oneshot::channel();
+            let previous = cx.default_global::<UpnpTask>().0.take();
+            let task = runtime::spawn(cx, upnp_run(previous, ports, mapped_sender, stopped));
+            cx.global_mut::<UpnpTask>().0 = Some(task);
+            (Some(mapped), Some(stop))
+        } else {
+            (None, None)
+        };
         let start = (method != Method::LocalOnly).then(|| {
             let data_dir = self.store.read(cx).data_dir().to_owned();
-            // Only a new mapping waits for it; any other start would abort it on drop.
-            let unmapping = self.unmapping.take_if(|_| method == Method::Upnp);
             let cancel = Arc::clone(&cancel);
             cx.spawn(async move |page, cx| {
-                let started = start(
-                    &page, method, ports, network, data_dir, unmapping, cancel, cx,
-                )
-                .await;
+                let started =
+                    start(&page, method, ports, network, data_dir, mapped, cancel, cx).await;
                 page.update(cx, |page, cx| page.started(started, cx)).ok();
             })
         });
@@ -544,7 +731,7 @@ impl NetworkPage {
             claim_url: None,
             restart_for: None,
             agent: None,
-            mapping: None,
+            _unmap_on_drop: unmap_on_drop,
             cancel,
             _start: start,
             polling: None,
@@ -559,11 +746,6 @@ impl NetworkPage {
 
         match started {
             Ok(Started::Direct(ip)) => self.reached(&Active::Direct(ip), cx),
-            Ok(Started::Mapped(mapping)) => {
-                let external = mapping.external_ip();
-                run.mapping = Some(mapping);
-                self.reached(&Active::Direct(external), cx);
-            }
             Ok(Started::Agent { tool, spawned, frpc }) => {
                 let terminal = Terminal::open(spawned, theme::font_fallbacks(), cx);
                 let events = cx.subscribe(&terminal, move |page, _, event, cx| {
@@ -614,7 +796,7 @@ impl NetworkPage {
                 let text = agent.terminal.read(cx).recent_text(PLAYIT_LINES);
                 let output = playit::parse_playit_output(&text);
                 run.claim_url.clone_from(&output.claim_url);
-                playit_state(&output, run.ports)
+                playit_state(&run.state, &output, run.ports)
             }
         };
         self.set_state(state, cx);
@@ -678,7 +860,7 @@ impl NetworkPage {
     }
 
     fn stop_run(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(mut run) = self.run.take() else {
+        let Some(run) = self.run.take() else {
             return;
         };
 
@@ -686,9 +868,6 @@ impl NetworkPage {
         run.cancel.store(true, Ordering::Relaxed);
         if let Some(agent) = &run.agent {
             agent.terminal.read(cx).kill();
-        }
-        if let Some(mapping) = run.mapping.take() {
-            self.unmapping = Some(runtime::spawn(cx, mapping.unmap()));
         }
 
         cx.notify();
@@ -700,11 +879,11 @@ impl NetworkPage {
 
     #[cfg(windows)]
     fn allow_through_firewall(&mut self, ports: Ports, cx: &mut Context<'_, Self>) {
-        let arguments = windows_firewall_arguments(ports);
+        let arguments = windows_firewall_arguments(ports, self.server.read(cx).binary());
         self.firewall = Some(FirewallAsk::Asking);
         self.asking_firewall = Some(cx.spawn(async move |page, cx| {
             let ran = cx
-                .background_spawn(async move { run_elevated("cmd.exe", &arguments) })
+                .background_spawn(async move { run_elevated_cmd(&arguments) })
                 .await;
             page.update(cx, |page, cx| {
                 page.firewall = Some(if ran {
@@ -730,7 +909,7 @@ async fn start(
     ports: Ports,
     network: NetworkSettings,
     data_dir: PathBuf,
-    unmapping: Option<RuntimeTask<()>>,
+    mapped: Option<oneshot::Receiver<Result<IpAddr, UpnpError>>>,
     cancel: Arc<AtomicBool>,
     cx: &mut AsyncApp,
 ) -> Result<Started, Failure> {
@@ -764,13 +943,11 @@ async fn start(
             }
         }
         Method::Upnp => {
-            if let Some(unmapping) = unmapping {
-                let _ = unmapping.await;
-            }
-
-            let mapped = cx.update(|cx| runtime::spawn(cx, PortMapping::map(ports)));
+            let Some(mapped) = mapped else {
+                return Err(Failure::Upnp);
+            };
             match mapped.await {
-                Ok(Ok(mapping)) => Ok(Started::Mapped(mapping)),
+                Ok(Ok(external_ip)) => Ok(Started::Direct(external_ip)),
                 Ok(Err(error)) => {
                     warn!("port mapping failed: {error}");
                     Err(upnp_failure(&error))
@@ -824,8 +1001,8 @@ async fn start_agent(
             let secret = network
                 .playit_secret_path
                 .unwrap_or_else(|| network_dir.join(PLAYIT_SECRET));
-            let dir = network_dir.clone();
-            cx.background_spawn(async move { fs::create_dir_all(dir) })
+            let (dir, secret_path) = (network_dir.clone(), secret.clone());
+            cx.background_spawn(async move { prepare_playit_files(&dir, &secret_path) })
                 .await
                 .map_err(|error| {
                     warn!("creating {} failed: {error}", network_dir.display());
@@ -842,19 +1019,9 @@ async fn start_agent(
         }
     };
 
-    page.update(cx, |page, cx| {
-        page.set_state(RunState::Waiting(Waiting::Downloading(tool)), cx);
-    })
-    .map_err(|_| Failure::Spawn(tool))?;
-    let installing =
-        cx.update(|cx| runtime::spawn(cx, install(data_dir.clone(), tool, platform, cancel)));
-    let binary = match installing.await {
-        Ok(Ok(binary)) => binary,
-        Ok(Err(error)) => {
-            warn!("installing {} failed: {error}", name(tool));
-            return Err(Failure::Download(tool));
-        }
-        Err(_) => return Err(Failure::Download(tool)),
+    let binary = match installed(&data_dir, tool, platform, cx).await {
+        Some(binary) => binary,
+        None => download(page, &data_dir, tool, platform, cancel, cx).await?,
     };
 
     let command = Command {
@@ -879,7 +1046,49 @@ async fn start_agent(
     })
 }
 
-/// The tool's binary, downloaded from its release unless that version is already there.
+/// The tool's binary already in the data folder, found without asking GitHub.
+async fn installed(
+    data_dir: &Path,
+    tool: Tool,
+    platform: Platform,
+    cx: &mut AsyncApp,
+) -> Option<PathBuf> {
+    let data_dir = data_dir.to_owned();
+    let found = cx.update(|cx| {
+        runtime::spawn(cx, async move {
+            agents::installed(&data_dir, tool, platform).await
+        })
+    });
+
+    found.await.ok().flatten()
+}
+
+async fn download(
+    page: &WeakEntity<NetworkPage>,
+    data_dir: &Path,
+    tool: Tool,
+    platform: Platform,
+    cancel: Arc<AtomicBool>,
+    cx: &mut AsyncApp,
+) -> Result<PathBuf, Failure> {
+    page.update(cx, |page, cx| {
+        page.set_state(RunState::Waiting(Waiting::Downloading(tool)), cx);
+    })
+    .map_err(|_| Failure::Spawn(tool))?;
+
+    let data_dir = data_dir.to_owned();
+    let installing = cx.update(|cx| runtime::spawn(cx, install(data_dir, tool, platform, cancel)));
+    match installing.await {
+        Ok(Ok(binary)) => Ok(binary),
+        Ok(Err(error)) => {
+            warn!("installing {} failed: {error}", name(tool));
+            Err(Failure::Download(tool))
+        }
+        Err(_) => Err(Failure::Download(tool)),
+    }
+}
+
+/// Fetches the tool's release, then puts it in the data folder.
 async fn install(
     data_dir: PathBuf,
     tool: Tool,
@@ -937,10 +1146,22 @@ impl Render for NetworkPage {
             Method::Lan | Method::Upnp | Method::Tailscale | Method::ZeroTier
         );
 
+        let copied = if self.copied {
+            t("network.copied")
+        } else {
+            String::new()
+        };
+
         div()
             .id("network-page")
             .size_full()
             .overflow_y_scroll()
+            .child(
+                LiveRegion::new("network-copied", copied)
+                    .absolute()
+                    .size_0()
+                    .overflow_hidden(),
+            )
             .child(
                 v_flex()
                     .gap_4()
@@ -963,7 +1184,6 @@ impl NetworkPage {
         let theme = cx.theme();
         let card = h_flex()
             .id("network-state")
-            .role(Role::Status)
             .items_center()
             .gap_4()
             .p_4()
@@ -1006,13 +1226,12 @@ impl NetworkPage {
         );
 
         if let RunState::Active(reach) = &run.state {
-            summary = summary.child(share(reach, cx));
+            summary = summary.child(share(reach, cx.weak_entity(), cx));
         }
         if let RunState::Failed(failure) = &run.state {
             summary = summary.child(
                 div()
                     .id("network-error")
-                    .role(Role::Alert)
                     .text_sm()
                     .text_color(theme.danger)
                     .child(text!(failure.describe())),
@@ -1052,10 +1271,12 @@ impl NetworkPage {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
+        let read_only = self.read_only(cx);
         let radios = METHODS.iter().map(|method| {
             let (label, description) = method_text(*method, ports);
             Radio::new(SharedString::from(format!("method-{method:?}")))
                 .label(label)
+                .aria_description(description.clone())
                 .child(
                     div()
                         .text_xs()
@@ -1066,7 +1287,7 @@ impl NetworkPage {
         let methods = RadioGroup::vertical("network-method")
             .children(radios)
             .selected_index(METHODS.iter().position(|method| *method == network.method))
-            .disabled(self.locked)
+            .disabled(self.locked || read_only)
             .on_change(cx.listener(|page, index: &usize, _, cx| {
                 if let Some(method) = METHODS.get(*index) {
                     page.select_method(*method, cx);
@@ -1074,6 +1295,14 @@ impl NetworkPage {
             }));
 
         let details = self.render_details(network.method, ports, cx);
+        let accounts = (network.method != Method::LocalOnly)
+            .then(|| self.render_accounts(cx))
+            .flatten();
+        let lock_note = if read_only {
+            Some(t("network.read_only"))
+        } else {
+            self.locked.then(|| t("network.locked"))
+        };
         let theme = cx.theme();
         let panel = v_flex()
             .gap_3()
@@ -1083,14 +1312,13 @@ impl NetworkPage {
             .border_color(theme.border)
             .rounded(theme.radius)
             .child(methods)
-            .when(self.locked, |el| {
-                el.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(text!(t("network.locked"))),
-                )
-            })
+            .children(lock_note.map(|note| {
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(text!(note))
+            }))
+            .children(accounts)
             .children(details.map(|details| {
                 div()
                     .pt_3()
@@ -1106,7 +1334,26 @@ impl NetworkPage {
         )
     }
 
-    fn render_details(&self, method: Method, ports: Ports, cx: &App) -> Option<AnyElement> {
+    /// The switch for the running or selected install, off for anyone not yet known.
+    fn render_accounts(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let allowed = self.install(cx)?.server.allow_new_accounts;
+        let switch = Switch::new("network-allow-new-accounts")
+            .checked(allowed)
+            .label(t("network.allow_new_accounts"))
+            .disabled(self.locked)
+            .on_change(cx.listener(|page, on: &bool, _, cx| {
+                page.update_server(|server| server.allow_new_accounts = *on, cx);
+            }));
+
+        Some(switch.into_any_element())
+    }
+
+    fn render_details(
+        &self,
+        method: Method,
+        ports: Ports,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
         let theme = cx.theme();
         let note = |text: String| {
             div()
@@ -1124,14 +1371,7 @@ impl NetworkPage {
                 let text = match self.detection.as_ref()? {
                     Detection::Checking => t("network.detecting"),
                     Detection::Lan(addresses) if addresses.is_empty() => t("network.error_no_lan"),
-                    Detection::Lan(addresses) => {
-                        let listed: Vec<String> =
-                            addresses.iter().map(ToString::to_string).collect();
-                        tf(
-                            "network.lan_addresses",
-                            &[("addresses", &listed.join(", "))],
-                        )
-                    }
+                    Detection::Lan(addresses) => return Some(lan_addresses(addresses, cx)),
                     Detection::Tailscale(Some(ip)) => tf("network.detected", &[("address", ip)]),
                     Detection::Tailscale(None) => t("network.error_tailscale"),
                     Detection::ZeroTier(ZeroTier::Joined(ips)) => match ips.first() {
@@ -1152,13 +1392,14 @@ impl NetworkPage {
 
     fn render_frp_fields(&self, cx: &App) -> AnyElement {
         let theme = cx.theme();
+        let locked = self.locked || self.read_only(cx);
         let address = Input::new(&self.frps_address)
             .aria_label(t("network.frps_address"))
-            .disabled(self.locked);
+            .disabled(locked);
         let token = Input::new(&self.frps_token)
             .aria_label(t("network.frps_token"))
             .mask_toggle()
-            .disabled(self.locked);
+            .disabled(locked);
 
         v_flex()
             .gap_3()
@@ -1271,6 +1512,7 @@ impl NetworkPage {
         let panel =
             {
                 let mono = theme.mono_font_family.clone();
+                let page = cx.weak_entity();
                 let commands = linux_firewall_commands(ports);
                 panel
                     .child(div().text_sm().child(text!(t("network.firewall_linux"))))
@@ -1281,12 +1523,12 @@ impl NetworkPage {
                             .child(div().min_w_0().text_xs().font_family(mono.clone()).child(
                                 text!(id = ("network-firewall-command", index), command.clone()),
                             ))
-                            .child(
-                                Clipboard::new(("network-firewall-copy", index))
-                                    .value(command)
-                                    .accessibility_label(t("network.copy_command"))
-                                    .tooltip(t("network.copy_command")),
-                            )
+                            .child(copy_button(
+                                ("network-firewall-copy", index),
+                                command,
+                                t("network.copy_command"),
+                                page.clone(),
+                            ))
                     }))
             };
 
@@ -1313,8 +1555,53 @@ impl NetworkPage {
     }
 }
 
+/// A Copy button whose copy the page's live region announces, since Kit's only swaps its icon.
+fn copy_button(
+    id: impl Into<ElementId>,
+    value: String,
+    label: String,
+    page: WeakEntity<NetworkPage>,
+) -> Clipboard {
+    Clipboard::new(id)
+        .value(value)
+        .accessibility_label(label.clone())
+        .tooltip(label)
+        .on_copied(move |_, _, cx| {
+            page.update(cx, NetworkPage::copied).ok();
+        })
+}
+
+/// This machine's private addresses, each with its own Copy.
+fn lan_addresses(addresses: &[Ipv4Addr], cx: &Context<'_, NetworkPage>) -> AnyElement {
+    let theme = cx.theme();
+    let rows = addresses.iter().enumerate().map(|(index, address)| {
+        let address = address.to_string();
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .text_sm()
+                    .font_family(theme.mono_font_family.clone())
+                    .child(text!(id = ("network-lan-address", index), address.clone())),
+            )
+            .child(copy_button(
+                ("network-lan-copy", index),
+                address,
+                t("network.copy"),
+                cx.weak_entity(),
+            ))
+    });
+
+    v_flex()
+        .gap_1()
+        .child(div().text_sm().child(text!(t("network.lan_addresses"))))
+        .children(rows)
+        .into_any_element()
+}
+
 /// The address a friend pastes into Hosted mode, with Copy, over the game's own address.
-fn share(reach: &Reach, cx: &App) -> impl IntoElement {
+fn share(reach: &Reach, page: WeakEntity<NetworkPage>, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let mono = theme.mono_font_family.clone();
     let address = reach.http.to_string();
@@ -1331,12 +1618,12 @@ fn share(reach: &Reach, cx: &App) -> impl IntoElement {
                         .font_family(mono.clone())
                         .child(text!(id = "network-share", address.clone())),
                 )
-                .child(
-                    Clipboard::new("network-share-copy")
-                        .value(address)
-                        .accessibility_label(t("network.copy"))
-                        .tooltip(t("network.copy")),
-                ),
+                .child(copy_button(
+                    "network-share-copy",
+                    address,
+                    t("network.copy"),
+                    page,
+                )),
         )
         .child(
             div()
@@ -1358,7 +1645,7 @@ fn key_figure(reach: &Reach, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .id("network-port")
-                .role(Role::Status)
+                .role(Role::Label)
                 .aria_label(tf(
                     "network.port_label",
                     &[("port", &reach.http.port()), ("host", &reach.http.host())],
@@ -1366,7 +1653,7 @@ fn key_figure(reach: &Reach, cx: &App) -> impl IntoElement {
                 // taste: allow display-type
                 .text_3xl()
                 .font_family(theme.mono_font_family.clone())
-                .child(reach.http.port().to_string()),
+                .child(Text::new_inaccessible(reach.http.port().to_string().into())),
         )
         .child(
             div()
@@ -1481,8 +1768,9 @@ mod tests {
             claim_url: Some("https://playit.gg/claim/4e1a9c02f7".to_owned()),
             tunnels: Vec::new(),
         };
+        let starting = RunState::Waiting(Waiting::Starting);
         assert_eq!(
-            playit_state(&claim, PORTS),
+            playit_state(&starting, &claim, PORTS),
             RunState::Waiting(Waiting::Claim),
             "unclaimed"
         );
@@ -1497,7 +1785,7 @@ mod tests {
             tunnels: vec![tunnel("web.gl.at.ply.gg:7012", 8080, Protocol::Tcp)],
         };
         assert_eq!(
-            playit_state(&output, PORTS),
+            playit_state(&starting, &output, PORTS),
             RunState::Waiting(Waiting::Tunnels),
             "no game tunnel yet"
         );
@@ -1505,10 +1793,32 @@ mod tests {
         output
             .tunnels
             .push(tunnel("game.gl.at.ply.gg:41234", 22102, Protocol::Udp));
-        let RunState::Active(reach) = playit_state(&output, PORTS) else {
+        let active = playit_state(&starting, &output, PORTS);
+        let RunState::Active(reach) = &active else {
             panic!("both tunnels should be reachable")
         };
         assert_eq!(reach.game, address("game.gl.at.ply.gg:41234"), "game");
+    }
+
+    #[test]
+    fn playit_stays_reachable_once_its_tunnel_lines_scroll_away() {
+        let tunnel = |public: &str, local_port, protocol| PlayitTunnel {
+            public: address(public),
+            local_port,
+            protocol,
+        };
+        let output = PlayitOutput {
+            claim_url: None,
+            tunnels: vec![
+                tunnel("web.gl.at.ply.gg:7012", 8080, Protocol::Tcp),
+                tunnel("game.gl.at.ply.gg:41234", 22102, Protocol::Udp),
+            ],
+        };
+        let active = playit_state(&RunState::Waiting(Waiting::Tunnels), &output, PORTS);
+        assert!(matches!(active, RunState::Active(_)), "{active:?}");
+
+        let scrolled = PlayitOutput { claim_url: None, tunnels: Vec::new() };
+        assert_eq!(playit_state(&active, &scrolled, PORTS), active);
     }
 
     #[test]
@@ -1533,8 +1843,16 @@ mod tests {
 
     #[test]
     fn the_windows_rules_open_both_ports_and_replace_any_earlier_ones() {
-        let arguments = windows_firewall_arguments(Ports { http: 18080, game: 22202 });
+        let program = Path::new(r"C:\Program Files\Open Shen\open-shen.exe");
+        let arguments = windows_firewall_arguments(Ports { http: 18080, game: 22202 }, program);
         assert!(arguments.starts_with("/c "), "{arguments}");
+        assert_eq!(
+            arguments
+                .matches(r#"program="C:\Program Files\Open Shen\open-shen.exe""#)
+                .count(),
+            2,
+            "both rules only for the server: {arguments}"
+        );
         assert!(
             arguments.contains("protocol=TCP localport=18080")
                 && arguments.contains("protocol=UDP localport=22202"),
@@ -1545,6 +1863,35 @@ mod tests {
             2,
             "each rule removed first: {arguments}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_frpc_config_and_playit_secret_end_up_readable_by_this_user_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let mode = |path: &Path| fs::metadata(path).expect("exists").permissions().mode() & 0o777;
+        let loosen = |path: &Path, mode| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
+        };
+        let data = tempfile::tempdir().expect("temp dir");
+        let dir = data.path().join(NETWORK_DIR);
+        let (config, secret) = (dir.join(FRPC_CONFIG), dir.join(PLAYIT_SECRET));
+
+        fs::create_dir_all(&dir).expect("folder");
+        fs::write(&config, "old").expect("earlier config");
+        fs::write(&secret, "secret").expect("earlier secret");
+        loosen(&dir, 0o755);
+        loosen(&config, 0o644);
+        loosen(&secret, 0o644);
+
+        write_private(&config, "new").expect("written");
+        assert_eq!((mode(&dir), mode(&config)), (0o700, 0o600), "frpc");
+        assert_eq!(fs::read_to_string(&config).expect("readable"), "new");
+
+        loosen(&dir, 0o755);
+        prepare_playit_files(&dir, &secret).expect("prepared");
+        assert_eq!((mode(&dir), mode(&secret)), (0o700, 0o600), "playit");
     }
 
     #[test]

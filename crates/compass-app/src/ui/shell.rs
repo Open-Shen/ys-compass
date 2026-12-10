@@ -26,7 +26,7 @@ use tracing::info;
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
-use super::network::NetworkPage;
+use super::network::{self, NetworkPage};
 use super::notifications::{Inbox, age_text};
 use super::server::ServerPage;
 use super::{add_install, theme};
@@ -61,7 +61,7 @@ fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
             cx.background_executor().timer(QUIT_POLL).await;
         }
 
-        cx.update(|cx| cx.quit());
+        cx.update(network::quit_after_unmap);
     })
     .detach();
 }
@@ -346,7 +346,7 @@ impl Shell {
                 .server
                 .update(cx, |server, cx| server.request_quit(window, cx))
             {
-                cx.quit();
+                network::quit_after_unmap(cx);
             }
             return;
         }
@@ -491,6 +491,9 @@ impl Shell {
                                     if this.page == Page::Server {
                                         this.server
                                             .update(cx, |server, cx| server.focus(window, cx));
+                                    }
+                                    if this.page == Page::Network {
+                                        this.network.update(cx, NetworkPage::shown);
                                     }
                                     cx.notify();
                                 })),

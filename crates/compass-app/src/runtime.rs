@@ -15,6 +15,12 @@ impl Global for Runtime {}
 #[derive(Debug)]
 pub(crate) struct RuntimeTask<T>(JoinHandle<T>);
 
+impl<T> RuntimeTask<T> {
+    pub(crate) fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+}
+
 impl<T> Future for RuntimeTask<T> {
     type Output = Result<T, JoinError>;
 

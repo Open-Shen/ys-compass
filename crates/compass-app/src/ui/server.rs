@@ -5,6 +5,8 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::ops::ControlFlow;
+#[cfg(windows)]
+use std::path::Path;
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,7 +33,7 @@ use gpui_kit::{
 use tokio::sync::{oneshot, watch};
 use tracing::{info, warn};
 
-use super::theme;
+use super::{network, theme};
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
@@ -265,6 +267,16 @@ impl ServerPage {
         self.phase.is_running()
     }
 
+    /// From the press of Start until the server has fully stopped.
+    pub(crate) fn busy(&self) -> bool {
+        self.launching.is_some() || self.is_running()
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn binary(&self) -> &Path {
+        &self.paths.binary
+    }
+
     pub(crate) fn running_install(&self) -> Option<&InstallId> {
         let session = self.session.as_ref().filter(|_| self.is_running())?;
         Some(&session.install)
@@ -489,7 +501,7 @@ impl ServerPage {
 
         match std::mem::take(&mut self.after_stop) {
             AfterStop::Quit => {
-                cx.quit();
+                network::quit_after_unmap(cx);
                 return;
             }
             AfterStop::Restart => {
