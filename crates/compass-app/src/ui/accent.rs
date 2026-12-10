@@ -409,6 +409,15 @@ mod tests {
     }
 
     #[test]
+    fn a_video_frame_is_read_in_bgra_order() {
+        let bgra: Vec<u8> = std::iter::repeat_n([40, 200, 120, 255], 10)
+            .flatten()
+            .collect();
+
+        assert_eq!(dominant_of_bgra(&bgra), Some(Rgb(124, 204, 44)));
+    }
+
+    #[test]
     fn a_saved_colour_is_read_back_without_computing() {
         let dir = tempfile::tempdir().unwrap();
         let art = dir.path().join("art.webp");
