@@ -152,6 +152,33 @@ fn fills(kind: Kind, accent: Hsla, palette: &Palette) -> (Fills, Fills) {
     }
 }
 
+/// Eases the fill toward `fill` and the accent pill's rise toward `lift`, 0 to 1.
+fn hover_motion(
+    id: &ElementId,
+    fill: Hsla,
+    lift: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Hsla, f32) {
+    let part = |name: &'static str| ElementId::NamedChild(Arc::new(id.clone()), name.into());
+    let fill = transition(
+        part("fill"),
+        fill,
+        Transition::new(tokens::BRUSH_FADE),
+        window,
+        cx,
+    );
+    let lift = transition(
+        part("lift"),
+        lift,
+        Transition::new(tokens::LIFT_TIME).ease(tokens::fast_out_slow_in),
+        window,
+        cx,
+    );
+
+    (fill, lift)
+}
+
 impl RenderOnce for PillButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = tokens::palette(cx);
@@ -160,25 +187,15 @@ impl RenderOnce for PillButton {
             |name: &'static str| ElementId::NamedChild(Arc::new(self.id.clone()), name.into());
         let hovered = window.use_keyed_state(part("hover"), cx, |_, _| false);
         let over = *hovered.read(cx) && !self.disabled;
-        let fill = transition(
-            part("fill"),
+        let lifts = over && self.kind == Kind::Accent;
+        let (fill, lift) = hover_motion(
+            &self.id,
             if over { fills.hover } else { fills.rest },
-            Transition::new(tokens::BRUSH_FADE),
+            if lifts { 1. } else { 0. },
             window,
             cx,
         );
         let fills = Fills { rest: fill, hover: fill, ..fills };
-        let lift = transition(
-            part("lift"),
-            if over && self.kind == Kind::Accent {
-                1_f32
-            } else {
-                0.
-            },
-            Transition::new(tokens::LIFT_TIME).ease(tokens::fast_out_slow_in),
-            window,
-            cx,
-        );
         let wrap_id = part("wrap");
         let height = if self.compact || self.kind == Kind::Icon {
             tokens::CONTROL_HEIGHT
