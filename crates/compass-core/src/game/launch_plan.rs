@@ -1,5 +1,6 @@
 //! What a launch adds to the game for its server mode and mods, and putting it in place.
 
+use std::net::SocketAddr;
 use std::path::Path;
 use std::{fs, io};
 
@@ -18,6 +19,9 @@ const PATCH_CONFIG: &str = "config.toml";
 
 /// The backup folder of a game whose `config.ini` names no version.
 const UNKNOWN_VERSION: &str = "unknown";
+
+/// The original the patch loads from beside the game executable, and the backup's name.
+const ORIGINAL: &str = "AstrolabeOrig.dll";
 
 /// The game's arguments, the patch it needs and where its mods go.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,6 +66,10 @@ pub enum LaunchFilesError {
     Io(#[from] io::Error),
     #[error("the launch record couldn't be saved, so no file was moved")]
     NotSaved,
+    #[error("AstrolabeOrig.dll is beside the game, so the client patch may still be in place")]
+    LeftoverPatch,
+    #[error("the game was updated while patched, so the AstrolabeOrig.dll beside it is stale")]
+    StaleBackup,
 }
 
 impl LaunchFiles {
@@ -81,11 +89,11 @@ pub fn needs_ban_risk_notice(install: &settings::Install) -> bool {
 
 /// Plans a launch of `install`, with `library` holding every mod Compass has.
 ///
-/// `local_http_port` is the Local server's, as its config file binds it.
+/// `local` is where the Local server's config file binds its HTTP listener.
 pub fn launch_plan(
     install: &settings::Install,
     library: &[Mod],
-    local_http_port: u16,
+    local: SocketAddr,
 ) -> Result<LaunchPlan, LaunchRefusal> {
     let Some(&mode) = install.server_mode.known() else {
         return Err(LaunchRefusal::UnknownMode);
@@ -102,11 +110,7 @@ pub fn launch_plan(
         _ => None,
     };
     let mut args = install.launch_args.clone();
-    args.extend(openshen::launch_args(
-        mode,
-        hosted.as_ref(),
-        local_http_port,
-    )?);
+    args.extend(openshen::launch_args(mode, hosted.as_ref(), local)?);
 
     // A mods table a newer version wrote launches without mods.
     let enabled: Vec<Mod> = install
@@ -132,6 +136,7 @@ pub fn launch_plan(
 /// Puts the mods and the patch in place, calling `persist` before each file moves.
 ///
 /// Whatever a crash left is settled first. A failure undoes what was done.
+/// An Official launch is refused while an `AstrolabeOrig.dll` sits beside the game.
 pub fn stage(
     game: &Install,
     mods: &Plan,
@@ -141,11 +146,14 @@ pub fn stage(
     persist: &mut dyn FnMut(&LaunchFiles) -> bool,
 ) -> Result<(), LaunchFilesError> {
     if mods.copies.is_empty() && client.is_none() && files.is_clean() {
-        return Ok(());
+        return refuse_leftover_patch(game);
     }
 
     refuse_while_running(game)?;
     settle(game, backup_root, files, persist)?;
+    if client.is_none() {
+        refuse_leftover_patch(game)?;
+    }
 
     let staged = place(game, mods, client, backup_root, files, persist);
     if staged.is_err()
@@ -181,32 +189,38 @@ fn place(
         return Ok(());
     };
 
-    let game_version = game
-        .installed_version()
-        .ok()
-        .flatten()
-        .map_or_else(|| UNKNOWN_VERSION.to_owned(), |version| version.to_string());
+    let game_version = version_folder(game);
+    let config = game.folder().join(PATCH_CONFIG);
+    let chainload = patch_config::unlisted_chainload(&config, &mods.chainload)?;
     files.swap = Some(PatchSwap {
         client_sha256: astrolabe::sha256_file(client)?,
         game_version: game_version.clone(),
-        chainload: mods.chainload.clone(),
+        chainload: chainload.clone(),
     });
     save(files, persist)?;
 
     let backup = backup_root.join(&game_version);
     fs::create_dir_all(&backup)?;
     astrolabe::patch_game(game.folder(), client, &backup, None, &log_note)?;
-    let config = game.folder().join(PATCH_CONFIG);
-    for entry in &mods.chainload {
+    for entry in &chainload {
         patch_config::set_chainload_in_file(&config, entry, Change::Add)?;
     }
 
     Ok(())
 }
 
+/// The backup folder's name for the game's version as `config.ini` gives it.
+fn version_folder(game: &Install) -> String {
+    game.installed_version()
+        .ok()
+        .flatten()
+        .map_or_else(|| UNKNOWN_VERSION.to_owned(), |version| version.to_string())
+}
+
 /// Undoes what `files` records, keeping in it only what couldn't be undone.
 ///
 /// With nothing recorded it touches nothing, not even the process list.
+/// A swap an official update overtook stays recorded, as `StaleBackup`, until it's discarded.
 pub fn settle(
     game: &Install,
     backup_root: &Path,
@@ -218,26 +232,89 @@ pub fn settle(
     }
 
     refuse_while_running(game)?;
+    let mut stale = false;
     if let Some(swap) = files.swap.clone() {
-        astrolabe::restore_game(
-            game.folder(),
-            &backup_root.join(&swap.game_version),
-            Some(&swap.client_sha256),
-            &log_note,
-        )?;
-        // The original is back, so a config the user broke can't hold it hostage.
-        let config = game.folder().join(PATCH_CONFIG);
-        for entry in &swap.chainload {
-            if let Err(error) = patch_config::set_chainload_in_file(&config, entry, Change::Remove)
-            {
-                warn!("can't take {entry} out of the patch's chainload list: {error}");
-            }
+        let backup = backup_root.join(&swap.game_version);
+        astrolabe::restore_game(game.folder(), &backup, Some(&swap.client_sha256), &log_note)?;
+        stale = is_stale_backup(game, &backup)?;
+        if !stale {
+            forget_swap(game, &swap, files, persist)?;
         }
-
-        files.swap = None;
-        save(files, persist)?;
     }
 
+    clean_placement(game, files, persist)?;
+    if stale {
+        return Err(LaunchFilesError::StaleBackup);
+    }
+
+    Ok(())
+}
+
+/// Deletes the `AstrolabeOrig.dll` an official update left stale, then settles the rest.
+///
+/// The original stays in the backup folder, so nothing is lost.
+pub fn discard_stale_backup(
+    game: &Install,
+    backup_root: &Path,
+    files: &mut LaunchFiles,
+    persist: &mut dyn FnMut(&LaunchFiles) -> bool,
+) -> Result<(), LaunchFilesError> {
+    refuse_while_running(game)?;
+    if let Some(swap) = files.swap.clone() {
+        if is_stale_backup(game, &backup_root.join(&swap.game_version))? {
+            fs::remove_file(game.folder().join(ORIGINAL))?;
+        }
+        forget_swap(game, &swap, files, persist)?;
+    }
+
+    settle(game, backup_root, files, persist)
+}
+
+/// Puts an `AstrolabeOrig.dll` no record explains back over the game's `Astrolabe.dll`.
+pub fn restore_leftover_patch(game: &Install, backup_root: &Path) -> Result<(), LaunchFilesError> {
+    refuse_while_running(game)?;
+    let backup = backup_root.join(version_folder(game));
+    astrolabe::restore_game(game.folder(), &backup, None, &log_note)?;
+
+    Ok(())
+}
+
+/// Is the `AstrolabeOrig.dll` beside the game still the one Compass backed up in `backup`?
+///
+/// Asked after a restore, it means the game's own `Astrolabe.dll` replaced the patch since.
+fn is_stale_backup(game: &Install, backup: &Path) -> Result<bool, LaunchFilesError> {
+    let (left, kept) = (game.folder().join(ORIGINAL), backup.join(ORIGINAL));
+    if !left.is_file() || !kept.is_file() {
+        return Ok(false);
+    }
+
+    Ok(astrolabe::sha256_file(&left)? == astrolabe::sha256_file(&kept)?)
+}
+
+/// Takes the swap's chainload entries out and drops it from the record.
+fn forget_swap(
+    game: &Install,
+    swap: &PatchSwap,
+    files: &mut LaunchFiles,
+    persist: &mut dyn FnMut(&LaunchFiles) -> bool,
+) -> Result<(), LaunchFilesError> {
+    // The original is back, so a config the user broke can't hold it hostage.
+    let config = game.folder().join(PATCH_CONFIG);
+    for entry in &swap.chainload {
+        if let Err(error) = patch_config::set_chainload_in_file(&config, entry, Change::Remove) {
+            warn!("can't take {entry} out of the patch's chainload list: {error}");
+        }
+    }
+
+    files.swap = None;
+    save(files, persist)
+}
+
+fn clean_placement(
+    game: &Install,
+    files: &mut LaunchFiles,
+    persist: &mut dyn FnMut(&LaunchFiles) -> bool,
+) -> Result<(), LaunchFilesError> {
     if let Some(placement) = files.placement.as_mut()
         && !placement.is_clean()
     {
@@ -247,6 +324,14 @@ pub fn settle(
         }
         save(files, persist)?;
         cleaned?;
+    }
+
+    Ok(())
+}
+
+fn refuse_leftover_patch(game: &Install) -> Result<(), LaunchFilesError> {
+    if game.folder().join(ORIGINAL).exists() {
+        return Err(LaunchFilesError::LeftoverPatch);
     }
 
     Ok(())
@@ -288,6 +373,8 @@ mod tests {
     use crate::mods::{ChainloadDll, ModId, ModManifest, ProxyDll};
 
     const ARGS: [&str; 2] = ["-screen-fullscreen", "0"];
+    const LOCAL: SocketAddr =
+        SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 8080);
 
     fn install(mode: ServerMode) -> settings::Install {
         settings::Install {
@@ -360,7 +447,7 @@ mod tests {
             Loads::Proxy("dxgi.dll"),
         )];
 
-        let plan = launch_plan(&install(ServerMode::Official), &library, 8080).expect("plans");
+        let plan = launch_plan(&install(ServerMode::Official), &library, LOCAL).expect("plans");
 
         assert_eq!(
             plan,
@@ -378,7 +465,7 @@ mod tests {
         };
 
         let install = install(ServerMode::Official);
-        let plan = launch_plan(&install, &[], 8080).expect("plans");
+        let plan = launch_plan(&install, &[], LOCAL).expect("plans");
         let runner = Runner {
             name: "GE-Proton10-26".to_owned(),
             path: PathBuf::from("/data/runners/GE-Proton10-26"),
@@ -435,7 +522,7 @@ mod tests {
             &["reshade"],
             Notice::Accepted,
         );
-        let plan = launch_plan(&install, &library, 8080).expect("plans");
+        let plan = launch_plan(&install, &library, LOCAL).expect("plans");
         let runner = Runner {
             name: "System Wine".to_owned(),
             path: PathBuf::from("/usr/bin/wine"),
@@ -466,7 +553,7 @@ mod tests {
         let mut hosted = install(ServerMode::Hosted);
         hosted.hosted_address = Some(" play.example.org ".to_owned());
 
-        let plan = launch_plan(&hosted, &[], 8080).expect("plans");
+        let plan = launch_plan(&hosted, &[], LOCAL).expect("plans");
 
         assert_eq!(
             plan.args,
@@ -479,9 +566,9 @@ mod tests {
     #[test]
     fn hosted_without_a_good_address_is_refused() {
         let mut hosted = install(ServerMode::Hosted);
-        let missing = launch_plan(&hosted, &[], 8080);
+        let missing = launch_plan(&hosted, &[], LOCAL);
         hosted.hosted_address = Some("https://play.example.org".to_owned());
-        let schemed = launch_plan(&hosted, &[], 8080);
+        let schemed = launch_plan(&hosted, &[], LOCAL);
 
         assert!(
             matches!(missing, Err(LaunchRefusal::Hosted(AddressError::Empty))),
@@ -494,10 +581,11 @@ mod tests {
     }
 
     #[test]
-    fn the_local_server_is_reached_on_loopback_at_its_bound_port() {
-        let plan = launch_plan(&install(ServerMode::LocalServer), &[], 18080).expect("plans");
+    fn the_local_server_is_reached_at_its_bound_address() {
+        let bound = SocketAddr::from(([192, 168, 1, 5], 18080));
+        let plan = launch_plan(&install(ServerMode::LocalServer), &[], bound).expect("plans");
 
-        assert_eq!(plan.args, args_with(&["--server", "127.0.0.1:18080"]));
+        assert_eq!(plan.args, args_with(&["--server", "192.168.1.5:18080"]));
     }
 
     #[test]
@@ -505,8 +593,8 @@ mod tests {
         let mut unknown = install(ServerMode::Official);
         unknown.server_mode = Lenient::Unknown(toml::Value::from("lan"));
 
-        let offline = launch_plan(&install(ServerMode::Offline), &[], 8080);
-        let unknown = launch_plan(&unknown, &[], 8080);
+        let offline = launch_plan(&install(ServerMode::Offline), &[], LOCAL);
+        let unknown = launch_plan(&unknown, &[], LOCAL);
 
         assert!(
             matches!(offline, Err(LaunchRefusal::OfflineUnavailable)),
@@ -541,9 +629,9 @@ mod tests {
             Notice::Unaccepted,
         );
 
-        let refused = launch_plan(&unaccepted, &library, 8080);
-        let placed = launch_plan(&accepted, &library, 8080).expect("plans");
-        let not_asked = launch_plan(&open_shen, &library, 8080);
+        let refused = launch_plan(&unaccepted, &library, LOCAL);
+        let placed = launch_plan(&accepted, &library, LOCAL).expect("plans");
+        let not_asked = launch_plan(&open_shen, &library, LOCAL);
 
         assert!(needs_ban_risk_notice(&unaccepted), "notice");
         assert!(
@@ -571,7 +659,7 @@ mod tests {
             Notice::Unaccepted,
         );
 
-        let plan = launch_plan(&install, &library, 8080).expect("plans");
+        let plan = launch_plan(&install, &library, LOCAL).expect("plans");
 
         assert_eq!(plan.mods.chainload, ["mods/gi-dlss/mod.dll"], "chainload");
         assert!(plan.mods.dll_overrides.is_empty(), "reshade stays off");
@@ -589,7 +677,7 @@ mod tests {
             Notice::Accepted,
         );
 
-        let refused = launch_plan(&install, &library, 8080);
+        let refused = launch_plan(&install, &library, LOCAL);
 
         assert!(
             matches!(
@@ -658,7 +746,7 @@ mod tests {
                 &["reshade", "gi-dlss"],
                 Notice::Unaccepted,
             );
-            launch_plan(&install, &self.library, 8080).expect("plans")
+            launch_plan(&install, &self.library, LOCAL).expect("plans")
         }
 
         fn stage(&self, plan: &LaunchPlan, files: &mut LaunchFiles) -> Vec<LaunchFiles> {
@@ -835,7 +923,7 @@ mod tests {
     fn official_without_mods_touches_and_saves_nothing() {
         let bench = Bench::new();
         let plan =
-            launch_plan(&install(ServerMode::Official), &bench.library, 8080).expect("plans");
+            launch_plan(&install(ServerMode::Official), &bench.library, LOCAL).expect("plans");
         let mut files = LaunchFiles::default();
 
         let saved = bench.stage(&plan, &mut files);
@@ -922,5 +1010,152 @@ mod tests {
         bench.settle(&mut files);
 
         bench.assert_vanilla();
+    }
+
+    fn official_plan(bench: &Bench, mods: &[&str]) -> LaunchPlan {
+        let install = with_mods(install(ServerMode::Official), mods, Notice::Accepted);
+        launch_plan(&install, &bench.library, LOCAL).expect("plans")
+    }
+
+    fn try_stage(
+        bench: &Bench,
+        plan: &LaunchPlan,
+        files: &mut LaunchFiles,
+    ) -> Result<(), LaunchFilesError> {
+        let client = plan.edition.map(|_| bench.client.as_path());
+        stage(
+            &bench.game,
+            &plan.mods,
+            client,
+            &bench.backup_root,
+            files,
+            &mut |_| true,
+        )
+    }
+
+    #[test]
+    fn an_official_launch_is_refused_while_astrolabe_orig_sits_beside_the_game() {
+        let bench = Bench::new();
+        fs::write(
+            bench.path("GenshinImpact_Data/Plugins/Astrolabe.dll"),
+            CLIENT,
+        )
+        .expect("patch");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+
+        for mods in [&[][..], &["reshade"][..]] {
+            let plan = official_plan(&bench, mods);
+            let mut files = LaunchFiles::default();
+
+            let staged = try_stage(&bench, &plan, &mut files);
+
+            assert!(
+                matches!(staged, Err(LaunchFilesError::LeftoverPatch)),
+                "{mods:?}: {staged:?}"
+            );
+            assert!(!bench.path("dxgi.dll").exists(), "{mods:?}: no mod placed");
+            assert!(files.is_clean(), "{mods:?}: nothing recorded");
+        }
+    }
+
+    #[test]
+    fn restoring_a_leftover_patch_puts_the_original_back() {
+        let bench = Bench::new();
+        fs::write(
+            bench.path("GenshinImpact_Data/Plugins/Astrolabe.dll"),
+            CLIENT,
+        )
+        .expect("patch");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+
+        restore_leftover_patch(&bench.game, &bench.backup_root).expect("restores");
+
+        bench.assert_vanilla();
+        let plan = official_plan(&bench, &[]);
+        assert!(
+            try_stage(&bench, &plan, &mut LaunchFiles::default()).is_ok(),
+            "plays"
+        );
+    }
+
+    const UPDATED: &[u8] = b"the game's next Astrolabe.dll";
+
+    #[test]
+    fn a_swap_an_official_update_overtook_stays_recorded_as_a_stale_backup() {
+        let bench = Bench::new();
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+        bench.stage(&plan, &mut files);
+        fs::write(
+            bench.path("GenshinImpact_Data/Plugins/Astrolabe.dll"),
+            UPDATED,
+        )
+        .expect("update");
+
+        let settled = settle(&bench.game, &bench.backup_root, &mut files, &mut |_| true);
+
+        assert!(
+            matches!(settled, Err(LaunchFilesError::StaleBackup)),
+            "{settled:?}"
+        );
+        assert!(files.swap.is_some(), "swap kept");
+        assert!(files.placement.is_none(), "mods still cleaned");
+        assert!(!bench.path("dxgi.dll").exists(), "proxy gone");
+        assert_eq!(bench.astrolabe(), UPDATED, "update left alone");
+    }
+
+    #[test]
+    fn discarding_a_stale_backup_lets_the_next_open_shen_launch_patch_the_update() {
+        let bench = Bench::new();
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+        bench.stage(&plan, &mut files);
+        fs::write(
+            bench.path("GenshinImpact_Data/Plugins/Astrolabe.dll"),
+            UPDATED,
+        )
+        .expect("update");
+        let _ = settle(&bench.game, &bench.backup_root, &mut files, &mut |_| true);
+
+        discard_stale_backup(&bench.game, &bench.backup_root, &mut files, &mut |_| true)
+            .expect("discards");
+
+        assert!(files.is_clean(), "{files:?}");
+        assert!(!bench.path("AstrolabeOrig.dll").exists(), "stale copy gone");
+        assert_eq!(bench.astrolabe(), UPDATED, "update kept");
+        assert!(
+            bench
+                .backup_root
+                .join("7.2.0")
+                .join("AstrolabeOrig.dll")
+                .is_file(),
+            "the old original stays backed up"
+        );
+        bench.stage(&plan, &mut files);
+        assert_eq!(bench.astrolabe(), CLIENT, "patched again");
+    }
+
+    #[test]
+    fn settling_keeps_a_chainload_entry_the_user_listed_before_the_launch() {
+        let bench = Bench::new();
+        let plan = bench.open_shen_plan();
+        let theirs = "chainload = [\"mods/gi-dlss/mod.dll\"]\n";
+        fs::write(bench.path(PATCH_CONFIG), theirs).expect("their config");
+        let mut files = LaunchFiles::default();
+
+        bench.stage(&plan, &mut files);
+        assert!(
+            files
+                .swap
+                .as_ref()
+                .is_some_and(|swap| swap.chainload.is_empty()),
+            "{files:?}"
+        );
+        bench.settle(&mut files);
+
+        assert_eq!(
+            fs::read_to_string(bench.path(PATCH_CONFIG)).expect("config"),
+            theirs
+        );
     }
 }

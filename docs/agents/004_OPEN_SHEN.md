@@ -378,8 +378,9 @@ backup. What Compass adds around it:
   check processes, so the Official launch without mods stays as it was; otherwise it refuses while
   the game runs, removes the chainload entries, restores the original, cleans the placement, and
   keeps in the record only what it couldn't undo.
-- Local server's port comes from `open-shen.toml`'s `bound_ports` when the file exists, else the
-  install's `server.http_port`.
+- Local server's address comes from `open-shen.toml`'s `local_address` when the file exists (the
+  HTTP listener, loopback for `0.0.0.0` or `::`), else `127.0.0.1` at the install's
+  `server.http_port`.
 
 `compass-app`:
 
@@ -387,8 +388,8 @@ backup. What Compass adds around it:
   with the plan's arguments (and on Linux its `WINEDLLOVERRIDES` entries), then settles when the
   game exits or the launch fails. `persist` hops to the UI thread through a channel, writes the
   record into the install and waits for the save.
-- `Games::settle_leftovers` runs once at start-up for every install with a record, and every job
-  settles its install before it claims the folder.
+- `Games::settle_leftovers` runs at start-up for every install with a record, and every job
+  settles its install before it claims the folder (see "Launch safety" for how).
 - `ui::launch_gate::play` opens Collapse's Error dialog before an Official launch that
   `needs_ban_risk_notice`; accepting sets `ban_risk_accepted` and plays. The other refusals reach
   the user as the launch-failed notification.
@@ -439,3 +440,54 @@ four grounds, as do the text and dim text; the ground follows the token palette;
 box (1 to 65535, distinct from the other two) and a region box. In-app: each state of the page in
 dark and light at Normal and Small, the terminal's colours in light and high contrast, the
 dialogs; running the server itself stays with the lead.
+
+## Launch safety
+
+[12-10-2026] (18:00:00) Design for `fix/open-shen-launch-safety`: no path may leave a game folder
+patched or modded where an official launch, HoYoPlay or a job would meet it.
+
+`compass-core`:
+
+- `stage` refuses an Official launch (no client) while `AstrolabeOrig.dll` sits beside the exe,
+  as `LaunchFilesError::LeftoverPatch`, after settling any record and before placing a mod. It's a
+  file check only; the command stays as before. `restore_leftover_patch(game, backup_root)` moves
+  that file back over `Plugins/Astrolabe.dll` with no record to go by.
+- A stale backup: HoYoPlay updates a patched folder, so `Plugins/Astrolabe.dll` is the new
+  original and the `AstrolabeOrig.dll` beside it the old one. `settle` sees it when the restore
+  leaves `AstrolabeOrig.dll` and its sha256 equals the backup in
+  `<data>/astrolabe/<install id>/<swap version>/`; it still cleans the mods, keeps the swap record
+  and returns `StaleBackup`. `discard_stale_backup` deletes that file (the backup keeps a copy),
+  removes the chainload entries and clears the record.
+- `PatchSwap.chainload` holds only the entries the patch's `config.toml` didn't list before the
+  launch (`patch_config::unlisted_chainload`), so a user's own entry survives the settle.
+- `Placement::place` copies each mod to `<target>.compass-part`, then renames it into place, so a
+  target only ever exists whole; `clean` deletes a leftover part file. `place` and `clean` no
+  longer check processes; `stage` and `settle` do, per folder, through `Install::is_running`,
+  which also matches a Wine path on a prefix drive (`C:\...`) by the folder's last names.
+- `fetch_client` holds one lock, so two launches never write one `.part` file.
+- `config::local_address(text)` is where the Local launch and `wait_until_healthy` reach the
+  server: the HTTP listener's address, loopback for an unspecified one.
+
+`compass-app`:
+
+- A launch plans, fetches the patch and (on Linux) finds the runner and downloads its runtime
+  before any file moves. Cancel is a signal the task obeys only in that stretch, so the settle at
+  the end of the task always runs; past it, the launch goes on.
+- `Games` owns every settle (`settling`), shown as `Activity::Settling` ("Restoring Files") and
+  refused by `busy_reason`. The start-up settle, and a settle after a session whose restore found
+  the game running, retry every 5 s while the game runs from that folder. Quitting with the game
+  running leaves the record for the next start-up.
+- Removing an install and Change Game Location settle first; a failure other than the folder
+  being gone keeps the install as it was and says why.
+- A launch that fails and then can't put the files back reports both.
+- A `LeftoverPatch` or `StaleBackup` refusal opens an Error dialog offering Restore Files or
+  Discard Backup, with Cancel as the accent.
+- Local server mode with the server stopped: Start Game starts the server for that install and
+  waits up to 120 s for `/healthz` (Home reads Starting), then plays; a server that fails, stops or
+  stays silent refuses with "The Local server didn't start" before any file moves.
+
+Unit tests: the leftover refusal (with and without mods), restoring it, the stale backup kept and
+discarded then patched again, a user's chainload entry kept, the part file on success, crash and
+failed copy, the Wine drive match, the local address, `wait_until_healthy` against a stub on a
+free port and a closed one, and the Settling play state. The rest is in-app (GAME-5, GAME-10,
+OS-6, MOD-3).

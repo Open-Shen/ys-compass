@@ -41,11 +41,9 @@ fn belongs(
     executable: &str,
     folder: &Path,
 ) -> bool {
-    let arg0 = arg0.map(host_path);
     let named_by_arg = arg0
-        .as_deref()
-        .and_then(Path::file_name)
-        .is_some_and(|file| file.to_string_lossy().eq_ignore_ascii_case(executable));
+        .and_then(|arg| arg.rsplit(['/', '\\']).next())
+        .is_some_and(|file| file.eq_ignore_ascii_case(executable));
     if !ends_with_ignoring_case(name, executable) && !named_by_arg {
         return false;
     }
@@ -54,9 +52,54 @@ fn belongs(
         return true;
     }
 
+    let host_arg0 = arg0.map(host_path);
     exe.into_iter()
-        .chain(arg0.as_deref())
+        .chain(host_arg0.as_deref())
         .any(|path| inside(path, folder))
+        || arg0.is_some_and(|arg| on_wine_drive(arg, folder))
+}
+
+/// Does a Wine path on a drive other than Z: end in `folder`'s last names?
+///
+/// That drive maps into a prefix this check doesn't know, so only the tail can be compared.
+#[cfg(not(windows))]
+fn on_wine_drive(arg: &str, folder: &Path) -> bool {
+    use std::path::Component;
+
+    let mut chars = arg.chars();
+    let (Some(drive), Some(':')) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    if !drive.is_ascii_alphabetic() || drive.eq_ignore_ascii_case(&'z') {
+        return false;
+    }
+
+    let mut names: Vec<&str> = chars
+        .as_str()
+        .split(['/', '\\'])
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.pop();
+    let folder_names: Vec<String> = folder
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+
+    names.len() <= folder_names.len()
+        && names
+            .iter()
+            .rev()
+            .zip(folder_names.iter().rev())
+            .all(|(name, folder_name)| name.eq_ignore_ascii_case(folder_name))
+}
+
+/// Windows paths are the host's own, so `inside` already compares them.
+#[cfg(windows)]
+fn on_wine_drive(_arg: &str, _folder: &Path) -> bool {
+    false
 }
 
 /// Is a `wineserver` of this user serving `pfx`? It rewrites `user.reg` from memory when it saves.
@@ -171,6 +214,30 @@ mod tests {
             assert!(own, "own: {arg0}");
             assert!(!other, "other: {arg0}");
         }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_wine_process_on_a_prefix_drive_counts_by_the_folders_tail() {
+        let preloader = Path::new("/usr/lib/wine/wine64-preloader");
+        let arg0 = r"C:\Program Files\HoYoPlay\games\Genshin Impact game\GenshinImpact.exe";
+        let in_prefix = Path::new("/pfx/drive_c/Program Files/HoYoPlay/games/Genshin Impact game");
+        let elsewhere = Path::new("/games/Genshin Impact game");
+        let belongs_to =
+            |folder| belongs("GenshinImpact.e", Some(preloader), Some(arg0), EXE, folder);
+
+        assert!(belongs_to(in_prefix), "own");
+        assert!(!belongs_to(elsewhere), "other");
+        assert!(
+            !belongs(
+                "GenshinImpact.e",
+                Some(preloader),
+                Some(r"z:\x\games\a\GenshinImpact.exe"),
+                EXE,
+                Path::new("/other/games/a"),
+            ),
+            "Z: compares whole paths"
+        );
     }
 
     #[test]

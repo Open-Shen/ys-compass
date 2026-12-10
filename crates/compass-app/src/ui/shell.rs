@@ -28,9 +28,12 @@ use super::components::{
     Fills, Glyph, NavHeader, NavItem, NavRail, Press, Segment, SelectorPill, Severity, action_item,
     blocked_item, side_sheet, tooltip,
 };
-use super::errors::{job_failure_text, launch_error_text, remove_error_text};
+use super::errors::{
+    job_failure_text, launch_error_text, leftover_text, remove_error_text, restore_error_text,
+};
 use super::game_settings::GameSettingsPage;
 use super::home::{Home, HomeEvent, server_mode_name};
+use super::launch_gate;
 use super::launcher_settings::LauncherSettings;
 use super::mods::ModsPage;
 use super::network::{self, NetworkPage};
@@ -40,7 +43,8 @@ use super::server::ServerPage;
 use super::{theme, tokens};
 use crate::art;
 use crate::games::{
-    Games, GamesEvent, Outcome, region_name, selected_region, show_install, shown_install,
+    Games, GamesEvent, Outcome, RemoveError, region_name, selected_region, show_install,
+    shown_install,
 };
 use crate::i18n::{t, tf, tp};
 use crate::news::{self, BackgroundArt};
@@ -226,20 +230,7 @@ impl Shell {
                 this.sync_art(window, cx);
                 cx.notify();
             }),
-            cx.subscribe_in(&games, window, |this, _, event: &GamesEvent, window, cx| {
-                window.push_notification(notification(event), cx);
-                if let Some(name) = inbox_name(event) {
-                    let text = event_text(event);
-                    let severity = severity(event);
-                    if !this.inbox_open {
-                        this.unread += 1;
-                    }
-                    this.inbox.update(cx, |inbox, cx| {
-                        inbox.push(Instant::now(), name.to_owned(), text, severity);
-                        cx.notify();
-                    });
-                }
-            }),
+            cx.subscribe_in(&games, window, Self::games_event),
             cx.observe(&games, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |_, _, _: &SaveFailed, window, cx| {
                 let message = Notification::error(t("settings.save_failed"));
@@ -400,6 +391,12 @@ impl Shell {
                 let page = match event {
                     HomeEvent::OpenRepair => Page::GameRepair,
                     HomeEvent::OpenGameSettings => Page::GameSettings,
+                    HomeEvent::Play(install) => {
+                        let (games, store) = (this.games.clone(), this.store.clone());
+                        let server = this.open_shen.server.clone();
+                        launch_gate::play((**install).clone(), games, store, server, window, cx);
+                        return;
+                    }
                 };
                 this.navigate(page, window, cx);
             }),
@@ -412,6 +409,33 @@ impl Shell {
 
         self.home = Some(home);
         self.sync_art(window, cx);
+    }
+
+    fn games_event(
+        &mut self,
+        games: &Entity<Games>,
+        event: &GamesEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let GamesEvent::Leftover { id, leftover } = event
+            && launch_gate::offer_fix(id.clone(), *leftover, games.clone(), window, cx)
+        {
+            return;
+        }
+
+        window.push_notification(notification(event), cx);
+        if let Some(name) = inbox_name(event) {
+            let text = event_text(event);
+            let severity = severity(event);
+            if !self.inbox_open {
+                self.unread += 1;
+            }
+            self.inbox.update(cx, |inbox, cx| {
+                inbox.push(Instant::now(), name.to_owned(), text, severity);
+                cx.notify();
+            });
+        }
     }
 
     /// Tells the backdrop what to show: the custom background or Home's art, as a still or video.
@@ -1347,7 +1371,9 @@ fn notification(event: &GamesEvent) -> Notification {
         GamesEvent::JobEnded { outcome: Outcome::Cancelled, .. } => Notification::info(text),
         GamesEvent::JobEnded { outcome: Outcome::Failed(_), .. }
         | GamesEvent::LaunchFailed { .. }
-        | GamesEvent::RemoveFailed { .. } => Notification::error(text),
+        | GamesEvent::RemoveFailed { .. }
+        | GamesEvent::RelocateFailed { .. }
+        | GamesEvent::Leftover { .. } => Notification::error(text),
     }
 }
 
@@ -1373,10 +1399,19 @@ fn event_text(event: &GamesEvent) -> String {
             &[("name", name), ("reason", &launch_error_text(error))],
         ),
         GamesEvent::Detected { added } => tp("notify.detected", *added, &[]),
+        GamesEvent::RemoveFailed { name, error: error @ RemoveError::Restore(_) } => tf(
+            "notify.remove_kept",
+            &[("name", name), ("reason", &remove_error_text(error))],
+        ),
         GamesEvent::RemoveFailed { name, error } => tf(
             "notify.remove_failed",
             &[("name", name), ("reason", &remove_error_text(error))],
         ),
+        GamesEvent::RelocateFailed { name, error } => tf(
+            "notify.relocate_failed",
+            &[("name", name), ("reason", &restore_error_text(error))],
+        ),
+        GamesEvent::Leftover { leftover, .. } => leftover_text(*leftover),
     }
 }
 
@@ -1384,7 +1419,9 @@ fn severity(event: &GamesEvent) -> Severity {
     match event {
         GamesEvent::JobEnded { outcome: Outcome::Failed(_), .. }
         | GamesEvent::LaunchFailed { .. }
-        | GamesEvent::RemoveFailed { .. } => Severity::Error,
+        | GamesEvent::RemoveFailed { .. }
+        | GamesEvent::RelocateFailed { .. }
+        | GamesEvent::Leftover { .. } => Severity::Error,
         GamesEvent::JobEnded { .. } | GamesEvent::Detected { .. } => Severity::Informational,
     }
 }
@@ -1392,8 +1429,12 @@ fn severity(event: &GamesEvent) -> Severity {
 /// The install an event names, for the events the notifications popover keeps.
 fn inbox_name(event: &GamesEvent) -> Option<&str> {
     match event {
-        GamesEvent::JobEnded { name, .. } | GamesEvent::LaunchFailed { name, .. } => Some(name),
-        GamesEvent::Detected { .. } | GamesEvent::RemoveFailed { .. } => None,
+        GamesEvent::JobEnded { name, .. }
+        | GamesEvent::LaunchFailed { name, .. }
+        | GamesEvent::RelocateFailed { name, .. } => Some(name),
+        GamesEvent::Detected { .. }
+        | GamesEvent::RemoveFailed { .. }
+        | GamesEvent::Leftover { .. } => None,
     }
 }
 

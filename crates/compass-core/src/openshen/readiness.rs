@@ -1,5 +1,6 @@
 //! Where a Local server is in its life: starting, ready to take logins, or shutting down.
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use tokio::time::{Instant, sleep};
@@ -18,17 +19,17 @@ pub enum NotReady {
     Client(#[from] reqwest::Error),
 }
 
-/// Polls `/healthz` on the HTTP port until it answers 200, `exited` resolves or `timeout` passes.
+/// Polls `/healthz` at `http` until it answers 200, `exited` resolves or `timeout` passes.
 ///
 /// Another program answering on the port reads as ready too.
 pub async fn wait_until_healthy(
-    http_port: u16,
+    http: SocketAddr,
     timeout: Duration,
     exited: impl Future<Output = ()>,
 ) -> Result<(), NotReady> {
     // No proxy: HTTP_PROXY would send a loopback health check off to some other machine.
     let client = reqwest::Client::builder().no_proxy().build()?;
-    let url = format!("http://127.0.0.1:{http_port}/healthz");
+    let url = format!("http://{http}/healthz");
     let deadline = Instant::now() + timeout;
     let poll = async {
         loop {
@@ -123,8 +124,54 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_server_that_exits_before_answering_is_reported_as_exited() {
-        let result = wait_until_healthy(1, Duration::from_secs(60), std::future::ready(())).await;
+        let nowhere = SocketAddr::from(([127, 0, 0, 1], 1));
+        let result =
+            wait_until_healthy(nowhere, Duration::from_secs(60), std::future::ready(())).await;
         assert!(matches!(result, Err(NotReady::Exited)), "{result:?}");
+    }
+
+    /// A stub server on a free port that answers every request with `status`.
+    async fn stub(status: &'static str) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("free port");
+        let address = listener.local_addr().expect("bound");
+        let serve = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = [0; 1024];
+                let _ = stream.read(&mut request).await;
+                let reply =
+                    format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                let _ = stream.write_all(reply.as_bytes()).await;
+            }
+        });
+
+        (address, serve)
+    }
+
+    #[tokio::test]
+    async fn a_port_answering_200_is_ready() {
+        let (address, serve) = stub("200 OK").await;
+
+        let result =
+            wait_until_healthy(address, Duration::from_secs(5), std::future::pending()).await;
+
+        serve.abort();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn a_port_nothing_listens_on_times_out() {
+        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("free port");
+        let address = free.local_addr().expect("bound");
+        drop(free);
+
+        let result =
+            wait_until_healthy(address, Duration::from_millis(600), std::future::pending()).await;
+
+        assert!(matches!(result, Err(NotReady::Timeout(_))), "{result:?}");
     }
 
     #[test]

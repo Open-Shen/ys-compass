@@ -8,7 +8,7 @@ use compass_core::mods::ModsError;
 use compass_core::openshen::AddressError;
 
 use super::play::gigabytes;
-use crate::games::{JobFailure, LaunchError, RemoveError};
+use crate::games::{JobFailure, LaunchError, Leftover, RemoveError};
 use crate::i18n::{t, tf};
 
 pub(crate) fn job_failure_text(failure: &JobFailure) -> String {
@@ -20,6 +20,8 @@ pub(crate) fn job_failure_text(failure: &JobFailure) -> String {
 
 pub(crate) fn launch_error_text(error: &LaunchError) -> String {
     match error {
+        LaunchError::Cancelled => t("job.cancelled"),
+        LaunchError::ServerNotReady => t("launch.server_not_ready"),
         LaunchError::NeverStarted => t("launch.never_started"),
         LaunchError::NoRunner => t("launch.no_runner"),
         LaunchError::RunnerGone => t("launch.runner_gone"),
@@ -36,7 +38,28 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Mods(_) => t("launch.files_failed"),
         LaunchError::Client(_) => t("launch.client_failed"),
         LaunchError::Files(error) => files_error_text(error),
+        LaunchError::Restore(LaunchFilesError::Game(GameError::GameRunning)) => {
+            t("job.error_game_running")
+        }
         LaunchError::Restore(_) => t("launch.restore_failed"),
+    }
+}
+
+/// Why what a launch left in a folder couldn't be put back before a removal or a move.
+pub(crate) fn restore_error_text(error: &LaunchError) -> String {
+    match error {
+        LaunchError::Files(LaunchFilesError::Game(GameError::GameRunning)) => {
+            t("job.error_game_running")
+        }
+        LaunchError::Files(LaunchFilesError::StaleBackup) => t("launch.stale_backup"),
+        _ => t("launch.restore_failed"),
+    }
+}
+
+pub(crate) fn leftover_text(leftover: Leftover) -> String {
+    match leftover {
+        Leftover::Patch => t("launch.leftover_patch"),
+        Leftover::StaleBackup => t("launch.stale_backup"),
     }
 }
 
@@ -58,8 +81,9 @@ fn refusal_text(refusal: &LaunchRefusal) -> String {
 fn files_error_text(error: &LaunchFilesError) -> String {
     match error {
         LaunchFilesError::Game(error) => game_error_text(error),
-        LaunchFilesError::Mods(ModsError::GameRunning(_)) => t("job.error_game_running"),
         LaunchFilesError::NotSaved => t("launch.not_saved"),
+        LaunchFilesError::LeftoverPatch => leftover_text(Leftover::Patch),
+        LaunchFilesError::StaleBackup => leftover_text(Leftover::StaleBackup),
         LaunchFilesError::Patch(error) => tf("launch.patch_failed", &[("error", error)]),
         LaunchFilesError::Mods(_) | LaunchFilesError::PatchConfig(_) | LaunchFilesError::Io(_) => {
             t("launch.files_failed")
@@ -69,6 +93,7 @@ fn files_error_text(error: &LaunchFilesError) -> String {
 
 pub(crate) fn remove_error_text(error: &RemoveError) -> String {
     match error {
+        RemoveError::Restore(error) => restore_error_text(error),
         RemoveError::Folder(error) => job_error_text(error),
         RemoveError::Interrupted => t("remove.interrupted"),
         RemoveError::Prefix => t("remove.prefix_failed"),

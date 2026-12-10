@@ -30,7 +30,6 @@ use super::components::{
     UnderlineTabs, glass_card, glass_pill, tooltip,
 };
 use super::errors::job_failure_text;
-use super::launch_gate;
 use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
     offers_retry, percent, phase_text, play_state, remaining_text,
@@ -57,6 +56,8 @@ enum Remote<T> {
 pub(crate) enum HomeEvent {
     OpenRepair,
     OpenGameSettings,
+    /// The shell runs it, since a Local launch may start the server first.
+    Play(Box<Install>),
 }
 
 #[expect(
@@ -424,12 +425,10 @@ impl Home {
             .update(cx, |games, cx| games.start_job(&install, kind, cx));
     }
 
-    fn play(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(install) = self.install(cx) else {
-            return;
-        };
-
-        launch_gate::play(install, self.games.clone(), self.store.clone(), window, cx);
+    fn play(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(install) = self.install(cx) {
+            cx.emit(HomeEvent::Play(Box::new(install)));
+        }
     }
 
     fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -898,14 +897,13 @@ impl Home {
             PlayState::Resume => button(t("home.resume"), Glyph::Play)
                 .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
             PlayState::Play { .. } => button(t("home.start_game"), Glyph::ChevronDoubleRight)
-                .on_click(cx.listener(|this, _, window, cx| this.play(window, cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
             PlayState::NeedsRunner => button(t("home.choose_runner"), Glyph::ChevronDoubleRight)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(HomeEvent::OpenGameSettings))),
             PlayState::Running if launching => {
                 button(t("home.cancel"), Glyph::Close).on_click(cx.listener(|this, _, _, cx| {
                     if let Some(id) = this.id.clone() {
-                        this.games
-                            .update(cx, |games, cx| games.stop_launch(&id, cx));
+                        this.games.update(cx, |games, _| games.stop_launch(&id));
                     }
                 }))
             }
@@ -914,6 +912,7 @@ impl Home {
             }
             PlayState::Running => button(t("home.starting"), Glyph::ChevronDoubleRight).disabled(),
             PlayState::Removing => button(t("home.removing"), Glyph::Delete).disabled(),
+            PlayState::Settling => button(t("home.restoring"), Glyph::Sync).disabled(),
             PlayState::Job => button(t("home.pause_cancel"), Glyph::Pause).on_click(cx.listener(
                 |this, _, _, cx| {
                     if let Some(id) = &this.id {
@@ -1004,7 +1003,7 @@ impl Home {
             can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
             busy: matches!(
                 state,
-                PlayState::Job | PlayState::Running | PlayState::Removing
+                PlayState::Job | PlayState::Running | PlayState::Settling | PlayState::Removing
             ),
             env_ignored: cfg!(windows) && installed.is_some_and(|install| !install.env.is_empty()),
         });
@@ -1325,7 +1324,8 @@ fn installation_buttons(
         (!actions.busy).then(|| {
             dismissing(dismiss, move |window, cx| {
                 let _ = relocate.update(cx, |home, cx| {
-                    add_install::change_location(home.store.clone(), window, cx);
+                    let (store, games) = (home.store.clone(), home.games.clone());
+                    add_install::change_location(store, games, window, cx);
                 });
             })
         }),

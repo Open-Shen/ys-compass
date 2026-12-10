@@ -52,25 +52,45 @@ pub fn set_chainload(text: &str, entry: &str, change: Change) -> Result<String, 
 }
 
 /// Runs `set_chainload` on the file.
-///
-/// A missing file reads as empty, since every key is optional.
 pub fn set_chainload_in_file(
     path: &Path,
     entry: &str,
     change: Change,
 ) -> Result<(), PatchConfigError> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.into()),
-    };
-
+    let text = read_or_empty(path)?;
     let edited = set_chainload(&text, entry, change)?;
     if edited != text {
         fs::write(path, edited)?;
     }
 
     Ok(())
+}
+
+/// The `entries` the file's `chainload` doesn't list yet.
+pub fn unlisted_chainload(
+    path: &Path,
+    entries: &[String],
+) -> Result<Vec<String>, PatchConfigError> {
+    let mut text = read_or_empty(path)?;
+    let mut unlisted = Vec::new();
+    for entry in entries {
+        let edited = set_chainload(&text, entry, Change::Add)?;
+        if edited != text {
+            unlisted.push(entry.clone());
+            text = edited;
+        }
+    }
+
+    Ok(unlisted)
+}
+
+/// A missing file reads as empty, since every key is optional.
+fn read_or_empty(path: &Path) -> Result<String, PatchConfigError> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// The patch runs on Windows, so case and slash direction don't tell two paths apart.

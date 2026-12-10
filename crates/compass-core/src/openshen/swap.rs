@@ -7,6 +7,7 @@ use open_shen_install::astrolabe::sha256_file;
 use open_shen_install::config::LATEST;
 use open_shen_install::net::Stream;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use super::Edition;
@@ -15,6 +16,9 @@ use super::autopatch::{self, AutopatchError};
 const CLIENT_DIR: &str = "client";
 const BACKUP_DIR: &str = "astrolabe";
 const CLIENT_FILE: &str = "Astrolabe.dll";
+
+/// Two launches downloading at once would write one `.part` file between them.
+static FETCHING: Mutex<()> = Mutex::const_new(());
 
 /// The patch Compass put in a game folder, saved before any file moves.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +47,7 @@ pub fn backup_root(data_dir: &Path, install_id: &str) -> PathBuf {
 ///
 /// With autopatch unreachable, the kept one is used.
 pub async fn fetch_client(data_dir: &Path, edition: Edition) -> Result<PathBuf, AutopatchError> {
+    let _one_at_a_time = FETCHING.lock().await;
     let path = client_file(data_dir, edition);
     let stream = Stream::Client(edition);
     let manifest = match autopatch::fetch_manifest(stream).await {

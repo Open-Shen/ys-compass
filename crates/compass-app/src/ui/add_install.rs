@@ -693,7 +693,14 @@ pub(crate) fn open(
 }
 
 /// Collapse's Change Game Location: re-points the install on show at a picked folder.
-pub(crate) fn change_location(store: Entity<SettingsStore>, window: &mut Window, cx: &mut App) {
+///
+/// What the last launch left in the old folder goes back first, or the install stays put.
+pub(crate) fn change_location(
+    store: Entity<SettingsStore>,
+    games: Entity<Games>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let settings = store.read(cx).settings();
     let region = selected_region(&settings.launcher);
     let target = shown_install(settings).map(|install| install.id.clone());
@@ -726,16 +733,19 @@ pub(crate) fn change_location(store: Entity<SettingsStore>, window: &mut Window,
                 Err(t("settings.path_not_utf8"))
             };
 
-            cx.update(|window, cx| match checked {
-                Ok(folder) => store.update(cx, |store, cx| {
+            cx.update(|window, cx| match (checked, target) {
+                (Ok(folder), Some(target)) => games.update(cx, |games, cx| {
+                    games.relocate(&target, folder, region, cx);
+                }),
+                (Ok(folder), None) => store.update(cx, |store, cx| {
                     store.update_settings(
                         |settings| {
-                            locate_install(settings, target.as_ref(), folder, region, None);
+                            locate_install(settings, None, folder, region, None);
                         },
                         cx,
                     );
                 }),
-                Err(refusal) => window.push_notification(Notification::error(refusal), cx),
+                (Err(refusal), _) => window.push_notification(Notification::error(refusal), cx),
             })
             .ok();
         })

@@ -9,7 +9,7 @@ pub mod stop;
 pub mod swap;
 
 use std::fmt::{self, Write as _};
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 pub use open_shen_install::config::Edition;
 use serde::{Deserialize, Serialize};
@@ -196,12 +196,12 @@ fn is_host_name(host: &str) -> bool {
 pub fn launch_args(
     mode: ServerMode,
     hosted: Option<&ServerAddress>,
-    http_port: u16,
+    local: SocketAddr,
 ) -> Result<Vec<String>, AddressError> {
     let server = match mode {
         ServerMode::Official | ServerMode::Offline => return Ok(Vec::new()),
         ServerMode::Hosted => hosted.ok_or(AddressError::Empty)?.to_string(),
-        ServerMode::LocalServer => format!("127.0.0.1:{http_port}"),
+        ServerMode::LocalServer => local.to_string(),
     };
 
     Ok(vec!["--server".to_owned(), server])
@@ -411,7 +411,8 @@ mod tests {
     #[test]
     fn launch_args_pass_the_server_only_for_hosted_and_local_server() {
         let hosted = ServerAddress::parse("play.example.org").expect("valid address");
-        let args = |mode, hosted| launch_args(mode, hosted, 8085);
+        let local = SocketAddr::from(([127, 0, 0, 1], 8085));
+        let args = |mode, hosted| launch_args(mode, hosted, local);
 
         assert_eq!(args(ServerMode::Official, Some(&hosted)), Ok(vec![]));
         assert_eq!(args(ServerMode::Offline, None), Ok(vec![]));

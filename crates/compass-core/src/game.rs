@@ -17,8 +17,8 @@ use std::path::PathBuf;
 pub use install::{Entries, Install, PatchRecord, refuse_linked_folder, split_entries};
 pub use launch::{GameState, LaunchSpec, launch_elevated, watch_game};
 pub use launch_plan::{
-    LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal, launch_plan, needs_ban_risk_notice,
-    settle, stage,
+    LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal, discard_stale_backup, launch_plan,
+    needs_ban_risk_notice, restore_leftover_patch, settle, stage,
 };
 pub use plan::{Categorized, Hold, UpdatePlan, check_space, select_manifests, update_plan};
 pub use settings::{GameSettings, Resolution, WindowMode};

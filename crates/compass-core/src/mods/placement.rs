@@ -1,11 +1,9 @@
-use std::ffi::{OsStr, OsString};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tracing::{debug, warn};
 
 use super::ModsError;
@@ -14,13 +12,8 @@ use super::library::{CompanionStart, Mod, ModId, ModManifest, ProxyDll};
 /// The client patch already is this proxy, so in Open Shen modes other proxies of it chainload.
 const ASTROLABE: &str = "Astrolabe.dll";
 
-/// Both regions' exes, whichever region the install is.
-#[cfg(not(test))]
-const GAME_EXES: [&str; 2] = ["GenshinImpact.exe", "YuanShen.exe"];
-
-/// Tests never trip over a real game running on the dev machine.
-#[cfg(test)]
-const GAME_EXES: [&str; 1] = ["CompassTestGame.exe"];
+/// Added to a target's name while it's copied, so the target itself only ever exists whole.
+const PART_SUFFIX: &str = ".compass-part";
 
 /// Relative to the game folder, like the patch's `chainload` entries.
 pub(super) const CHAINLOAD_DIR: &str = "mods";
@@ -243,9 +236,8 @@ impl Placement {
     /// Copies the recorded files into the game folder.
     ///
     /// A target that appeared since is dropped from the record, so persist it again.
+    /// The caller checks the game isn't running from `game_dir`.
     pub fn place(&mut self, game_dir: &Path) -> Result<(), ModsError> {
-        refuse_while_running()?;
-
         for index in 0..self.files.len() {
             let file = &self.files[index];
             let Some(target) = inside(game_dir, &file.to) else {
@@ -256,20 +248,12 @@ impl Placement {
                 fs::create_dir_all(parent)?;
             }
 
-            let mut source = File::open(&file.from)?;
-            let created = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target);
-            let mut dest = match created {
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    self.files.remove(index);
-                    return Err(ModsError::Occupied(target));
-                }
-                created => created?,
-            };
+            if target.symlink_metadata().is_ok() {
+                self.files.remove(index);
+                return Err(ModsError::Occupied(target));
+            }
 
-            io::copy(&mut source, &mut dest)?;
+            copy_whole(&file.from, &target)?;
         }
 
         Ok(())
@@ -280,8 +264,6 @@ impl Placement {
     /// A file gone or changed since placing counts as done.
     /// Nothing outside `game_dir` is touched.
     pub fn clean(&mut self, game_dir: &Path) -> Result<(), ModsError> {
-        refuse_while_running()?;
-
         let mut failure = None;
         self.files
             .retain(|file| match remove_if_unchanged(game_dir, file) {
@@ -327,6 +309,32 @@ fn inside(game_dir: &Path, relative: &Path) -> Option<PathBuf> {
     (normal && !relative.as_os_str().is_empty()).then(|| game_dir.join(relative))
 }
 
+/// Copies through a temp file beside `target`, then renames it into place.
+fn copy_whole(from: &Path, target: &Path) -> io::Result<()> {
+    let part = part_path(target);
+    let copied = fs::copy(from, &part).and_then(|_| fs::rename(&part, target));
+    if copied.is_err() {
+        remove_part(target).unwrap_or_else(|error| {
+            warn!("can't remove {}: {error}", part.display());
+        });
+    }
+
+    copied
+}
+
+fn part_path(target: &Path) -> PathBuf {
+    let mut name = target.as_os_str().to_owned();
+    name.push(PART_SUFFIX);
+    PathBuf::from(name)
+}
+
+fn remove_part(target: &Path) -> io::Result<()> {
+    match fs::remove_file(part_path(target)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 fn fingerprint(path: &Path) -> io::Result<(u64, String)> {
     let mut hasher = Sha256::new();
     let size = io::copy(&mut File::open(path)?, &mut hasher)?;
@@ -342,6 +350,9 @@ fn remove_if_unchanged(game_dir: &Path, file: &PlacedFile) -> Result<(), ModsErr
         );
         return Ok(());
     };
+
+    // A copy cut off by a crash only ever left the temp file.
+    remove_part(&target)?;
 
     match fingerprint(&target) {
         Ok((size, sha256)) if size == file.size && sha256 == file.sha256 => {}
@@ -379,38 +390,6 @@ fn remove_dir_if_empty(game_dir: &Path, dir: &Path) -> Result<(), ModsError> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
     }
-}
-
-/// The first of `exes` that's running.
-fn running_game<'a>(exes: &[&'a str]) -> Option<&'a str> {
-    let mut system = System::new();
-    let refresh = ProcessRefreshKind::new().with_cmd(UpdateKind::Always);
-    system.refresh_processes_specifics(ProcessesToUpdate::All, refresh);
-
-    system
-        .processes()
-        .values()
-        .find_map(|process| game_exe_of(process.name(), process.cmd(), exes))
-}
-
-/// Linux cuts a process name to 15 bytes (`GenshinImpact.e`), so arg0 is checked too.
-fn game_exe_of<'a>(name: &OsStr, cmd: &[OsString], exes: &[&'a str]) -> Option<&'a str> {
-    let arg0 = cmd.first().map(|arg| arg.to_string_lossy());
-    let arg0_name = arg0
-        .as_deref()
-        .and_then(|arg| arg.rsplit(['/', '\\']).next());
-
-    exes.iter().copied().find(|exe| {
-        name.eq_ignore_ascii_case(exe) || arg0_name.is_some_and(|arg| arg.eq_ignore_ascii_case(exe))
-    })
-}
-
-fn refuse_while_running() -> Result<(), ModsError> {
-    if let Some(running) = running_game(&GAME_EXES) {
-        return Err(ModsError::GameRunning(running.to_owned()));
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -730,6 +709,51 @@ mod tests {
     }
 
     #[test]
+    fn placing_leaves_no_temp_copy_beside_a_placed_file() {
+        let game = game_with_two_mods();
+        let mut placement = game.plan.placement(&game.dir).expect("record");
+
+        placement.place(&game.dir).expect("places");
+
+        assert!(
+            !part_path(&game.dir.join("dxgi.dll")).exists(),
+            "no temp copy"
+        );
+        assert_eq!(
+            fs::read_to_string(game.dir.join("dxgi.dll")).expect("placed"),
+            "reshade"
+        );
+    }
+
+    #[test]
+    fn a_copy_cut_off_midway_leaves_only_a_temp_file_that_cleaning_removes() {
+        let game = game_with_two_mods();
+        let mut placement = game.plan.placement(&game.dir).expect("record");
+        let part = part_path(&game.dir.join("dxgi.dll"));
+        fs::write(&part, "resh").expect("half a copy");
+
+        placement.clean(&game.dir).expect("cleans");
+
+        assert!(!part.exists(), "temp copy removed");
+        assert!(!game.dir.join("dxgi.dll").exists(), "never placed");
+        assert!(placement.is_clean(), "record emptied");
+    }
+
+    #[test]
+    fn a_failed_copy_leaves_neither_the_target_nor_a_temp_copy() {
+        let game = game_with_two_mods();
+        let mut placement = game.plan.placement(&game.dir).expect("record");
+        fs::remove_file(&game.plan.copies[0].from).expect("source gone");
+
+        let placed = placement.place(&game.dir);
+
+        assert!(placed.is_err(), "copy fails");
+        let target = game.dir.join("dxgi.dll");
+        assert!(!target.exists(), "no target");
+        assert!(!part_path(&target).exists(), "no temp copy");
+    }
+
+    #[test]
     fn cleaning_leaves_a_file_that_changed_since_it_was_placed() {
         let game = game_with_two_mods();
         let mut placement = game.plan.placement(&game.dir).expect("record");
@@ -830,48 +854,5 @@ mod tests {
             matches!(refused, Err(ModsError::Uncleaned)),
             "refused: {refused:?}"
         );
-    }
-
-    #[test]
-    fn only_an_exact_game_exe_counts_as_the_game() {
-        let exes = ["GenshinImpact.exe", "YuanShen.exe"];
-        let arg0 = |arg: &str| vec![OsString::from(arg)];
-        let wine_game = arg0(r"Z:\games\GI\GenshinImpact.exe");
-        let unlocker = arg0(r"C:\tools\GenshinImpactFPSUnlocker.exe");
-        let no_suffix = arg0("/usr/bin/GenshinImpact");
-
-        assert_eq!(
-            game_exe_of(OsStr::new("GenshinImpact.e"), &wine_game, &exes),
-            Some("GenshinImpact.exe"),
-            "Wine's truncated name, full arg0"
-        );
-        assert_eq!(
-            game_exe_of(OsStr::new("yuanshen.EXE"), &[], &exes),
-            Some("YuanShen.exe"),
-            "other region, any case"
-        );
-        assert_eq!(
-            game_exe_of(OsStr::new("GenshinImpactFP"), &unlocker, &exes),
-            None,
-            "fps unlocker"
-        );
-        assert_eq!(
-            game_exe_of(OsStr::new("GenshinImpact"), &no_suffix, &exes),
-            None,
-            "no exe suffix"
-        );
-    }
-
-    #[test]
-    fn the_running_check_finds_this_test_binary() {
-        let current = std::env::current_exe().expect("test binary path");
-        let running = current
-            .file_name()
-            .expect("file name")
-            .to_string_lossy()
-            .into_owned();
-
-        assert_eq!(running_game(&[&running]), Some(running.as_str()), "found");
-        assert_eq!(running_game(&["CompassNotRunning.exe"]), None, "absent");
     }
 }
