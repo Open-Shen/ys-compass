@@ -78,13 +78,12 @@ pub struct Reach {
     pub game: ServerAddress,
 }
 
-/// The `[gate]` and `[sdk]` values that make dispatch hand out `Reach::game`.
+/// The `ServerSettings` values that make dispatch hand out `Reach::game`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Advertised {
-    pub advertise_domain: String,
+    pub advertise_host: String,
     /// None when the public port is the bound one.
     pub advertise_port: Option<u16>,
-    pub gate_address: String,
 }
 
 /// The public addresses for `active`, or None while a tunnel hasn't reported both yet.
@@ -109,16 +108,9 @@ pub fn choose(active: &Active, ports: Ports) -> Option<Reach> {
 }
 
 pub fn advertise(game: &ServerAddress, bound_game_port: u16) -> Advertised {
-    let gate_address = game.to_string();
-    let advertise_domain = match gate_address.rsplit_once(':') {
-        Some((host, _)) => host.to_owned(),
-        None => game.host.clone(),
-    };
-
     Advertised {
-        advertise_domain,
+        advertise_host: game.host.clone(),
         advertise_port: (game.port != bound_game_port).then_some(game.port),
-        gate_address,
     }
 }
 
@@ -187,34 +179,38 @@ mod tests {
     }
 
     #[test]
-    fn the_advertised_values_name_the_public_game_address_and_port() {
+    fn the_advertised_values_name_the_public_game_host_and_port() {
         let tunnelled = advertise(&address("game-demo.gl.at.ply.gg", 41234), 22102);
         assert_eq!(
             tunnelled,
             Advertised {
-                advertise_domain: "game-demo.gl.at.ply.gg".to_owned(),
+                advertise_host: "game-demo.gl.at.ply.gg".to_owned(),
                 advertise_port: Some(41234),
-                gate_address: "game-demo.gl.at.ply.gg:41234".to_owned(),
             }
         );
 
         let direct = advertise(&address("192.168.1.20", 22102), 22102);
         assert_eq!(direct.advertise_port, None);
         assert_eq!(
-            advertise(&address("fd00::5", 22102), 22102).advertise_domain,
-            "[fd00::5]"
+            advertise(&address("fd00::5", 22102), 22102).advertise_host,
+            "fd00::5"
         );
     }
 
     #[test]
-    fn the_server_config_derives_the_same_gate_address_as_advertise() {
-        let advertised = advertise(&address("game-demo.gl.at.ply.gg", 41234), 22102);
-        let settings = ServerSettings {
-            advertise_domain: Some(advertised.advertise_domain),
-            advertise_port: advertised.advertise_port,
-            ..ServerSettings::default()
-        };
-        assert_eq!(settings.gate_address(), advertised.gate_address);
+    fn the_server_config_hands_out_the_game_address_players_reach() {
+        for game in [
+            address("game-demo.gl.at.ply.gg", 41234),
+            address("fd00::5", 22102),
+        ] {
+            let advertised = advertise(&game, 22102);
+            let settings = ServerSettings {
+                advertise_host: Some(advertised.advertise_host),
+                advertise_port: advertised.advertise_port,
+                ..ServerSettings::default()
+            };
+            assert_eq!(settings.gate_address(), game.to_string());
+        }
     }
 
     #[test]

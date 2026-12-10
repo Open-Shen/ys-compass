@@ -227,7 +227,8 @@ pub struct ServerSettings {
     pub region: String,
     pub http_port: u16,
     pub game_port: u16,
-    pub advertise_domain: Option<String>,
+    /// A host name or IP: an IP goes to `[gate] advertise_host`, a name to `advertise_domain`.
+    pub advertise_host: Option<String>,
     pub advertise_port: Option<u16>,
     /// Should a login with an unknown name create the account? Always yes for `LocalOnly`.
     pub allow_new_accounts: bool,
@@ -241,7 +242,7 @@ impl Default for ServerSettings {
             region: "local".to_owned(),
             http_port: DEFAULT_HTTP_PORT,
             game_port: DEFAULT_GAME_PORT,
-            advertise_domain: None,
+            advertise_host: None,
             advertise_port: None,
             allow_new_accounts: false,
             admin_token: generate_admin_token(),
@@ -250,10 +251,13 @@ impl Default for ServerSettings {
 }
 
 impl ServerSettings {
-    /// `[sdk] gate_address`: the advertised domain and port, or loopback and the bound port.
+    /// `[sdk] gate_address`: the advertised host and port, or loopback and the bound port.
     pub fn gate_address(&self) -> String {
-        let host = self.advertise_domain.as_deref().unwrap_or("127.0.0.1");
+        let host = self.advertise_host.as_deref().unwrap_or("127.0.0.1");
         let port = self.advertise_port.unwrap_or(self.game_port);
+        if host.contains(':') {
+            return format!("[{host}]:{port}");
+        }
 
         format!("{host}:{port}")
     }
@@ -265,7 +269,7 @@ impl fmt::Debug for ServerSettings {
             .field("region", &self.region)
             .field("http_port", &self.http_port)
             .field("game_port", &self.game_port)
-            .field("advertise_domain", &self.advertise_domain)
+            .field("advertise_host", &self.advertise_host)
             .field("advertise_port", &self.advertise_port)
             .field("allow_new_accounts", &self.allow_new_accounts)
             .field("admin_token", &"<redacted>")
@@ -437,7 +441,7 @@ mod tests {
     fn the_gate_address_follows_the_advertised_values_or_falls_back_to_loopback() {
         let mut settings = ServerSettings::default();
         assert_eq!(settings.gate_address(), "127.0.0.1:22102");
-        settings.advertise_domain = Some("play.example.org".to_owned());
+        settings.advertise_host = Some("play.example.org".to_owned());
         settings.advertise_port = Some(40000);
         assert_eq!(settings.gate_address(), "play.example.org:40000");
     }

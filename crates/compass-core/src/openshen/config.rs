@@ -1,12 +1,13 @@
 //! The Local server's `open-shen.toml`, written from `ServerSettings`.
 
 use std::fmt::Write as _;
+use std::net::IpAddr;
 use std::path::Path;
 use std::{fs, io};
 
 use sha2::{Digest, Sha256};
 
-use super::{ServerSettings, to_hex};
+use super::{ServerSettings, is_host_name, to_hex};
 use crate::network::Method;
 
 /// Read by `[[admin.tokens]] token_env`; the server refuses to start while it's unset.
@@ -31,6 +32,10 @@ const MULTI_SERVICES: [&str; 8] = [
 pub enum ConfigError {
     #[error("region `{0}` must be 1 to 32 lowercase letters, digits or `_`, not `global`")]
     Region(String),
+    #[error("advertised host `{0}` is not a host name or IP address players can reach")]
+    AdvertiseHost(String),
+    #[error("advertised port 0 would send every player to a port nobody listens on")]
+    AdvertisePort,
     #[error("config file: {0}")]
     Io(#[from] io::Error),
 }
@@ -57,11 +62,20 @@ pub fn open_shen_toml(
     }
 
     let mut gate_extra = String::new();
-    if let Some(domain) = &settings.advertise_domain {
-        let _ = writeln!(gate_extra, "advertise_domain = {}", quote(domain));
+    if let Some(host) = &settings.advertise_host {
+        let key = match host.parse::<IpAddr>() {
+            Ok(ip) if !ip.is_unspecified() => "advertise_host",
+            Err(_) if is_host_name(host) => "advertise_domain",
+            _ => return Err(ConfigError::AdvertiseHost(host.clone())),
+        };
+        let _ = writeln!(gate_extra, "{key} = {}", quote(host));
     }
-    if let Some(port) = settings.advertise_port {
-        let _ = writeln!(gate_extra, "advertise_port = {port}");
+    match settings.advertise_port {
+        Some(0) => return Err(ConfigError::AdvertisePort),
+        Some(port) => {
+            let _ = writeln!(gate_extra, "advertise_port = {port}");
+        }
+        None => {}
     }
 
     let services = MULTI_SERVICES.map(quote).join(", ");
@@ -210,7 +224,7 @@ mod tests {
             region: "friends_1".to_owned(),
             http_port: 18080,
             game_port: 22202,
-            advertise_domain: Some("play.example.org".to_owned()),
+            advertise_host: Some("play.example.org".to_owned()),
             advertise_port: Some(41022),
             ..settings()
         };
@@ -277,6 +291,51 @@ mod tests {
             Some("127.0.0.1:8080")
         );
         assert_eq!(table["gate"]["listen"].as_str(), Some("127.0.0.1:22102"));
+    }
+
+    #[test]
+    fn an_advertised_ip_goes_to_advertise_host_and_a_name_to_advertise_domain() {
+        for (host, key, gate_address) in [
+            ("fd00::5", "advertise_host", "[fd00::5]:22102"),
+            ("203.0.113.9", "advertise_host", "203.0.113.9:22102"),
+            (
+                "play.example.org",
+                "advertise_domain",
+                "play.example.org:22102",
+            ),
+        ] {
+            let settings = ServerSettings {
+                advertise_host: Some(host.to_owned()),
+                ..settings()
+            };
+            let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+            let gate = table["gate"].as_table().expect("[gate]");
+            assert_eq!(gate.get(key).and_then(|v| v.as_str()), Some(host), "{host}");
+            assert_eq!(gate.len(), 2, "{host}: listen and {key} only");
+            assert_eq!(table["sdk"]["gate_address"].as_str(), Some(gate_address));
+        }
+    }
+
+    #[test]
+    fn an_advertised_value_open_shen_would_refuse_is_an_error() {
+        for host in ["0.0.0.0", "::", "bad host", "-x.org", "[::1]", ""] {
+            let settings = ServerSettings {
+                advertise_host: Some(host.to_owned()),
+                ..settings()
+            };
+            let result = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan);
+            assert!(
+                matches!(result, Err(ConfigError::AdvertiseHost(_))),
+                "{host:?} accepted"
+            );
+        }
+
+        let settings = ServerSettings { advertise_port: Some(0), ..settings() };
+        let result = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan);
+        assert!(
+            matches!(result, Err(ConfigError::AdvertisePort)),
+            "port 0 accepted"
+        );
     }
 
     #[test]
