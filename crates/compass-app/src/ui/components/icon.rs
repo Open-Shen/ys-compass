@@ -29,6 +29,8 @@ pub(crate) enum Glyph {
     Close,
     ChevronDown,
     Info,
+    Calendar,
+    Megaphone,
     Bell,
     ChevronLeft,
     ChevronRight,
@@ -49,7 +51,7 @@ pub(crate) enum Glyph {
 }
 
 impl Glyph {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 28] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -61,6 +63,8 @@ impl Glyph {
         Self::Close,
         Self::ChevronDown,
         Self::Info,
+        Self::Calendar,
+        Self::Megaphone,
         Self::Bell,
         Self::ChevronLeft,
         Self::ChevronRight,
@@ -91,6 +95,8 @@ impl Glyph {
             Self::Close => icon!("fluent/dismiss.svg"),
             Self::ChevronDown => icon!("fluent/chevron_down.svg"),
             Self::Info => icon!("fluent/info.svg"),
+            Self::Calendar => icon!("fluent/calendar_ltr.svg"),
+            Self::Megaphone => icon!("fluent/megaphone.svg"),
             Self::Bell => icon!("fontawesome/bell.svg"),
             Self::ChevronLeft => icon!("fluent/chevron_left.svg"),
             Self::ChevronRight => icon!("fluent/chevron_right.svg"),

@@ -591,9 +591,9 @@ impl Home {
             "post-tabs",
             t("home.news"),
             vec![
-                (t("home.posts_events").into(), None),
-                (t("home.posts_notices").into(), None),
-                (t("home.posts_info").into(), None),
+                (t("home.posts_events").into(), Some(Glyph::Calendar)),
+                (t("home.posts_notices").into(), Some(Glyph::Megaphone)),
+                (t("home.posts_info").into(), Some(Glyph::Info)),
             ],
             self.post_tab,
             move |index, _, cx| {
