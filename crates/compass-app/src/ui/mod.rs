@@ -29,7 +29,7 @@ use gpui_kit::{
     WindowBounds, WindowDecorations, WindowOptions, div, open_window,
 };
 
-use self::shell::{OpenLauncherSettings, Quit, Shell};
+use self::shell::{OpenLauncherSettings, Quit, SelectInstall, Shell};
 use self::tokens::WindowProfile;
 use crate::games::Games;
 use crate::i18n::{self, Locale};
@@ -37,6 +37,9 @@ use crate::runtime::Runtime;
 use crate::store::SettingsStore;
 
 const APP_ID: &str = "ys-compass";
+const INSTALL_KEYS: [&str; 9] = [
+    "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
+];
 
 pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
     gpui_kit::application()
@@ -112,6 +115,12 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-,", OpenLauncherSettings, None),
         KeyBinding::new("ctrl-q", Quit, None),
     ]);
+    cx.bind_keys(
+        INSTALL_KEYS
+            .into_iter()
+            .enumerate()
+            .map(|(index, keys)| KeyBinding::new(keys, SelectInstall(index), Some("Shell"))),
+    );
 }
 
 /// The saved profile's size, with no system title bar since the top band is one.

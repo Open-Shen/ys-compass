@@ -117,6 +117,7 @@ fn load_settings(path: &Path) -> Result<Settings> {
         Ok(Some(mut settings)) => {
             check_language(&mut settings.launcher);
             games::settle_region(&mut settings);
+            games::settle_install(&mut settings);
             return Ok(settings);
         }
         Ok(None) => return Ok(first_start_settings()),

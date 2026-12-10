@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use compass_core::hyp::{Language, Region};
+use compass_core::openshen::ServerMode;
 use compass_core::settings::{
-    Appearance, BackgroundSettings, CloseBehaviour, InstallId, Launcher, Lenient,
+    Appearance, BackgroundSettings, CloseBehaviour, Install, InstallId, Launcher, Lenient,
 };
 use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::notification::Notification;
@@ -24,17 +25,23 @@ use tracing::info;
 use super::accent::{self, ArtColour};
 use super::backdrop::{self, Backdrop, FfmpegStatus, Layer};
 use super::components::{
-    Fills, Glyph, NavHeader, NavItem, NavRail, Press, SelectorPill, Severity, side_sheet, tooltip,
+    Fills, Glyph, NavHeader, NavItem, NavRail, Press, Segment, SelectorPill, Severity, action_item,
+    blocked_item, side_sheet, tooltip,
 };
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::game_settings::GameSettingsPage;
-use super::home::{Home, HomeEvent};
+use super::home::{Home, HomeEvent, server_mode_name};
 use super::launcher_settings::LauncherSettings;
+use super::mods::ModsPage;
+use super::network::{self, NetworkPage};
 use super::notifications::{self, Inbox};
 use super::repair::{self, RepairPage};
+use super::server::ServerPage;
 use super::{theme, tokens};
 use crate::art;
-use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
+use crate::games::{
+    Games, GamesEvent, Outcome, region_name, selected_region, show_install, shown_install,
+};
 use crate::i18n::{t, tf, tp};
 use crate::news::{self, BackgroundArt};
 use crate::runtime::{self, RuntimeTask};
@@ -42,6 +49,11 @@ use crate::store::{SaveFailed, SettingsStore};
 use crate::video::{self, FrameSize};
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
+
+/// Shows the nth install in the list, Collapse's Ctrl+number game selection.
+#[derive(Clone, Debug, PartialEq, Eq, gpui_kit::Action)]
+#[action(namespace = compass, no_json)]
+pub(crate) struct SelectInstall(pub(crate) usize);
 
 /// How long quitting waits for cancelled jobs to stop.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
@@ -59,7 +71,7 @@ fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
             cx.background_executor().timer(QUIT_POLL).await;
         }
 
-        cx.update(|cx| cx.quit());
+        cx.update(network::quit_after_unmap);
     })
     .detach();
 }
@@ -68,6 +80,9 @@ fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
 enum Page {
     Launcher,
     GameRepair,
+    Mods,
+    Server,
+    Network,
     GameSettings,
     AppSettings,
 }
@@ -77,6 +92,9 @@ impl Page {
         match self {
             Self::Launcher => t("nav.launcher"),
             Self::GameRepair => t("nav.game_repair"),
+            Self::Mods => t("nav.mods"),
+            Self::Server => t("nav.server"),
+            Self::Network => t("nav.network"),
             Self::GameSettings => t("nav.game_settings"),
             Self::AppSettings => t("nav.app_settings"),
         }
@@ -86,9 +104,42 @@ impl Page {
         match self {
             Self::Launcher => Glyph::Home,
             Self::GameRepair => Glyph::Repair,
+            Self::Mods => Glyph::Mods,
+            Self::Server => Glyph::Server,
+            Self::Network => Glyph::Network,
             Self::GameSettings => Glyph::GameSettings,
             Self::AppSettings => Glyph::AppSettings,
         }
+    }
+}
+
+/// The Open Shen pages, kept for the window's life so the server outlives a switch.
+struct OpenShen {
+    server: Entity<ServerPage>,
+    mods: Entity<ModsPage>,
+    network: Entity<NetworkPage>,
+}
+
+impl OpenShen {
+    /// The pages for the install on show, and what redraws the shell as the server starts or stops.
+    fn new(
+        store: &Entity<SettingsStore>,
+        window: &mut Window,
+        cx: &mut Context<'_, Shell>,
+    ) -> (Self, Subscription) {
+        let shown = shown_install(store.read(cx).settings()).map(|install| install.id.clone());
+        let mods = cx.new(|cx| ModsPage::new(store.clone(), shown.clone(), cx));
+        let server = cx.new(|cx| ServerPage::new(store.clone(), shown, cx));
+        let network = cx.new(|cx| NetworkPage::new(store.clone(), server.clone(), window, cx));
+        let observer = cx.observe(&server, |shell, server, cx| {
+            let running = server.read(cx).running_install().cloned();
+            if running != shell.server_install {
+                shell.server_install = running;
+                cx.notify();
+            }
+        });
+
+        (Self { server, mods, network }, observer)
     }
 }
 
@@ -121,6 +172,9 @@ pub(crate) struct Shell {
     game_settings: Option<Entity<GameSettingsPage>>,
     repair: Option<Entity<RepairPage>>,
     launcher_settings: Option<Entity<LauncherSettings>>,
+    open_shen: OpenShen,
+    /// The install whose server runs, kept so the shell redraws only when it changes.
+    server_install: Option<InstallId>,
     page: Page,
     /// The pages Back returns to, most recent last.
     history: Vec<Page>,
@@ -221,6 +275,9 @@ impl Shell {
             }
         });
 
+        let (open_shen, server_observer) = OpenShen::new(&store, window, cx);
+        subscriptions.push(server_observer);
+
         let applied = store.read(cx).settings().launcher.clone();
         let client = games.read(cx).client().clone();
         let language = applied.language.parse().unwrap_or_default();
@@ -234,6 +291,8 @@ impl Shell {
             game_settings: None,
             repair: None,
             launcher_settings: None,
+            open_shen,
+            server_install: None,
             page: Page::Launcher,
             history: Vec::new(),
             nav_open: false,
@@ -287,7 +346,7 @@ impl Shell {
         ]
     }
 
-    /// Rebuilds Home and the install pages when the region, its install or the language changed.
+    /// Rebuilds Home and the install pages when what's on show or the language changed.
     #[expect(
         clippy::used_underscore_binding,
         reason = "`_home` is held, never read"
@@ -295,7 +354,7 @@ impl Shell {
     fn sync_home(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
         let region = selected_region(&settings.launcher);
-        let install = region_install(&settings.installs, region).cloned();
+        let install = shown_install(settings).cloned();
         let language = settings.launcher.language.parse().unwrap_or_default();
         let wanted = HomeKey {
             region,
@@ -309,6 +368,17 @@ impl Shell {
         }
 
         self.home_key = Some(wanted);
+
+        let id = install.as_ref().map(|install| install.id.clone());
+        self.open_shen
+            .mods
+            .update(cx, |mods, _| mods.select_install(id.clone()));
+        self.open_shen
+            .server
+            .update(cx, |server, _| server.select_install(id));
+        if !self.shows(self.page, cx) {
+            self.page = Page::Launcher;
+        }
 
         let (store, games) = (self.store.clone(), self.games.clone());
         self.game_settings = install.as_ref().map(|install| {
@@ -326,12 +396,12 @@ impl Shell {
                 this.sync_art(window, cx);
                 cx.notify();
             }),
-            cx.subscribe_in(&home, window, |this, _, event: &HomeEvent, _, cx| {
+            cx.subscribe_in(&home, window, |this, _, event: &HomeEvent, window, cx| {
                 let page = match event {
                     HomeEvent::OpenRepair => Page::GameRepair,
                     HomeEvent::OpenGameSettings => Page::GameSettings,
                 };
-                this.navigate(page, cx);
+                this.navigate(page, window, cx);
             }),
         ];
 
@@ -409,7 +479,18 @@ impl Shell {
         });
     }
 
-    fn navigate(&mut self, page: Page, cx: &mut Context<'_, Self>) {
+    /// Is the page in the rail for the install on show?
+    fn shows(&self, page: Page, cx: &App) -> bool {
+        match page {
+            Page::Server | Page::Network => shows_server(
+                shown_install(self.store.read(cx).settings()),
+                self.server_install.as_ref(),
+            ),
+            _ => true,
+        }
+    }
+
+    fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.nav_open = false;
         if page != self.page {
             if self.history.len() == HISTORY_MAX {
@@ -418,17 +499,29 @@ impl Shell {
             self.history.push(self.page);
             self.page = page;
         }
-        if page == Page::AppSettings && self.launcher_settings.is_none() {
-            let store = self.store.clone();
-            self.launcher_settings = Some(cx.new(|cx| LauncherSettings::new(store, cx)));
+        match page {
+            Page::AppSettings if self.launcher_settings.is_none() => {
+                let store = self.store.clone();
+                self.launcher_settings = Some(cx.new(|cx| LauncherSettings::new(store, cx)));
+            }
+            Page::Server => self
+                .open_shen
+                .server
+                .update(cx, |server, cx| server.focus(window, cx)),
+            Page::Network => self.open_shen.network.update(cx, NetworkPage::shown),
+            _ => {}
         }
         cx.notify();
     }
 
+    /// Returns to the last page left that the rail still shows.
     fn back(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(page) = self.history.pop() {
-            self.page = page;
-            cx.notify();
+        while let Some(page) = self.history.pop() {
+            if self.shows(page, cx) {
+                self.page = page;
+                cx.notify();
+                return;
+            }
         }
     }
 
@@ -481,7 +574,7 @@ impl Shell {
     /// Answers the close button, minimizing instead when the launcher is set to.
     pub(crate) fn should_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
         match self.store.read(cx).settings().launcher.close {
-            CloseBehaviour::Quit if self.games.read(cx).has_jobs() => {
+            CloseBehaviour::Quit if self.games.read(cx).has_jobs() || self.server_runs(cx) => {
                 self.request_quit(window, cx);
                 false
             }
@@ -493,10 +586,16 @@ impl Shell {
         }
     }
 
-    /// Quits, asking once first when a job would be cancelled.
+    /// Quits, asking once first when a job would be cancelled or the Local server runs.
     pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !self.games.read(cx).has_jobs() {
-            cx.quit();
+            if self
+                .open_shen
+                .server
+                .update(cx, |server, cx| server.request_quit(window, cx))
+            {
+                network::quit_after_unmap(cx);
+            }
             return;
         }
 
@@ -504,20 +603,64 @@ impl Shell {
             window.close_dialog(cx);
         }
 
-        let games = self.games.clone();
+        let (games, server) = (self.games.clone(), self.open_shen.server.clone());
+        let description = if self.server_runs(cx) {
+            t("quit.description_server")
+        } else {
+            t("quit.description")
+        };
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let games = games.clone();
+            let (games, server) = (games.clone(), server.clone());
             alert
                 .title(t("quit.title"))
-                .description(t("quit.description"))
+                .description(description.clone())
                 .ok_text(t("quit.confirm"))
                 .cancel_text(t("quit.keep"))
                 .show_cancel(true)
                 .on_ok(move |_, _, cx| {
-                    quit_after_jobs(games.clone(), cx);
+                    // The server's exit quits, so a slow save isn't cut short by the job wait.
+                    if server.read(cx).running_install().is_some() {
+                        games.read(cx).cancel_all();
+                        server.update(cx, ServerPage::stop_then_quit);
+                    } else {
+                        quit_after_jobs(games.clone(), cx);
+                    }
                     true
                 })
         });
+    }
+
+    fn server_runs(&self, cx: &App) -> bool {
+        self.open_shen.server.read(cx).running_install().is_some()
+    }
+
+    /// Shows the install, from the band or Ctrl+number.
+    fn select_install(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let Some(id) = self
+            .store
+            .read(cx)
+            .settings()
+            .installs
+            .get(index)
+            .map(|install| install.id.clone())
+        else {
+            return;
+        };
+
+        self.store.update(cx, |store, cx| {
+            store.update_settings(|settings| show_install(settings, &id), cx);
+        });
+    }
+
+    fn on_select_install(
+        &mut self,
+        action: &SelectInstall,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !window.has_active_dialog(cx) {
+            self.select_install(action.0, cx);
+        }
     }
 
     fn open_launcher_settings(
@@ -527,7 +670,7 @@ impl Shell {
         cx: &mut Context<'_, Self>,
     ) {
         if !window.has_active_dialog(cx) {
-            self.navigate(Page::AppSettings, cx);
+            self.navigate(Page::AppSettings, window, cx);
         }
     }
 
@@ -602,35 +745,108 @@ impl Shell {
             )
     }
 
+    /// Collapse's game and region pill: the install on show, then its server mode.
     fn render_selector(&self, cx: &mut Context<'_, Self>) -> SelectorPill {
-        let region = selected_region(&self.store.read(cx).settings().launcher);
-        let selected = Region::ALL
-            .iter()
-            .position(|known| *known == region)
-            .unwrap_or(0);
-        let options = Region::ALL
-            .map(|region| region_name(region).into())
-            .to_vec();
+        let settings = self.store.read(cx).settings();
+        let shown = shown_install(settings);
+        let selected = shown.and_then(|shown| {
+            settings
+                .installs
+                .iter()
+                .position(|install| install.id == shown.id)
+        });
+        let labels = install_labels(&settings.installs);
+        let value =
+            selected.map_or_else(|| t("game.genshin").into(), |index| labels[index].clone());
+        let shell = cx.entity().downgrade();
         let store = self.store.clone();
-
-        SelectorPill::new(
-            "region",
-            t("add.region"),
-            t("game.genshin"),
-            options,
+        let installs = Segment::new(
+            "install",
+            t("installs.picker"),
+            value,
+            labels,
             selected,
-            {
-                move |index, _, cx| {
-                    store.update(cx, |store, cx| {
-                        store.update_launcher(
-                            |launcher| launcher.region = Lenient::Known(Region::ALL[index]),
-                            cx,
-                        );
-                    });
-                }
+            move |index, _, cx| {
+                shell
+                    .update(cx, |this, cx| this.select_install(index, cx))
+                    .ok();
             },
         )
-        .lift(self.band_lift(cx))
+        .tail(move |menu| {
+            let store = store.clone();
+            menu.separator()
+                .item(action_item(t("installs.add").into(), move |_, cx| {
+                    store.update(cx, |store, cx| {
+                        store.update_launcher(|launcher| launcher.install = None, cx);
+                    });
+                }))
+        });
+
+        let second = match shown {
+            Some(install) => self.server_segment(install),
+            None => self.region_segment(cx),
+        };
+
+        SelectorPill::new(installs, second).lift(self.band_lift(cx))
+    }
+
+    fn server_segment(&self, install: &Install) -> Segment {
+        let store = self.store.clone();
+        let id = install.id.clone();
+        let options = SERVER_MODES
+            .map(|mode| server_mode_name(Some(mode)).into())
+            .to_vec();
+
+        Segment::new(
+            "server-mode",
+            t("server_mode.label"),
+            server_mode_name(install.server_mode.known().copied()),
+            options,
+            server_choice(&install.server_mode),
+            move |index, _, cx| {
+                store.update(cx, |store, cx| {
+                    store.update_installs(
+                        |installs| {
+                            let picked = installs.iter_mut().find(|install| install.id == id);
+                            if let Some(install) = picked {
+                                install.server_mode = Lenient::Known(SERVER_MODES[index]);
+                            }
+                        },
+                        cx,
+                    );
+                });
+            },
+        )
+        .tail(|menu| {
+            menu.item(blocked_item(
+                server_mode_name(Some(ServerMode::Offline)).into(),
+                t("server_mode.offline_unavailable").into(),
+            ))
+        })
+    }
+
+    /// The region a new install takes, while none is on show.
+    fn region_segment(&self, cx: &App) -> Segment {
+        let store = self.store.clone();
+        let region = selected_region(&self.store.read(cx).settings().launcher);
+
+        Segment::new(
+            "region",
+            t("add.region"),
+            region_name(region),
+            Region::ALL
+                .map(|region| region_name(region).into())
+                .to_vec(),
+            Region::ALL.iter().position(|known| *known == region),
+            move |index, _, cx| {
+                store.update(cx, |store, cx| {
+                    store.update_launcher(
+                        |launcher| launcher.region = Lenient::Known(Region::ALL[index]),
+                        cx,
+                    );
+                });
+            },
+        )
     }
 
     fn render_bell(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -697,7 +913,7 @@ impl Shell {
             NavItem::new(("nav", page as usize), page.glyph(), page.label())
                 .when(self.page == page, NavItem::selected)
                 .when(open, NavItem::expanded)
-                .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
         };
 
         NavRail::new("nav-rail", t("nav.label"))
@@ -721,6 +937,12 @@ impl Shell {
             .child(item(Page::Launcher, cx))
             .child(NavHeader::new(t("nav.utilities")).when(open, NavHeader::expanded))
             .child(item(Page::GameRepair, cx))
+            .child(item(Page::Mods, cx))
+            .when(self.shows(Page::Server, cx), |rail| {
+                rail.child(NavHeader::new(t("nav.open_shen")).when(open, NavHeader::expanded))
+                    .child(item(Page::Server, cx))
+                    .child(item(Page::Network, cx))
+            })
             .footer(item(Page::GameSettings, cx))
             .footer(item(Page::AppSettings, cx))
     }
@@ -749,7 +971,17 @@ impl Shell {
                 .size_full()
                 .children(self.launcher_settings.clone())
                 .into_any_element(),
+            (Page::Mods, ..) if !self.has_install() => repair::not_installed(cx),
+            (Page::Mods, ..) => open_shen_page(self.open_shen.mods.clone()),
+            (Page::Server, ..) => open_shen_page(self.open_shen.server.clone()),
+            (Page::Network, ..) => open_shen_page(self.open_shen.network.clone()),
         }
+    }
+
+    fn has_install(&self) -> bool {
+        self.home_key
+            .as_ref()
+            .is_some_and(|key| key.install.is_some())
     }
 
     fn render_art(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -890,6 +1122,7 @@ impl Render for Shell {
             .key_context("Shell")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::open_launcher_settings))
+            .on_action(cx.listener(Self::on_select_install))
             .relative()
             .size_full()
             .overflow_hidden()
@@ -925,6 +1158,17 @@ impl Render for Shell {
 
         root
     }
+}
+
+/// One of the Open Shen pages, inside the page margins.
+fn open_shen_page(page: impl IntoElement) -> AnyElement {
+    div()
+        .size_full()
+        .pt(tokens::PAGE_MARGIN_TOP)
+        .px(tokens::PAGE_MARGIN_X)
+        .pb(tokens::PAGE_MARGIN_X)
+        .child(page)
+        .into_any_element()
 }
 
 /// A glyph button that only shows a fill under the pointer, like Collapse's band buttons.
@@ -1150,5 +1394,117 @@ fn inbox_name(event: &GamesEvent) -> Option<&str> {
     match event {
         GamesEvent::JobEnded { name, .. } | GamesEvent::LaunchFailed { name, .. } => Some(name),
         GamesEvent::Detected { .. } | GamesEvent::RemoveFailed { .. } => None,
+    }
+}
+
+/// The server modes the band offers; Offline follows them, disabled until the patch supports it.
+const SERVER_MODES: [ServerMode; 3] = [
+    ServerMode::Official,
+    ServerMode::Hosted,
+    ServerMode::LocalServer,
+];
+
+/// Each install's name, with its folder's name after any name another install shares.
+fn install_labels(installs: &[Install]) -> Vec<SharedString> {
+    installs
+        .iter()
+        .map(|install| {
+            let shared = installs
+                .iter()
+                .filter(|other| other.name == install.name)
+                .count()
+                > 1;
+            let folder = install
+                .folder
+                .file_name()
+                .map(|name| name.to_string_lossy());
+            match folder.filter(|_| shared) {
+                Some(folder) => format!("{} · {folder}", install.name).into(),
+                None => install.name.clone().into(),
+            }
+        })
+        .collect()
+}
+
+/// The band's item for `mode`, none for Offline or a mode this version can't read.
+fn server_choice(mode: &Lenient<ServerMode>) -> Option<usize> {
+    let mode = mode.known()?;
+    SERVER_MODES.iter().position(|known| known == mode)
+}
+
+/// Server and Network show while the install on show is in Local server mode, or the server runs.
+fn shows_server(install: Option<&Install>, running: Option<&InstallId>) -> bool {
+    running.is_some()
+        || install
+            .is_some_and(|install| install.server_mode == Lenient::Known(ServerMode::LocalServer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn install(server_mode: ServerMode) -> Install {
+        Install {
+            server_mode: Lenient::Known(server_mode),
+            ..Install::default()
+        }
+    }
+
+    #[test]
+    fn installs_sharing_a_name_are_told_apart_by_their_folder() {
+        let named = |name: &str, folder: &str| Install {
+            name: name.to_owned(),
+            folder: PathBuf::from(folder),
+            ..Install::default()
+        };
+        let installs = [
+            named("Genshin Impact (Global)", "/games/global"),
+            named("Genshin Impact (Global)", "/games/global-2"),
+            named("Testing", "/games/cn"),
+        ];
+
+        assert_eq!(
+            install_labels(&installs),
+            [
+                "Genshin Impact (Global) · global",
+                "Genshin Impact (Global) · global-2",
+                "Testing",
+            ]
+        );
+    }
+
+    #[test]
+    fn server_and_network_show_for_the_local_server_mode_or_a_running_server() {
+        let local = install(ServerMode::LocalServer);
+        let official = install(ServerMode::Official);
+        let running = InstallId("global-1".to_owned());
+
+        assert!(shows_server(Some(&local), None), "local server");
+        assert!(!shows_server(Some(&official), None), "official");
+        assert!(!shows_server(None, None), "no install");
+        assert!(
+            shows_server(Some(&official), Some(&running)),
+            "the server runs"
+        );
+        assert!(
+            shows_server(None, Some(&running)),
+            "the server runs, adding an install"
+        );
+    }
+
+    #[test]
+    fn each_pickable_server_mode_is_one_band_item_and_the_rest_are_none() {
+        for (index, mode) in SERVER_MODES.into_iter().enumerate() {
+            assert_eq!(
+                server_choice(&Lenient::Known(mode)),
+                Some(index),
+                "{mode:?}"
+            );
+        }
+
+        let offline = Lenient::Known(ServerMode::Offline);
+        assert_eq!(server_choice(&offline), None, "offline");
+        let unknown = serde_json::from_str("\"lan_party\"").expect("any string");
+        assert_eq!(server_choice(&unknown), None, "unknown");
     }
 }

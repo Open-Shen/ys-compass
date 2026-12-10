@@ -65,7 +65,7 @@ pub(crate) enum HomeEvent {
 pub(crate) struct Home {
     /// The region the news comes from: the folder's own once it's read.
     region: Region,
-    /// The region's install, if one is listed.
+    /// The install on show, none while a new one is being added.
     id: Option<InstallId>,
     store: Entity<SettingsStore>,
     games: Entity<Games>,

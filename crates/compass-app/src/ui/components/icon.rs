@@ -22,6 +22,9 @@ pub(crate) enum Glyph {
     Menu,
     Home,
     Repair,
+    Mods,
+    Server,
+    Network,
     GameSettings,
     AppSettings,
     Minimize,
@@ -60,11 +63,14 @@ pub(crate) enum Glyph {
 }
 
 impl Glyph {
-    const ALL: [Self; 33] = [
+    const ALL: [Self; 36] = [
         Self::Back,
         Self::Menu,
         Self::Home,
         Self::Repair,
+        Self::Mods,
+        Self::Server,
+        Self::Network,
         Self::GameSettings,
         Self::AppSettings,
         Self::Minimize,
@@ -102,6 +108,9 @@ impl Glyph {
             Self::Menu => icon!("fluent/navigation.svg"),
             Self::Home => icon!("fluent/home.svg"),
             Self::Repair => icon!("fluent/wrench.svg"),
+            Self::Mods => icon!("fluent/puzzle_piece.svg"),
+            Self::Server => icon!("fluent/server.svg"),
+            Self::Network => icon!("fluent/globe.svg"),
             Self::GameSettings => icon!("fluent/options.svg"),
             Self::AppSettings => icon!("fluent/settings.svg"),
             Self::Minimize => icon!("caption/minimize.svg"),

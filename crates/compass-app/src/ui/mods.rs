@@ -21,8 +21,8 @@ use gpui_kit::{
 };
 use tracing::warn;
 
-use super::home::server_mode_name;
 use super::add_mod;
+use super::home::server_mode_name;
 use crate::i18n::{t, tf};
 use crate::store::SettingsStore;
 
@@ -444,7 +444,7 @@ impl Render for ModsPage {
 
 /// The title row; the page adds Add mod… to it.
 fn render_header() -> Div {
-    let title = t("page.mods");
+    let title = t("nav.mods");
 
     h_flex().justify_between().items_center().child(
         div()

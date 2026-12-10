@@ -261,7 +261,7 @@ pub(super) fn page_overlay(
         .into_any_element()
 }
 
-/// What Game Repair and Game Settings show when the region on show has no install.
+/// What the install pages show with no install on show, or none on disk.
 pub(super) fn not_installed(cx: &App) -> AnyElement {
     page_overlay(
         "not-installed",

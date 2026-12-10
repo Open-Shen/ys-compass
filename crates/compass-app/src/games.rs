@@ -8,9 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use compass_core::compat::{
-    CompatError, LinuxOptions, ProtonFamily, RunnerId, download_runner, latest_release,
-};
+use compass_core::compat::{CompatError, ProtonFamily, RunnerId, download_runner, latest_release};
 use compass_core::game::{self, GameError, GameState, VoicePack, watch_game};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
@@ -777,57 +775,72 @@ async fn open_or_prepare(
 
 /// Lists the games detection found in regions with no install and returns how many it added.
 ///
-/// The region on show stays on show, since detection runs inside its Locate flow.
+/// The install on show stays on show, since detection runs inside its Locate flow.
 fn add_found(settings: &mut Settings, found: Vec<(PathBuf, Region, Option<PathBuf>)>) -> usize {
     let before = settings.installs.len();
-    let shown = settings.launcher.region.clone();
+    let shown = (
+        settings.launcher.region.clone(),
+        settings.launcher.install.clone(),
+    );
     for (folder, region, prefix) in found {
-        if add_install(settings, folder, region, Vec::new()).is_none() {
+        if region_install(&settings.installs, region).is_some() {
             continue;
         }
 
-        let last = settings.installs.last_mut();
-        if let (Some(install), Some(prefix)) = (last, prefix) {
-            let linux = LinuxOptions { prefix: Some(prefix), ..LinuxOptions::default() };
-            install.linux = Lenient::Known(linux);
+        let install = add_install(settings, folder, region, Vec::new());
+        if let Some(prefix) = prefix {
+            take_prefix(settings, &install.id, prefix);
         }
     }
 
-    settings.launcher.region = shown;
+    (settings.launcher.region, settings.launcher.install) = shown;
     settings.installs.len() - before
 }
 
-/// Points `region`'s install at a located game folder, listing a new install if it has none.
+/// Points `target` at a located game folder, or lists a new install of `region` there.
 ///
 /// The prefix the game ran in is only taken when the install hasn't picked one.
 pub(crate) fn locate_install(
     settings: &mut Settings,
+    target: Option<&InstallId>,
     folder: PathBuf,
     region: Region,
     prefix: Option<PathBuf>,
-) -> Option<Install> {
-    let listed = settings
-        .installs
-        .iter()
-        .position(|install| install.region.known() == Some(&region));
-    let install = if let Some(index) = listed {
-        let install = &mut settings.installs[index];
-        install.folder = folder;
-        install
-    } else {
-        add_install(settings, folder, region, Vec::new())?;
-        settings.installs.last_mut()?
+) -> Install {
+    let listed = target.filter(|id| settings.installs.iter().any(|install| install.id == **id));
+    let id = match listed {
+        Some(id) => id.clone(),
+        None => add_install(settings, folder.clone(), region, Vec::new()).id,
     };
-
     if let Some(prefix) = prefix {
-        let mut linux = install.linux.get_or_default();
-        if linux.prefix.is_none() {
-            linux.prefix = Some(prefix);
-            install.linux = Lenient::Known(linux);
-        }
+        take_prefix(settings, &id, prefix);
     }
 
-    Some(install.clone())
+    let install = settings
+        .installs
+        .iter_mut()
+        .find(|install| install.id == id)
+        .expect("listed or just added");
+    install.folder = folder;
+
+    install.clone()
+}
+
+/// Gives the install the Wine prefix the game ran in, unless it picked one already.
+fn take_prefix(settings: &mut Settings, id: &InstallId, prefix: PathBuf) {
+    let Some(install) = settings
+        .installs
+        .iter_mut()
+        .find(|install| install.id == *id)
+    else {
+        return;
+    };
+
+    let mut linux = install.linux.get_or_default();
+    if linux.prefix.is_none() {
+        linux.prefix = Some(prefix);
+        install.linux = Lenient::Known(linux);
+    }
 }
 
 /// The games `find_games` sees that aren't listed yet, by canonical folder.
@@ -899,26 +912,55 @@ pub(crate) fn settle_region(settings: &mut Settings) {
     settings.launcher.region = Lenient::Known(region);
 }
 
-/// The region's install: the first one listed for it, so any later ones stay in the file unused.
+/// The first install listed for the region.
 pub(crate) fn region_install(installs: &[Install], region: Region) -> Option<&Install> {
     installs
         .iter()
         .find(|install| install.region.known() == Some(&region))
 }
 
-/// Lists a new install of `region` in `folder` and shows it, or `None` when the region has one.
+/// The install on show: the picked one while it's listed, the region's first once it's removed.
+pub(crate) fn shown_install(settings: &Settings) -> Option<&Install> {
+    let picked = settings.launcher.install.as_ref()?;
+    let listed = settings
+        .installs
+        .iter()
+        .find(|install| install.id == *picked);
+
+    listed.or_else(|| region_install(&settings.installs, selected_region(&settings.launcher)))
+}
+
+/// Shows the install and its region.
+pub(crate) fn show_install(settings: &mut Settings, id: &InstallId) {
+    let Some(install) = settings.installs.iter().find(|install| install.id == *id) else {
+        return;
+    };
+
+    if let Some(region) = install.region.known() {
+        settings.launcher.region = Lenient::Known(*region);
+    }
+    settings.launcher.install = Some(id.clone());
+}
+
+/// Shows the region's first install when the file picks none, or one that's no longer listed.
+pub(crate) fn settle_install(settings: &mut Settings) {
+    let picked = settings.launcher.install.as_ref();
+    if picked.is_some_and(|id| settings.installs.iter().any(|install| install.id == *id)) {
+        return;
+    }
+
+    let region = selected_region(&settings.launcher);
+    settings.launcher.install =
+        region_install(&settings.installs, region).map(|install| install.id.clone());
+}
+
+/// Lists a new install of `region` in `folder` and shows it.
 pub(crate) fn add_install(
     settings: &mut Settings,
     folder: PathBuf,
     region: Region,
     voice_packs: Vec<VoicePack>,
-) -> Option<Install> {
-    if region_install(&settings.installs, region).is_some() {
-        return None;
-    }
-
-    settings.launcher.region = Lenient::Known(region);
-
+) -> Install {
     let install = Install {
         id: next_install_id(settings, region),
         name: tf("installs.default_name", &[("region", &region_name(region))]),
@@ -928,8 +970,9 @@ pub(crate) fn add_install(
         ..Install::default()
     };
     settings.installs.push(install.clone());
+    show_install(settings, &install.id);
 
-    Some(install)
+    install
 }
 
 /// The region's settings name, which also names its cached background.
@@ -1143,23 +1186,27 @@ mod tests {
     }
 
     #[test]
-    fn a_second_install_for_a_region_is_refused() {
+    fn a_second_install_for_a_region_is_listed_and_shown() {
         let mut settings = Settings {
             installs: vec![listed_in("global-1", Region::Global)],
             ..Settings::default()
         };
         settings.launcher.next_install_number = 2;
-        let before = settings.clone();
 
-        let refused = add_install(
+        let added = add_install(
             &mut settings,
             PathBuf::from("/b"),
             Region::Global,
             Vec::new(),
         );
 
-        assert!(refused.is_none(), "refused");
-        assert_eq!(settings, before, "nothing listed and no id used");
+        assert_eq!(added.id.0, "global-2", "next id");
+        assert_eq!(settings.installs.len(), 2, "both listed");
+        assert_eq!(
+            shown_install(&settings).map(|install| &install.id),
+            Some(&added.id),
+            "the new one shows"
+        );
     }
 
     #[test]
@@ -1172,11 +1219,7 @@ mod tests {
 
         let added = add_install(&mut settings, PathBuf::from("/cn"), Region::Cn, Vec::new());
 
-        assert_eq!(
-            added.map(|install| install.region),
-            Some(Lenient::Known(Region::Cn)),
-            "added"
-        );
+        assert_eq!(added.region, Lenient::Known(Region::Cn), "added");
         assert_eq!(
             settings.installs[..2],
             extra[..],
@@ -1186,18 +1229,93 @@ mod tests {
         assert_eq!(
             selected_region(&settings.launcher),
             Region::Cn,
-            "the new install shows"
+            "the new install's region shows"
         );
     }
 
     #[test]
-    fn detection_lists_empty_regions_but_keeps_the_shown_one() {
-        let found = |regions: &[Region]| {
-            regions
-                .iter()
-                .map(|region| (PathBuf::from(region_code(*region)), *region, None))
-                .collect::<Vec<_>>()
+    fn the_picked_install_shows_until_it_is_removed() {
+        let mut settings = Settings {
+            installs: vec![
+                listed_in("global-1", Region::Global),
+                listed_in("cn-2", Region::Cn),
+                listed_in("cn-3", Region::Cn),
+            ],
+            ..Settings::default()
         };
+        let shown =
+            |settings: &Settings| shown_install(settings).map(|install| install.id.0.clone());
+
+        assert_eq!(shown(&settings), None, "nothing picked");
+
+        show_install(&mut settings, &InstallId("cn-3".to_owned()));
+        assert_eq!(shown(&settings).as_deref(), Some("cn-3"), "picked");
+        assert_eq!(
+            selected_region(&settings.launcher),
+            Region::Cn,
+            "its region"
+        );
+
+        settings.installs.retain(|install| install.id.0 != "cn-3");
+        assert_eq!(
+            shown(&settings).as_deref(),
+            Some("cn-2"),
+            "the region's first once removed"
+        );
+
+        settings.installs.retain(|install| install.id.0 != "cn-2");
+        assert_eq!(shown(&settings), None, "the region has none left");
+    }
+
+    #[test]
+    fn showing_an_unlisted_install_changes_nothing() {
+        let mut settings = Settings {
+            installs: vec![listed_in("global-1", Region::Global)],
+            ..Settings::default()
+        };
+        let before = settings.clone();
+
+        show_install(&mut settings, &InstallId("cn-9".to_owned()));
+
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn a_file_with_no_install_picked_settles_on_the_regions_first() {
+        let installs = vec![
+            listed_in("cn-1", Region::Cn),
+            listed_in("global-2", Region::Global),
+            listed_in("global-3", Region::Global),
+        ];
+        let settled = |install: Option<&str>| {
+            let mut settings = Settings { installs: installs.clone(), ..Settings::default() };
+            settings.launcher.install = install.map(|id| InstallId(id.to_owned()));
+            settle_install(&mut settings);
+            settings.launcher.install.map(|id| id.0)
+        };
+
+        assert_eq!(settled(None).as_deref(), Some("global-2"), "missing");
+        assert_eq!(
+            settled(Some("gone-7")).as_deref(),
+            Some("global-2"),
+            "unlisted"
+        );
+        assert_eq!(
+            settled(Some("global-3")).as_deref(),
+            Some("global-3"),
+            "kept"
+        );
+    }
+
+    fn found(regions: &[Region]) -> Vec<(PathBuf, Region, Option<PathBuf>)> {
+        regions
+            .iter()
+            .map(|region| (PathBuf::from(region_code(*region)), *region, None))
+            .collect()
+    }
+
+    #[test]
+    fn detection_lists_empty_regions_but_keeps_the_shown_one() {
         let mut settings = Settings::default();
         settings.launcher.region = Lenient::Known(Region::Global);
 
@@ -1209,23 +1327,43 @@ mod tests {
             Region::Global,
             "still on show"
         );
+        assert_eq!(settings.launcher.install, None, "still adding one");
     }
 
     #[test]
-    fn locating_repoints_the_listed_install_and_keeps_its_own_prefix() {
+    fn detection_skips_regions_that_have_an_install() {
+        let mut settings = Settings {
+            installs: vec![listed_in("cn-1", Region::Cn)],
+            ..Settings::default()
+        };
+        show_install(&mut settings, &InstallId("cn-1".to_owned()));
+
+        let added = add_found(&mut settings, found(&[Region::Cn, Region::Global]));
+
+        assert_eq!(added, 1, "only Global");
+        assert_eq!(
+            settings.launcher.install,
+            Some(InstallId("cn-1".to_owned())),
+            "the install on show stays"
+        );
+    }
+
+    #[test]
+    fn locating_repoints_the_target_and_keeps_its_own_prefix() {
         let mut listed = listed_in("global-1", Region::Global);
         listed.folder = PathBuf::from("/empty");
         let mut settings = Settings { installs: vec![listed], ..Settings::default() };
+        let target = InstallId("global-1".to_owned());
 
         let located = locate_install(
             &mut settings,
+            Some(&target),
             PathBuf::from("/game"),
             Region::Global,
             Some(PathBuf::from("/other-prefix")),
-        )
-        .expect("located");
+        );
 
-        assert_eq!(located.id.0, "global-1", "same install");
+        assert_eq!(located.id, target, "same install");
         assert_eq!(settings.installs.len(), 1, "nothing added");
         assert_eq!(
             settings.installs[0].folder,
@@ -1240,6 +1378,7 @@ mod tests {
 
         locate_install(
             &mut settings,
+            Some(&target),
             PathBuf::from("/game2"),
             Region::Global,
             Some(PathBuf::from("/third-prefix")),
@@ -1253,15 +1392,33 @@ mod tests {
     }
 
     #[test]
-    fn locating_in_an_empty_region_lists_a_new_install() {
-        let mut settings = Settings::default();
+    fn locating_with_no_target_lists_a_new_install_beside_the_regions_own() {
+        let mut settings = Settings {
+            installs: vec![listed_in("cn-1", Region::Cn)],
+            ..Settings::default()
+        };
 
-        let located =
-            locate_install(&mut settings, PathBuf::from("/cn"), Region::Cn, None).expect("listed");
+        let located = locate_install(
+            &mut settings,
+            None,
+            PathBuf::from("/cn"),
+            Region::Cn,
+            Some(PathBuf::from("/prefix")),
+        );
 
         assert_eq!(located.region, Lenient::Known(Region::Cn), "region");
-        assert_eq!(settings.installs.len(), 1, "added");
+        assert_eq!(settings.installs.len(), 2, "added");
         assert!(located.voice_packs.is_empty(), "no packs to download");
+        assert_eq!(
+            located.linux.get_or_default().prefix,
+            Some(PathBuf::from("/prefix")),
+            "its prefix"
+        );
+        assert_eq!(
+            shown_install(&settings).map(|install| &install.id),
+            Some(&located.id),
+            "shown"
+        );
     }
 
     #[test]

@@ -20,8 +20,8 @@ use super::launcher_settings::storable;
 use super::play::gigabytes;
 use super::tokens;
 use crate::games::{
-    Games, JobKind, add_install, is_listed, locate_install, region_code, region_install,
-    selected_region,
+    Games, JobKind, add_install, is_listed, locate_install, region_code, selected_region,
+    shown_install,
 };
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
@@ -111,8 +111,14 @@ impl AddInstall {
     }
 
     fn default_folder(&self, cx: &App) -> PathBuf {
-        let data_dir = self.store.read(cx).data_dir();
-        data_dir.join("games").join(region_code(self.region))
+        let store = self.store.read(cx);
+        let listed: Vec<_> = store
+            .settings()
+            .installs
+            .iter()
+            .map(|install| install.folder.clone())
+            .collect();
+        default_folder(&store.data_dir().join("games"), self.region, &listed)
     }
 
     fn locate(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -215,7 +221,7 @@ impl AddInstall {
         cx.notify();
     }
 
-    /// Lists the install or re-points the region's, starts a download's job and closes the dialog.
+    /// Lists the new install, starts a download's job and closes the dialog.
     fn finish(
         &mut self,
         mode: Mode,
@@ -225,27 +231,22 @@ impl AddInstall {
         cx: &mut Context<'_, Self>,
     ) {
         let (region, voice_packs) = (self.region, self.voice_packs.clone());
-        let added = self.store.update(cx, |store, cx| {
+        let install = self.store.update(cx, |store, cx| {
             let mut added = None;
             store.update_settings(
                 |settings| {
-                    added = match mode {
+                    added = Some(match mode {
                         Mode::Download => add_install(settings, folder, region, voice_packs),
-                        Mode::Existing => locate_install(settings, folder, region, prefix),
-                    };
+                        Mode::Existing => locate_install(settings, None, folder, region, prefix),
+                    });
                 },
                 cx,
             );
 
             added
         });
-        let Some(install) = added else {
-            self.error = Some(refusal_text(&Refusal::RegionTaken));
-            cx.notify();
-            return;
-        };
 
-        if mode == Mode::Download {
+        if let Some(install) = install.filter(|_| mode == Mode::Download) {
             self.games.update(cx, |games, cx| {
                 games.start_job(&install, JobKind::Install, cx);
             });
@@ -505,8 +506,6 @@ impl AddInstall {
 #[derive(Debug)]
 enum Refusal {
     Listed,
-    /// The region already has its one install.
-    RegionTaken,
     /// A download into a folder that already holds an install, which can be used as it is.
     HoldsInstall,
     OtherRegion,
@@ -516,7 +515,6 @@ enum Refusal {
 fn refusal_text(refusal: &Refusal) -> String {
     match refusal {
         Refusal::Listed => t("add.already_listed"),
-        Refusal::RegionTaken => t("add.region_taken"),
         Refusal::HoldsInstall => t("add.holds_install"),
         Refusal::OtherRegion => t("add.other_region"),
         Refusal::Game(error) => game_error_text(error),
@@ -563,6 +561,23 @@ fn check_relocation(folder: &Path, region: Region, others: &[PathBuf]) -> Result
         Ok(install) if install.region() != region => Err(Refusal::OtherRegion),
         _ => Ok(folder),
     }
+}
+
+/// `games/<region>`, or `games/<region>-2` and on when an install already lists it.
+fn default_folder(games_dir: &Path, region: Region, listed: &[PathBuf]) -> PathBuf {
+    let code = region_code(region);
+    let taken = |folder: &Path| {
+        let canonical = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+        is_listed(listed, &canonical)
+    };
+    let mut folder = games_dir.join(code);
+    let mut number = 1;
+    while taken(&folder) {
+        number += 1;
+        folder = games_dir.join(format!("{code}-{number}"));
+    }
+
+    folder
 }
 
 /// What the game and `packs` unpack to, or `None` when the build lacks one of them.
@@ -649,16 +664,15 @@ pub(super) fn voice_pack_name(pack: VoicePack) -> String {
     }
 }
 
-/// Opens the flow for the region on show, while it has nothing listed.
+/// Opens the flow for a new install of the region on show, while no install is on show.
 pub(crate) fn open(
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let settings = store.read(cx).settings();
-    let taken = region_install(&settings.installs, selected_region(&settings.launcher)).is_some();
-    if taken || window.has_active_dialog(cx) {
+    let shown = shown_install(store.read(cx).settings()).is_some();
+    if shown || window.has_active_dialog(cx) {
         return;
     }
 
@@ -678,14 +692,15 @@ pub(crate) fn open(
     });
 }
 
-/// Collapse's Change Game Location: re-points the region's install at a picked folder.
+/// Collapse's Change Game Location: re-points the install on show at a picked folder.
 pub(crate) fn change_location(store: Entity<SettingsStore>, window: &mut Window, cx: &mut App) {
     let settings = store.read(cx).settings();
     let region = selected_region(&settings.launcher);
+    let target = shown_install(settings).map(|install| install.id.clone());
     let others: Vec<_> = settings
         .installs
         .iter()
-        .filter(|install| install.region.known() != Some(&region))
+        .filter(|install| Some(&install.id) != target.as_ref())
         .map(|install| install.folder.clone())
         .collect();
     let picked = cx.prompt_for_paths(PathPromptOptions {
@@ -715,7 +730,7 @@ pub(crate) fn change_location(store: Entity<SettingsStore>, window: &mut Window,
                 Ok(folder) => store.update(cx, |store, cx| {
                     store.update_settings(
                         |settings| {
-                            locate_install(settings, folder, region, None);
+                            locate_install(settings, target.as_ref(), folder, region, None);
                         },
                         cx,
                     );
@@ -824,6 +839,37 @@ mod tests {
             download_size(&manifests, &[VoicePack::Korean]),
             None,
             "a pack the build lacks"
+        );
+    }
+
+    #[test]
+    fn the_default_folder_skips_the_ones_installs_list() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let games = dir.path().join("games");
+        let first = games.join("global");
+        let second = games.join("global-2");
+        fs::create_dir_all(&first).expect("first");
+        fs::create_dir_all(&second).expect("second");
+
+        assert_eq!(
+            default_folder(&games, Region::Global, &[]),
+            first,
+            "none listed"
+        );
+        assert_eq!(
+            default_folder(&games, Region::Global, std::slice::from_ref(&first)),
+            second,
+            "first listed"
+        );
+        assert_eq!(
+            default_folder(&games, Region::Global, &[first.clone(), second]),
+            games.join("global-3"),
+            "both listed"
+        );
+        assert_eq!(
+            default_folder(&games, Region::Cn, &[first]),
+            games.join("cn"),
+            "another region"
         );
     }
 
