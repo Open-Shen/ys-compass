@@ -14,6 +14,7 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server.error_region: "region name" here is Open Shen's config region, rendered as 区服名称 like the game regions; may need a distinct term.
 - job.phase_validating vs job.phase_verifying: 正在检查文件 / 正在校验; source distinction between the two is unclear.
 - Source: home.news vs home.posts_info: "News" heading over tabs including "Info" makes 新闻/资讯 close in meaning.
+- mods.kind_chainload, mods.kind_companion: 链式加载 DLL / 伴随程序 are coined; no established Chinese terms for these mod kinds.
 
 ## zh-tw
 
@@ -26,6 +27,8 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server.keys_missing: "stock keys" rendered as 隨附的金鑰; confirm meaning.
 - terminal.paste_description: 括號貼上模式 for bracketed paste, obscure to most users.
 - voice.*: 中文/英文/日文/韓文 assumed to match the zh-tw game's voice-language list; verify against the client.
+- mods.kind_chainload, mods.kind_companion: 鏈式載入 DLL / 伴隨程式 are coined; no established terms.
+- mods.patch: 用戶端修補程式 follows Microsoft zh-tw style; 客戶端補丁 is the more casual gaming wording.
 
 ## fr-fr
 
@@ -42,13 +45,15 @@ Typography: U+00A0 (no-break space) before `:` `;` `?` `!` `%` and inside « »,
 - server.keys_missing: "clés d'origine" for "stock keys"; meaning of "stock" (default vs. shipped by upstream) is unclear.
 - terminal.paste_description: "collage délimité (bracketed paste)"; no established French term, English kept in parentheses.
 - quit.keep: rendered "Ne pas quitter" (keep the app running), since "Continuer" was ambiguous next to a running download.
+- mods.kind_chainload: "DLL en chargement chaîné" is a coined calque of "chainload".
+- mods.patch_on: "Chargé en mode {mode}" assumes {mode} is a `server_mode.*` label ("Serveur local", "Hébergé").
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (Off = when disabled? or "Off" is a value?). Translated as "when off, follows the system setting".
 - server.uptime_label: unclear whether {time} is a duration or a start timestamp; translated as duration.
 - job.sizes: "{phase} {done} of {total} GB" reads awkwardly without a separator after {phase}; kept the source shape.
 - home.social_link: "Social link" is vague; rendered "Réseau social".
-- installs.unavailable / home.news_unavailable / mods.unavailable: "lands" is an idiom (ships); translated as "becomes available".
+- installs.unavailable / home.news_unavailable: "lands" is an idiom (ships); translated as "becomes available".
 
 ## de-de
 
@@ -62,6 +67,7 @@ Source issues:
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous (does "Off" mean the toggle state?); rendered as "when off, the system setting applies".
 - remove.kept_more.one: "1 weiteres Element" adds a noun since the kept items' gender is unknown.
 - job.phase_*: infinitives ("Herunterladen") so they read in "{phase} {done} von {total} GB".
+- mods.kind_chainload: "Chainload-DLL" keeps the English jargon; no common German term.
 
 ## es-es
 
@@ -75,6 +81,8 @@ Source issues:
 - terminal.paste_description: "pegado entre corchetes" is a literal rendering of "bracketed paste"; English term kept in parentheses.
 - format.percent: "{value} %" with a space, per RAE; drop the space if the app prefers.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous (does "Off" mean the toggle is off?); translated literally.
+- mods.kind_chainload: "DLL de carga encadenada" is a coined calque.
+- mods.ban_*: "banear"/"baneada" is gamer slang; "suspender" is the formal alternative.
 
 ## pt-pt
 
@@ -88,6 +96,8 @@ Source issues:
 - server.exit_killed: "encerrado à força" for "killed" (process kill); reads slightly stronger than force stop.
 - terminal.paste_description: "colagem entre colchetes" is literal; English term "bracketed paste" kept in parentheses.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated literally.
+- mods.kind_chainload: "DLL de carregamento encadeado" is a coined calque.
+- mods.ban_*: "banir"/"banida" is gamer usage; "suspender" is the formal alternative.
 
 ## ru-ru
 
@@ -104,6 +114,7 @@ Source issues:
 - server.exit_killed: "убит" is Linux jargon, chosen to differ from exit_forced.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; rendered as "when off, the system setting is used".
 - settings.speed_limit_unit: "КБ/с" (Russian unit convention) instead of "kB/s".
+- mods.kind_chainload, mods.kind_companion: "DLL цепной загрузки" / "Сопутствующая программа" are coined; no established terms.
 
 ## ja-jp
 
@@ -117,6 +128,7 @@ Source issues:
 - terminal.paste_description: ブラケットペースト is a technical calque; terminal users may know it, others won't.
 - server.keys_missing: 標準キー for "stock keys" is a guess at the meaning (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
+- mods.kind_companion: 同時起動プログラム describes what it does rather than translating "companion"; mods.kind_chainload チェーンロード is a transliteration.
 
 ## ko-kr
 
@@ -130,6 +142,7 @@ Source issues:
 - terminal.paste_description: 브래킷 붙여넣기 is a technical calque for bracketed paste.
 - server.keys_missing: 기본 키 for "stock keys" is a guess (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
+- mods.kind_chainload: 체인로드 is a transliteration; mods.kind_companion 동반 프로그램 is a literal calque.
 
 ## th-th
 
@@ -145,6 +158,8 @@ Thai sentences end without a period (Thai convention); the source's sentence bre
 - job.phase_validating vs job.phase_verifying: source distinction unclear, used "ตรวจสอบไฟล์" vs "ยืนยันความถูกต้อง".
 - settings.title / titlebar.launcher_settings: "ตัวเปิดเกม" for launcher; "Launcher" loanword also common.
 - server.exit_killed: "ถูกปิดกะทันหัน" softens "killed" (process killed); confirm tone.
+- mods.kind_chainload: "DLL แบบโหลดต่อกัน (chainload)" keeps the English term in parentheses; no Thai term exists.
+- mods.ban_confirm: "ยืนยันเปิดใช้" (confirm turning on) drops the "anyway" nuance.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (off = toggle off? or "Off" state follows system?).
@@ -162,6 +177,8 @@ Source issues:
 - server.console_hint / terminal.label: "bảng điều khiển" for console; also means "control panel", may be ambiguous.
 - home.banner_name / job.part / sizes keys: "X trên Y" for "X of Y"; "X/Y" is a terser alternative.
 - server.keys_missing: "khóa gốc" for "stock keys"; "khóa mặc định" may be clearer.
+- mods.ban_*: "khóa" (lock) used for banning accounts; "cấm" is the literal alternative.
+- mods.*: "nạp" for loading a DLL, since "tải" already means download elsewhere; mods.kind_chainload "DLL nạp chuỗi" is coined.
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous.
@@ -178,6 +195,7 @@ Source issues:
 - notify.job_*: "{job} {name}" (e.g. "Pembaruan Genshin Impact (Global) selesai") reads fine only if `{name}` is an install name; unverified.
 - "runner" and "prefix" kept in English as Linux gaming jargon; a native reviewer may prefer translations.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous (is "Off" a state of this toggle, or a choice in a selector?); translated as "when off, follows your system setting".
+- mods.kind_chainload: "DLL chainload" kept in English; mods.ban_* use "diblokir" for banned.
 
 ## tr-tr
 
@@ -191,6 +209,8 @@ Source issues:
 - launch_options.prefix: "Wine prefix'i" kept as jargon; "runner" translated as "çalıştırıcı", which may be unfamiliar to Linux users.
 - job.speed / settings.speed_limit_unit: kept "MB/s" / "kB/s"; Turkish software often writes "MB/sn".
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; translated as "when off, follows your system setting".
+- mods.add_hidden, mods.patch_on: Turkish "mod" means both mode and mod, so server modes are written "sunucu modu" here; check `server_mode.unknown` ("Bilinmeyen mod") for the same clash.
+- mods.kind_chainload: "Zincirleme yüklenen DLL" is coined.
 
 ## it-it
 
@@ -208,10 +228,12 @@ Register: informal "tu" imperative, the norm in Italian consumer software. Decim
 - terminal.paste_description: "bracketed paste" kept in English; no common Italian term.
 - quit.keep: "Non uscire" for "Keep running".
 - server.error_advertise_port: "porta pubblicata" for "advertised port"; "annunciata" is the alternative.
+- mods.kind_chainload, mods.kind_companion: "DLL a caricamento concatenato" / "Programma di accompagnamento" are coined.
+- mods.*: "mod" treated as feminine (la mod), as the existing strings do; agreement follows (aggiunta, disattivala).
 
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated as "when off, follows the system setting".
 - server.uptime_label: unclear whether {time} is a duration or a timestamp; translated as duration.
 - job.sizes: no separator after {phase}; kept source shape.
 - home.social_link: "Social link" is vague.
-- installs.unavailable / home.news_unavailable / mods.unavailable: "lands" idiom (ships) translated as "arrives".
+- installs.unavailable / home.news_unavailable: "lands" idiom (ships) translated as "arrives".
