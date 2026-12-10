@@ -7,23 +7,36 @@ mod runtime;
 mod store;
 mod ui;
 
-use std::fs;
 use std::path::Path;
+use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, panic};
 
 use anyhow::{Context as _, Result};
 use compass_core::settings::{self, Launcher, SETTINGS_FILE, Settings};
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::i18n::Locale;
 use crate::runtime::Runtime;
 use crate::store::SettingsStore;
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            error!("{error:#}");
+            show_fatal(&format!("YS Compass couldn't start: {error:#}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     let data_dir = settings::data_dir()?;
     fs::create_dir_all(&data_dir)
         .with_context(|| format!("create the data folder {}", data_dir.display()))?;
     logging::init(&data_dir)?;
+    log_panics();
 
     let Some(_lock) = instance::lock(&data_dir).context("lock the data folder")? else {
         info!(
@@ -32,6 +45,7 @@ fn main() -> Result<()> {
         );
         return instance::show_first(&data_dir).context("reach the running Compass");
     };
+
     info!("starting with data folder {}", data_dir.display());
 
     let settings_path = data_dir.join(SETTINGS_FILE);
@@ -48,6 +62,38 @@ fn main() -> Result<()> {
     );
 
     Ok(())
+}
+
+/// Sends panics to the log too, since a Windows release build has no stderr to print them on.
+fn log_panics() {
+    let print = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        error!("{info}");
+        print(info);
+    }));
+}
+
+#[cfg(windows)]
+fn show_fatal(message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, caption) = (wide(message), wide("YS Compass"));
+
+    // SAFETY: both buffers are NUL-terminated and outlive the call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_fatal(message: &str) {
+    eprintln!("{message}");
 }
 
 /// Falls back to English when the saved language isn't one of the 15.
