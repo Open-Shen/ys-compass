@@ -166,6 +166,66 @@ the same value lives in the prefix's `user.reg`. The page edits only what's safe
 text language (15 values), voice language (4 values), and the window mode and resolution. Graphics
 settings stay in the game.
 
+[12-10-2026] Design for branch `feat/app-game-settings`, beyond the paragraph above.
+
+Where the values are, read from a real prefix on 12-10-2026:
+
+| Setting | Value | Encoding |
+|---|---|---|
+| Text language | `GENERAL_DATA_h2389025596`, key `deviceLanguageType` | binary: the JSON's UTF-8 bytes, then a NUL |
+| Voice language | the same blob, key `deviceVoiceLanguageType` | as above |
+| Window mode | `Screenmanager Is Fullscreen mode_h3981298716` | dword, `1` fullscreen, `0` windowed |
+| Resolution | `Screenmanager Resolution Width_h182942802`, `..._Height_h2627697771` | dwords |
+
+The key is `Software\miHoYo\Genshin Impact` for Global and `Software\miHoYo\原神` for CN and
+Bilibili (unconfirmed; GAME-11 checks it). Text languages number 1 to 15 in the game's menu order
+(English, Simplified Chinese, Traditional Chinese, French, German, Spanish, Portuguese, Russian,
+Japanese, Korean, Thai, Vietnamese, Indonesian, Turkish, Italian), voices 0 to 3 (Chinese,
+English, Japanese, Korean). Only English (1 and 1) is confirmed from a real prefix; the rest is an
+in-app check.
+
+`compass-core::game`:
+
+- `GameSettings { text_language: Option<Language>, voice_language: Option<VoicePack>,
+  window_mode: Option<WindowMode>, resolution: Option<Resolution> }`. `None` is a value that's
+  missing or that Compass can't read; it's shown as unknown and never written back.
+- `Install::read_settings(wine_prefix: Option<&Path>) -> Result<GameSettings, GameError>`: the
+  registry on Windows, `<prefix>/pfx/user.reg` when a prefix is given. No key, or no
+  `user.reg`, is `GameError::NoSettings` (the game hasn't run yet).
+- `Install::write_settings(wine_prefix, change: &GameSettings)` writes only the fields that are
+  `Some`. It refuses with `GameError::GameRunning` while `Install::is_running`, and on Linux with
+  `GameError::WineserverRunning` while a `wineserver` of this user has `WINEPREFIX=<prefix>/pfx`
+  (it rewrites `user.reg` from memory when it saves). Both are checked again right before the
+  file is replaced. A missing `GENERAL_DATA` is `GameError::NoSettings`. A language change
+  edits the blob's text in place (`"deviceLanguageType":1` -> `:9`), so every other byte stays as
+  the game wrote it; a blob that isn't JSON, or whose key isn't one plain integer, refuses with
+  `GameError::SettingsUnreadable` instead of being rebuilt.
+- `user.reg` is edited as text. Value names match without case and the last duplicate wins, as
+  in Wine. Only the changed value's lines are replaced (binary values wrapped
+  the way Wine wraps them, so an unchanged blob round-trips byte for byte), a missing dword is
+  added at the end of the key, and the file is written through a temporary file and a rename.
+  Nothing else in the file moves.
+
+Unit tests: the value table above against a saved `user.reg` (`tests/fixtures/game/user.reg`, the
+Genshin key of a real prefix with the SDK and account values left out, plus one SDK protocol value
+kept exactly as Wine wrote it for the byte-for-byte round trip); the `WINEPREFIX` matcher on a
+`/proc/<pid>/environ` buffer; a language, window and
+resolution change round trip that leaves every other line alone; the blob refusals; a missing key.
+Writing to the real registry and a real prefix, and the game honouring the values, are in-app
+checks (GAME-11).
+
+`compass-app::ui::game_settings::GameSettingsPage`, rebuilt with Home when the install changes,
+works out the prefix from the current launch options at each read and write, and reads again when
+the game stops:
+the page title, then one `Select` per setting, each saved as it's picked (like the launch
+options), with the current value selected or an "Unknown, kept as it is" placeholder. Resolutions
+are a fixed 16:9 and 21:9 list plus the current one when it isn't in it. States: reading; "Start
+the game once" for `NoSettings`, with Retry; the error with Retry; and every control disabled with
+the reason while the game runs, or with a saving status while a write is in flight. A failed write shows its reason under the controls.
+
+Not built: a custom resolution typed in by hand, exclusive fullscreen or borderless (launch
+arguments, not registry values), and telling the user a voice language's pack isn't installed.
+
 ## Tests
 
 Unit tests (`compass-core`):

@@ -390,7 +390,7 @@ impl AddInstall {
     }
 }
 
-fn voice_pack_name(pack: VoicePack) -> String {
+pub(super) fn voice_pack_name(pack: VoicePack) -> String {
     match pack {
         VoicePack::Chinese => t("voice.chinese"),
         VoicePack::EnglishUs => t("voice.english"),

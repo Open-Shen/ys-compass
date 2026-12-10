@@ -59,6 +59,34 @@ fn belongs(
         .any(|path| inside(path, folder))
 }
 
+/// Is a `wineserver` of this user serving `pfx`? It rewrites `user.reg` from memory when it saves.
+#[cfg(not(windows))]
+pub(super) fn wineserver_running(pfx: &Path) -> bool {
+    let Ok(processes) = fs::read_dir("/proc") else {
+        return false;
+    };
+
+    processes.flatten().any(|process| {
+        let process = process.path();
+        let name = fs::read_to_string(process.join("comm")).unwrap_or_default();
+        // Another user's environ can't be read, so their wineservers never count.
+        name.starts_with("wineserver")
+            && fs::read(process.join("environ")).is_ok_and(|environ| serves_prefix(&environ, pfx))
+    })
+}
+
+/// Does a `/proc/<pid>/environ` buffer set `WINEPREFIX` to `pfx`?
+#[cfg(not(windows))]
+fn serves_prefix(environ: &[u8], pfx: &Path) -> bool {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    environ
+        .split(|&byte| byte == 0)
+        .filter_map(|variable| variable.strip_prefix(b"WINEPREFIX="))
+        .any(|value| Path::new(OsStr::from_bytes(value)) == pfx)
+}
+
 fn ends_with_ignoring_case(text: &str, suffix: &str) -> bool {
     text.len() >= suffix.len()
         && text
@@ -167,6 +195,27 @@ mod tests {
             !belongs("notepad.exe", None, None, EXE, Path::new("/games/a")),
             "other"
         );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_wineserver_counts_only_for_its_own_prefix() {
+        let environ = b"HOME=/home/a\0WINEPREFIX=/data/prefixes/main/pfx/\0LANG=C\0";
+        let pfx = Path::new("/data/prefixes/main/pfx");
+
+        assert!(serves_prefix(environ, pfx), "own");
+        assert!(
+            !serves_prefix(environ, Path::new("/data/prefixes/other/pfx")),
+            "other"
+        );
+        assert!(
+            !serves_prefix(
+                b"HOME=/home/a\0OLD_WINEPREFIX=/data/prefixes/main/pfx\0",
+                pfx
+            ),
+            "another variable"
+        );
+        assert!(!serves_prefix(b"", pfx), "unreadable");
     }
 
     #[cfg(windows)]

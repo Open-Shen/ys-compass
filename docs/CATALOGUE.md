@@ -173,6 +173,30 @@ lists every check nobody has run yet.
     removed and no job or Play can start on it.
   - [ ] **In-app (Linux):** tick "Also delete its Wine prefix" on an install whose prefix is under
     `<data>/prefixes`; the prefix folder is gone after Remove. A prefix elsewhere offers no box.
+- [ ] **GAME-11** Game settings: text and voice language, window mode and resolution, written where the game reads them.
+  - [ ] **In-app (Linux):** on a scratch copy with its own prefix, open Game settings; the four
+    values match the game's own settings menu.
+  - [ ] **In-app (Linux):** pick Japanese text, Korean voice, Fullscreen and 1920 x 1080, start
+    the game; it opens fullscreen at 1920 x 1080 with Japanese text and Korean voices, and every
+    other setting is as it was.
+  - [ ] **In-app (Linux):** each of the 15 text languages and 4 voices, picked here, is the one
+    the game shows.
+  - [ ] **In-app (Linux):** while the game runs, every control is disabled with "Close the game
+    to change its settings.", and `user.reg` doesn't change.
+  - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "The game hasn't
+    saved its settings yet" with Retry; after one launch, Retry shows the four values.
+  - [ ] **In-app (Linux):** change a setting in the game, close it; the page shows the new value
+    without a restart (pressing Retry is fine if `wineserver` hadn't saved yet).
+  - [ ] **In-app (Linux):** with `WINEPREFIX=<prefix>/pfx wineserver -p` running, a pick shows
+    the Wine-still-running message and `user.reg` doesn't change.
+  - [ ] **In-app (Linux):** point Launch options at another prefix; the page reads and writes that
+    prefix's `user.reg` without a restart.
+  - [ ] **In-app (Linux):** set Windowed at 1280 x 720 here after the game last ran fullscreen at
+    another size; the game opens with these values, not the mode its own menu last saved
+    (`currWindowResolutionIndex` in `GENERAL_DATA` is left as it was).
+  - [ ] **In-app (Windows):** same as the first two checks, against the registry.
+  - [ ] **In-app (Windows):** on a CN or Bilibili install, the values read from
+    `HKCU\Software\miHoYo\原神`.
 
 ### LINUX: runners and launching
 

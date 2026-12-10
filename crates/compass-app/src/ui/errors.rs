@@ -94,6 +94,11 @@ pub(crate) fn game_error_text(error: &GameError) -> String {
             tf("job.error_refused_folder", &[("folder", &folder.display())])
         }
         GameError::ManifestMissing(_) => t("job.error_server"),
+        GameError::GameRunning => t("job.error_game_running"),
+        GameError::NoSettings => t("game_settings.no_settings"),
+        GameError::SettingsUnreadable(_) => t("game_settings.unreadable"),
+        #[cfg(not(windows))]
+        GameError::WineserverRunning => t("game_settings.wineserver_running"),
         #[cfg(not(windows))]
         GameError::LaunchNotBuiltHere => t("launch.not_built"),
         #[cfg(windows)]

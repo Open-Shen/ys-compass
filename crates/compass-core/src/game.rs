@@ -5,6 +5,8 @@ mod install;
 mod launch;
 mod plan;
 mod process;
+mod settings;
+mod user_reg;
 mod version;
 mod voice;
 
@@ -14,6 +16,7 @@ use std::path::PathBuf;
 pub use install::{Entries, Install, PatchRecord, refuse_linked_folder, split_entries};
 pub use launch::{GameState, LaunchSpec, launch_elevated, watch_game};
 pub use plan::{Categorized, Hold, UpdatePlan, check_space, select_manifests, update_plan};
+pub use settings::{GameSettings, Resolution, WindowMode};
 pub use version::{BadVersion, Version};
 pub use voice::VoicePack;
 
@@ -39,6 +42,15 @@ pub enum GameError {
     ManifestMissing(String),
     #[error("needs {needed} bytes free, the volume has {available}")]
     NoSpace { needed: u64, available: u64 },
+    #[error("the game is running")]
+    GameRunning,
+    #[error("the game hasn't saved its settings yet")]
+    NoSettings,
+    #[error("the game's {0} value can't be read, so Compass won't rewrite it")]
+    SettingsUnreadable(&'static str),
+    #[cfg(not(windows))]
+    #[error("a wineserver is still running in the prefix")]
+    WineserverRunning,
     #[cfg(not(windows))]
     #[error("launching on official servers isn't built for this platform here")]
     LaunchNotBuiltHere,
