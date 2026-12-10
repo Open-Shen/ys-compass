@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "原神",
   "game_settings.args": "啟動參數",
-  "game_settings.args_help": "依輸入原樣以空格分隔傳給遊戲。更多參數請見 Unity 獨立播放器命令列參數清單。",
+  "game_settings.args_help": "依輸入原樣以空格分隔傳給遊戲；含空格的參數請以雙引號括住。更多參數請見 Unity 獨立播放器命令列參數清單。",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "變更將在下次啟動遊戲時生效。",
   "game_settings.fullscreen": "全螢幕",

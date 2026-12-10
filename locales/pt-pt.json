@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Argumentos de arranque",
-  "game_settings.args_help": "Passados ao jogo tal como escritos, separados por espaços. A lista de argumentos de linha de comandos do leitor autónomo do Unity tem mais.",
+  "game_settings.args_help": "Passados ao jogo tal como escritos, separados por espaços; coloque entre aspas duplas um argumento que tenha espaços. A lista de argumentos de linha de comandos do leitor autónomo do Unity tem mais.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "As alterações valem a partir da próxima vez que o jogo for iniciado.",
   "game_settings.fullscreen": "Tela cheia",

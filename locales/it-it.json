@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Argomenti di avvio",
-  "game_settings.args_help": "Passati al gioco così come scritti, separati dagli spazi. L’elenco degli argomenti da riga di comando del player standalone di Unity ne riporta altri.",
+  "game_settings.args_help": "Passati al gioco così come scritti, separati dagli spazi; racchiudi tra virgolette doppie un argomento che contiene spazi. L’elenco degli argomenti da riga di comando del player standalone di Unity ne riporta altri.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "Le modifiche hanno effetto al prossimo avvio del gioco.",
   "game_settings.fullscreen": "Schermo intero",

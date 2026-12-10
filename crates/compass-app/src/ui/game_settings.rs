@@ -89,7 +89,7 @@ impl GameSettingsPage {
         let text_language = cx.new(|cx| SelectState::new(text_names.to_vec(), None, window, cx));
         let voice_language = cx.new(|cx| SelectState::new(voice_names.to_vec(), None, window, cx));
         let resolution = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
-        let typed_args = install.launch_args.join(" ");
+        let typed_args = join_args(&install.launch_args);
         let launch_args = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("game_settings.args_placeholder"))
@@ -570,9 +570,45 @@ fn resolution_name(resolution: Resolution) -> SharedString {
     format!("{}x{}", resolution.width, resolution.height).into()
 }
 
-/// The arguments the game starts with, typed as one line split at whitespace.
+/// The arguments the game starts with, typed as one line split at whitespace outside `"`s.
 fn split_args(typed: &str) -> Vec<String> {
-    typed.split_whitespace().map(str::to_owned).collect()
+    let mut args = Vec::new();
+    let mut arg = String::new();
+    let (mut quoted, mut started) = (false, false);
+    for character in typed.chars() {
+        match character {
+            '"' => (quoted, started) = (!quoted, true),
+            space if space.is_whitespace() && !quoted => {
+                if started {
+                    args.push(std::mem::take(&mut arg));
+                }
+                started = false;
+            }
+            other => {
+                arg.push(other);
+                started = true;
+            }
+        }
+    }
+
+    if started {
+        args.push(arg);
+    }
+    args
+}
+
+/// The saved arguments as one line, quoting the ones `split_args` would otherwise break up.
+fn join_args(args: &[String]) -> String {
+    args.iter()
+        .map(|arg| {
+            if arg.is_empty() || arg.contains(char::is_whitespace) {
+                format!("\"{arg}\"")
+            } else {
+                arg.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The offered resolutions, with the saved one added in size order when it isn't among them.
@@ -589,6 +625,21 @@ fn resolution_choices(current: Option<Resolution>) -> Vec<Resolution> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoted_arguments_keep_their_spaces_and_round_trip() {
+        let typed = r#"-logFile "C:\My Logs\g.txt"  -popupwindow """#;
+        let args = split_args(typed);
+
+        assert_eq!(
+            args,
+            ["-logFile", r"C:\My Logs\g.txt", "-popupwindow", ""],
+            "split"
+        );
+        assert_eq!(split_args(&join_args(&args)), args, "round trip");
+        assert_eq!(split_args("  "), Vec::<String>::new(), "blank");
+        assert_eq!(split_args(r#"a"b c"d"#), ["ab cd"], "quotes inside a word");
+    }
 
     #[test]
     fn an_unlisted_saved_resolution_joins_the_list_in_size_order() {

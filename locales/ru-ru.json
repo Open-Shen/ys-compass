@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Параметры запуска",
-  "game_settings.args_help": "Передаются игре как введены, с разделением по пробелам. Другие параметры есть в списке аргументов командной строки автономного проигрывателя Unity.",
+  "game_settings.args_help": "Передаются игре как введены, с разделением по пробелам; аргумент с пробелами заключите в двойные кавычки. Другие параметры есть в списке аргументов командной строки автономного проигрывателя Unity.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "Изменения вступят в силу при следующем запуске игры.",
   "game_settings.fullscreen": "Полноэкранный",

@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Start-up Arguments",
-  "game_settings.args_help": "Passed to the game as typed, split at spaces. Unity's standalone player command line arguments list more.",
+  "game_settings.args_help": "Passed to the game as typed, split at spaces; put an argument that has spaces in double quotes. Unity's standalone player command line arguments list more.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "Changes take effect the next time the game starts.",
   "game_settings.fullscreen": "Fullscreen",

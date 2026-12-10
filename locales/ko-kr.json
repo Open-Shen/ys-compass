@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "원신",
   "game_settings.args": "시작 인수",
-  "game_settings.args_help": "입력한 그대로 공백으로 나누어 게임에 전달합니다. 더 많은 인수는 Unity 독립 실행형 플레이어 명령줄 인수 목록을 참고하세요.",
+  "game_settings.args_help": "입력한 그대로 공백으로 나누어 게임에 전달합니다. 공백이 있는 인수는 큰따옴표로 묶으세요. 더 많은 인수는 Unity 독립 실행형 플레이어 명령줄 인수 목록을 참고하세요.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "변경 사항은 다음에 게임을 시작할 때 적용됩니다.",
   "game_settings.fullscreen": "전체 화면",

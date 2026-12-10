@@ -40,7 +40,7 @@
   "format.percent": "{value} %",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Arguments de démarrage",
-  "game_settings.args_help": "Transmis au jeu tels quels, séparés aux espaces. La liste des arguments de ligne de commande du lecteur autonome Unity en propose d’autres.",
+  "game_settings.args_help": "Transmis au jeu tels quels, séparés aux espaces ; mettez entre guillemets droits un argument qui contient des espaces. La liste des arguments de ligne de commande du lecteur autonome Unity en propose d’autres.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "Les modifications prennent effet au prochain lancement du jeu.",
   "game_settings.fullscreen": "Plein écran",

@@ -40,7 +40,7 @@
   "format.percent": "{value} %",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Startargumente",
-  "game_settings.args_help": "Werden wie eingegeben an das Spiel übergeben, an Leerzeichen getrennt. Weitere stehen in Unitys Liste der Standalone-Player-Kommandozeilenargumente.",
+  "game_settings.args_help": "Werden wie eingegeben an das Spiel übergeben, an Leerzeichen getrennt; setze ein Argument mit Leerzeichen in doppelte Anführungszeichen. Weitere stehen in Unitys Liste der Standalone-Player-Kommandozeilenargumente.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "Änderungen werden beim nächsten Spielstart wirksam.",
   "game_settings.fullscreen": "Vollbild",

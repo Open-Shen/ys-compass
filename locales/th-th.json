@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "อาร์กิวเมนต์เริ่มต้น",
-  "game_settings.args_help": "ส่งให้เกมตามที่พิมพ์ โดยแยกด้วยช่องว่าง ดูอาร์กิวเมนต์อื่นได้ในรายการอาร์กิวเมนต์บรรทัดคำสั่งของ Unity standalone player",
+  "game_settings.args_help": "ส่งให้เกมตามที่พิมพ์ โดยแยกด้วยช่องว่าง ใส่อาร์กิวเมนต์ที่มีช่องว่างไว้ในเครื่องหมายอัญประกาศคู่ ดูอาร์กิวเมนต์อื่นได้ในรายการอาร์กิวเมนต์บรรทัดคำสั่งของ Unity standalone player",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "การเปลี่ยนแปลงจะมีผลเมื่อเริ่มเกมครั้งถัดไป",
   "game_settings.fullscreen": "เต็มจอ",

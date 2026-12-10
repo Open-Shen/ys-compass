@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Argumen Mulai",
-  "game_settings.args_help": "Diteruskan ke game apa adanya, dipisah per spasi. Daftar argumen baris perintah pemutar mandiri Unity memuat lebih banyak.",
+  "game_settings.args_help": "Diteruskan ke game apa adanya, dipisah per spasi; apit argumen yang berisi spasi dengan tanda kutip ganda. Daftar argumen baris perintah pemutar mandiri Unity memuat lebih banyak.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "Perubahan berlaku saat game dijalankan berikutnya.",
   "game_settings.fullscreen": "Layar penuh",

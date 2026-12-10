@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "原神",
   "game_settings.args": "起動引数",
-  "game_settings.args_help": "入力したとおりにスペースで区切ってゲームに渡します。その他の引数は Unity のスタンドアロンプレイヤーのコマンドライン引数一覧を参照してください。",
+  "game_settings.args_help": "入力したとおりにスペースで区切ってゲームに渡します。スペースを含む引数はダブルクォートで囲んでください。その他の引数は Unity のスタンドアロンプレイヤーのコマンドライン引数一覧を参照してください。",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "変更は次回ゲーム起動時に反映されます。",
   "game_settings.fullscreen": "フルスクリーン",

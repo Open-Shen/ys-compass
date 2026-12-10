@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "原神",
   "game_settings.args": "启动参数",
-  "game_settings.args_help": "按输入原样以空格分隔传给游戏。更多参数见 Unity 独立播放器命令行参数列表。",
+  "game_settings.args_help": "按输入原样以空格分隔传给游戏；含空格的参数请用双引号括起来。更多参数见 Unity 独立播放器命令行参数列表。",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "更改将在下次启动游戏时生效。",
   "game_settings.fullscreen": "全屏",

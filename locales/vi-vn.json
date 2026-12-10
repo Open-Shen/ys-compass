@@ -40,7 +40,7 @@
   "format.percent": "{value}%",
   "game.genshin": "Genshin Impact",
   "game_settings.args": "Tham số khởi động",
-  "game_settings.args_help": "Được truyền cho game đúng như đã nhập, tách theo dấu cách. Danh sách tham số dòng lệnh của Unity standalone player có thêm nhiều tham số khác.",
+  "game_settings.args_help": "Được truyền cho game đúng như đã nhập, tách theo dấu cách; đặt tham số có dấu cách trong dấu ngoặc kép. Danh sách tham số dòng lệnh của Unity standalone player có thêm nhiều tham số khác.",
   "game_settings.args_placeholder": "-screen-width 1920 -screen-height 1080",
   "game_settings.description": "Thay đổi sẽ có hiệu lực vào lần khởi động game tiếp theo.",
   "game_settings.fullscreen": "Toàn màn hình",
