@@ -1,9 +1,9 @@
 //! Video backgrounds, decoded by the user's `ffmpeg` executable into raw frames.
 
 use std::ffi::{OsStr, OsString};
-use std::io::{self, BufRead as _, BufReader, Read as _};
+use std::io::{self, BufRead as _, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
@@ -161,10 +161,27 @@ impl Decoder {
     }
 }
 
-/// Drains `ffmpeg`'s log, so it never blocks on a full pipe, and takes the frame rate from it.
-fn watch_log(stderr: ChildStderr, fps: &AtomicU32) {
-    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-        if let Some(rate) = parse_fps(&line) {
+/// Drains `ffmpeg`'s log to its end, so it never blocks on a full pipe, and reads the frame rate.
+///
+/// Lines needn't be UTF-8: a Latin-1 metadata tag mustn't stop the draining.
+fn watch_log(stderr: impl Read, fps: &AtomicU32) {
+    let mut reader = BufReader::new(stderr);
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        match reader.read_until(b'\n', &mut bytes) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                debug!("can't read ffmpeg's log: {error}");
+                return;
+            }
+        }
+
+        let line = String::from_utf8_lossy(&bytes);
+        let line = line.trim_end();
+        if let Some(rate) = parse_fps(line) {
             #[expect(clippy::cast_possible_truncation, reason = "a frame rate fits an f32")]
             fps.compare_exchange(
                 0,
@@ -341,6 +358,17 @@ mod tests {
         assert_eq!(args[at("-pix_fmt") + 1], "bgra", "GPUI's order");
         assert!(args.iter().any(|arg| arg == "-an"), "no audio");
         assert_eq!(args.last().unwrap(), "-", "to stdout");
+    }
+
+    #[test]
+    fn a_log_line_that_isnt_utf8_doesnt_stop_the_reader() {
+        let log: &[u8] =
+            b"  title : caf\xe9\n  Stream #0:0: Video: vp9, yuv420p, 640x360, 25 fps\n";
+        let fps = AtomicU32::new(0);
+
+        watch_log(log, &fps);
+
+        assert_eq!(f32::from_bits(fps.load(Ordering::Relaxed)), 25.);
     }
 
     #[test]
