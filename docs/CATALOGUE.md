@@ -1,7 +1,7 @@
 # Catalogue
 
 Every feature of YS Compass, with the in-app checks that prove it works against the real world.
-Nothing is built yet, so the areas below hold no features.
+Features land as their phases do; a feature with no ticked in-app check hasn't been seen working.
 
 ## How to use
 

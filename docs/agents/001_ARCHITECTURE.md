@@ -30,7 +30,7 @@ backgrounds get their crate (or module) in phase 7, and only once a Genshin back
 ships video (`007`).
 
 `compass-core`'s modules map one to one onto plan files: `hyp` and `game` (`002`), `compat`
-(`003`, compiled on Linux only), `openshen` (`004`), `network` (`005`), `mods` (`006`), plus
+(`003`, compiled on every OS so its pure parts are tested everywhere), `openshen` (`004`), `network` (`005`), `mods` (`006`), plus
 `settings` and `jobs` below. Each library defines its own `thiserror` error enum; only
 `compass-app` uses `anyhow`.
 
