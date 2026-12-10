@@ -139,6 +139,8 @@ pub struct BackgroundSettings {
     pub use_ffmpeg: bool,
     /// A folder holding `ffmpeg`, searched before `PATH`.
     pub ffmpeg_path: Option<PathBuf>,
+    /// The regions whose video background the user paused, kept across starts.
+    pub paused: Vec<Region>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -152,6 +154,7 @@ impl Default for BackgroundSettings {
             keep_playing_unfocused: true,
             use_ffmpeg: true,
             ffmpeg_path: None,
+            paused: Vec::new(),
             extra: toml::Table::new(),
         }
     }
@@ -550,6 +553,7 @@ mod tests {
                     keep_playing_unfocused: false,
                     use_ffmpeg: false,
                     ffmpeg_path: Some(PathBuf::from("/opt/ffmpeg")),
+                    paused: vec![Region::Cn],
                     extra: toml::Table::new(),
                 }),
                 extra: toml::Table::new(),

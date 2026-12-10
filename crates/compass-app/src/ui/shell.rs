@@ -339,7 +339,8 @@ impl Shell {
         }
 
         let ffmpeg = key.ffmpeg.as_deref().filter(|_| !key.reduce_motion);
-        let wanted = backdrop::choose(key.art.as_ref(), &key.settings, ffmpeg);
+        let region = selected_region(&self.store.read(cx).settings().launcher);
+        let wanted = backdrop::choose(key.art.as_ref(), &key.settings, ffmpeg, region);
         let viewport = window.viewport_size();
         let scale = window.scale_factor();
         let size = video::frame_size(

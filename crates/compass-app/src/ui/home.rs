@@ -36,7 +36,7 @@ use super::play::{
 use super::remove_install;
 use super::tokens::{self, SidePanel, WindowProfile};
 use crate::art;
-use crate::games::{Games, JobKind, region_code};
+use crate::games::{Games, JobKind, region_code, selected_region};
 use crate::i18n::{self, t, tf};
 use crate::news::{BackgroundArt, News, Social, fetch_backgrounds, fetch_news};
 use crate::runtime::{self, RuntimeTask};
@@ -1130,22 +1130,30 @@ impl Home {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Option<Div> {
-        let backdrop = self.backdrop.read(cx);
-        if !backdrop.playing_video() {
-            return None;
-        }
-
-        let (glyph, label) = if backdrop.user_paused() {
+        let paused = self.backdrop.read(cx).video()?;
+        let (glyph, label) = if paused {
             (Glyph::Play, t("home.video_play"))
         } else {
             (Glyph::Pause, t("home.video_pause"))
         };
-        let backdrop = self.backdrop.clone();
+        let store = self.store.clone();
         let toggle = round_button("background-video-play", glyph, label, window, cx).on_click(
-            cx.listener(move |_, _, _, cx| {
-                backdrop.update(cx, Backdrop::toggle_pause);
-                cx.notify();
-            }),
+            move |_, _, cx| {
+                store.update(cx, |store, cx| {
+                    store.update_launcher(
+                        |launcher| {
+                            let region = selected_region(launcher);
+                            let paused = &mut launcher.background_mut().paused;
+                            if paused.contains(&region) {
+                                paused.retain(|known| *known != region);
+                            } else {
+                                paused.push(region);
+                            }
+                        },
+                        cx,
+                    );
+                });
+            },
         );
 
         Some(

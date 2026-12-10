@@ -63,7 +63,9 @@ overlays and popup menu.
   accent isn't cached, a "Loading Background Image" toast with a 20px ring sits 60px in from the
   top left, on Home only. A video background (the region's, or a custom one) plays through the
   user's `ffmpeg` executable, looped and paced by its frame rate, with a play/pause pill under the
-  pager; it pauses while the window is unfocused unless Keep Play Video When Unfocused is on.
+  pager. Pause cross-fades to the poster (a custom video, which has none, holds its frame) and is
+  saved per region; Play starts the video again. It pauses while the window is unfocused unless
+  Keep Play Video When Unfocused is on.
 - Notifications: the bell toggles a 608px drawer from the right, under the band, holding the
   inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
   drawer is open, and its badge doesn't count meanwhile.

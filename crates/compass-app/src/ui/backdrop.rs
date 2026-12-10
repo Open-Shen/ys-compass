@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use compass_core::hyp::Region;
 use compass_core::settings::BackgroundSettings;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Global, RenderImage, Task, Window};
@@ -40,6 +41,8 @@ pub(crate) struct Wanted {
     pub(crate) theme: Option<PathBuf>,
     /// The region's art behind a custom background, shown when the custom file can't be.
     pub(crate) fallback: Option<Box<Wanted>>,
+    /// A video the user paused: its poster stands in, or without one its frame holds.
+    pub(crate) paused: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,14 +56,22 @@ pub(crate) enum Source {
     },
 }
 
-/// The custom background if it can be shown, then the region's video or poster.
+/// The custom background if it can be shown, then `region`'s video or poster.
 pub(crate) fn choose(
     art: Option<&BackgroundArt>,
     settings: &BackgroundSettings,
     ffmpeg: Option<&Path>,
+    region: Region,
 ) -> Option<Wanted> {
     let ffmpeg = ffmpeg.filter(|_| settings.use_ffmpeg && !settings.force_static);
-    let region = art.map(|art| region_art(art, ffmpeg));
+    let paused = settings.paused.contains(&region);
+    let regional = art.map(|art| {
+        let wanted = region_art(art, ffmpeg);
+        Wanted {
+            paused: paused && wanted.source.is_video(),
+            ..wanted
+        }
+    });
     let custom = settings.custom_path.as_ref().filter(|_| settings.custom);
     if let Some(custom) = custom {
         let source = if video::is_video(custom) {
@@ -73,12 +84,16 @@ pub(crate) fn choose(
             Some(Source::Still(custom.clone()))
         };
         if let Some(source) = source {
-            let fallback = region.map(Box::new);
-            return Some(Wanted { source, theme: None, fallback });
+            return Some(Wanted {
+                paused: paused && source.is_video(),
+                source,
+                theme: None,
+                fallback: regional.map(Box::new),
+            });
         }
     }
 
-    region
+    regional
 }
 
 fn region_art(art: &BackgroundArt, ffmpeg: Option<&Path>) -> Wanted {
@@ -91,7 +106,18 @@ fn region_art(art: &BackgroundArt, ffmpeg: Option<&Path>) -> Wanted {
         _ => Source::Still(art.image.clone()),
     };
 
-    Wanted { source, theme: art.theme.clone(), fallback: None }
+    Wanted {
+        source,
+        theme: art.theme.clone(),
+        fallback: None,
+        paused: false,
+    }
+}
+
+impl Source {
+    fn is_video(&self) -> bool {
+        matches!(self, Self::Video { .. })
+    }
 }
 
 /// Opacities of the outgoing and incoming layers this long into a cross-fade.
@@ -143,7 +169,6 @@ pub(crate) struct Backdrop {
     accent: Option<Rgb>,
     loading: bool,
     player: Option<Player>,
-    user_paused: bool,
     /// The window is unfocused and Keep Play Video When Unfocused is off.
     held_unfocused: bool,
     load: Option<Task<()>>,
@@ -165,7 +190,6 @@ impl Backdrop {
             accent: None,
             loading: false,
             player: None,
-            user_paused: false,
             held_unfocused: false,
             load: None,
             preload: None,
@@ -202,14 +226,19 @@ impl Backdrop {
         self.player.is_some()
     }
 
-    pub(crate) fn user_paused(&self) -> bool {
-        self.user_paused
+    /// The video on screen, or paused to its poster: `Some(paused)`.
+    pub(crate) fn video(&self) -> Option<bool> {
+        self.on_screen()
+            .filter(|wanted| wanted.source.is_video())
+            .map(|wanted| wanted.paused)
     }
 
-    pub(crate) fn toggle_pause(&mut self, cx: &mut Context<'_, Self>) {
-        self.user_paused = !self.user_paused;
-        self.apply_pause();
-        cx.notify();
+    fn on_screen(&self) -> Option<&Wanted> {
+        let wanted = self.wanted.as_ref()?;
+        match self.showing {
+            Showing::Wanted => Some(wanted),
+            Showing::Fallback => wanted.fallback.as_deref(),
+        }
     }
 
     pub(crate) fn set_window(&mut self, window: &Window, settings: &BackgroundSettings) {
@@ -218,8 +247,9 @@ impl Backdrop {
     }
 
     fn apply_pause(&self) {
+        let paused = self.on_screen().is_some_and(|wanted| wanted.paused);
         match &self.player {
-            Some(player) if self.user_paused || self.held_unfocused => player.pause(),
+            Some(player) if paused || self.held_unfocused => player.pause(),
             Some(player) => player.resume(),
             None => {}
         }
@@ -236,7 +266,11 @@ impl Backdrop {
         cx: &mut Context<'_, Self>,
     ) {
         self.size = size;
-        if let Some(next) = wanted.filter(|next| self.wanted.as_ref() != Some(next)) {
+        let wanted = wanted.filter(|next| self.wanted.as_ref() != Some(next));
+        if let Some(next) = wanted.as_ref().filter(|next| self.holds_frame(next)) {
+            self.wanted = Some(next.clone());
+            self.apply_pause();
+        } else if let Some(next) = wanted {
             // A custom file that failed once isn't read again for every region art change.
             let failed = self.showing == Showing::Fallback
                 && self
@@ -259,9 +293,24 @@ impl Backdrop {
         cx.notify();
     }
 
+    /// Is `next` only a pause or play of the posterless video on screen, which holds its frame?
+    fn holds_frame(&self, next: &Wanted) -> bool {
+        let Some(current) = self.wanted.as_ref().filter(|_| self.player.is_some()) else {
+            return false;
+        };
+
+        let posterless = matches!(next.source, Source::Video { poster: None, .. });
+        let toggled = Wanted { paused: next.paused, ..current.clone() };
+
+        posterless && self.showing == Showing::Wanted && toggled == *next
+    }
+
     fn display(&mut self, wanted: Wanted, cx: &mut Context<'_, Self>) {
         match wanted.source {
             Source::Still(path) => self.show_still(path, wanted.theme, cx),
+            Source::Video { poster: Some(poster), .. } if wanted.paused => {
+                self.show_still(poster, wanted.theme, cx);
+            }
             Source::Video { file, ffmpeg, poster } => {
                 self.play(&file, &ffmpeg, poster, wanted.theme, cx);
             }
@@ -557,7 +606,9 @@ mod tests {
         let no_ffmpeg = BackgroundSettings { use_ffmpeg: false, ..BackgroundSettings::default() };
         let video = art(Some("/art/video.webm"));
         let source = |art: &BackgroundArt, settings, ffmpeg| {
-            choose(Some(art), settings, ffmpeg).unwrap().source
+            choose(Some(art), settings, ffmpeg, Region::Global)
+                .unwrap()
+                .source
         };
 
         assert_eq!(
@@ -593,7 +644,12 @@ mod tests {
 
     #[test]
     fn the_region_theme_rides_on_its_art() {
-        let wanted = choose(Some(&art(None)), &BackgroundSettings::default(), None);
+        let wanted = choose(
+            Some(&art(None)),
+            &BackgroundSettings::default(),
+            None,
+            Region::Global,
+        );
 
         assert_eq!(
             wanted.and_then(|wanted| wanted.theme),
@@ -608,16 +664,23 @@ mod tests {
             custom_path: Some(PathBuf::from(path)),
             ..BackgroundSettings::default()
         };
-        let pick =
-            |settings: &BackgroundSettings, ffmpeg| choose(Some(&art(None)), settings, ffmpeg);
+        let pick = |settings: &BackgroundSettings, ffmpeg| {
+            choose(Some(&art(None)), settings, ffmpeg, Region::Global)
+        };
 
         assert_eq!(
             pick(&custom("/me/bg.png"), None),
             Some(Wanted {
                 source: still("/me/bg.png"),
                 theme: None,
-                fallback: choose(Some(&art(None)), &BackgroundSettings::default(), None)
-                    .map(Box::new),
+                paused: false,
+                fallback: choose(
+                    Some(&art(None)),
+                    &BackgroundSettings::default(),
+                    None,
+                    Region::Global
+                )
+                .map(Box::new),
             }),
             "image, over the region's art"
         );
@@ -645,14 +708,53 @@ mod tests {
             "switched off"
         );
         assert_eq!(
-            choose(None, &custom("/me/bg.png"), None).map(|wanted| wanted.source),
+            choose(None, &custom("/me/bg.png"), None, Region::Global).map(|wanted| wanted.source),
             Some(still("/me/bg.png")),
             "before the region's art arrives"
         );
         assert_eq!(
-            choose(None, &BackgroundSettings::default(), None),
+            choose(None, &BackgroundSettings::default(), None, Region::Global),
             None,
             "nothing yet"
+        );
+    }
+
+    #[test]
+    fn a_pause_rides_only_on_a_video() {
+        let settings = BackgroundSettings {
+            paused: vec![Region::Global],
+            ..BackgroundSettings::default()
+        };
+        let custom_video = BackgroundSettings {
+            custom: true,
+            custom_path: Some(PathBuf::from("/me/bg.webm")),
+            ..settings.clone()
+        };
+        let paused = |art: &BackgroundArt, settings| {
+            choose(Some(art), settings, Some(ffmpeg()), Region::Global).map(|wanted| wanted.paused)
+        };
+
+        assert_eq!(
+            paused(&art(Some("/art/video.webm")), &settings),
+            Some(true),
+            "region video"
+        );
+        assert_eq!(paused(&art(None), &settings), Some(false), "still");
+        assert_eq!(
+            paused(&art(None), &custom_video),
+            Some(true),
+            "custom video"
+        );
+        assert_eq!(
+            choose(
+                Some(&art(Some("/art/video.webm"))),
+                &settings,
+                Some(ffmpeg()),
+                Region::Cn
+            )
+            .map(|wanted| wanted.paused),
+            Some(false),
+            "another region plays"
         );
     }
 
