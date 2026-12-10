@@ -208,6 +208,8 @@ pub struct ServerSettings {
     pub game_port: u16,
     pub advertise_domain: Option<String>,
     pub advertise_port: Option<u16>,
+    /// Should a login with an unknown name create the account? Always yes for `LocalOnly`.
+    pub allow_new_accounts: bool,
     /// Handed to the server through `config::ADMIN_TOKEN_ENV`, never written to the file.
     pub admin_token: String,
 }
@@ -220,6 +222,7 @@ impl Default for ServerSettings {
             game_port: DEFAULT_GAME_PORT,
             advertise_domain: None,
             advertise_port: None,
+            allow_new_accounts: false,
             admin_token: generate_admin_token(),
         }
     }
@@ -243,6 +246,7 @@ impl fmt::Debug for ServerSettings {
             .field("game_port", &self.game_port)
             .field("advertise_domain", &self.advertise_domain)
             .field("advertise_port", &self.advertise_port)
+            .field("allow_new_accounts", &self.allow_new_accounts)
             .field("admin_token", &"<redacted>")
             .finish()
     }

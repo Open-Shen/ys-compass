@@ -7,6 +7,7 @@ use std::{fs, io};
 use sha2::{Digest, Sha256};
 
 use super::{ServerSettings, to_hex};
+use crate::network::Method;
 
 /// Read by `[[admin.tokens]] token_env`; the server refuses to start while it's unset.
 pub const ADMIN_TOKEN_ENV: &str = "OPEN_SHEN_ADMIN_TOKEN";
@@ -45,7 +46,11 @@ pub enum WriteOutcome {
 /// The complete `open-shen.toml` for the all-in-one, run from the server's working folder.
 ///
 /// Databases and keys resolve from the working folder; `resources` is the pack or its zip.
-pub fn open_shen_toml(settings: &ServerSettings, resources: &Path) -> Result<String, ConfigError> {
+pub fn open_shen_toml(
+    settings: &ServerSettings,
+    resources: &Path,
+    method: Method,
+) -> Result<String, ConfigError> {
     let region = &settings.region;
     if !is_region_name(region) {
         return Err(ConfigError::Region(region.clone()));
@@ -64,6 +69,10 @@ pub fn open_shen_toml(settings: &ServerSettings, resources: &Path) -> Result<Str
     let gate_address = quote(&settings.gate_address());
     let region_quoted = quote(region);
     let (http_port, game_port) = (settings.http_port, settings.game_port);
+    // Open Shen's docs: never let untrusted players create accounts by logging in.
+    let local_only = method == Method::LocalOnly;
+    let auto_create = local_only || settings.allow_new_accounts;
+    let bind = if local_only { "127.0.0.1" } else { "0.0.0.0" };
 
     Ok(format!(
         r#"# Written by YS Compass. Edits made here stop Compass from rewriting this file.
@@ -86,11 +95,11 @@ keys_dir = "resources/keys"
 
 [sdk]
 regions = [{region_quoted}]
-auto_create = true
+auto_create = {auto_create}
 gate_address = {gate_address}
 
 [sdk.http]
-listen = "0.0.0.0:{http_port}"
+listen = "{bind}:{http_port}"
 
 [sdk.database]
 url = "sqlite://data/accounts.db"
@@ -102,7 +111,7 @@ title = "Open Shen"
 accept_versions = ["{ACCEPT_VERSION}"]
 
 [gate]
-listen = "0.0.0.0:{game_port}"
+listen = "{bind}:{game_port}"
 {gate_extra}
 [node]
 
@@ -180,7 +189,7 @@ mod tests {
     }
 
     fn generate(settings: &ServerSettings, resources: &str) -> String {
-        open_shen_toml(settings, Path::new(resources)).expect("valid settings")
+        open_shen_toml(settings, Path::new(resources), Method::LocalOnly).expect("valid settings")
     }
 
     #[test]
@@ -205,10 +214,8 @@ mod tests {
             advertise_port: Some(41022),
             ..settings()
         };
-        let text = generate(
-            &settings,
-            r"C:\Users\Player\AppData\Roaming\Open Shen\resources.zip",
-        );
+        let resources = r"C:\Users\Player\AppData\Roaming\Open Shen\resources.zip";
+        let text = open_shen_toml(&settings, Path::new(resources), Method::Frp).expect("valid");
         assert_eq!(
             text,
             include_str!("../../tests/fixtures/openshen/open-shen.advertised.toml")
@@ -235,10 +242,48 @@ mod tests {
     }
 
     #[test]
+    fn a_reachable_server_binds_every_interface_and_creates_accounts_only_when_allowed() {
+        for method in [
+            Method::Lan,
+            Method::Upnp,
+            Method::Frp,
+            Method::Playit,
+            Method::Tailscale,
+            Method::ZeroTier,
+        ] {
+            for allow_new_accounts in [false, true] {
+                let settings = ServerSettings { allow_new_accounts, ..settings() };
+                let text = open_shen_toml(&settings, Path::new("res.zip"), method).expect("valid");
+                let table: toml::Table = text.parse().expect("valid TOML");
+                let sdk = &table["sdk"];
+                assert_eq!(
+                    sdk["auto_create"].as_bool(),
+                    Some(allow_new_accounts),
+                    "{method:?}"
+                );
+                assert_eq!(sdk["http"]["listen"].as_str(), Some("0.0.0.0:8080"));
+                assert_eq!(table["gate"]["listen"].as_str(), Some("0.0.0.0:22102"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_local_only_server_binds_loopback_and_creates_accounts() {
+        let text = generate(&settings(), "res.zip");
+        let table: toml::Table = text.parse().expect("valid TOML");
+        assert_eq!(table["sdk"]["auto_create"].as_bool(), Some(true));
+        assert_eq!(
+            table["sdk"]["http"]["listen"].as_str(),
+            Some("127.0.0.1:8080")
+        );
+        assert_eq!(table["gate"]["listen"].as_str(), Some("127.0.0.1:22102"));
+    }
+
+    #[test]
     fn a_region_open_shen_would_refuse_is_an_error() {
         for region in ["", "global", "Dev", "1dev", "dev-1", &"a".repeat(33)] {
             let settings = ServerSettings { region: region.to_owned(), ..settings() };
-            let result = open_shen_toml(&settings, Path::new("res.zip"));
+            let result = open_shen_toml(&settings, Path::new("res.zip"), Method::LocalOnly);
             assert!(
                 matches!(result, Err(ConfigError::Region(_))),
                 "{region:?} accepted"

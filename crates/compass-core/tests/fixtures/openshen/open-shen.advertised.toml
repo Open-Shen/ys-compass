@@ -18,7 +18,7 @@ keys_dir = "resources/keys"
 
 [sdk]
 regions = ["friends_1"]
-auto_create = true
+auto_create = false
 gate_address = "play.example.org:41022"
 
 [sdk.http]

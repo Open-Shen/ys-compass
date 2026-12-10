@@ -22,7 +22,7 @@ auto_create = true
 gate_address = "127.0.0.1:22102"
 
 [sdk.http]
-listen = "0.0.0.0:8080"
+listen = "127.0.0.1:8080"
 
 [sdk.database]
 url = "sqlite://data/accounts.db"
@@ -34,7 +34,7 @@ title = "Open Shen"
 accept_versions = ["7.2"]
 
 [gate]
-listen = "0.0.0.0:22102"
+listen = "127.0.0.1:22102"
 
 [node]
 
