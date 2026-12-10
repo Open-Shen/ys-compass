@@ -256,6 +256,22 @@ Decisions beyond the sections above:
   count only the listed files: fischl keeps its manifest decoder private. A volume that reports
   no size isn't blocked.
 - Voice packs missing from a build fail the job instead of being skipped.
+- Deleting an install (`Jobs::delete(folder)`) refuses a folder whose path or any folder above
+  it is a link, one that isn't a game folder, one holding a link, a busy one and a running game.
+  It holds the job slot, writes the patching marker first so an interrupted delete reads as
+  needing a repair, removes only the game's own top-level entries, then the folder if nothing
+  else is left. The game's entries (`split_entries`) are the executable, the data folder,
+  `config.ini`, `ScreenShot/`, `BeyondAssets/`, fischl's staging folders, Compass's marker, every
+  `*pkg_version` file and the first path part of every `remoteName` they list, compared without
+  case. Everything else stays and is listed to the user.
+- A fresh install refuses a folder holding anything but the region's own entries, so a download
+  never mixes into another folder's files (`GameError::NotEmpty`).
+- A process belongs to an install when its name or first argument ends with the install's
+  executable name and its executable path or first argument resolves inside the install's
+  canonical folder. On Linux a Wine path (`z:\mnt\games\GenshinImpact.exe`, or Proton's mixed
+  `z:\/mnt/games/...`) loses its drive and takes `/`. A process whose path Compass can't read
+  (an elevated game on Windows) counts by name alone. The game watch and the job refusal share
+  this matcher, so two installs never block or credit each other.
 
 Unit tests cover what "Tests" lists plus the process watch's state changes (paused time). Jobs,
 launching and the process watch against the real game are in-app checks (GAME-1 to GAME-7 in
