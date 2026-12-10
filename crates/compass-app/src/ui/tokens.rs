@@ -120,6 +120,9 @@ pub(crate) struct Palette {
     pub(crate) critical: Hsla,
     /// Behind an Error info bar.
     pub(crate) critical_background: Hsla,
+    /// `WinUI`'s caution colour, on a Warning info bar's glyph.
+    pub(crate) caution: Hsla,
+    pub(crate) caution_background: Hsla,
     /// Green status text, as on the `ffmpeg` row.
     pub(crate) success: Hsla,
 }
@@ -184,6 +187,8 @@ pub(crate) const DARK: Palette = Palette {
     stroke_strong: rgba(0xFFFF_FF8B),
     critical: rgba(0xFF99_A4FF),
     critical_background: rgba(0x4427_26FF),
+    caution: rgba(0xFCE1_00FF),
+    caution_background: rgba(0x4335_19FF),
     success: rgba(0x6CCB_5FFF),
 };
 
@@ -247,6 +252,8 @@ pub(crate) const LIGHT: Palette = Palette {
     stroke_strong: rgba(0x0000_0072),
     critical: rgba(0xC42B_1CFF),
     critical_background: rgba(0xFDE7_E9FF),
+    caution: rgba(0x9D5D_00FF),
+    caution_background: rgba(0xFFF4_CEFF),
     success: rgba(0x0F7B_0FFF),
 };
 
