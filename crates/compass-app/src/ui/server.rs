@@ -853,6 +853,12 @@ impl Render for ServerPage {
                 .gap_3()
                 .child(self.render_status(session, cx))
                 .child(div().flex_1().min_h_0().child(session.terminal.clone()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(text!(t("server.console_hint"))),
+                )
                 .into_any_element()
         } else {
             self.render_idle(cx)

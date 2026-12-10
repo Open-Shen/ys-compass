@@ -190,7 +190,7 @@ impl Terminal {
             }
         });
 
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_stop(true);
         let terminal = cx.entity().downgrade();
         // The PTY hangup covers a crash, so a clean quit kills a server that's still running.
         let quit = cx.on_app_quit(|terminal, _| {

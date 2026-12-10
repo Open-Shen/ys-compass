@@ -23,6 +23,7 @@
   "region.global": "Global",
   "server.another_ctrl_c": "Send Ctrl+C again",
   "server.cancel": "Cancel",
+  "server.console_hint": "Ctrl+Tab leaves the console. Every other key goes to the server.",
   "server.data_loss": "If the server already started saving, this stops it at once and progress since the last save is lost.",
   "server.download": "Download",
   "server.download_error_damaged": "The download didn't match its checksum, so Compass deleted it. Try again.",
