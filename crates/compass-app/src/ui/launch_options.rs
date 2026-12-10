@@ -1,4 +1,4 @@
-//! The Linux launch options sheet: runner, prefix and wrappers, saved as they change.
+//! The Linux runner section of Game Settings: runner, prefix and wrappers, saved as they change.
 
 use std::path::PathBuf;
 
@@ -7,22 +7,18 @@ use compass_core::compat::{
     download_runner, find_on_path, latest_release, list_runners,
 };
 use compass_core::settings::{InstallId, Lenient};
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, IndexPath, h_flex, v_flex,
-};
+use gpui_kit::component::{IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, Role, SharedString, Subscription, Task, Window, div, text,
+    AnyElement, App, Entity, Role, SharedString, Subscription, Task, Text, Window, div, text,
 };
 use tokio::sync::{oneshot, watch};
 
-use super::field;
+use super::components::{PillButton, ProgressBar, ToggleSwitch};
 use super::play::percent;
+use super::tokens;
 use crate::games::{prefixes_dir, runners_dir};
 use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
@@ -303,78 +299,84 @@ impl Render for LaunchOptions {
             return div()
                 .id("launch-options-newer")
                 .role(Role::Status)
-                .text_sm()
+                .text_size(tokens::TEXT_BODY)
                 .child(text!(t("launch_options.newer_version")))
                 .into_any_element();
         }
 
         let mut options = linux_options(&self.store, &self.id, cx);
+        let this = cx.entity().downgrade();
+        let wrappers = Wrapper::ALL
+            .into_iter()
+            .zip(self.found)
+            .map(|(wrapper, found)| {
+                let this = this.clone();
+                let on = *wrapper.flag(&mut options);
+                let toggle = ToggleSwitch::new(
+                    SharedString::from(format!("wrapper-{}", wrapper.binary())),
+                    wrapper.label(),
+                    move |on, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.save(move |options| *wrapper.flag(options) = on, cx);
+                        })
+                        .ok();
+                    },
+                )
+                .state_text(if on {
+                    t("launch_options.enabled")
+                } else {
+                    t("launch_options.disabled")
+                })
+                .when(on, ToggleSwitch::on)
+                .when(!found, ToggleSwitch::disabled);
+                let missing = (!found)
+                    .then(|| tf("launch_options.not_found", &[("binary", &wrapper.binary())]));
+
+                labelled(wrapper.binary(), wrapper.label(), missing, toggle, cx)
+            });
 
         v_flex()
-            .gap_4()
+            .gap(tokens::CARD_PAD)
             .child(self.runner_section(cx))
-            .child(field(
+            .child(labelled(
                 "launch-prefix",
                 t("launch_options.prefix"),
                 Some(t("launch_options.prefix_description")),
-                Input::new(&self.prefix)
-                    .aria_label(t("launch_options.prefix"))
-                    .into_any_element(),
+                div()
+                    .max_w(tokens::DIALOG_MAX)
+                    .child(Input::new(&self.prefix).aria_label(t("launch_options.prefix"))),
                 cx,
             ))
-            .children(
-                Wrapper::ALL
-                    .into_iter()
-                    .zip(self.found)
-                    .map(|(wrapper, found)| {
-                        let toggle = Switch::new(SharedString::from(format!(
-                            "wrapper-{}",
-                            wrapper.binary()
-                        )))
-                        .checked(*wrapper.flag(&mut options))
-                        .disabled(!found)
-                        .accessibility_label(wrapper.label())
-                        .on_click(cx.listener(
-                            move |this, on: &bool, _, cx| {
-                                let on = *on;
-                                this.save(move |options| *wrapper.flag(options) = on, cx);
-                            },
-                        ));
-
-                        h_flex()
-                            .justify_between()
-                            .child(
-                                v_flex()
-                                    .child(div().text_sm().child(text!(
-                                        id = SharedString::from(format!(
-                                            "wrapper-label-{}",
-                                            wrapper.binary()
-                                        )),
-                                        wrapper.label()
-                                    )))
-                                    .when(!found, |column| {
-                                        column.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(text!(
-                                                    id = SharedString::from(format!(
-                                                        "wrapper-missing-{}",
-                                                        wrapper.binary()
-                                                    )),
-                                                    tf(
-                                                        "launch_options.not_found",
-                                                        &[("binary", &wrapper.binary())],
-                                                    )
-                                                )),
-                                        )
-                                    }),
-                            )
-                            .child(toggle)
-                    }),
-            )
+            .children(wrappers)
             .into_any_element()
     }
+}
+
+/// A control under its label, with a help line below it when there is one.
+fn labelled(
+    id: &str,
+    label: String,
+    help: Option<String>,
+    control: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .gap(tokens::BUTTON_GAP)
+        .child(
+            div()
+                .text_size(tokens::TEXT_BODY)
+                .child(Text::new_inaccessible(label.into())),
+        )
+        .child(control)
+        .when_some(help, |el, help| {
+            el.child(
+                div()
+                    .text_size(tokens::TEXT_CAPTION)
+                    .text_color(tokens::palette(cx).text_secondary)
+                    .child(text!(id = SharedString::from(format!("{id}-help")), help)),
+            )
+        })
+        .into_any_element()
 }
 
 impl LaunchOptions {
@@ -389,7 +391,7 @@ impl LaunchOptions {
     }
 
     fn runner_section(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let palette = tokens::palette(cx);
         let select = Select::new(&self.runner_select)
             .placeholder(if self.runners.is_some() {
                 t("launch_options.runner_placeholder")
@@ -397,37 +399,42 @@ impl LaunchOptions {
                 t("launch_options.runners_loading")
             })
             .accessibility_label(t("launch_options.runner_label"))
-            .w_full();
+            .w(tokens::DIALOG_MAX)
+            .rounded(tokens::RADIUS_COMBO);
 
         let download = match &self.download {
             Download::Running { percent, .. } => v_flex()
-                .gap_1()
-                .child(
-                    Progress::new("ge-proton-progress")
-                        .value(*percent)
-                        .accessibility_label(t("launch_options.downloading")),
-                )
-                .child(div().text_xs().text_color(muted).child(text!(tf(
+                .max_w(tokens::DIALOG_MAX)
+                .gap(tokens::BUTTON_GAP)
+                .child(div().text_size(tokens::TEXT_CAPTION).child(text!(tf(
                     "launch_options.downloading_percent",
                     &[("percent", &i18n::percent(*percent))]
                 ))))
+                .child(ProgressBar::new(
+                    "ge-proton-progress",
+                    t("launch_options.downloading"),
+                    *percent / 100.,
+                ))
                 .into_any_element(),
-            Download::Idle | Download::Failed => Button::new("download-ge-proton")
-                .icon(IconName::ArrowDown)
-                .label(t("launch_options.download_ge"))
-                .on_click(cx.listener(|this, _, window, cx| this.download_ge_proton(window, cx)))
+            Download::Idle | Download::Failed => h_flex()
+                .child(
+                    PillButton::standard("download-ge-proton", t("launch_options.download_ge"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.download_ge_proton(window, cx)),
+                        ),
+                )
                 .into_any_element(),
         };
 
         let failed = matches!(self.download, Download::Failed);
 
         v_flex()
-            .gap_2()
-            .child(field(
+            .gap(tokens::BUTTON_GAP)
+            .child(labelled(
                 "launch-runner",
                 t("launch_options.runner_label"),
                 Some(t("launch_options.runner_description")),
-                select.into_any_element(),
+                select,
                 cx,
             ))
             .child(download)
@@ -436,8 +443,8 @@ impl LaunchOptions {
                     div()
                         .id("ge-proton-failed")
                         .role(Role::Alert)
-                        .text_xs()
-                        .text_color(cx.theme().danger)
+                        .text_size(tokens::TEXT_CAPTION)
+                        .text_color(palette.critical)
                         .child(text!(t("launch_options.download_failed"))),
                 )
             })

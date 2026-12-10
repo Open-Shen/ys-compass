@@ -16,7 +16,6 @@ mod settings_row;
 mod side_sheet;
 #[expect(dead_code, reason = "the restyled page bodies use it")]
 mod tabs;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod toggle_switch;
 mod tooltip;
 
@@ -42,7 +41,6 @@ pub(crate) use self::settings_row::SettingsRow;
 pub(crate) use self::side_sheet::side_sheet;
 #[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::tabs::UnderlineTabs;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::toggle_switch::ToggleSwitch;
 pub(crate) use self::tooltip::tooltip;
 use super::tokens::Palette;

@@ -261,6 +261,8 @@ pub(crate) const RADIUS_CARD: Pixels = px(20.);
 pub(crate) const RADIUS_TILE: Pixels = px(12.);
 pub(crate) const RADIUS_OVERLAY: Pixels = px(8.);
 pub(crate) const RADIUS_CONTROL: Pixels = px(4.);
+/// Combo boxes on the settings pages.
+pub(crate) const RADIUS_COMBO: Pixels = px(14.);
 
 pub(crate) fn pill(height: Pixels) -> Pixels {
     height / 2.
@@ -310,6 +312,8 @@ pub(crate) const BAND_INSET: Pixels = px(8.);
 pub(crate) const LOGO_HEIGHT: Pixels = px(33.);
 pub(crate) const LOGO_LEFT: Pixels = px(58.);
 pub(crate) const SELECTOR_HEIGHT: Pixels = px(32.);
+pub(crate) const GAME_COMBO_MIN: Pixels = px(167.);
+pub(crate) const REGION_COMBO_MIN: Pixels = px(148.);
 pub(crate) const BELL: Pixels = px(32.);
 pub(crate) const BELL_GAP: Pixels = px(18.);
 pub(crate) const BADGE_OFFSET: Pixels = px(-4.);
@@ -337,6 +341,7 @@ pub(crate) const DIALOG_TITLE_PAD_Y: Pixels = px(12.);
 pub(crate) const DIALOG_PAD_Y: Pixels = px(20.);
 pub(crate) const CARD_PAD: Pixels = px(16.);
 pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
+pub(crate) const COMBO_MIN: Pixels = px(256.);
 /// Game Repair's bottom band: the status line, the progress columns and the buttons.
 pub(crate) const REPAIR_BAND: Pixels = px(124.);
 pub(crate) const REPAIR_STEP_COLUMN: Pixels = px(230.);
