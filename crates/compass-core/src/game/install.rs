@@ -2,6 +2,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use open_shen_install::paths;
+
 use super::voice::{audio_lang_text, parse_audio_lang};
 use super::{GameError, Version, VoicePack, config_ini};
 use crate::hyp::Region;
@@ -259,16 +261,12 @@ fn refuse_reserved(folder: &Path, home: Option<&Path>) -> Result<(), GameError> 
 }
 
 fn detect_region(folder: &Path) -> Result<Region, GameError> {
-    let holds = |region: Region| {
-        folder.join(region.executable()).is_file() && folder.join(region.data_folder()).is_dir()
+    let Some(data) = paths::game_data_dir(folder) else {
+        return Err(GameError::NotAGameFolder(folder.to_path_buf()));
     };
 
-    if holds(Region::Global) {
+    if data.ends_with(Region::Global.data_folder()) {
         return Ok(Region::Global);
-    }
-
-    if !holds(Region::Cn) {
-        return Err(GameError::NotAGameFolder(folder.to_path_buf()));
     }
 
     let text = read_optional(&folder.join(CONFIG_INI))?.unwrap_or_default();
