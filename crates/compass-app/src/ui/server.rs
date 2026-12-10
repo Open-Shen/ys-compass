@@ -349,8 +349,6 @@ pub(crate) struct ServerPage {
     /// Made on the first render, which has the window their inputs need.
     fields: Option<Fields>,
     field_error: Option<(Field, FieldError)>,
-    /// The box focused at the last render, saved once focus leaves it.
-    focused_field: Option<Field>,
     config_exists: bool,
 }
 
@@ -377,7 +375,6 @@ impl ServerPage {
             view: View::Console,
             fields: None,
             field_error: None,
-            focused_field: None,
             config_exists: false,
         };
         page.check_files();
@@ -797,23 +794,6 @@ impl ServerPage {
         self.field_error = None;
     }
 
-    /// Saves the box focus just left.
-    fn save_left_field(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
-        let Some(fields) = &self.fields else {
-            return;
-        };
-
-        // Kit's input never emits `Blur` here, so leaving a box is caught by comparing renders.
-        let now = Field::ALL
-            .into_iter()
-            .find(|field| fields.of(*field).focus_handle(cx).is_focused(window));
-        let left =
-            std::mem::replace(&mut self.focused_field, now).filter(|left| Some(*left) != now);
-        if let Some(left) = left {
-            cx.defer_in(window, move |page, _, cx| page.save_field(left, cx));
-        }
-    }
-
     /// Saves one box once it parses, or keeps the typed text and says why it can't.
     fn save_field(&mut self, field: Field, cx: &mut Context<'_, Self>) {
         let (Some(install), Some(fields)) = (self.install.clone(), &self.fields) else {
@@ -1111,7 +1091,6 @@ async fn download_all(
 impl Render for ServerPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.sync_fields(window, cx);
-        self.save_left_field(window, cx);
         let title = t("nav.server");
         let body = match self.view {
             View::Console => self.render_console(cx),
@@ -1561,14 +1540,17 @@ impl ServerPage {
             )
         };
 
-        let region = TextBox::new(fields.of(Field::Region), Field::Region.header())
-            .width(tokens::COMBO_MIN_WIDTH)
-            .when(locked, TextBox::disabled);
-        let ports = Field::PORTS.map(|field| {
+        let page = cx.entity().downgrade();
+        let text_box = |field: Field| {
+            let page = page.clone();
             TextBox::new(fields.of(field), field.header())
-                .width(tokens::PORT_BOX_WIDTH)
                 .when(locked, TextBox::disabled)
-        });
+                .on_commit(move |_, cx| {
+                    page.update(cx, |page, cx| page.save_field(field, cx)).ok();
+                })
+        };
+        let region = text_box(Field::Region).width(tokens::COMBO_MIN_WIDTH);
+        let ports = Field::PORTS.map(|field| text_box(field).width(tokens::PORT_BOX_WIDTH));
         let config = self.paths.config();
         let open = PillButton::standard("server-open-config", t("server.open_config"));
         let open = if self.config_exists {

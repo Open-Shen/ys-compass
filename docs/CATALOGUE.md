@@ -518,10 +518,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** switch to Same network and start; `open-shen.toml` binds `0.0.0.0`,
     the page asks for a restart to hand out the LAN address, and after Restart the note is gone
     and `[gate] advertise_host` is that address.
-  - [ ] **In-app (Linux):** type `bad host` in the frps address and Tab away; the error shows in
+  - [x] **In-app (Linux):** type `bad host` in the frps address and Tab away; the error shows in
     red and `compass.toml` keeps the old address.
-    - FAIL 12-10-2026 NET-6: Tab and clicking away commit nothing (no error, a typed token isn't
-      saved); Enter shows the error. Same on `feat/open-shen` before the restyle.
   - [ ] **In-app (Windows):** same tab, states and Copy.
   - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page has Collapse's title,
     section headers and bare controls with no card or Kit-styled control; the stopped server shows

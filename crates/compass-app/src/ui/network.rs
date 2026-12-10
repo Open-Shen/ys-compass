@@ -468,18 +468,16 @@ impl NetworkPage {
                 .default_value(network.frps_token.clone())
         });
 
-        let committed =
-            |event: &InputEvent| matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. });
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe(&server, |page, server, cx| page.follow_server(&server, cx)),
-            cx.subscribe(&frps_address, move |page, _, event, cx| {
-                if committed(event) {
+            cx.subscribe(&frps_address, |page, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
                     page.commit_frps_address(cx);
                 }
             }),
-            cx.subscribe(&frps_token, move |page, _, event, cx| {
-                if committed(event) {
+            cx.subscribe(&frps_token, |page, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
                     page.commit_frps_token(cx);
                 }
             }),
@@ -1399,13 +1397,23 @@ impl NetworkPage {
         }
     }
 
-    fn render_frp_fields(&self, cx: &App) -> AnyElement {
+    fn render_frp_fields(&self, cx: &Context<'_, Self>) -> AnyElement {
         let locked = self.locked || self.read_only(cx);
+        let page = cx.entity().downgrade();
         let address = TextBox::new(&self.frps_address, t("network.frps_address"))
-            .when(locked, TextBox::disabled);
+            .when(locked, TextBox::disabled)
+            .on_commit({
+                let page = page.clone();
+                move |_, cx| {
+                    page.update(cx, Self::commit_frps_address).ok();
+                }
+            });
         let token = TextBox::new(&self.frps_token, t("network.frps_token"))
             .reveal(t("network.token_show"), t("network.token_hide"))
-            .when(locked, TextBox::disabled);
+            .when(locked, TextBox::disabled)
+            .on_commit(move |_, cx| {
+                page.update(cx, Self::commit_frps_token).ok();
+            });
         let invalid = self.frps_invalid.then(|| {
             div()
                 .id("network-frps-invalid")
