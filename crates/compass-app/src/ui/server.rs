@@ -346,6 +346,8 @@ pub(crate) struct ServerPage {
     /// The window to focus the new console in, when a click started it.
     focus_after_start: Option<AnyWindowHandle>,
     after_stop: AfterStop,
+    /// Boxes that lost focus while the server was busy, saved once it stops.
+    queued: Vec<Field>,
     ticker: Option<Task<()>>,
     view: View,
     /// Made on the first render, which has the window their inputs need.
@@ -373,6 +375,7 @@ impl ServerPage {
             launching: None,
             focus_after_start: None,
             after_stop: AfterStop::Nothing,
+            queued: Vec::new(),
             ticker: None,
             view: View::Console,
             fields: None,
@@ -555,6 +558,7 @@ impl ServerPage {
                 warn!("couldn't start the Local server: {failure}");
                 self.focus_after_start = None;
                 self.phase = Phase::Failed(failure.describe());
+                self.save_queued(cx);
             }
         }
 
@@ -658,6 +662,7 @@ impl ServerPage {
         if let Some(session) = &self.session {
             session.exited.send_replace(true);
         }
+        self.save_queued(cx);
 
         match std::mem::take(&mut self.after_stop) {
             AfterStop::Quit => {
@@ -823,6 +828,9 @@ impl ServerPage {
             return;
         };
         if self.busy() {
+            if !self.queued.contains(&field) {
+                self.queued.push(field);
+            }
             return;
         }
 
@@ -853,6 +861,12 @@ impl ServerPage {
                 cx,
             );
         });
+    }
+
+    fn save_queued(&mut self, cx: &mut Context<'_, Self>) {
+        for field in std::mem::take(&mut self.queued) {
+            self.save_field(field, cx);
+        }
     }
 
     fn start_download(&mut self, cx: &mut Context<'_, Self>) {

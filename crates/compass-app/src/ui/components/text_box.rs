@@ -5,12 +5,26 @@ use std::rc::Rc;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, Pixels, SharedString, Text, Window, div};
+use gpui_kit::{App, Entity, Global, Pixels, SharedString, Text, Window, div};
 
 use super::{Glyph, PillButton};
 use crate::ui::tokens;
 
 type OnCommit = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// The focused box's commit, which a press runs before its own click.
+struct FocusedBox(OnCommit);
+
+impl Global for FocusedBox {}
+
+/// Commits the focused box, since a press never takes focus from it.
+pub(crate) fn commit_focused(window: &mut Window, cx: &mut App) {
+    // Taken, not read: a box that's gone stays focused but never renders to clear it.
+    if cx.has_global::<FocusedBox>() {
+        let FocusedBox(commit) = cx.remove_global::<FocusedBox>();
+        commit(window, cx);
+    }
+}
 
 #[derive(IntoElement)]
 pub(crate) struct TextBox {
@@ -56,7 +70,7 @@ impl TextBox {
         self
     }
 
-    /// Called once focus leaves the box, by Tab or a click on another control.
+    /// Called once focus leaves the box, and before any press while it has focus.
     pub(crate) fn on_commit(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_commit = Some(Rc::new(handler));
         self
@@ -78,7 +92,15 @@ impl TextBox {
         let key = ("text-box-focus", self.state.entity_id().as_u64());
         let held = window.use_keyed_state(key, cx, |_, _| false);
         let was_focused = held.update(cx, |held, _| std::mem::replace(held, focused));
-        if was_focused && !focused {
+        if focused {
+            cx.set_global(FocusedBox(Rc::clone(&on_commit)));
+        } else if was_focused {
+            let ours = cx
+                .try_global::<FocusedBox>()
+                .is_some_and(|focused| Rc::ptr_eq(&focused.0, &on_commit));
+            if ours {
+                cx.remove_global::<FocusedBox>();
+            }
             window.defer(cx, move |window, cx| on_commit(window, cx));
         }
         focused

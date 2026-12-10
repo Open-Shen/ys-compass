@@ -127,7 +127,10 @@ impl Press {
             .flex_shrink_0()
             .items_center()
             // A press must neither focus the control nor start a window drag, even disabled.
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                text_box::commit_focused(window, cx);
+            })
             .map(|el| {
                 if disabled {
                     el.bg(fills.disabled).text_color(text.disabled)
