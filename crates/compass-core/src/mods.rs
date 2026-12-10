@@ -44,8 +44,6 @@ pub enum ModsError {
     },
     #[error("{} already exists in the game folder", .0.display())]
     Occupied(PathBuf),
-    #[error("{0} is running")]
-    GameRunning(String),
     #[error("the last launch's mod files aren't all removed yet")]
     Uncleaned,
 }
