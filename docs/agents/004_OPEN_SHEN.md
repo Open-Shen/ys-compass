@@ -67,7 +67,8 @@ server resolves its data and key paths from its working directory.
 `[server] region`, so Compass writes a complete `open-shen.toml` from the install's server settings
 with one plain function. Defaults Compass writes: HTTP on 8080 and the game's KCP on UDP 22102,
 bound to `127.0.0.1` while the network method (`005`) is Local only and to `0.0.0.0` otherwise,
-metrics off, the admin gRPC API on `127.0.0.1:22400` with a 32-byte random token Compass keeps in
+metrics off, the admin gRPC API on `127.0.0.1` at the install's admin port (22400 by default)
+with a 32-byte random token Compass keeps in
 its settings and passes through the environment. `[sdk] auto_create` is on only for Local only;
 any other method takes it from the install's "Allow new accounts" setting, off by default, since
 Open Shen's `ADMINISTRATION.md` says never to enable it on a server untrusted users can reach.
@@ -89,7 +90,9 @@ keys are set up by hand. Generating new keys wouldn't help: they wouldn't match 
 the working folder above, `TERM=xterm-256color` and `COLORTERM=truecolor`. A real terminal is what
 switches on Open Shen's line editor: it checks that stdin and stdout are terminals, `TERM` isn't
 `dumb`, and it owns the terminal's foreground process group, all of which hold for a child spawned
-as the session leader of its own PTY. The server is ready when `/healthz` on the HTTP port answers.
+as the session leader of its own PTY. Before the spawn Compass test-binds every listener the
+config names (HTTP and admin on TCP, the game on UDP) and refuses to start, naming the port, when
+one is taken. The server is ready when `/healthz` on the HTTP port answers.
 The `game serving tunnels at` log line is only a hint: it's logged before the gate, SDK and
 dispatch start. Play then launches the game with `--server 127.0.0.1:<http port>`.
 
@@ -177,19 +180,22 @@ serve it yet (`008`, item 7).
   Offline.
 - `ServerAddress` keeps its fields crate-private behind `host()` and `port()`. Hosts follow Open
   Shen's rule, minus empty or dash-edged labels and dotted digits that aren't IPv4.
-- `ServerSettings`: region, HTTP and game ports, advertised host and port, `allow_new_accounts`,
-  admin token (32 random bytes as hex, never in `Debug`). The integration task embeds it in the
+- `ServerSettings`: region, HTTP, game and admin ports, advertised host and port,
+  `allow_new_accounts`, admin token (32 random bytes as hex, never in `Debug`). The integration task embeds it in the
   install settings.
 - `config::open_shen_toml(settings, resources, method)` is the one function that writes the file.
   An advertised IP goes to `[gate] advertise_host`, a host name to `advertise_domain`; an
-  unspecified IP, a bad name or port 0 is a `ConfigError`. `config::write_guarded` writes it only
+  unspecified IP, a bad name or port 0 is a `ConfigError`; Local only ignores both advertise
+  fields. `config::listeners(text)` lists each listener's address from the file and
+  `config::busy_listener` returns the first one another program holds. `config::write_guarded` writes it only
   over a file whose sha256 is the last one Compass wrote, through a temp file and a rename, and
   returns the new hash, which the caller stores at once. `config::bound_ports` reads the HTTP and
   game ports back from a hand-edited file. The admin token goes in through
   `OPEN_SHEN_ADMIN_TOKEN`, which the server refuses to start without, so the spawn must always
   set it.
 - `stop::StopPlan::new(os, config_text)`: the bytes to send once (Ctrl+U then Ctrl+C on Unix,
-  Ctrl+C alone on Windows, where a first Ctrl+C at a typed line only clears it), the 2 s after
+  Ctrl+C alone on Windows, where a first Ctrl+C at a typed line only clears it), `key_gap` (150 ms)
+  between them so the line editor reads each key on its own, the 2 s after
   which a missing `shutdown requested` line means the user may send another, then the wait (the
   file's `shutdown_timeout_ms`, 90 000 ms when unset or unreadable, plus 5 s). Never a Ctrl+C
   after that line on Compass's own initiative: it exits with 130 without saving. Force stop is the
@@ -260,19 +266,29 @@ API client yet, and players online needs one.
 `compass-app::terminal` (`mod.rs`, `input.rs`, `render.rs`, `theme.rs`):
 
 - `Terminal` is an entity over alacritty's `tty::new`, `EventLoop` and a `Term` with 10,000
-  lines of history. `Terminal::spawn(command, window, cx)` takes the program, arguments, working
-  folder and extra environment. It emits `TerminalEvent::Output` on every wakeup and
-  `TerminalEvent::Exited(Option<i32>)` once. `write(bytes)` sends to the PTY, `kill()` shuts the
-  event loop down, whose drop hangs up the PTY (SIGHUP on Unix, closing the pseudoconsole on
-  Windows), and dropping the entity does the same. `recent_lines_contain(f)` scans the last lines
-  of the grid, which is how the page finds `shutdown requested` without seeing raw bytes.
+  lines of history. `Terminal::spawn(command) -> io::Result<Spawned>` opens the PTY and starts
+  the child; it blocks, so the page runs it on the background executor, then
+  `Terminal::open(spawned, font_fallbacks, cx)` makes the entity. `Command` carries the program,
+  arguments, working folder, extra environment (values never in `Debug`) and `watch`, a line
+  matcher. `pty::WatchedPty` wraps the PTY and feeds every byte the server writes through a
+  `LineWatch`, which joins lines split across reads before the matcher sees them, so
+  `shutdown requested` is caught even when it scrolls out of view at once. The entity emits `TerminalEvent::LineSeen` once
+  and `TerminalEvent::Exited(Option<i32>)` once.
+- `write(bytes)` sends to the PTY. `kill()` really kills: SIGKILL to the child's process group on
+  Unix, `TerminateProcess` on Windows, where the child also sits in a kill-on-close job object.
+  Dropping the entity, or the app quitting, kills too. `Exited` comes only once the process is
+  gone.
 - Width: the grid and the PTY are both `max(visible columns, MIN_PTY_COLUMNS)` wide on every OS,
   so ConPTY's repaints line up with the grid; the view shows the visible columns and scrolls
   sideways with a horizontal wheel or Shift+wheel. Rows follow the element's height.
 - Input: a keystroke interceptor sends every key to the PTY while the terminal has focus, before
   any binding sees it, except Ctrl+Shift chords and Ctrl+Tab. `input::key_bytes(keystroke,
-  app_cursor)` is the pure table (tested). Ctrl+Shift+C copies, Ctrl+Shift+V pastes (bracketed
-  when the mode asks), Ctrl+Tab moves focus on. A mouse drag selects and copies on release.
+  app_cursor)` is the pure table (tested); a key it has no bytes for (F-keys) still reaches the
+  app, and Ctrl+Alt with a typed character sends the character (AltGr on Windows). Ctrl+Shift+C
+  copies, Ctrl+Shift+V pastes (bracketed when the mode asks), Ctrl+Tab moves focus on, and a hint
+  under the console says so. `input::paste_text` drops every control character but Tab, CR and
+  LF; a multi-line paste without bracketed paste asks first, since each line runs as a command.
+  A mouse drag selects and copies on release.
   No IME: typed text arrives as each key's `key_char`.
 - Drawing: a `canvas` paints cell backgrounds, then one shaped run per style change per row,
   positioned by column, so a wide glyph never shifts the cells after it; then the selection and
@@ -281,28 +297,35 @@ API client yet, and players online needs one.
   (`theme.rs`, from the dark theme's `base.*` roles) are tuned to 4.5:1 on that ground. A test
   holds each one to that, and pins the ground and foreground to `themes/theme.json`. Indexed
   colours 16 to 255 are xterm's cube and grey ramp. Dim text with the default foreground draws in
-  the muted foreground.
+  the muted foreground, the contrast theme's when high contrast is on (the `HighContrast` global).
+- Painting copies the visible cells out of the `Term` (`render::frame`), drops the lock, then
+  shapes and paints (`render::paint`), so the PTY thread never waits on text shaping.
 - Lifetime: as in "Lifetime" above. The hangup or the job's kill is a hard stop, so a close or
   Ctrl+Q while the server runs asks first (below).
 
 `compass-app::ui::server`:
 
 - `ServerPage` is one entity for the app, owned by the shell, so the server keeps running while
-  another page or install is shown. The Server tab appears for installs whose mode is `local`.
+  another page or install is shown. The Server tab appears for installs in the Local server mode
+  (`runs_local_server`) and stays on the install whose server runs; while it runs, a title bar
+  chip opens its Server page from anywhere.
 - Phases: `Idle`, `Starting`, `Ready`, `Stopping { sent_at, line }`, `Exited(Exit)`,
   `Failed(reason)`. `Exit::from_code` maps 0, 1, 2 and 130 to clean, failed, bad config and
   forced, a signal to killed, anything else to its code. `stop_offers(plan, elapsed, line)`,
   with `line` a `ShutdownLine` (`Missing` or `Seen`), says when to offer another Ctrl+C (no
   `shutdown requested` after `confirm_wait`) and Force stop (after `wait`). Both are pure and
   tested.
-- Start: write `open-shen.toml` with `write_guarded` and store the sha at once, or read the
-  hand-edited file and take its ports from `bound_ports`; build the `StopPlan` from the file
-  that will run; spawn with `--config`, the server folder as working folder, `TERM`, `COLORTERM`
+- Start runs off the UI thread (the Start button shows loading meanwhile) and pins the session
+  to the install it started for: write `open-shen.toml` with `write_guarded` and store the sha,
+  waiting for the settings save before the spawn, or read the hand-edited file and take its
+  ports from `bound_ports`; refuse a busy port (`busy_listener`); build the `StopPlan` from the
+  file that will run; spawn with `--config`, the server folder as working folder, `TERM`, `COLORTERM`
   and `OPEN_SHEN_ADMIN_TOKEN`; then `wait_until_healthy` on the tokio runtime with a 5-minute
   timeout, cut short by the exit. Exit 2 shows its meaning at once, with the log still on screen.
 - Stop sends the plan's bytes once. "Send Ctrl+C again" and "Force stop" are buttons that appear
   when `stop_offers` says so, each labelled as possibly losing unsaved progress; Force stop asks
-  in a dialog, sends Ctrl+C, and kills after `force_wait`. Restart is Stop, then Start on exit.
+  in a dialog, sends Ctrl+C, and kills after `force_wait`; the page shows Exited once the process
+  is gone. Restart is Stop, then Start on exit; a quit asked during a restart wins.
 - Download: when the binary or resources are missing, the page's empty state offers Download,
   which runs `local::download` for each missing file in turn with a progress bar and Cancel
   (an `AtomicBool` the progress callback turns into `ControlFlow::Break`).
@@ -311,7 +334,10 @@ API client yet, and players online needs one.
 - Key figure: uptime while the server runs. Players online needs an admin API client, which
   this branch doesn't build.
 
-Unit tests: `key_bytes`, the colour table's contrast and its pin to the theme file, indexed
-colours, `Exit::from_code`, `stop_offers`, `ServerPaths` for portable and installer layouts, and
-the settings round trip with the new fields. In-app checks go under OS-1, OS-2 and a new OS-5 for
+Unit tests: `key_bytes`, `paste_text`, `LineWatch`, run and rect merging around wide glyphs,
+`Layout::cell_at`, the colour table's contrast and its pin to both theme files, indexed colours,
+`Exit::from_code`, `stop_offers`, the phase and after-stop rules, the Server tab's visibility,
+`ServerPaths` for portable and installer layouts, the execute-bit check, the listeners and busy
+port check, the admin port and Local only config, the stop plan's key gap, the settings file's
+owner-only mode, and the settings round trip with the new fields. In-app checks go under OS-1, OS-2 and a new OS-5 for
 the terminal.
