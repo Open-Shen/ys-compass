@@ -35,7 +35,9 @@ pub struct StagedPreload {
     pub categories: Vec<String>,
 }
 
-/// A game folder and its region; `check` it before a job writes into it.
+/// A game folder and its region.
+///
+/// `check` it before a job writes into it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Install {
     folder: PathBuf,
@@ -58,7 +60,9 @@ impl Install {
         Ok(Self { folder: canonical_folder(folder)?, region })
     }
 
-    /// Checks the folder is still a safe game folder; run before every job but install.
+    /// Checks the folder is still a safe game folder.
+    ///
+    /// Runs before every job but install.
     pub fn check(&self) -> Result<(), GameError> {
         self.check_target()?;
         if !self.executable().is_file() || !self.data_dir().is_dir() {
@@ -310,7 +314,9 @@ fn holds_entries(dir: &Path) -> bool {
     fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
 }
 
-/// The first link under `dir`, links not followed; a missing `dir` holds none.
+/// The first link under `dir`, links not followed.
+///
+/// A missing `dir` holds none.
 fn first_link(dir: &Path) -> Result<Option<PathBuf>, GameError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,

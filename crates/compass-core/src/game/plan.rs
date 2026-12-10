@@ -8,7 +8,7 @@ const GAME_CATEGORY: &str = "game";
 /// What an update does to an install, given what's live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatePlan {
-    /// Live or newer; an update never downgrades.
+    /// Live or newer, since an update never downgrades.
     UpToDate,
     Held,
     /// The installed version is in `diff_tags`.

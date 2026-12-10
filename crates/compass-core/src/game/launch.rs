@@ -12,7 +12,9 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Long enough for the UAC prompt, which waits on the user.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// What to start; the Linux launcher wraps this in its runner.
+/// What to start.
+///
+/// The Linux launcher wraps this in its runner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchSpec {
     pub program: PathBuf,
