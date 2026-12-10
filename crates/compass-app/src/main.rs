@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
-use compass_core::settings::{self, SETTINGS_FILE, Settings};
+use compass_core::settings::{self, Launcher, SETTINGS_FILE, Settings};
 use tracing::{info, warn};
 
 use crate::i18n::Locale;
@@ -50,12 +50,23 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// Falls back to English when the saved language isn't one of the 15.
+fn check_language(launcher: &mut Launcher) {
+    if Locale::from_code(&launcher.language).is_none() {
+        warn!("unknown language {:?}, using English", launcher.language);
+        Locale::default().code().clone_into(&mut launcher.language);
+    }
+}
+
 /// Loads the saved settings, or picks the system's language on the first start.
 ///
 /// A file that won't parse is moved aside and the defaults are used.
 fn load_settings(path: &Path) -> Result<Settings> {
     let error = match Settings::load(path) {
-        Ok(Some(settings)) => return Ok(settings),
+        Ok(Some(mut settings)) => {
+            check_language(&mut settings.launcher);
+            return Ok(settings);
+        }
         Ok(None) => return Ok(first_start_settings()),
         Err(error) => error,
     };
@@ -86,4 +97,27 @@ fn first_start_settings() -> Settings {
         .clone_into(&mut settings.launcher.language);
 
     settings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_language_falls_back_to_english() {
+        let mut unknown = Launcher {
+            language: "xx-yy".to_owned(),
+            ..Launcher::default()
+        };
+        let mut known = Launcher {
+            language: "ja-jp".to_owned(),
+            ..Launcher::default()
+        };
+
+        check_language(&mut unknown);
+        check_language(&mut known);
+
+        assert_eq!(unknown.language, "en-us", "unknown code");
+        assert_eq!(known.language, "ja-jp", "one of the 15 stays");
+    }
 }
