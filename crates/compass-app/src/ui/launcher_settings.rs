@@ -11,7 +11,8 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, IconName, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, FontWeight, SharedString, Subscription, Window, div, rems, text,
+    AnyElement, App, Entity, FontWeight, Role, SharedString, Subscription, Text, Window, div, rems,
+    text,
 };
 
 use crate::i18n::{Locale, t};
@@ -136,15 +137,23 @@ impl LauncherSettings {
             }));
 
         group(
+            "group-general",
             t("settings.group_general"),
             vec![
                 row(
+                    "row-language",
                     t("settings.language"),
                     None,
                     language.into_any_element(),
                     cx,
                 ),
-                row(t("settings.close"), None, close.into_any_element(), cx),
+                row(
+                    "row-close",
+                    t("settings.close"),
+                    None,
+                    close.into_any_element(),
+                    cx,
+                ),
             ],
             cx,
         )
@@ -179,21 +188,25 @@ impl LauncherSettings {
             }));
 
         group(
+            "group-appearance",
             t("settings.group_appearance"),
             vec![
                 row(
+                    "row-appearance",
                     t("settings.appearance"),
                     None,
                     appearance.into_any_element(),
                     cx,
                 ),
                 row(
+                    "row-high-contrast",
                     t("settings.high_contrast"),
                     None,
                     high_contrast.into_any_element(),
                     cx,
                 ),
                 row(
+                    "row-reduced-motion",
                     t("settings.reduced_motion"),
                     Some(t("settings.reduced_motion_description")),
                     reduced_motion.into_any_element(),
@@ -206,6 +219,7 @@ impl LauncherSettings {
 
     fn downloads(&self, cx: &App) -> AnyElement {
         let limit = Input::new(&self.speed_limit)
+            .aria_label(t("settings.speed_limit"))
             .suffix(text!(t("settings.speed_limit_unit")))
             .w(rems(10.));
         let field =
@@ -223,8 +237,10 @@ impl LauncherSettings {
                 });
 
         group(
+            "group-downloads",
             t("settings.group_downloads"),
             vec![row(
+                "row-speed-limit",
                 t("settings.speed_limit"),
                 Some(t("settings.speed_limit_description")),
                 field.into_any_element(),
@@ -258,8 +274,10 @@ impl LauncherSettings {
             );
 
         group(
+            "group-storage",
             t("settings.group_storage"),
             vec![row(
+                "row-data-folder",
                 t("settings.data_folder"),
                 None,
                 folder.into_any_element(),
@@ -283,16 +301,20 @@ impl Render for LauncherSettings {
     }
 }
 
-fn group(title: String, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
+fn group(id: &'static str, title: String, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
     let theme = cx.theme();
 
     v_flex()
         .gap_2()
         .child(
             div()
+                .id(id)
+                .role(Role::Heading)
+                .aria_level(2)
+                .aria_label(title.clone())
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
-                .child(text!(title)),
+                .child(Text::new_inaccessible(title.into())),
         )
         .child(
             v_flex()
@@ -305,10 +327,23 @@ fn group(title: String, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn row(label: String, description: Option<String>, control: AnyElement, cx: &App) -> AnyElement {
+/// One setting, read out as a group named by its label, with the description after it.
+fn row(
+    id: &'static str,
+    label: String,
+    description: Option<String>,
+    control: AnyElement,
+    cx: &App,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
 
     h_flex()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(label.clone())
+        .when_some(description.clone(), |el, description| {
+            el.aria_description(description)
+        })
         .justify_between()
         .gap_4()
         .px_3()
@@ -316,9 +351,14 @@ fn row(label: String, description: Option<String>, control: AnyElement, cx: &App
         .child(
             v_flex()
                 .flex_shrink_0()
-                .child(div().text_sm().child(text!(label)))
+                .child(div().text_sm().child(Text::new_inaccessible(label.into())))
                 .when_some(description, |el, description| {
-                    el.child(div().text_xs().text_color(muted).child(text!(description)))
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(Text::new_inaccessible(description.into())),
+                    )
                 }),
         )
         .child(control)
