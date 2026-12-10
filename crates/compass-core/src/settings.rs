@@ -30,7 +30,7 @@ pub enum SettingsError {
     #[error("{path}: {source}")]
     Parse {
         path: PathBuf,
-        source: toml::de::Error,
+        source: Box<toml::de::Error>,
     },
     #[error("can't encode the settings: {0}")]
     Encode(#[from] toml::ser::Error),
@@ -143,7 +143,10 @@ impl Settings {
 
         toml::from_str(&text)
             .map(Some)
-            .map_err(|source| SettingsError::Parse { path: path.to_owned(), source })
+            .map_err(|source| SettingsError::Parse {
+                path: path.to_owned(),
+                source: Box::new(source),
+            })
     }
 
     /// Writes the settings to a temp file beside `path`, then renames it over `path`.
