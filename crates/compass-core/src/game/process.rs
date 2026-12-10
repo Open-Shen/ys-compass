@@ -13,17 +13,24 @@ impl Install {
         let mut system = System::new();
         let read = ProcessRefreshKind::new()
             .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet);
+            .with_cmd(UpdateKind::OnlyIfNotSet)
+            .with_environ(UpdateKind::OnlyIfNotSet);
         system.refresh_processes_specifics(ProcessesToUpdate::All, read);
 
         let executable = self.region().executable();
         system.processes().values().any(|process| {
             let arg0 = process.cmd().first().map(|arg| arg.to_string_lossy());
             let name = process.name().to_string_lossy();
+            let prefix = process
+                .environ()
+                .iter()
+                .find_map(|variable| variable.to_str()?.strip_prefix("WINEPREFIX="))
+                .map(Path::new);
             belongs(
                 &name,
                 process.exe(),
                 arg0.as_deref(),
+                prefix,
                 executable,
                 self.folder(),
             )
@@ -34,10 +41,12 @@ impl Install {
 /// Does a process with this name, executable path and first argument run `executable` from `folder`?
 ///
 /// A process whose path and arguments can't be read (an elevated game) counts by name alone.
+/// `prefix` is the Wine prefix the process runs in, when its environment can be read.
 fn belongs(
     name: &str,
     exe: Option<&Path>,
     arg0: Option<&str>,
+    prefix: Option<&Path>,
     executable: &str,
     folder: &Path,
 ) -> bool {
@@ -56,16 +65,14 @@ fn belongs(
     exe.into_iter()
         .chain(host_arg0.as_deref())
         .any(|path| inside(path, folder))
-        || arg0.is_some_and(|arg| on_wine_drive(arg, folder))
+        || arg0.is_some_and(|arg| on_wine_drive(arg, prefix, folder))
 }
 
-/// Does a Wine path on a drive other than Z: end in `folder`'s last names?
+/// Does a Wine path on a drive other than Z: name `folder`?
 ///
-/// That drive maps into a prefix this check doesn't know, so only the tail can be compared.
+/// Resolved through the prefix's `dosdevices` when known; otherwise only the tail can be compared.
 #[cfg(not(windows))]
-fn on_wine_drive(arg: &str, folder: &Path) -> bool {
-    use std::path::Component;
-
+fn on_wine_drive(arg: &str, prefix: Option<&Path>, folder: &Path) -> bool {
     let mut chars = arg.chars();
     let (Some(drive), Some(':')) = (chars.next(), chars.next()) else {
         return false;
@@ -80,25 +87,42 @@ fn on_wine_drive(arg: &str, folder: &Path) -> bool {
         .filter(|name| !name.is_empty())
         .collect();
     names.pop();
-    let folder_names: Vec<String> = folder
-        .components()
-        .filter_map(|component| match component {
-            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .collect();
+    if names.is_empty() {
+        return false;
+    }
 
-    names.len() <= folder_names.len()
-        && names
+    let root = prefix.and_then(|prefix| {
+        let link = format!("{}:", drive.to_ascii_lowercase());
+        fs::canonicalize(prefix.join("dosdevices").join(link)).ok()
+    });
+    let mut wanted: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    let mut compared: Vec<String> = normal_names(folder).collect();
+    if let Some(root) = root {
+        wanted.splice(0..0, normal_names(&root));
+    } else {
+        compared.drain(..compared.len().saturating_sub(wanted.len()));
+    }
+
+    wanted.len() == compared.len()
+        && wanted
             .iter()
-            .rev()
-            .zip(folder_names.iter().rev())
+            .zip(&compared)
             .all(|(name, folder_name)| name.eq_ignore_ascii_case(folder_name))
+}
+
+#[cfg(not(windows))]
+fn normal_names(path: &Path) -> impl Iterator<Item = String> + '_ {
+    use std::path::Component;
+
+    path.components().filter_map(|component| match component {
+        Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+        _ => None,
+    })
 }
 
 /// Windows paths are the host's own, so `inside` already compares them.
 #[cfg(windows)]
-fn on_wine_drive(_arg: &str, _folder: &Path) -> bool {
+fn on_wine_drive(_arg: &str, _prefix: Option<&Path>, _folder: &Path) -> bool {
     false
 }
 
@@ -179,11 +203,11 @@ mod tests {
     fn a_native_process_counts_only_for_the_folder_it_runs_from() {
         let exe = Path::new("/games/a/GenshinImpact.exe");
         assert!(
-            belongs(EXE, Some(exe), None, EXE, Path::new("/games/a")),
+            belongs(EXE, Some(exe), None, None, EXE, Path::new("/games/a")),
             "own"
         );
         assert!(
-            !belongs(EXE, Some(exe), None, EXE, Path::new("/games/b")),
+            !belongs(EXE, Some(exe), None, None, EXE, Path::new("/games/b")),
             "other"
         );
     }
@@ -201,6 +225,7 @@ mod tests {
                 "GenshinImpact.e",
                 Some(preloader),
                 Some(arg0),
+                None,
                 EXE,
                 Path::new("/games/a"),
             );
@@ -208,6 +233,7 @@ mod tests {
                 "GenshinImpact.e",
                 Some(preloader),
                 Some(arg0),
+                None,
                 EXE,
                 Path::new("/games/b"),
             );
@@ -223,8 +249,16 @@ mod tests {
         let arg0 = r"C:\Program Files\HoYoPlay\games\Genshin Impact game\GenshinImpact.exe";
         let in_prefix = Path::new("/pfx/drive_c/Program Files/HoYoPlay/games/Genshin Impact game");
         let elsewhere = Path::new("/games/Genshin Impact game");
-        let belongs_to =
-            |folder| belongs("GenshinImpact.e", Some(preloader), Some(arg0), EXE, folder);
+        let belongs_to = |folder| {
+            belongs(
+                "GenshinImpact.e",
+                Some(preloader),
+                Some(arg0),
+                None,
+                EXE,
+                folder,
+            )
+        };
 
         assert!(belongs_to(in_prefix), "own");
         assert!(!belongs_to(elsewhere), "other");
@@ -233,11 +267,65 @@ mod tests {
                 "GenshinImpact.e",
                 Some(preloader),
                 Some(r"z:\x\games\a\GenshinImpact.exe"),
+                None,
                 EXE,
                 Path::new("/other/games/a"),
             ),
             "Z: compares whole paths"
         );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_prefix_drive_path_compares_whole_within_its_own_prefix() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let prefix = |name: &str| {
+            let pfx = root.path().join(name);
+            let games = pfx.join("drive_c/Program Files/HoYoPlay/games/Genshin Impact game");
+            fs::create_dir_all(&games).expect("game folder");
+            fs::create_dir_all(pfx.join("dosdevices")).expect("dosdevices");
+            std::os::unix::fs::symlink("../drive_c", pfx.join("dosdevices/c:")).expect("c:");
+            (pfx, games)
+        };
+        let (own_pfx, own) = prefix("a");
+        let (_, other) = prefix("b");
+        let preloader = Path::new("/usr/lib/wine/wine64-preloader");
+        let arg0 = r"C:\Program Files\HoYoPlay\games\Genshin Impact game\GenshinImpact.exe";
+        let belongs_to = |arg0, folder| {
+            belongs(
+                "GenshinImpact.e",
+                Some(preloader),
+                Some(arg0),
+                Some(&own_pfx),
+                EXE,
+                folder,
+            )
+        };
+
+        assert!(belongs_to(arg0, &own), "own");
+        assert!(!belongs_to(arg0, &other), "same path in another prefix");
+        let lower = r"c:\program files\hoyoplay\games\genshin impact game\GenshinImpact.exe";
+        assert!(belongs_to(lower, &own), "Wine ignores case");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_game_at_a_drive_root_never_matches_every_folder() {
+        let preloader = Path::new("/usr/lib/wine/wine64-preloader");
+        let arg0 = r"C:\GenshinImpact.exe";
+        for folder in ["/games/a", "/pfx/drive_c"] {
+            assert!(
+                !belongs(
+                    "GenshinImpact.e",
+                    Some(preloader),
+                    Some(arg0),
+                    None,
+                    EXE,
+                    Path::new(folder),
+                ),
+                "{folder}"
+            );
+        }
     }
 
     #[test]
@@ -247,6 +335,7 @@ mod tests {
             "YuanShen.exe",
             Some(exe),
             None,
+            None,
             EXE,
             Path::new("/games/a")
         ));
@@ -255,11 +344,11 @@ mod tests {
     #[test]
     fn an_unreadable_process_counts_by_name() {
         assert!(
-            belongs(EXE, None, None, EXE, Path::new("/games/a")),
+            belongs(EXE, None, None, None, EXE, Path::new("/games/a")),
             "same name"
         );
         assert!(
-            !belongs("notepad.exe", None, None, EXE, Path::new("/games/a")),
+            !belongs("notepad.exe", None, None, None, EXE, Path::new("/games/a")),
             "other"
         );
     }
@@ -290,11 +379,25 @@ mod tests {
     fn windows_paths_compare_without_case_or_the_verbatim_prefix() {
         let exe = Path::new(r"C:\Games\A\GenshinImpact.exe");
         assert!(
-            belongs(EXE, Some(exe), None, EXE, Path::new(r"\\?\C:\games\a")),
+            belongs(
+                EXE,
+                Some(exe),
+                None,
+                None,
+                EXE,
+                Path::new(r"\\?\C:\games\a")
+            ),
             "own"
         );
         assert!(
-            !belongs(EXE, Some(exe), None, EXE, Path::new(r"\\?\C:\games\b")),
+            !belongs(
+                EXE,
+                Some(exe),
+                None,
+                None,
+                EXE,
+                Path::new(r"\\?\C:\games\b")
+            ),
             "other"
         );
     }
