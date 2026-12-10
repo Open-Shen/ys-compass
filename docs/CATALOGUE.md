@@ -26,10 +26,44 @@ lists every check nobody has run yet.
 
 ### LINUX: runners and launching
 
+- [ ] **LINUX-1** Runners: downloaded GE-Proton, Proton-CachyOS and Proton-EM, Steam's own Protons
+  and system Wine, with a warning below each family's floor.
+  - [ ] **In-app (Linux):** download the latest GE-Proton, Proton-CachyOS and Proton-EM; each
+    lands in `<data>/runners/<tag>/` and is listed.
+  - [ ] **In-app (Linux):** a Proton installed by Steam (`Proton - Experimental`, or one in
+    `compatibilitytools.d`) is listed and launches the game in place.
+  - [ ] **In-app (Linux):** deleting a runner an install uses is refused with the install's name.
+- [ ] **LINUX-2** Launch through Proton in the Steam Linux Runtime, or through system Wine.
+  - [ ] **In-app (Linux):** a new prefix gets its first run (`pfx/user.reg` appears), then the
+    game starts under GE-Proton.
+  - [ ] **In-app (Linux):** the game starts under Proton-CachyOS.
+  - [ ] **In-app (Linux):** the game starts under system Wine.
+- [ ] **LINUX-3** Launch wrappers: gamemode, gamescope, MangoHud and a `%command%` template.
+  - [ ] **In-app (Linux):** with gamemode on, `gamemoded` reports the game as registered.
+  - [ ] **In-app (Linux):** with gamescope on and `-W 1280 -H 720`, the game opens in a 1280x720
+    gamescope window.
+  - [ ] **In-app (Linux):** with MangoHud on, its overlay shows in game.
+  - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
+
 ### OS: Open Shen modes, server, terminal
 
 ### NET: network
 
 ### MOD: mods
+
+- [ ] **MOD-1** Mod library: add a file or folder, or pick a preset, kept in `<data>/mods/<id>/`.
+  - [ ] **In-app (Linux):** add ReShade's DLL with the ReShade preset; it appears with a toggle
+    and its folder holds the DLL and `mod.toml`.
+- [ ] **MOD-2** Placement per launch: proxies, chainloads and companions, removed after the game
+  exits and after a crash.
+  - [ ] **In-app (Windows):** ReShade on official servers shows its overlay; `dxgi.dll` is gone
+    from the game folder after the game exits.
+  - [ ] **In-app (Linux):** ReShade on official servers under Proton shows its overlay.
+  - [ ] **In-app (Linux):** gi-dlss loads as `Astrolabe.dll` on official servers and through
+    `chainload` in an Open Shen mode.
+  - [ ] **In-app (Linux):** an fps unlocker starts as a companion in the game's prefix and the
+    game reaches the unlocked frame rate.
+  - [ ] **In-app (Linux):** kill Compass while the game runs, restart it; the placed files are
+    removed before anything else touches the game folder.
 
 ### UI: Home and the other screens
