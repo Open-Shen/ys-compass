@@ -462,7 +462,10 @@ impl Render for Terminal {
                     first_column: first_column.min(grid_columns - columns),
                 };
                 layout.set(Some(now));
-                render::paint(&term, &now, &font, font_size, cursor_style, window, cx);
+                let frame = render::frame(&term, &now, cursor_style);
+                drop(term);
+
+                render::paint(frame, &now, &font, font_size, window, cx);
             },
         )
         .size_full();

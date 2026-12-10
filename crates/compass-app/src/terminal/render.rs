@@ -119,15 +119,20 @@ struct Rect {
 
 const STYLE_FLAGS: Flags = Flags::BOLD.union(Flags::ITALIC).union(Flags::UNDERLINE);
 
-pub(super) fn paint<T: EventListener>(
+/// What one paint draws, copied out of the `Term` so its lock isn't held while text shapes.
+pub(super) struct Frame {
+    backgrounds: Vec<Rect>,
+    selected: Vec<Rect>,
+    runs: Vec<TextRunAt>,
+    outline_cursor: Option<Rect>,
+}
+
+/// Copies the visible cells of `term` into a `Frame`.
+pub(super) fn frame<T: EventListener>(
     term: &Term<T>,
     layout: &Layout,
-    font: &Font,
-    font_size: Pixels,
     cursor_style: CursorStyle,
-    window: &mut Window,
-    cx: &mut App,
-) {
+) -> Frame {
     let content = term.renderable_content();
     let display_offset = signed(content.display_offset);
     let visible = layout.first_column..layout.first_column + layout.columns;
@@ -208,6 +213,28 @@ pub(super) fn paint<T: EventListener>(
         );
     }
 
+    let cursor_row = usize::try_from(cursor.point.line.0 + display_offset).ok();
+    let outline_cursor = cursor_row
+        .filter(|row| cursor_style == CursorStyle::Outline && show_cursor && *row < layout.rows)
+        .filter(|_| visible.contains(&cursor.point.column.0))
+        .map(|row| Rect {
+            row,
+            column: cursor.point.column.0 - layout.first_column,
+            width: 1,
+            color: theme::foreground(),
+        });
+
+    Frame { backgrounds, selected, runs, outline_cursor }
+}
+
+pub(super) fn paint(
+    frame: Frame,
+    layout: &Layout,
+    font: &Font,
+    font_size: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let at = |row: usize, column: usize| {
         point(
             layout.origin.x + layout.cell.width * cells(column),
@@ -221,23 +248,21 @@ pub(super) fn paint<T: EventListener>(
         )
     };
 
-    for rect in backgrounds.iter().chain(&selected) {
+    for rect in frame.backgrounds.iter().chain(&frame.selected) {
         window.paint_quad(fill(rect_bounds(rect), rect.color));
     }
 
-    paint_runs(runs, &at, font, font_size, layout.cell.height, window, cx);
+    paint_runs(
+        frame.runs,
+        &at,
+        font,
+        font_size,
+        layout.cell.height,
+        window,
+        cx,
+    );
 
-    let cursor_row = usize::try_from(cursor.point.line.0 + display_offset).ok();
-    if let Some(row) = cursor_row
-        .filter(|row| cursor_style == CursorStyle::Outline && show_cursor && *row < layout.rows)
-        && visible.contains(&cursor.point.column.0)
-    {
-        let rect = Rect {
-            row,
-            column: cursor.point.column.0 - layout.first_column,
-            width: 1,
-            color: theme::foreground(),
-        };
+    if let Some(rect) = frame.outline_cursor {
         window.paint_quad(outline(rect_bounds(&rect), rect.color, BorderStyle::Solid));
     }
 }
