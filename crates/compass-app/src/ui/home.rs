@@ -6,7 +6,6 @@ use std::time::Duration;
 use compass_core::game::{self, GameError, Hold};
 use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialMedia};
 use compass_core::jobs::JobProgress;
-use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::carousel::{
@@ -750,18 +749,14 @@ impl Home {
 
     fn install_label(&self, install: &Install) -> String {
         let region = self.region.map_or_else(|| t("region.unknown"), region_name);
-        let mode = server_mode_name(install.server_mode.known().copied());
         let hours = install.play_time_secs / SECS_PER_HOUR;
         if hours == 0 {
-            return tf(
-                "home.install_label",
-                &[("region", &region), ("mode", &mode)],
-            );
+            return region;
         }
 
         tf(
             "home.install_label_played",
-            &[("region", &region), ("mode", &mode), ("hours", &hours)],
+            &[("region", &region), ("hours", &hours)],
         )
     }
 
@@ -1113,16 +1108,6 @@ fn banner_name(index: usize, count: usize) -> String {
         "home.banner_name",
         &[("number", &(index + 1)), ("count", &count)],
     )
-}
-
-fn server_mode_name(mode: Option<ServerMode>) -> String {
-    match mode {
-        Some(ServerMode::Official) => t("server_mode.official"),
-        Some(ServerMode::Offline) => t("server_mode.offline"),
-        Some(ServerMode::Hosted) => t("server_mode.hosted"),
-        Some(ServerMode::LocalServer) => t("server_mode.local"),
-        None => t("server_mode.unknown"),
-    }
 }
 
 #[cfg(test)]
