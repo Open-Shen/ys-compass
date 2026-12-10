@@ -11,7 +11,6 @@ use compass_core::settings::{Install, InstallId};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -485,13 +484,7 @@ impl Render for Home {
                         h_flex()
                             .h(tokens::BUTTON_HEIGHT)
                             .justify_between()
-                            .child(self.render_start(
-                                install.as_ref(),
-                                state,
-                                side.width,
-                                window,
-                                cx,
-                            ))
+                            .child(self.render_start(install.as_ref(), state, side.width, cx))
                             .child(
                                 h_flex()
                                     .gap(tokens::BUTTON_GAP)
@@ -790,13 +783,12 @@ impl Home {
             .into_any_element()
     }
 
-    /// The accent Start pill, or on a region without the game, Install with Locate beside it.
+    /// The accent Start pill, or Install Game on a region without the game.
     fn render_start(
         &self,
         install: Option<&Install>,
         state: PlayState,
         width: Pixels,
-        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let listed = install.is_some();
@@ -816,23 +808,15 @@ impl Home {
         };
 
         let start = match state {
-            PlayState::Install { available } => {
-                let install = button(t("home.install_game"), Glyph::Download)
-                    .width(width - tokens::BUTTON_HEIGHT - tokens::BUTTON_GAP)
-                    .when(listed && !available, PillButton::disabled)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if listed {
-                            this.start_job(JobKind::Install, cx);
-                        } else {
-                            this.open_add_install(Entry::Install, window, cx);
-                        }
-                    }));
-                return h_flex()
-                    .gap(tokens::BUTTON_GAP)
-                    .child(install)
-                    .child(Self::render_locate(window, cx))
-                    .into_any_element();
-            }
+            PlayState::Install { available } => button(t("home.install_game"), Glyph::Download)
+                .when(listed && !available, PillButton::disabled)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if listed {
+                        this.start_job(JobKind::Install, cx);
+                    } else {
+                        this.open_add_install(Entry::Install, window, cx);
+                    }
+                })),
             PlayState::Checking | PlayState::Missing => {
                 button(t("home.start_game"), Glyph::ChevronDoubleRight).disabled()
             }
@@ -878,52 +862,6 @@ impl Home {
             .id("start-slot")
             .when_some(tip, |el, tip| el.tooltip(tooltip(tip)))
             .child(start)
-            .into_any_element()
-    }
-
-    /// The split chevron beside Install, whose flyout offers to locate an existing install.
-    fn render_locate(window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
-        let palette = tokens::palette(cx);
-        let accent = tokens::accent(cx);
-        let label = t("home.install_options");
-        let chevron = Press {
-            role: Role::Button,
-            label: label.clone().into(),
-            fills: Fills {
-                rest: accent,
-                hover: accent.opacity(0.9),
-                pressed: accent.opacity(0.75),
-                disabled: palette.accent_disabled,
-            },
-            text: Fills {
-                rest: palette.on_accent,
-                hover: palette.on_accent_hover,
-                pressed: palette.on_accent_pressed,
-                disabled: palette.on_accent_disabled,
-            },
-            disabled: false,
-            focus: None,
-        }
-        .build("start-options", window, cx)
-        .justify_center()
-        .size(tokens::BUTTON_HEIGHT)
-        .rounded(tokens::pill(tokens::BUTTON_HEIGHT))
-        .shadow(tokens::shadow_z32())
-        .tooltip(tooltip(label))
-        .child(Icon::new(Glyph::ChevronDown).with_size(tokens::ICON));
-        let home = cx.entity().downgrade();
-
-        MenuTrigger::new(chevron)
-            .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
-                let home = home.clone();
-                menu.item(PopupMenuItem::new(t("home.locate_game")).on_click(
-                    move |_, window, cx| {
-                        let _ = home.update(cx, |home, cx| {
-                            home.open_add_install(Entry::Locate, window, cx);
-                        });
-                    },
-                ))
-            })
             .into_any_element()
     }
 
@@ -995,6 +933,10 @@ impl Home {
                     state,
                     PlayState::Job | PlayState::Running | PlayState::Removing
                 ),
+            can_locate: !matches!(
+                state,
+                PlayState::Job | PlayState::Running | PlayState::Removing
+            ),
             env_ignored: cfg!(windows) && install.is_some_and(|install| !install.env.is_empty()),
         });
         let pill = glass_pill(
@@ -1154,6 +1096,7 @@ struct QuickActions {
     folder: Option<PathBuf>,
     can_repair: bool,
     can_remove: bool,
+    can_locate: bool,
     env_ignored: bool,
 }
 
@@ -1183,7 +1126,8 @@ fn quick_settings_flyout(
     let installed = actions.folder.is_some();
     let folder = actions.folder.clone().unwrap_or_default();
     let screenshots = folder.clone();
-    let (repair, remove, settings) = (home.clone(), home.clone(), home.clone());
+    let (repair, remove, locate, settings) =
+        (home.clone(), home.clone(), home.clone(), home.clone());
     let title = |text: String| {
         div()
             .text_size(tokens::TEXT_BODY)
@@ -1243,6 +1187,21 @@ fn quick_settings_flyout(
             actions.can_remove.then(|| {
                 dismissing(dismiss, move |window, cx| {
                     let _ = remove.update(cx, |home, cx| home.open_remove(window, cx));
+                })
+            }),
+            window,
+            cx,
+        ))
+        .child(flyout_button(
+            "locate-game",
+            Glyph::Folder,
+            t("add.locate_title"),
+            Emphasis::Standard,
+            actions.can_locate.then(|| {
+                dismissing(dismiss, move |window, cx| {
+                    let _ = locate.update(cx, |home, cx| {
+                        home.open_add_install(Entry::Locate, window, cx);
+                    });
                 })
             }),
             window,
