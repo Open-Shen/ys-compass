@@ -68,6 +68,18 @@ pub fn open_shen_toml(
     resources: &Path,
     method: Method,
 ) -> Result<String, ConfigError> {
+    let local_only_settings;
+    let settings = if method == Method::LocalOnly {
+        local_only_settings = ServerSettings {
+            advertise_host: None,
+            advertise_port: None,
+            ..settings.clone()
+        };
+        &local_only_settings
+    } else {
+        settings
+    };
+
     let region = &settings.region;
     if !is_region_name(region) {
         return Err(ConfigError::Region(region.clone()));
@@ -399,12 +411,29 @@ mod tests {
                 advertise_host: Some(host.to_owned()),
                 ..settings()
             };
-            let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+            let text = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan).expect("valid");
+            let table: toml::Table = text.parse().expect("valid TOML");
             let gate = table["gate"].as_table().expect("[gate]");
             assert_eq!(gate.get(key).and_then(|v| v.as_str()), Some(host), "{host}");
             assert_eq!(gate.len(), 2, "{host}: listen and {key} only");
             assert_eq!(table["sdk"]["gate_address"].as_str(), Some(gate_address));
         }
+    }
+
+    #[test]
+    fn a_local_only_server_ignores_the_advertised_values() {
+        let settings = ServerSettings {
+            advertise_host: Some("play.example.org".to_owned()),
+            advertise_port: Some(41022),
+            ..settings()
+        };
+        let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+        let gate = table["gate"].as_table().expect("[gate]");
+        assert_eq!(gate.len(), 1, "listen only: {gate:?}");
+        assert_eq!(
+            table["sdk"]["gate_address"].as_str(),
+            Some("127.0.0.1:22102")
+        );
     }
 
     #[test]
