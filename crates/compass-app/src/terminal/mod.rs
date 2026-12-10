@@ -108,6 +108,7 @@ pub(crate) struct Terminal {
     selecting: bool,
     _events: Task<()>,
     _keys: Subscription,
+    _quit: Subscription,
 }
 
 impl EventEmitter<TerminalEvent> for Terminal {}
@@ -191,6 +192,12 @@ impl Terminal {
 
         let focus = cx.focus_handle();
         let terminal = cx.entity().downgrade();
+        // The PTY hangup covers a crash, so a clean quit kills a server that's still running.
+        let quit = cx.on_app_quit(|terminal, _| {
+            terminal.kill();
+            async {}
+        });
+
         let keys = cx.intercept_keystrokes({
             let focus = focus.clone();
             move |event, window, cx| {
@@ -224,6 +231,7 @@ impl Terminal {
             selecting: false,
             _events: events,
             _keys: keys,
+            _quit: quit,
         }
     }
 
