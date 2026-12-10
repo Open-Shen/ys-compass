@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::Side;
+use alacritty_terminal::index::{Column, Point as GridPoint, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term, TermMode};
@@ -253,6 +253,18 @@ impl Terminal {
         if !self.exited {
             self.child.kill();
         }
+    }
+
+    /// The last `lines` lines of output, scrollback included, as plain text.
+    pub(crate) fn recent_text(&self, lines: usize) -> String {
+        let term = self.term.lock();
+        let bottom = term.bottommost_line();
+        let top = term.topmost_line().max(bottom - lines.saturating_sub(1));
+
+        term.bounds_to_string(
+            GridPoint::new(top, Column(0)),
+            GridPoint::new(bottom, term.last_column()),
+        )
     }
 
     fn handle(&mut self, event: Event, cx: &mut Context<'_, Self>) {

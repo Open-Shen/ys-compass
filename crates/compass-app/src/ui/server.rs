@@ -257,6 +257,10 @@ impl ServerPage {
         self.install = install;
     }
 
+    pub(crate) fn install(&self) -> Option<&InstallId> {
+        self.install.as_ref()
+    }
+
     fn is_running(&self) -> bool {
         self.phase.is_running()
     }
@@ -264,6 +268,15 @@ impl ServerPage {
     pub(crate) fn running_install(&self) -> Option<&InstallId> {
         let session = self.session.as_ref().filter(|_| self.is_running())?;
         Some(&session.install)
+    }
+
+    /// The running install and its bound ports, once `/healthz` answers and until a stop.
+    pub(crate) fn ready(&self) -> Option<(&InstallId, Ports)> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|_| self.phase == Phase::Ready)?;
+        Some((&session.install, session.ports))
     }
 
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -559,7 +572,7 @@ impl ServerPage {
         cx.notify();
     }
 
-    fn restart(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn restart(&mut self, cx: &mut Context<'_, Self>) {
         self.after_stop = self.after_stop.and_then(AfterStop::Restart);
         self.stop(cx);
     }
