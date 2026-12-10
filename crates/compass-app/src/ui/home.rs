@@ -438,6 +438,7 @@ impl Render for Home {
 impl Home {
     fn render_preload_bar(version: game::Version, cx: &Context<'_, Self>) -> AnyElement {
         panel(cx)
+            .border_color(cx.theme().warning)
             .id("preload-bar")
             .role(Role::Status)
             .flex_row()
@@ -656,14 +657,16 @@ impl Home {
             cluster = cluster.child(runtime_detail(current, total, cx));
         }
 
-        if let Some(reason) = state_reason(state, install).or(failure) {
+        let reason = state_reason(state, install);
+        let failed = reason.is_none() && failure.is_some();
+        if let Some(reason) = reason.or(failure) {
             cluster = cluster.child(
                 div()
                     .id("play-reason")
                     .role(Role::Status)
                     .max_w(rems(PLAY_REASON_REM))
                     .text_xs()
-                    .text_color(if matches!(state, PlayState::Missing) {
+                    .text_color(if failed || matches!(state, PlayState::Missing) {
                         theme.danger
                     } else {
                         theme.muted_foreground
