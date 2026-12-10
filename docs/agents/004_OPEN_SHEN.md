@@ -140,7 +140,8 @@ and the element draws the visible grid.
 
 Above the terminal, a status strip: state, uptime, the two ports, players online as the page's key
 figure (from the admin API: `RunOp` with `OnlineCount`, or `ListServers`' `load` and `max_load`),
-and Start, Stop and Restart.
+and Start, Stop and Restart. Until the admin API client lands, the key figure is the uptime
+(Limits).
 
 ## Offline
 
@@ -231,6 +232,9 @@ after an Open Shen launch finds the original DLL back; the GM panel opens in gam
 The swap trusts that nothing else rewrites `Astrolabe.dll` while the game runs. A HoYoPlay update
 started in parallel would; Compass can't prevent that, but the swap state lets it notice on the
 next start and repair the install instead of guessing.
+
+The Server page shows the uptime as its key figure instead of players online: Compass has no admin
+API client yet, and players online needs one.
 
 ## Server page and terminal build
 

@@ -54,7 +54,7 @@ What collapses at the minimum window size (60 by 36 rem): below 64 rem of width 
 Where `numeral-display` appears: one key figure per page, in Space Mono at `text_3xl`, label underneath in `muted_foreground`.
 - Home at rest: the installed version (`7.2.0`), labelled with the region and mode.
 - Home during a job: the percentage, labelled with the phase and sizes (`Downloading 12.4 of 78.0 GB`).
-- Server: players online, labelled with uptime.
+- Server: the uptime, until the admin API client lands and players online takes its place (`docs/agents/004_OPEN_SHEN.md`).
 - Network: the public port players connect to, labelled with the address.
 Where it must not appear: tiles, posts, banners, table cells, badges, the terminal, or twice in one view.
 
