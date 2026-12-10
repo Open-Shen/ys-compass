@@ -245,7 +245,6 @@ impl Render for RemoveInstall {
     }
 }
 
-/// Opens the uninstall dialog over the window.
 pub(crate) fn open(install: Install, games: Entity<Games>, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
