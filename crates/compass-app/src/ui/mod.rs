@@ -34,7 +34,10 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
             theme::install_themes(cx);
             bind_keys(cx);
 
-            let store = cx.new(|_| store);
+            let store = cx.new(|cx| {
+                cx.on_app_quit(SettingsStore::finish_saving).detach();
+                store
+            });
             open_window(window_options(cx), cx, |window, cx| {
                 window.set_window_title(&i18n::t("app.title"));
                 let launcher = store.read(cx).settings().launcher.clone();

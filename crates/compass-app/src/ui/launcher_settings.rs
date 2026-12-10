@@ -5,17 +5,16 @@ use std::num::ParseIntError;
 use compass_core::settings::{Appearance, CloseBehaviour, Launcher};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, IconName, IndexPath, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IconName, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, SharedString, Subscription, Window, div, rems, text,
 };
 
-use crate::i18n::{Locale, t, tf};
+use crate::i18n::{Locale, t};
 use crate::store::SettingsStore;
 
 const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
@@ -54,7 +53,7 @@ impl LauncherSettings {
         });
 
         let subscriptions = vec![
-            cx.subscribe_in(&language, window, |this, _, event, window, cx| {
+            cx.subscribe(&language, |this, _, event, cx| {
                 let SelectEvent::Confirm(Some(name)) = event else {
                     return;
                 };
@@ -64,21 +63,16 @@ impl LauncherSettings {
                 {
                     this.save(
                         |launcher| locale.code().clone_into(&mut launcher.language),
-                        window,
                         cx,
                     );
                 }
             }),
-            cx.subscribe_in(&speed_limit, window, |this, input, event, window, cx| {
+            cx.subscribe(&speed_limit, |this, input, event, cx| {
                 if !matches!(event, InputEvent::Change) {
                     return;
                 }
                 if let Ok(limit) = parse_speed_limit(&input.read(cx).value()) {
-                    this.save(
-                        |launcher| launcher.download_speed_limit_kb = limit,
-                        window,
-                        cx,
-                    );
+                    this.save(|launcher| launcher.download_speed_limit_kb = limit, cx);
                 }
             }),
             cx.observe(&store, |_, _, cx| cx.notify()),
@@ -92,15 +86,9 @@ impl LauncherSettings {
         }
     }
 
-    fn save(&self, change: impl FnOnce(&mut Launcher), window: &mut Window, cx: &mut App) {
-        let saved = self
-            .store
+    fn save(&self, change: impl FnOnce(&mut Launcher), cx: &mut App) {
+        self.store
             .update(cx, |store, cx| store.update_launcher(change, cx));
-        if let Err(error) = saved {
-            tracing::warn!("couldn't save the launcher settings: {error}");
-            let message = tf("settings.save_failed", &[("error", &error)]);
-            window.push_notification(Notification::error(message), cx);
-        }
     }
 }
 
@@ -126,12 +114,8 @@ impl LauncherSettings {
                     .iter()
                     .position(|close| *close == launcher.close),
             )
-            .on_change(cx.listener(|this, index: &usize, window, cx| {
-                this.save(
-                    |launcher| launcher.close = CLOSE_BEHAVIOURS[*index],
-                    window,
-                    cx,
-                );
+            .on_change(cx.listener(|this, index: &usize, _, cx| {
+                this.save(|launcher| launcher.close = CLOSE_BEHAVIOURS[*index], cx);
             }));
 
         group(
@@ -161,24 +145,20 @@ impl LauncherSettings {
                     .iter()
                     .position(|mode| *mode == launcher.appearance),
             )
-            .on_change(cx.listener(|this, index: &usize, window, cx| {
-                this.save(
-                    |launcher| launcher.appearance = APPEARANCES[*index],
-                    window,
-                    cx,
-                );
+            .on_change(cx.listener(|this, index: &usize, _, cx| {
+                this.save(|launcher| launcher.appearance = APPEARANCES[*index], cx);
             }));
         let high_contrast = Switch::new("high-contrast")
             .checked(launcher.high_contrast)
             .accessibility_label(t("settings.high_contrast"))
-            .on_change(cx.listener(|this, on: &bool, window, cx| {
-                this.save(|launcher| launcher.high_contrast = *on, window, cx);
+            .on_change(cx.listener(|this, on: &bool, _, cx| {
+                this.save(|launcher| launcher.high_contrast = *on, cx);
             }));
         let reduced_motion = Switch::new("reduced-motion")
             .checked(launcher.reduced_motion)
             .accessibility_label(t("settings.reduced_motion"))
-            .on_change(cx.listener(|this, on: &bool, window, cx| {
-                this.save(|launcher| launcher.reduced_motion = *on, window, cx);
+            .on_change(cx.listener(|this, on: &bool, _, cx| {
+                this.save(|launcher| launcher.reduced_motion = *on, cx);
             }));
 
         group(

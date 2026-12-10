@@ -3,6 +3,7 @@
 use compass_core::settings::{Appearance, CloseBehaviour, Install};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
@@ -21,7 +22,7 @@ use super::launcher_settings::LauncherSettings;
 use super::theme;
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
-use crate::store::SettingsStore;
+use crate::store::{SaveFailed, SettingsStore};
 
 /// Below this window width, in rem, the switcher folds to an icon rail.
 const RAIL_BELOW_REM: f32 = 64.;
@@ -97,6 +98,10 @@ impl Shell {
                 let launcher = store.read(cx).settings().launcher.clone();
                 super::apply_launcher(&launcher, window, cx);
                 cx.notify();
+            }),
+            cx.subscribe_in(&store, window, |_, _, _: &SaveFailed, window, cx| {
+                let message = Notification::error(t("settings.save_failed"));
+                window.push_notification(message, cx);
             }),
             cx.observe_window_appearance(window, |this, window, cx| {
                 let launcher = this.store.read(cx).settings().launcher.clone();

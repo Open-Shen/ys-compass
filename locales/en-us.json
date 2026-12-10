@@ -34,7 +34,7 @@
   "settings.open_folder": "Open folder",
   "settings.reduced_motion": "Reduce motion",
   "settings.reduced_motion_description": "Off follows your system setting",
-  "settings.save_failed": "Couldn't save settings: {error}. Check that the data folder is writable.",
+  "settings.save_failed": "Couldn't save settings. Check that the data folder is writable.",
   "settings.speed_limit": "Download speed limit",
   "settings.speed_limit_description": "Leave empty for no limit",
   "settings.speed_limit_unit": "kB/s",
