@@ -348,6 +348,20 @@ lists every check nobody has run yet.
     toggle disabled; an Official one doesn't.
   - [ ] **In-app (Linux):** in 日本語, at the 60 by 36 rem minimum and in light mode, the page and
     the Add a mod dialog draw without clipping.
+  - [ ] **In-app (Linux):** with the data folder read-only, remove a mod; a notification says it
+    wasn't removed and its library folder is still there.
+  - [ ] **In-app (Linux):** with one install's `mods` table set to a string in `compass.toml`,
+    Remove on any install shows the refusal, and that install's rows draw with every control
+    disabled, the patch row included.
+  - [ ] **In-app (Linux):** turn a chainload-only mod on in an Open Shen mode, then switch the
+    install to Official; the mod stays listed, muted, with the line saying it won't load, and its
+    switch turns it off.
+  - [ ] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
+    shows "None of your mods load…" and Add mod…, not "No mods yet".
+  - [ ] **In-app (Linux):** while a folder of a few GB copies in, Cancel is disabled, the close
+    button is gone and Escape leaves the dialog open.
+  - [ ] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
+    says a newer version set the mode.
   - [ ] **In-app (Windows):** same as the ban-risk check.
 
 ### UI: Home and the other screens
