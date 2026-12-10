@@ -231,3 +231,9 @@ Source issues:
 - installs.add, installs.picker: ours in every locale. The picker label names the band's install combo to screen readers; "Add an Install…" starts the install flow for a new install, not a download on its own.
 - nav.mods, nav.server, nav.network: taken from the old `page.*` strings, title-cased in English to match Collapse's rail. nav.open_shen is the project's name and stays untranslated.
 - server_mode.label, server_mode.offline_unavailable: ours in every locale. The reason sits under the disabled Offline item; it should read as "this client patch can't do it yet", not as an error.
+
+## Every locale: the Mods page in Collapse's style
+
+- mods.added, mods.adding, mods.ban_risk, mods.error_title, mods.library, mods.read_only: ours in every locale. mods.added, mods.ban_risk, mods.error_title and mods.read_only are info bar titles, so they should stay a few words; mods.adding is the dialog's status while a copy runs; mods.library is a section header.
+- mods.ban_risk: the bar shows while mods are on for the official servers; it names a risk, not a ban that happened.
+- English only: mods.add, mods.add_title, mods.ban_title, mods.add_kind, mods.add_loads_as, mods.patch and mods.gm_panel moved to Collapse's Title Case. The translations keep their own casing.
