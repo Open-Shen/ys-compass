@@ -33,14 +33,17 @@ pub enum SettingsError {
     Encode(#[from] toml::ser::Error),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub launcher: Launcher,
     pub installs: Vec<Install>,
+    /// Keys this version doesn't know, written back so a downgrade doesn't lose them.
+    #[serde(flatten)]
+    pub extra: toml::Table,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Launcher {
     /// One of the 15 game language codes, like `en-us`.
@@ -52,6 +55,8 @@ pub struct Launcher {
     /// kB of 1000 bytes per second, fischl's unit; `None` is unlimited.
     pub download_speed_limit_kb: Option<u32>,
     pub close: CloseBehaviour,
+    #[serde(flatten)]
+    pub extra: toml::Table,
 }
 
 impl Default for Launcher {
@@ -63,6 +68,7 @@ impl Default for Launcher {
             reduced_motion: false,
             download_speed_limit_kb: None,
             close: CloseBehaviour::default(),
+            extra: toml::Table::new(),
         }
     }
 }
@@ -88,7 +94,7 @@ pub enum CloseBehaviour {
 #[serde(transparent)]
 pub struct InstallId(pub String);
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Install {
     pub id: InstallId,
@@ -101,6 +107,8 @@ pub struct Install {
     pub version_hold: bool,
     pub launch_args: Vec<String>,
     pub env: BTreeMap<String, String>,
+    #[serde(flatten)]
+    pub extra: toml::Table,
 }
 
 impl Settings {
@@ -247,6 +255,7 @@ mod tests {
                 reduced_motion: true,
                 download_speed_limit_kb: Some(2500),
                 close: CloseBehaviour::Minimize,
+                extra: toml::Table::new(),
             },
             installs: vec![Install {
                 id: InstallId("global-1".to_owned()),
@@ -258,7 +267,9 @@ mod tests {
                 version_hold: true,
                 launch_args: vec!["-screen-fullscreen".to_owned(), "0".to_owned()],
                 env: BTreeMap::from([("DXVK_HUD".to_owned(), "fps".to_owned())]),
+                extra: toml::Table::new(),
             }],
+            extra: toml::Table::new(),
         };
 
         settings.save(&path).unwrap();
@@ -321,6 +332,46 @@ mod tests {
         assert_eq!(
             loaded.installs[0].name, "Main",
             "known install keys survive"
+        );
+    }
+
+    #[test]
+    fn unknown_keys_survive_a_load_and_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let text = r#"
+            future_top = 1
+
+            [launcher]
+            future_launcher = "x"
+
+            [[installs]]
+            id = "a"
+            runner = "GE-Proton10-1"
+
+            [future_table]
+            key = true
+        "#;
+        fs::write(&path, text).unwrap();
+
+        Settings::load(&path).unwrap().unwrap().save(&path).unwrap();
+        let saved: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+
+        assert_eq!(saved["future_top"].as_integer(), Some(1), "top-level key");
+        assert_eq!(
+            saved["launcher"]["future_launcher"].as_str(),
+            Some("x"),
+            "launcher key"
+        );
+        assert_eq!(
+            saved["installs"][0]["runner"].as_str(),
+            Some("GE-Proton10-1"),
+            "install key"
+        );
+        assert_eq!(
+            saved["future_table"]["key"].as_bool(),
+            Some(true),
+            "unknown table"
         );
     }
 
