@@ -15,6 +15,7 @@ use crate::game::VoicePack;
 use crate::hyp::Region;
 use crate::mods::InstallMods;
 use crate::network::NetworkSettings;
+use crate::openshen::swap::PatchSwap;
 use crate::openshen::{ServerMode, ServerSettings};
 
 pub const SETTINGS_FILE: &str = "compass.toml";
@@ -221,6 +222,7 @@ pub struct Install {
     pub mods: Lenient<InstallMods>,
     pub play_time_secs: u64,
     pub server: ServerSettings,
+    pub patch_swap: Option<PatchSwap>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -242,6 +244,7 @@ impl Default for Install {
             mods: Lenient::default(),
             play_time_secs: 0,
             server: ServerSettings::default(),
+            patch_swap: None,
             extra: toml::Table::new(),
         }
     }
@@ -591,6 +594,11 @@ mod tests {
                     advertise_host: Some("play.example.org".to_owned()),
                     ..ServerSettings::default()
                 },
+                patch_swap: Some(PatchSwap {
+                    client_sha256: "cd34".to_owned(),
+                    game_version: "7.2.0".to_owned(),
+                    chainload: vec!["mods/gi-dlss/gi_dlss.dll".to_owned()],
+                }),
                 extra: toml::Table::new(),
             }],
             network: Lenient::Known(NetworkSettings {

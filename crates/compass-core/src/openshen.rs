@@ -6,6 +6,7 @@ pub mod local;
 pub mod patch_config;
 pub mod readiness;
 pub mod stop;
+pub mod swap;
 
 use std::fmt::{self, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
