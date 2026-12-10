@@ -1,12 +1,20 @@
-//! The PTY under a terminal, with its output watched for one line as it streams in.
+//! The PTY under a terminal: its output watched for one line, its process killable.
 
 use std::io;
+#[cfg(windows)]
+use std::ptr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use alacritty_terminal::event::{OnResize, WindowSize};
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
 use polling::{Event, PollMode, Poller};
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{
+    CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, FALSE, HANDLE,
+};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
 /// Enough for the longest line the watch looks for, escape codes and all.
 const CARRY_LIMIT: usize = 1024;
@@ -108,6 +116,76 @@ impl EventedPty for WatchedPty {
 impl OnResize for WatchedPty {
     fn on_resize(&mut self, size: WindowSize) {
         self.pty.on_resize(size);
+    }
+}
+
+/// The program's process group, which it leads as its PTY's session leader.
+#[cfg(unix)]
+#[derive(Debug)]
+pub(super) struct ChildProcess {
+    group: libc::pid_t,
+}
+
+#[cfg(unix)]
+impl ChildProcess {
+    pub(super) fn of(pty: &tty::Pty) -> io::Result<Self> {
+        let group = libc::pid_t::try_from(pty.child().id()).map_err(io::Error::other)?;
+        Ok(Self { group })
+    }
+
+    pub(super) fn kill(&self) {
+        // SAFETY: `kill` takes two integers and touches none of our memory.
+        unsafe { libc::kill(-self.group, libc::SIGKILL) };
+    }
+}
+
+/// 128 + SIGKILL, what a shell reports for a killed program.
+#[cfg(windows)]
+const KILLED_EXIT_CODE: u32 = 137;
+
+/// Our own handle to the program's process, open until drop so its id can't be reused.
+#[cfg(windows)]
+#[derive(Debug)]
+pub(super) struct ChildProcess {
+    process: HANDLE,
+}
+
+#[cfg(windows)]
+impl ChildProcess {
+    pub(super) fn of(pty: &tty::Pty) -> io::Result<Self> {
+        // SAFETY: a pseudo-handle for this process, which needs no closing.
+        let current = unsafe { GetCurrentProcess() };
+        let mut process = ptr::null_mut();
+        // SAFETY: the PTY we borrow keeps the source handle open, and the copy is ours to close.
+        let copied = unsafe {
+            DuplicateHandle(
+                current,
+                pty.child_watcher().raw_handle(),
+                current,
+                &raw mut process,
+                0,
+                FALSE,
+                DUPLICATE_SAME_ACCESS,
+            )
+        };
+        if copied == FALSE {
+            return Err(io::Error::last_os_error());
+        }
+
+        Ok(Self { process })
+    }
+
+    pub(super) fn kill(&self) {
+        // SAFETY: `process` stays open until `drop`.
+        unsafe { TerminateProcess(self.process, KILLED_EXIT_CODE) };
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ChildProcess {
+    fn drop(&mut self) {
+        // SAFETY: we opened `process` and nothing uses it after this.
+        unsafe { CloseHandle(self.process) };
     }
 }
 

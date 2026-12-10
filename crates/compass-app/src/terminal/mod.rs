@@ -35,7 +35,7 @@ use gpui_kit::{
 use tokio::sync::mpsc;
 
 use self::input::CursorKeys;
-use self::pty::{LineWatch, WatchedPty};
+use self::pty::{ChildProcess, LineWatch, WatchedPty};
 use self::render::{CursorStyle, Layout};
 use crate::i18n::t;
 
@@ -84,6 +84,8 @@ impl EventListener for Listener {
 pub(crate) struct Terminal {
     term: Arc<FairMutex<Term<Listener>>>,
     pty: EventLoopSender,
+    child: ChildProcess,
+    exited: bool,
     line_seen: Arc<AtomicBool>,
     line_reported: bool,
     focus: FocusHandle,
@@ -130,18 +132,20 @@ impl Terminal {
         };
         let line_seen = Arc::new(AtomicBool::new(false));
         let pty = tty::new(&options, window_size, 0)?;
+        let child = ChildProcess::of(&pty)?;
         let pty = WatchedPty::new(pty, LineWatch::new(command.watch), Arc::clone(&line_seen));
         let event_loop = EventLoop::new(Arc::clone(&term), listener, pty, true, false)?;
         let pty = event_loop.channel();
-        // Detached: the child's exit or `kill` ends the thread, and dropping its loop hangs up.
+        // Detached: the child's exit or our drop ends the thread, and dropping its loop hangs up.
         drop(event_loop.spawn());
 
-        Ok(cx.new(|cx| Self::new(term, pty, line_seen, events, font_fallbacks, cx)))
+        Ok(cx.new(|cx| Self::new(term, pty, child, line_seen, events, font_fallbacks, cx)))
     }
 
     fn new(
         term: Arc<FairMutex<Term<Listener>>>,
         pty: EventLoopSender,
+        child: ChildProcess,
         line_seen: Arc<AtomicBool>,
         mut events: mpsc::UnboundedReceiver<Event>,
         font_fallbacks: FontFallbacks,
@@ -188,6 +192,8 @@ impl Terminal {
         Self {
             term,
             pty,
+            child,
+            exited: false,
             line_seen,
             line_reported: false,
             focus,
@@ -205,9 +211,13 @@ impl Terminal {
         let _ = self.pty.send(Msg::Input(bytes.into()));
     }
 
-    /// Hangs up the PTY: SIGHUP on Unix, a closed pseudoconsole on Windows.
+    /// Kills the program outright, unless it already exited.
+    ///
+    /// SIGKILL to its process group on Unix, `TerminateProcess` on Windows.
     pub(crate) fn kill(&self) {
-        let _ = self.pty.send(Msg::Shutdown);
+        if !self.exited {
+            self.child.kill();
+        }
     }
 
     fn handle(&mut self, event: Event, cx: &mut Context<'_, Self>) {
@@ -220,7 +230,10 @@ impl Terminal {
                 cx.notify();
             }
             Event::PtyWrite(reply) => self.write(reply.into_bytes()),
-            Event::ChildExit(status) => cx.emit(TerminalEvent::Exited(status.code())),
+            Event::ChildExit(status) => {
+                self.exited = true;
+                cx.emit(TerminalEvent::Exited(status.code()));
+            }
             _ => {}
         }
     }
@@ -356,6 +369,7 @@ impl Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         self.kill();
+        let _ = self.pty.send(Msg::Shutdown);
     }
 }
 

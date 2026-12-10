@@ -19,6 +19,7 @@ gpui-kit = "=0.12.0"
 if-addrs = "0.15"
 igd-next = { version = "0.18", default-features = false, features = ["aio_tokio"] }
 interprocess = { version = "2.4", features = ["tokio"] }
+libc = "0.2"
 open-shen-install = { path = "../open-shen-installer/crates/open-shen-install" }
 polling = "3"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-vendored", "http2", "json"] }

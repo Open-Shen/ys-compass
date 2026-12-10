@@ -177,6 +177,7 @@ struct Session {
     hand_edited: bool,
     started_at: Instant,
     forced_at: Option<Instant>,
+    killed: bool,
     not_answering: bool,
     exited: watch::Sender<bool>,
     _ready: Task<()>,
@@ -403,6 +404,7 @@ impl ServerPage {
             hand_edited,
             started_at: Instant::now(),
             forced_at: None,
+            killed: false,
             not_answering: false,
             exited,
             _ready: ready,
@@ -436,7 +438,15 @@ impl ServerPage {
                 self.phase = self.phase.shutdown_line(Instant::now());
                 cx.notify();
             }
-            TerminalEvent::Exited(code) => self.exited(Exit::from_code(code), cx),
+            TerminalEvent::Exited(code) => {
+                let killed = self.session.as_ref().is_some_and(|session| session.killed);
+                let exit = if killed {
+                    Exit::Killed
+                } else {
+                    Exit::from_code(code)
+                };
+                self.exited(exit, cx);
+            }
         }
     }
 
@@ -551,17 +561,15 @@ impl ServerPage {
 
     /// Kills a force-stopped server that outlived its grace, and redraws the uptime and offers.
     fn tick(&mut self, cx: &mut Context<'_, Self>) {
-        let hung = self.session.as_ref().is_some_and(|session| {
-            session
+        if let Some(session) = &mut self.session
+            && !session.killed
+            && session
                 .forced_at
                 .is_some_and(|forced| forced.elapsed() >= session.plan.force_wait)
-        });
-        if hung {
+        {
             warn!("the Local server ignored a forced stop, killing it");
-            if let Some(session) = &self.session {
-                session.terminal.read(cx).kill();
-            }
-            self.exited(Exit::Killed, cx);
+            session.killed = true;
+            session.terminal.read(cx).kill();
         }
 
         cx.notify();
