@@ -23,24 +23,21 @@ use compass_core::openshen::{
     DEFAULT_GAME_PORT, DEFAULT_HTTP_PORT, ServerSettings, generate_admin_token,
 };
 use compass_core::settings::{Install, InstallId, Lenient};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::clipboard::Clipboard;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::radio::{Radio, RadioGroup};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, ElementId, Entity, FontWeight, Global, Role, SharedString,
+    AnyElement, App, AsyncApp, ClipboardItem, Div, Entity, FontWeight, Global, Role, SharedString,
     Subscription, Task, Text, WeakEntity, Window, div, rems, text,
 };
 use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError;
 use tracing::{debug, info, warn};
 
+use super::components::{Glyph, InfoBar, PillButton, RadioGroup, Severity, TextBox, ToggleSwitch};
 use super::server::ServerPage;
-use super::theme;
+use super::{theme, tokens};
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
@@ -67,7 +64,7 @@ const LOG_HEIGHT_REM: f32 = 16.;
 /// How long quitting waits for the router to drop the last mapping.
 const UNMAP_WAIT: Duration = Duration::from_secs(5);
 const UNMAP_POLL: Duration = Duration::from_millis(100);
-/// Matches how long Kit's Clipboard shows its check mark.
+/// How long a Copy button shows its check mark.
 const COPIED_FOR: Duration = Duration::from_secs(2);
 #[cfg(any(windows, test))]
 const FIREWALL_RULE_HTTP: &str = "YS Compass Open Shen HTTP";
@@ -439,8 +436,8 @@ pub(crate) struct NetworkPage {
     locked: bool,
     detection: Option<Detection>,
     run: Option<Run>,
-    /// A Copy button was just pressed, which the live region announces.
-    copied: bool,
+    /// The Copy button just pressed: it shows a check mark and the live region says so.
+    copied: Option<SharedString>,
     copied_reset: Option<Task<()>>,
     #[cfg(windows)]
     firewall: Option<FirewallAsk>,
@@ -495,7 +492,7 @@ impl NetworkPage {
             locked: false,
             detection: None,
             run: None,
-            copied: false,
+            copied: None,
             copied_reset: None,
             #[cfg(windows)]
             firewall: None,
@@ -587,12 +584,12 @@ impl NetworkPage {
         });
     }
 
-    fn copied(&mut self, cx: &mut Context<'_, Self>) {
-        self.copied = true;
+    fn copied(&mut self, button: SharedString, cx: &mut Context<'_, Self>) {
+        self.copied = Some(button);
         self.copied_reset = Some(cx.spawn(async move |page, cx| {
             cx.background_executor().timer(COPIED_FOR).await;
             page.update(cx, |page, cx| {
-                page.copied = false;
+                page.copied = None;
                 cx.notify();
             })
             .ok();
@@ -1145,12 +1142,12 @@ impl Render for NetworkPage {
             network.method,
             Method::Lan | Method::Upnp | Method::Tailscale | Method::ZeroTier
         );
-
-        let copied = if self.copied {
+        let copied = if self.copied.is_some() {
             t("network.copied")
         } else {
             String::new()
         };
+        let title = t("nav.network");
 
         div()
             .id("network-page")
@@ -1164,104 +1161,134 @@ impl Render for NetworkPage {
             )
             .child(
                 v_flex()
-                    .gap_4()
-                    .child(self.render_status(cx))
-                    .child(self.render_methods(&network, ports, cx))
-                    .when(direct, |el| el.child(self.render_firewall(ports, cx)))
+                    .gap(tokens::SECTION_GAP + tokens::BUTTON_GAP)
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(text!(t("network.not_offered"))),
+                            .id("network-title")
+                            .role(Role::Heading)
+                            .aria_level(1)
+                            .aria_label(title.clone())
+                            .text_size(tokens::TEXT_TITLE_LARGE)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(Text::new_inaccessible(title.into())),
                     )
-                    .children(self.render_log(cx)),
+                    .child(self.render_status(cx))
+                    .children(self.render_share(cx))
+                    .child(self.render_methods(&network, ports, cx))
+                    .when(direct, |el| el.child(self.render_firewall(ports, cx)))
+                    .children(self.render_log())
+                    .child(note(t("network.not_offered"), cx)),
             )
     }
 }
 
 impl NetworkPage {
     fn render_status(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
-        let card = h_flex()
-            .id("network-state")
-            .items_center()
-            .gap_4()
-            .p_4()
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(theme.radius);
-
         let Some(run) = &self.run else {
-            let idle = v_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(text!(t("network.idle_title"))),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(text!(t("network.idle_description"))),
-                );
-            return card.child(idle).into_any_element();
+            return InfoBar::new(
+                "network-idle",
+                t("network.idle_title"),
+                t("network.idle_description"),
+            )
+            .wrap()
+            .into_any_element();
         };
 
-        let (state, color) = match &run.state {
-            RunState::Waiting(waiting) => (waiting.describe(), theme.foreground),
+        let palette = tokens::palette(cx);
+        let (state, colour) = match &run.state {
+            RunState::Waiting(waiting) => (waiting.describe(), palette.text),
             RunState::Active(_) if run.method == Method::LocalOnly => {
-                (t("network.state_local"), theme.foreground)
+                (t("network.state_local"), palette.text)
             }
-            RunState::Active(_) => (t("network.state_active"), theme.success),
-            RunState::Failed(_) => (t("network.state_failed"), theme.danger),
+            RunState::Active(_) => (t("network.state_active"), palette.success),
+            RunState::Failed(failure) => {
+                let failed = InfoBar::new(
+                    "network-error",
+                    t("network.state_failed"),
+                    failure.describe(),
+                )
+                .severity(Severity::Error)
+                .wrap();
+                return failed.into_any_element();
+            }
         };
-        let mut summary = v_flex().gap_1().min_w_0().flex_1().child(
-            LiveRegion::new("network-state-label", state)
-                .text_base()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color),
-        );
+        let line = h_flex()
+            .gap(tokens::STATUS_GAP)
+            .text_size(tokens::TEXT_BODY)
+            .child(text!(t("network.status")))
+            .child(
+                LiveRegion::new("network-state-label", state)
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(colour),
+            );
 
-        if let RunState::Active(reach) = &run.state {
-            summary = summary.child(share(reach, cx.weak_entity(), cx));
-        }
-        if let RunState::Failed(failure) = &run.state {
-            summary = summary.child(
+        let restart = run.restart_for.as_ref().map(|address| {
+            let restart = PillButton::standard("network-restart", t("network.restart"))
+                .glyph(Glyph::Sync)
+                .on_click(cx.listener(|page, _, _, cx| page.restart_server(cx)));
+
+            InfoBar::new(
+                "network-restart-needed",
+                t("network.restart_title"),
+                tf("network.restart_needed", &[("address", address)]),
+            )
+            .wrap()
+            .action(restart)
+        });
+
+        v_flex()
+            .items_start()
+            .gap(tokens::BUTTON_GAP)
+            .child(line)
+            .children(restart)
+            .into_any_element()
+    }
+
+    /// The public port as the key figure, over the address a friend pastes into Hosted mode.
+    fn render_share(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let RunState::Active(reach) = &self.run.as_ref()?.state else {
+            return None;
+        };
+
+        let palette = tokens::palette(cx);
+        let mono = cx.theme().mono_font_family.clone();
+        let address = reach.http.to_string();
+        let figure = div()
+            .id("network-port")
+            .role(Role::Label)
+            .aria_label(tf(
+                "network.port_label",
+                &[("port", &reach.http.port()), ("host", &reach.http.host())],
+            ))
+            .text_size(tokens::TEXT_TITLE_LARGE)
+            .font_weight(FontWeight::SEMIBOLD)
+            .font_family(mono.clone())
+            .child(Text::new_inaccessible(reach.http.port().to_string().into()));
+        let share = h_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(
                 div()
-                    .id("network-error")
-                    .text_sm()
-                    .text_color(theme.danger)
-                    .child(text!(failure.describe())),
-            );
-        }
-        if let Some(address) = &run.restart_for {
-            summary = summary.child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_sm()
-                            .child(text!(tf("network.restart_needed", &[("address", address)]))),
-                    )
-                    .child(
-                        Button::new("network-restart")
-                            .icon(IconName::RefreshCw)
-                            .label(t("network.restart"))
-                            .on_click(cx.listener(|page, _, _, cx| page.restart_server(cx))),
-                    ),
-            );
-        }
+                    .text_size(tokens::TEXT_BODY)
+                    .font_family(mono.clone())
+                    .child(text!(id = "network-share", address.clone())),
+            )
+            .child(self.copy_button("network-share-copy", address, t("network.copy"), cx));
+        let game = div()
+            .text_size(tokens::TEXT_CAPTION)
+            .text_color(palette.text_secondary)
+            .font_family(mono)
+            .child(text!(tf(
+                "network.game_address",
+                &[("address", &reach.game)]
+            )));
 
-        let figure = match &run.state {
-            RunState::Active(reach) => Some(key_figure(reach, cx)),
-            RunState::Waiting(_) | RunState::Failed(_) => None,
-        };
-
-        card.child(summary).children(figure).into_any_element()
+        Some(
+            section("network-share-section", t("network.share"))
+                .child(figure)
+                .child(share)
+                .child(game)
+                .into_any_element(),
+        )
     }
 
     fn render_methods(
@@ -1270,99 +1297,79 @@ impl NetworkPage {
         ports: Ports,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
         let read_only = self.read_only(cx);
-        let radios = METHODS.iter().map(|method| {
-            let (label, description) = method_text(*method, ports);
-            Radio::new(SharedString::from(format!("method-{method:?}")))
-                .label(label)
-                .aria_description(description.clone())
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(Text::new_inaccessible(description.into())),
-                )
-        });
-        let methods = RadioGroup::vertical("network-method")
-            .children(radios)
-            .selected_index(METHODS.iter().position(|method| *method == network.method))
-            .disabled(self.locked || read_only)
-            .on_change(cx.listener(|page, index: &usize, _, cx| {
-                if let Some(method) = METHODS.get(*index) {
-                    page.select_method(*method, cx);
+        let (labels, descriptions): (Vec<_>, Vec<_>) = METHODS
+            .iter()
+            .map(|method| {
+                let (label, description) = method_text(*method, ports);
+                (SharedString::from(label), SharedString::from(description))
+            })
+            .unzip();
+        let page = cx.weak_entity();
+        let methods = RadioGroup::new(
+            "network-method",
+            t("network.methods"),
+            labels,
+            METHODS.iter().position(|method| *method == network.method),
+            move |index, _, cx| {
+                if let Some(method) = METHODS.get(index) {
+                    page.update(cx, |page, cx| page.select_method(*method, cx))
+                        .ok();
                 }
-            }));
+            },
+        )
+        .descriptions(descriptions)
+        .when(self.locked || read_only, RadioGroup::disabled);
 
-        let details = self.render_details(network.method, ports, cx);
-        let accounts = (network.method != Method::LocalOnly)
-            .then(|| self.render_accounts(cx))
-            .flatten();
         let lock_note = if read_only {
             Some(t("network.read_only"))
         } else {
             self.locked.then(|| t("network.locked"))
         };
-        let theme = cx.theme();
-        let panel = v_flex()
-            .gap_3()
-            .p_3()
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(theme.radius)
-            .child(methods)
-            .children(lock_note.map(|note| {
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(text!(note))
-            }))
-            .children(accounts)
-            .children(details.map(|details| {
-                div()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(details)
-            }));
+        let accounts = (network.method != Method::LocalOnly)
+            .then(|| self.render_accounts(cx))
+            .flatten();
 
-        section(
-            "network-methods",
-            t("network.methods"),
-            panel.into_any_element(),
-        )
+        section("network-methods", t("network.methods"))
+            .child(methods)
+            .children(lock_note.map(|lock_note| note(lock_note, cx)))
+            .children(accounts)
+            .children(self.render_details(network.method, ports, cx))
+            .into_any_element()
     }
 
     /// The switch for the running or selected install, off for anyone not yet known.
     fn render_accounts(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let allowed = self.install(cx)?.server.allow_new_accounts;
-        let switch = Switch::new("network-allow-new-accounts")
-            .checked(allowed)
-            .label(t("network.allow_new_accounts"))
-            .disabled(self.locked)
-            .on_change(cx.listener(|page, on: &bool, _, cx| {
-                page.update_server(|server| server.allow_new_accounts = *on, cx);
-            }));
+        let label = t("network.allow_new_accounts");
+        let page = cx.weak_entity();
+        let switch = ToggleSwitch::new(
+            "network-allow-new-accounts",
+            label.clone(),
+            move |on, _, cx| {
+                page.update(cx, |page, cx| {
+                    page.update_server(|server| server.allow_new_accounts = on, cx);
+                })
+                .ok();
+            },
+        )
+        .state_text(t(if allowed {
+            "settings.enabled"
+        } else {
+            "settings.disabled"
+        }))
+        .when(allowed, ToggleSwitch::on)
+        .when(self.locked, ToggleSwitch::disabled);
 
-        Some(switch.into_any_element())
+        Some(labelled(label, switch).into_any_element())
     }
 
     fn render_details(
         &self,
         method: Method,
         ports: Ports,
-        cx: &Context<'_, Self>,
+        cx: &mut Context<'_, Self>,
     ) -> Option<AnyElement> {
-        let theme = cx.theme();
-        let note = |text: String| {
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(text!(text))
-                .into_any_element()
-        };
-
         match method {
             Method::LocalOnly | Method::Upnp => None,
             Method::Frp => Some(self.render_frp_fields(cx)),
@@ -1371,7 +1378,7 @@ impl NetworkPage {
                 let text = match self.detection.as_ref()? {
                     Detection::Checking => t("network.detecting"),
                     Detection::Lan(addresses) if addresses.is_empty() => t("network.error_no_lan"),
-                    Detection::Lan(addresses) => return Some(lan_addresses(addresses, cx)),
+                    Detection::Lan(addresses) => return Some(self.lan_addresses(addresses, cx)),
                     Detection::Tailscale(Some(ip)) => tf("network.detected", &[("address", ip)]),
                     Detection::Tailscale(None) => t("network.error_tailscale"),
                     Detection::ZeroTier(ZeroTier::Joined(ips)) => match ips.first() {
@@ -1385,51 +1392,40 @@ impl NetworkPage {
                         t("network.error_zerotier_unavailable")
                     }
                 };
-                Some(note(text))
+                Some(body(text).into_any_element())
             }
         }
     }
 
     fn render_frp_fields(&self, cx: &App) -> AnyElement {
-        let theme = cx.theme();
         let locked = self.locked || self.read_only(cx);
-        let address = Input::new(&self.frps_address)
-            .aria_label(t("network.frps_address"))
-            .disabled(locked);
-        let token = Input::new(&self.frps_token)
-            .aria_label(t("network.frps_token"))
-            .mask_toggle()
-            .disabled(locked);
+        let address = TextBox::new(&self.frps_address, t("network.frps_address"))
+            .when(locked, TextBox::disabled);
+        let token = TextBox::new(&self.frps_token, t("network.frps_token"))
+            .reveal(t("network.token_show"), t("network.token_hide"))
+            .when(locked, TextBox::disabled);
+        let invalid = self.frps_invalid.then(|| {
+            div()
+                .id("network-frps-invalid")
+                .role(Role::Alert)
+                .text_size(tokens::TEXT_CAPTION)
+                .text_color(tokens::palette(cx).critical)
+                .child(text!(t("network.error_frps_address")))
+        });
 
         v_flex()
-            .gap_3()
-            .child(super::field(
-                "network-frps-address",
-                t("network.frps_address"),
-                None,
-                address.into_any_element(),
-                cx,
-            ))
-            .when(self.frps_invalid, |el| {
-                el.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.danger)
-                        .child(text!(t("network.error_frps_address"))),
-                )
-            })
-            .child(super::field(
-                "network-frps-token",
-                t("network.frps_token"),
-                Some(t("network.frps_token_description")),
-                token.into_any_element(),
-                cx,
-            ))
+            .w_full()
+            .max_w(tokens::DIALOG_MAX)
+            .gap(tokens::SECTION_GAP)
+            .child(labelled(t("network.frps_address"), address).children(invalid))
+            .child(
+                labelled(t("network.frps_token"), token)
+                    .child(note(t("network.frps_token_description"), cx)),
+            )
             .into_any_element()
     }
 
     fn render_playit(&self, ports: Ports, cx: &App) -> AnyElement {
-        let theme = cx.theme();
         let claim = self.run.as_ref().and_then(|run| run.claim_url.clone());
         let tunnels = tf(
             "network.playit_tunnels",
@@ -1437,230 +1433,159 @@ impl NetworkPage {
         );
 
         v_flex()
-            .gap_2()
+            .items_start()
+            .gap(tokens::BUTTON_GAP)
             .children(claim.map(|url| {
-                Button::new("network-playit-claim")
-                    .icon(IconName::ExternalLink)
-                    .label(t("network.playit_claim"))
+                PillButton::accent("network-playit-claim", t("network.playit_claim"))
+                    .compact()
+                    .glyph(Glyph::OpenExternal)
                     .on_click(move |_, _, cx| cx.open_url(&url))
             }))
+            .child(note(tunnels, cx))
             .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(text!(tunnels)),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("network-playit-tunnels")
-                        .ghost()
-                        .icon(IconName::ExternalLink)
-                        .label(t("network.playit_open"))
-                        .on_click(|_, _, cx| cx.open_url(PLAYIT_TUNNELS_URL)),
-                ),
+                PillButton::standard("network-playit-tunnels", t("network.playit_open"))
+                    .glyph(Glyph::OpenExternal)
+                    .on_click(|_, _, cx| cx.open_url(PLAYIT_TUNNELS_URL)),
             )
             .into_any_element()
     }
 
-    #[cfg_attr(
-        not(windows),
-        expect(
-            clippy::unused_self,
-            reason = "only Windows shows the prompt's outcome"
-        )
-    )]
     fn render_firewall(&self, ports: Ports, cx: &mut Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
-        let panel = v_flex()
-            .gap_2()
-            .p_3()
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(theme.radius);
+        let section = section("network-firewall-section", t("network.firewall"));
 
         #[cfg(windows)]
-        let panel = {
+        let section = {
+            let palette = tokens::palette(cx);
             let outcome = match self.firewall {
-                Some(FirewallAsk::Asked) => Some((t("network.firewall_asked"), theme.foreground)),
-                Some(FirewallAsk::Refused) => Some((t("network.firewall_refused"), theme.danger)),
+                Some(FirewallAsk::Asked) => Some((t("network.firewall_asked"), palette.text)),
+                Some(FirewallAsk::Refused) => {
+                    Some((t("network.firewall_refused"), palette.critical))
+                }
                 Some(FirewallAsk::Asking) | None => None,
             };
-            panel
-                .child(div().text_sm().child(text!(t("network.firewall_windows"))))
-                .child(
-                    h_flex().child(
-                        Button::new("network-firewall")
-                            .label(t("network.firewall_allow"))
-                            .loading(self.firewall == Some(FirewallAsk::Asking))
-                            .on_click(cx.listener(move |page, _, _, cx| {
-                                page.allow_through_firewall(ports, cx);
-                            })),
-                    ),
+            let allow = PillButton::standard("network-firewall", t("network.firewall_allow"))
+                .when(
+                    self.firewall == Some(FirewallAsk::Asking),
+                    PillButton::disabled,
                 )
-                .children(outcome.map(|(outcome, color)| {
+                .on_click(cx.listener(move |page, _, _, cx| {
+                    page.allow_through_firewall(ports, cx);
+                }));
+
+            section
+                .child(body(t("network.firewall_windows")))
+                .child(allow)
+                .children(outcome.map(|(outcome, colour)| {
                     div()
                         .id("network-firewall-outcome")
                         .role(Role::Status)
-                        .text_sm()
-                        .text_color(color)
+                        .text_size(tokens::TEXT_BODY)
+                        .text_color(colour)
                         .child(text!(outcome))
                 }))
         };
 
         #[cfg(not(windows))]
-        let panel =
+        let section =
             {
-                let mono = theme.mono_font_family.clone();
-                let page = cx.weak_entity();
-                let commands = linux_firewall_commands(ports);
-                panel
-                    .child(div().text_sm().child(text!(t("network.firewall_linux"))))
-                    .children(commands.into_iter().enumerate().map(|(index, command)| {
+                let mono = cx.theme().mono_font_family.clone();
+                let rows = linux_firewall_commands(ports).into_iter().enumerate().map(
+                    |(index, command)| {
                         h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(div().min_w_0().text_xs().font_family(mono.clone()).child(
-                                text!(id = ("network-firewall-command", index), command.clone()),
-                            ))
-                            .child(copy_button(
-                                ("network-firewall-copy", index),
+                            .gap(tokens::BUTTON_GAP)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_size(tokens::TEXT_CAPTION)
+                                    .font_family(mono.clone())
+                                    .child(text!(
+                                        id = ("network-firewall-command", index),
+                                        command.clone()
+                                    )),
+                            )
+                            .child(self.copy_button(
+                                format!("network-firewall-copy-{index}"),
                                 command,
                                 t("network.copy_command"),
-                                page.clone(),
+                                cx,
                             ))
-                    }))
+                    },
+                );
+
+                section
+                    .child(body(t("network.firewall_linux")))
+                    .children(rows)
             };
 
-        section(
-            "network-firewall-section",
-            t("network.firewall"),
-            panel.into_any_element(),
-        )
+        section.into_any_element()
     }
 
-    fn render_log(&self, cx: &App) -> Option<AnyElement> {
+    fn render_log(&self) -> Option<AnyElement> {
         let agent = self.run.as_ref()?.agent.as_ref()?;
         let log = div()
+            .w_full()
             .h(rems(LOG_HEIGHT_REM))
-            .border_1()
-            .border_color(cx.theme().border)
             .child(agent.terminal.clone());
 
-        Some(section(
-            "network-log",
-            tf("network.log", &[("tool", &name(agent.tool))]),
-            log.into_any_element(),
-        ))
-    }
-}
-
-/// A Copy button whose copy the page's live region announces, since Kit's only swaps its icon.
-fn copy_button(
-    id: impl Into<ElementId>,
-    value: String,
-    label: String,
-    page: WeakEntity<NetworkPage>,
-) -> Clipboard {
-    Clipboard::new(id)
-        .value(value)
-        .accessibility_label(label.clone())
-        .tooltip(label)
-        .on_copied(move |_, _, cx| {
-            page.update(cx, NetworkPage::copied).ok();
-        })
-}
-
-/// This machine's private addresses, each with its own Copy.
-fn lan_addresses(addresses: &[Ipv4Addr], cx: &Context<'_, NetworkPage>) -> AnyElement {
-    let theme = cx.theme();
-    let rows = addresses.iter().enumerate().map(|(index, address)| {
-        let address = address.to_string();
-        h_flex()
-            .gap_2()
-            .items_center()
-            .child(
-                div()
-                    .text_sm()
-                    .font_family(theme.mono_font_family.clone())
-                    .child(text!(id = ("network-lan-address", index), address.clone())),
+        Some(
+            section(
+                "network-log",
+                tf("network.log", &[("tool", &name(agent.tool))]),
             )
-            .child(copy_button(
-                ("network-lan-copy", index),
-                address,
-                t("network.copy"),
-                cx.weak_entity(),
-            ))
-    });
+            .child(log)
+            .into_any_element(),
+        )
+    }
 
-    v_flex()
-        .gap_1()
-        .child(div().text_sm().child(text!(t("network.lan_addresses"))))
-        .children(rows)
-        .into_any_element()
-}
+    /// A round Copy button, showing a check mark for a moment after it copied.
+    fn copy_button(
+        &self,
+        id: impl Into<SharedString>,
+        value: String,
+        label: String,
+        cx: &Context<'_, Self>,
+    ) -> PillButton {
+        let id = id.into();
+        let glyph = if self.copied.as_ref() == Some(&id) {
+            Glyph::Copied
+        } else {
+            Glyph::Copy
+        };
+        let page = cx.weak_entity();
 
-/// The address a friend pastes into Hosted mode, with Copy, over the game's own address.
-fn share(reach: &Reach, page: WeakEntity<NetworkPage>, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let mono = theme.mono_font_family.clone();
-    let address = reach.http.to_string();
+        PillButton::icon(id.clone(), glyph, label).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+            page.update(cx, |page, cx| page.copied(id.clone(), cx)).ok();
+        })
+    }
 
-    v_flex()
-        .gap_1()
-        .child(
+    /// This machine's private addresses, each with its own Copy.
+    fn lan_addresses(&self, addresses: &[Ipv4Addr], cx: &Context<'_, Self>) -> AnyElement {
+        let mono = cx.theme().mono_font_family.clone();
+        let rows = addresses.iter().enumerate().map(|(index, address)| {
+            let address = address.to_string();
             h_flex()
-                .gap_2()
-                .items_center()
+                .gap(tokens::BUTTON_GAP)
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(tokens::TEXT_BODY)
                         .font_family(mono.clone())
-                        .child(text!(id = "network-share", address.clone())),
+                        .child(text!(id = ("network-lan-address", index), address.clone())),
                 )
-                .child(copy_button(
-                    "network-share-copy",
+                .child(self.copy_button(
+                    format!("network-lan-copy-{index}"),
                     address,
                     t("network.copy"),
-                    page,
-                )),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .font_family(mono)
-                .child(text!(tf(
-                    "network.game_address",
-                    &[("address", &reach.game)]
-                ))),
-        )
-}
-
-fn key_figure(reach: &Reach, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-
-    v_flex()
-        .items_end()
-        .child(
-            div()
-                .id("network-port")
-                .role(Role::Label)
-                .aria_label(tf(
-                    "network.port_label",
-                    &[("port", &reach.http.port()), ("host", &reach.http.host())],
+                    cx,
                 ))
-                // taste: allow display-type
-                .text_3xl()
-                .font_family(theme.mono_font_family.clone())
-                .child(Text::new_inaccessible(reach.http.port().to_string().into())),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(Text::new_inaccessible(reach.http.host().to_owned().into())),
-        )
+        });
+
+        v_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(body(t("network.lan_addresses")))
+            .children(rows)
+            .into_any_element()
+    }
 }
 
 fn method_text(method: Method, ports: Ports) -> (String, String) {
@@ -1691,21 +1616,42 @@ fn method_text(method: Method, ports: Ports) -> (String, String) {
     }
 }
 
-fn section(id: &'static str, title: String, body: AnyElement) -> AnyElement {
+/// Collapse's settings section: a 20 px header 16 above its bare controls.
+fn section(id: &'static str, title: String) -> Div {
+    v_flex().items_start().gap(tokens::SECTION_GAP).child(
+        div()
+            .id(id)
+            .role(Role::Heading)
+            .aria_level(2)
+            .aria_label(title.clone())
+            .text_size(tokens::TEXT_SUBTITLE)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(Text::new_inaccessible(title.into())),
+    )
+}
+
+/// A control with its name above it.
+fn labelled(label: String, control: impl IntoElement) -> Div {
     v_flex()
-        .gap_2()
+        .w_full()
+        .gap(tokens::LABEL_GAP)
         .child(
             div()
-                .id(id)
-                .role(Role::Heading)
-                .aria_level(2)
-                .aria_label(title.clone())
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .child(Text::new_inaccessible(title.into())),
+                .text_size(tokens::TEXT_BODY)
+                .child(Text::new_inaccessible(label.into())),
         )
-        .child(body)
-        .into_any_element()
+        .child(control)
+}
+
+fn body(text: String) -> Div {
+    div().text_size(tokens::TEXT_BODY).child(text!(text))
+}
+
+fn note(text: String, cx: &App) -> Div {
+    div()
+        .text_size(tokens::TEXT_CAPTION)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text!(text))
 }
 
 #[cfg(test)]
