@@ -39,6 +39,8 @@ pub(crate) struct PlayInput<'a> {
     pub(crate) live: Live<'a>,
     pub(crate) job_running: bool,
     pub(crate) game_running: bool,
+    /// The folder is being deleted.
+    pub(crate) removing: bool,
     pub(crate) hold: Hold,
     /// Linux only: Play needs a runner first.
     pub(crate) runner_missing: bool,
@@ -59,9 +61,14 @@ pub(crate) enum PlayState {
     NeedsRunner,
     Running,
     Job,
+    Removing,
 }
 
 pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
+    if input.removing {
+        return PlayState::Removing;
+    }
+
     if input.job_running {
         return PlayState::Job;
     }
@@ -211,6 +218,15 @@ pub(crate) fn job_error_text(error: &JobError) -> String {
             ],
         ),
         JobError::Game(GameError::Link(path)) => tf("job.error_link", &[("path", &path.display())]),
+        JobError::Game(GameError::LinkedFolder(path)) => {
+            tf("job.error_linked_folder", &[("path", &path.display())])
+        }
+        JobError::Game(GameError::NotEmpty(folder)) => {
+            tf("job.error_not_empty", &[("folder", &folder.display())])
+        }
+        JobError::Game(GameError::NotAGameFolder(folder)) => {
+            tf("job.error_not_a_game", &[("folder", &folder.display())])
+        }
         other => tf("job.error_other", &[("error", other)]),
     }
 }
@@ -254,6 +270,7 @@ mod tests {
             live,
             job_running: false,
             game_running: false,
+            removing: false,
             hold: Hold::Off,
             runner_missing: false,
         }
@@ -377,6 +394,18 @@ mod tests {
             "play"
         );
         assert_eq!(play_state(&no_runner(&behind)), PlayState::Update, "update");
+    }
+
+    #[test]
+    fn a_folder_being_deleted_offers_nothing_else() {
+        let live = branches(None);
+        let current = installed("7.2.0");
+        let removing = PlayInput {
+            removing: true,
+            ..input(&current, Live::Known(&live))
+        };
+
+        assert_eq!(play_state(&removing), PlayState::Removing);
     }
 
     #[test]

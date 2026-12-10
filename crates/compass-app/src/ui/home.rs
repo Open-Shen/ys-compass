@@ -317,19 +317,16 @@ impl Home {
             return;
         };
 
-        let confirm = cx.new(|_| RemoveInstall::new(install.clone()));
-        let games = self.games.clone();
+        let confirm = cx.new(|cx| RemoveInstall::new(install.clone(), self.games.clone(), cx));
         let width = window.rem_size() * DIALOG_REM;
         let title = tf("remove.title", &[("name", &install.name)]);
         window.open_dialog(cx, move |dialog, _, _| {
-            let (body, games) = (confirm.clone(), games.clone());
+            let body = confirm.clone();
             let remove = Button::new("remove-confirm")
                 .danger()
                 .label(t("remove.confirm"))
                 .on_click(move |_, window, cx| {
-                    let (install, removal) = body.read(cx).choice();
-                    games.update(cx, |games, cx| games.remove(&install, removal, cx));
-                    window.close_dialog(cx);
+                    body.update(cx, |body, cx| body.confirm(window, cx));
                 });
             let cancel = Button::new("remove-cancel")
                 .label(t("remove.cancel"))
@@ -372,6 +369,7 @@ impl Render for Home {
             live,
             job_running: job.is_some(),
             game_running,
+            removing: self.games.read(cx).is_removing(&self.id),
             hold: if install.version_hold {
                 Hold::On
             } else {
@@ -722,6 +720,10 @@ impl Home {
                 };
                 button.label(label).loading(!running).disabled(true)
             }
+            PlayState::Removing => button
+                .label(t("home.removing"))
+                .loading(true)
+                .disabled(true),
             PlayState::Job => Button::new("cancel-job")
                 .large()
                 .label(t("home.cancel"))
@@ -739,7 +741,10 @@ impl Home {
             state,
             PlayState::Play { .. } | PlayState::Update | PlayState::NeedsRunner
         );
-        let can_remove = !matches!(state, PlayState::Job | PlayState::Running);
+        let can_remove = !matches!(
+            state,
+            PlayState::Job | PlayState::Running | PlayState::Removing
+        );
         let folder = self
             .install(cx)
             .map_or_else(PathBuf::new, |install| install.folder);

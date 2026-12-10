@@ -1,6 +1,6 @@
 //! Jobs and game sessions per install, outliving the view that started them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -91,6 +91,8 @@ pub(crate) struct Games {
     sessions: HashMap<InstallId, Session>,
     /// The last failed job's reason, until the next job starts.
     failures: HashMap<InstallId, String>,
+    /// Installs whose folder is being deleted.
+    removing: HashSet<InstallId>,
     detecting: Option<Task<()>>,
 }
 
@@ -108,6 +110,7 @@ impl Games {
             active: HashMap::new(),
             sessions: HashMap::new(),
             failures: HashMap::new(),
+            removing: HashSet::new(),
             detecting: None,
         }
     }
@@ -137,6 +140,23 @@ impl Games {
         self.sessions.get(id).is_some_and(|session| session.running)
     }
 
+    pub(crate) fn is_removing(&self, id: &InstallId) -> bool {
+        self.removing.contains(id)
+    }
+
+    /// Why the install can't take a job, a launch or a removal right now, if anything.
+    pub(crate) fn busy_reason(&self, id: &InstallId) -> Option<String> {
+        if self.active.contains_key(id) {
+            Some(t("job.error_busy"))
+        } else if self.is_playing(id) {
+            Some(t("job.error_game_running"))
+        } else if self.is_removing(id) {
+            Some(t("remove.removing"))
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn is_detecting(&self) -> bool {
         self.detecting.is_some()
     }
@@ -154,7 +174,7 @@ impl Games {
         kind: JobKind,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.active.contains_key(&install.id) || self.is_playing(&install.id) {
+        if self.busy_reason(&install.id).is_some() {
             return;
         }
 
@@ -243,7 +263,7 @@ impl Games {
 
     /// Starts the game, then watches it until it exits and adds the session to the play time.
     pub(crate) fn play(&mut self, install: &Install, cx: &mut Context<'_, Self>) {
-        if self.active.contains_key(&install.id) || self.is_playing(&install.id) {
+        if self.busy_reason(&install.id).is_some() {
             return;
         }
 
@@ -366,14 +386,16 @@ impl Games {
         cx.notify();
     }
 
-    /// Takes the install off the list, deleting its folder first when asked.
+    /// Takes the install off the list, deleting the game's files first when asked.
+    ///
+    /// The caller checks `busy_reason` first, so it can say why nothing happened.
     pub(crate) fn remove(
         &mut self,
         install: &Install,
         removal: Removal,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.active.contains_key(&install.id) || self.is_playing(&install.id) {
+        if self.busy_reason(&install.id).is_some() {
             return;
         }
 
@@ -387,15 +409,33 @@ impl Games {
             return;
         }
 
-        let deleted = cx.background_spawn(async move { delete_game_folder(&folder) });
+        let (done_sender, done) = oneshot::channel();
+        let jobs = self.jobs.clone();
+        let run = runtime::spawn(cx, async move {
+            done_sender.send(jobs.delete(folder).await).ok();
+        });
+
+        self.removing.insert(id.clone());
+        cx.notify();
+
         cx.spawn(async move |this, cx| {
-            let deleted = deleted.await;
-            this.update(cx, |games, cx| match deleted {
-                Ok(()) => games.forget(&id, cx),
-                Err(error) => {
-                    warn!("can't delete the folder of {name}: {error:#}");
-                    let reason = format!("{error:#}");
-                    cx.emit(GamesEvent::RemoveFailed { name, reason });
+            let deleted = done.await;
+            drop(run);
+            this.update(cx, |games, cx| {
+                games.removing.remove(&id);
+                cx.notify();
+                match deleted {
+                    Ok(Ok(_)) => games.forget(&id, cx),
+                    Ok(Err(error)) => {
+                        warn!("can't delete the folder of {name}: {error}");
+                        let reason = job_error_text(&error);
+                        cx.emit(GamesEvent::RemoveFailed { name, reason });
+                    }
+                    Err(_) => {
+                        warn!("deleting the folder of {name} stopped before it finished");
+                        let reason = t("remove.interrupted");
+                        cx.emit(GamesEvent::RemoveFailed { name, reason });
+                    }
                 }
             })
             .ok();
@@ -422,14 +462,6 @@ async fn open_or_prepare(
     .await?;
 
     Ok(opened?)
-}
-
-/// Refuses anything but a game folder with no links in it, then deletes all of it.
-fn delete_game_folder(folder: &Path) -> Result<()> {
-    let game = game::Install::open(folder)?;
-    game.check()?;
-    std::fs::remove_dir_all(game.folder())
-        .with_context(|| format!("delete {}", game.folder().display()))
 }
 
 fn is_listed(installs: &[Install], folder: &Path) -> bool {
