@@ -40,9 +40,10 @@ overlays and popup menu.
 +---------------------------------------------------------------------------+
 ```
 
-- Window: 1280x720 (the Normal profile), fixed size, client-drawn, no system title bar. When the
-  display's work area can't hold it, the window opens at the Small profile (1024x576), shrunk to
-  the work area if even that won't fit.
+- Window: fixed size, client-drawn, no system title bar, at the profile App Settings saves:
+  Normal (1280x720, the default) or Small (1024x576). Picking one resizes the window at once. When
+  the display's work area can't hold the saved profile, the window opens at Small, shrunk to the
+  work area if even that won't fit.
 - Top band, 48px, is the title bar: a press on bare band moves the window, there's no double-click
   maximise. Back (disabled until a page has been left), the logo pill (text wordmark and version,
   a plain label), the centred selector pill (the fixed game name joined to the region combo), the
@@ -56,8 +57,18 @@ overlays and popup menu.
 - Notifications: the bell opens a 608px side sheet under the band, holding the inbox rows. The
   bell stays filled while the sheet is open, and its badge doesn't count meanwhile.
 - Pages: Launcher (Home, or the add-an-install page when the region has no install), Game Repair
-  (placeholder), Game Settings (the existing page, or the add-an-install page), App Settings
-  (the launcher settings and Quit, under a page title).
+  (a full check with its step and total progress, Cancel, and the files it couldn't fix), Game
+  Settings (the restyled page, or the add-an-install page), App Settings (below).
+
+## App Settings
+
+One scrolling page with no cards, after Collapse's settings page: a left column of sections, each
+a 20px SemiBold header over bare controls, and a 360px About column on the right. Sections, in
+Collapse's order: App Language (combo), App Behaviour (close combo, Quit), App Themes
+(Default/Light/Dark radios, then High contrast and Reduce motion switches), Window Size
+(Normal/Small radios), File Download Settings (the speed limit), App Data Folder (path, Open
+folder), and on Linux, Linux Runners. About holds the name and version, the licence line and the
+not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide.
 
 ## Values copied
 
@@ -79,7 +90,8 @@ All colours are `0xRRGGBBAA` in `tokens.rs`; the spec's WinUI `#AARRGGBB` was co
   smoke 300ms, art zoom 500ms; Fluent's fast-out-slow-in and an expo out.
 - Type: Selawik (Segoe UI's open metric twin) at 400, 600 and 700; on Windows the loader swaps
   in Segoe UI Variable when it's installed. Ramp in rem: version 0.5, micro 0.5625, badge 0.625,
-  chip 0.6875, caption 0.75, body 0.875, dialog title 1, page title 2.5.
+  chip 0.6875, caption 0.75, body 0.875, dialog title 1, large body 1.125, section header 1.25,
+  page title 2.5.
 - Icons: Fluent UI System Icons (20 regular) for everything but the bell, which is Font Awesome's
   regular bell as in Collapse, and Pause and Resume, Font Awesome's solid pause and play. Only
   the glyphs in use are bundled, under `assets/icons/`.
