@@ -18,11 +18,11 @@ A runner is one Wine or Proton build. Compass lists three kinds:
 
 - **Downloaded Proton builds**: GE-Proton, Proton-CachyOS and Proton-EM, from their GitHub
   releases (fischl's `get_github_release`), downloaded and extracted with fischl's
-  `download_runner` into `<data>/runners/<name>/`. `download_runner` refuses an empty checksum,
-  so Compass reads each release's published checksum file first and passes it through.
-- **Steam's own Proton installs**: found by reading `libraryfolders.vdf` with fischl's VDF parser
-  and listing each library's `steamapps/common/Proton*`, plus `compatibilitytools.d`. Used in
-  place, never copied.
+  `download_runner` into `<data>/runners/<name>.partial/`, renamed to `<name>/` once whole.
+  `download_runner` refuses an empty checksum, so Compass reads each release's published checksum
+  file first and passes it through.
+- **Steam's own Proton installs**: found by reading `libraryfolders.vdf` and listing each
+  library's `steamapps/common/Proton*`, plus `compatibilitytools.d`. Used in place, never copied.
 - **System Wine**: `wine` on `PATH`, for users who manage Wine themselves.
 
 Twintail's Genshin manifest sets minimum versions (`10.26-proton-ge`,
@@ -49,8 +49,11 @@ page (`002`).
 
 ## Launching
 
-Proton runs inside the Steam Linux Runtime (sniper), downloaded with fischl's `download_steamrt`.
-The command, after Twintail's `game_launch_manager.rs`:
+Proton runs inside the Steam Linux Runtime (sniper), downloaded with fischl's `download_steamrt`,
+when its `toolmanifest.vdf` asks for sniper (`require_tool_appid` 1628350). Any other answer runs
+`<runner>/proton <verb> ...` straight on the host: no manifest, soldier (1391110), and steamrt4
+(4183110), which GE-Proton 11, Proton Experimental and CachyOS's `proton-cachyos-slr` package ask
+for. Only sniper is pinned. The command, after Twintail's `game_launch_manager.rs`:
 
 ```
 <steamrt>/_v2-entry-point --verb=<verb> -- <reaper> SteamLaunch AppId=0 -- <runner>/proton <verb> 'z:\<install folder>/<game exe>' <args>
@@ -117,12 +120,15 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
 - `Runner { name, path, source }` with `RunnerSource::{Downloaded, Steam, SystemWine}`;
   `list_runners(runners_dir)` gathers all three. A downloaded or Steam runner counts only once its
   folder holds a `proton` script, so a half-finished download isn't listed. Steam's are read from
-  every Steam root under `$HOME` (native and Flatpak), each library's `steamapps/common/Proton*`,
-  each root's `compatibilitytools.d`, and `/usr/share/steam/compatibilitytools.d`, where distro
-  packages (CachyOS's `proton-cachyos`) install.
+  every Steam root under `$HOME` (native, Flatpak and Snap), each library's
+  `steamapps/common/Proton*`, each root's `compatibilitytools.d`, and
+  `/usr/share/steam/compatibilitytools.d`, where distro packages (CachyOS's `proton-cachyos`)
+  install. Each runner's `toolmanifest.vdf` sets its `Runtime::{Sniper, Host}`. Listing is
+  synchronous (disk reads only, with a small reader for Steam's text VDF), so the UI runs it off
+  its main thread.
 - `RunnerId::{Downloaded(name), Steam(path), SystemWine}` is what an install stores.
   `delete_runner` takes the installs' `(name, &LinuxOptions)` pairs and refuses with the first
-  install that uses the runner.
+  install that uses the runner. It deletes only a name the runners folder listing holds.
 - Versions are the digit runs of a name (`GE-Proton10-26` -> `[10, 26]`,
   `cachyos-11.0-20261015-slr` -> `[11, 0, 20261015]`, `EM-10.0-37-HDR` -> `[10, 0, 37]`),
   compared in order against the floor of the family the name belongs to. `below_floor(name)`
@@ -132,20 +138,24 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
   `BananaWorks07/Proton` (Proton-EM moved there). The archive is the `x86_64` `.tar.gz` or
   `.tar.xz`, or the only archive with no architecture in its name (Proton-EM), never CachyOS's
   `_v3` or `-llvm` builds; its checksum file is the same stem with `.sha512sum` or `.sha256sum`.
-  Both families' checksum files are `<hex>  <file name>`. The release is downloaded into
-  `<runners dir>/<tag>/`. Only x86_64 builds are offered: the game is x86_64.
+  A tag that can't be a folder name is refused as `UnsafeTag`. Both families' checksum files are
+  `<hex>  <file name>`. The release is extracted into `<runners dir>/<tag>.partial/`, then
+  renamed to `<tag>/`. Only x86_64 builds are offered: the game is x86_64.
 - The Steam Linux Runtime is pinned to sniper `3.0.20261110.268881` (`STEAMRT_VERSION`) and
   downloaded into a folder the caller picks; the default is `<data>/steamrt/`.
   `get_steamrt_version` isn't used, since the version moves only with a code change.
 - `LaunchInput` carries everything the builder reads; `launch_command`, `first_run_command` and
-  `companion_command` turn it into `LaunchCommand { program, args, env, cwd }`. The environment
-  is a sorted map. `WINEDLLOVERRIDES` entries are merged by DLL name: `lsteamclient=d`, then the
-  mods', then the user's own `WINEDLLOVERRIDES`, later ones replacing earlier ones in place. Every
-  other user variable replaces the base value.
+  `companion_command` turn it into `LaunchCommand { program, args, env, cwd }`, refusing an
+  install folder or prefix with a `:` under Proton, since `STEAM_COMPAT_LIBRARY_PATHS` is
+  `:`-separated. The environment is a sorted map. `WINEDLLOVERRIDES` entries are merged by DLL
+  name: `lsteamclient=d`, then the mods', then the user's own `WINEDLLOVERRIDES`, later ones
+  replacing earlier ones in place; `d3d11,dxgi=n,b` counts as one entry per DLL. Every other user
+  variable replaces the base value.
 - Wrapper order, outermost first: `gamescope <args> --`, then `gamemoderun`, then the runtime.
   Gamescope's arguments are split on whitespace. A non-empty template runs through `sh -c`, with
-  `%command%` replaced by the whole wrapped command, each word single-quoted. `find_on_path` is
-  what the UI uses to disable a wrapper whose binary is missing; the builder trusts the toggles.
+  `%command%` replaced by the whole wrapped command, each word single-quoted; a template without
+  `%command%` gets the command appended, as Steam does. `find_on_path` is what the UI uses to
+  disable a wrapper whose binary is missing; the builder trusts the toggles.
 - System Wine runs the Unix path of the exe (`wine <install>/<exe> <args>`), with `WINEPREFIX` at
   `<prefix>/pfx` like Proton, so `user.reg` is in the same place for both.
 - First run: `needs_first_run(prefix)` is true until `<prefix>/pfx/user.reg` exists.

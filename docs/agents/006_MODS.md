@@ -19,10 +19,10 @@ files. Which installs enable a mod is stored once, in each install's entry in `c
 is pointing Compass at a file or folder (or picking a built-in one, below); Compass copies it in.
 
 Mod files enter the game folder only for the length of a launch. Before launch Compass checks the
-game isn't running (`is_process_running`), refusing with that reason if it is, and places the
-enabled mods; after the game exits, and before any job (`002`), it removes them, with the placed
-paths recorded in the install's entry first so a crash is cleaned up on the next start. A repair's
-prune never meets a mod file, and an update never patches over one.
+game isn't running (`GenshinImpact.exe` or `YuanShen.exe`, matched exactly), refusing with that
+reason if it is, and places the enabled mods; after the game exits, and before any job (`002`), it
+removes them, with the placed paths recorded in the install's entry first so a crash is cleaned up
+on the next start. A repair's prune never meets a mod file, and an update never patches over one.
 
 ## Kinds
 
@@ -68,11 +68,13 @@ placing and cleanup).
   `name` the game loads, `[chainload]` with `file`, `[companion]` with `exe`, `args` and `start`
   (`before`, `after` or `wrapping`). A mod offering both a proxy and a chainload declares both
   tables. Files are paths inside the mod's folder and may not climb out of it; a proxy `name` is a
-  bare file name. Both are checked on add and on every load.
+  bare file name, never `AstrolabeOrig.dll` or `mods`, which Compass manages. Both are checked on
+  add and on every load. A `ModId` is one folder name, checked when it's deserialised.
 - `ModLibrary::new(data_dir)` works on `<data>/mods/`. `add(source, manifest)` copies a file or a
   folder's contents into `<data>/mods/<id>/`, where the id is the name in lowercase with runs of
   other characters turned into `-`, plus `-2`, `-3` on a clash; a manifest naming a file the
-  source lacks is refused and nothing is left behind. `list()` and `remove(id)` complete it.
+  source lacks is refused and nothing is left behind, as are a source holding the library and a
+  symlink inside a source folder. `list()` and `remove(id)` complete it.
 - `Preset::{ReShade, GiDlss, FpsUnlocker, Xxmi}.manifest(main_file)` fills the tables with the
   file the user picked: ReShade a `dxgi.dll` proxy, gi-dlss an `Astrolabe.dll` proxy plus a
   chainload of the same file, the fps unlocker a companion that wraps the game, XXMI a companion
@@ -88,11 +90,15 @@ placing and cleanup).
   patch's `config.toml` stays with `openshen`, which owns that file.
 - Overrides are `<name without .dll>=n,b`, computed on every OS; only the Linux launch reads them,
   so the planner takes no OS.
-- `Plan::placement(game_dir)` returns the `Placement` record (files to write, folders to create)
-  and refuses a target that already exists, so cleanup can never delete a game file. The caller
-  persists it, then calls `Plan::place`. `Placement::clean` removes the files, then the folders it
-  created if they're empty, treating missing files as done, which is the crash-recovery path.
-  `place` and `clean` both refuse while the game's process runs.
+- `InstallMods::record_placement(plan, game_dir)` stores the `Placement` record: each file as a
+  path relative to the game folder with its source, size and sha256, and the folders to create.
+  It refuses a target that already exists, and refuses while the last record isn't clean. The
+  caller persists it, then calls `Placement::place(game_dir)`, which drops a target that appeared
+  since from the record (persist again). `Placement::clean(game_dir)` tries every path: it
+  removes a file only while it still matches its size and hash, then the folders it created if
+  they're empty, treats missing or changed files as done (the crash-recovery path), never touches
+  a path outside the game folder, and keeps what it couldn't remove in the record.
+  `place` and `clean` both refuse while either region's game exe runs.
 - `InstallMods { enabled, ban_risk_accepted, placement }` is the per-install part `settings`
   embeds.
 
