@@ -254,6 +254,7 @@ impl Shell {
         window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> TitleBar {
+        let server_chip = self.render_server_chip(cx);
         let theme = cx.theme();
         let title_color = if window.is_window_active() {
             theme.foreground
@@ -267,11 +268,6 @@ impl Shell {
         let installs = &self.store.read(cx).settings().installs;
         let selected = self.selected.and_then(|index| installs.get(index));
         let pages = Page::for_install(selected, self.server_install.as_ref());
-        let elsewhere = self
-            .server_install
-            .as_ref()
-            .filter(|running| selected.is_none_or(|install| &install.id != *running))
-            .and_then(|running| installs.iter().position(|install| &install.id == running));
         let page_index = pages
             .iter()
             .position(|page| *page == self.page)
@@ -318,26 +314,7 @@ impl Shell {
                 h_flex()
                     .gap_1()
                     .pr_2()
-                    .when_some(elsewhere, |el, index| {
-                        let name = installs[index].name.clone();
-                        el.child(
-                            Button::new("server-running")
-                                .ghost()
-                                .small()
-                                .icon(IconName::SquareTerminal)
-                                .label(t("titlebar.server_running"))
-                                .tooltip(tf(
-                                    "titlebar.server_running_tooltip",
-                                    &[("install", &name)],
-                                ))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.select_install(&SelectInstall(index), window, cx);
-                                    this.page = Page::Server;
-                                    this.server
-                                        .update(cx, |server, cx| server.focus(window, cx));
-                                })),
-                        )
-                    })
+                    .children(server_chip)
                     .child(
                         Popover::new("notifications")
                             .trigger(
@@ -368,6 +345,36 @@ impl Shell {
                             })),
                     ),
             )
+    }
+
+    /// Leads back to the running server's page from any other install.
+    fn render_server_chip(&self, cx: &mut Context<'_, Self>) -> Option<Button> {
+        let running = self.server_install.as_ref()?;
+        let installs = &self.store.read(cx).settings().installs;
+        let selected = self.selected.and_then(|index| installs.get(index));
+        if selected.is_some_and(|install| &install.id == running) {
+            return None;
+        }
+
+        let index = installs.iter().position(|install| &install.id == running)?;
+        let tooltip = tf(
+            "titlebar.server_running_tooltip",
+            &[("install", &installs[index].name)],
+        );
+        let chip = Button::new("server-running")
+            .ghost()
+            .small()
+            .icon(IconName::SquareTerminal)
+            .label(t("titlebar.server_running"))
+            .tooltip(tooltip)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.select_install(&SelectInstall(index), window, cx);
+                this.page = Page::Server;
+                this.server
+                    .update(cx, |server, cx| server.focus(window, cx));
+            }));
+
+        Some(chip)
     }
 
     fn render_switcher(
