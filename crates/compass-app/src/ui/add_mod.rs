@@ -12,7 +12,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Entity, PathPromptOptions, Pixels, Role, WeakEntity, Window, div, px, text,
 };
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::add_install::DIALOG_REM;
 use super::components::{
@@ -110,7 +110,10 @@ fn error_text(error: &ModsError) -> String {
         ModsError::SourceOverlapsGame(_) => t("mods.error_game_folder"),
         ModsError::ReservedName(name) => tf("mods.error_reserved", &[("name", name)]),
         ModsError::BadPath(name) => tf("mods.error_bad_name", &[("name", name)]),
-        other => tf("mods.error_other", &[("error", other)]),
+        other => {
+            warn!("can't add the mod: {other}");
+            t("mods.error_other")
+        }
     }
 }
 

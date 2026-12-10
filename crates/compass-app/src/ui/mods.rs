@@ -311,7 +311,7 @@ impl ModsPage {
                     .await;
                 removed.map_err(|error| {
                     warn!("can't remove the mod {name}: {error}");
-                    tf("mods.remove_failed", &[("name", &name), ("error", &error)])
+                    tf("mods.remove_failed", &[("name", &name)])
                 })
             } else {
                 Err(tf("mods.remove_unsaved", &[("name", &name)]))
