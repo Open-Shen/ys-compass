@@ -59,8 +59,9 @@ the client only ever sends a code from that list.
   `open-shen-install`). CN and Bilibili both use `YuanShen.exe`, so Compass tells them apart by
   the `channel`, `sub_channel` and `cps` fields in `config.ini` (`cps=bilibili` or `channel=14`
   is Bilibili). Bilibili's SDK files are **not** in its Sophon manifest (above); HoYoPlay fetches
-  them as a zip from `getGameChannelSDKs` and lists them in `sdk_pkg_version`. A repair keeps
-  every file that list names. Installing the SDK on a fresh Bilibili install isn't built yet.
+  them as a zip from `getGameChannelSDKs` and lists them in `sdk_pkg_version`. A repair leaves
+  them alone, as it does every file no manifest lists. Installing the SDK on a fresh Bilibili
+  install isn't built yet.
 - The installed version: `game_version` in the folder's `config.ini`, which HoYoPlay writes and
   Compass writes after every job, keeping every key it doesn't own. An install with no
   `config.ini` is offered a repair against the live version, which settles it.
@@ -88,9 +89,8 @@ figure.
 - **Preload.** When `getGameBranches` has a `pre_download`, `getPatchBuild` for it and `preload`.
   When the version goes live, Update runs `patch` with `preloaded = true` for the manifests the
   preload covered, and Compass deletes `.patching` afterwards (see "Game core" below).
-- **Repair.** One job over the game and every installed voice pack, sharing one `keep_files` set,
-  then one prune at the end. fischl's repair with no shared set deletes every file outside its own
-  manifest, so repairing the game alone would delete the voice packs.
+- **Repair.** One job over the game and every installed voice pack. It verifies and fixes the
+  manifests' files and deletes nothing else (see "Game core" below).
 
 Before a job starts, Compass checks three things and refuses with the reason when one fails:
 
@@ -106,14 +106,11 @@ Before a job starts, Compass checks three things and refuses with the reason whe
 
 Repair, move and uninstall also refuse unless the folder directly holds the game executable and its
 `_Data` folder, and they refuse a drive root, the home folder or a folder holding it outright,
-since a prune or an uninstall pointed at the wrong folder deletes whatever is in it.
+since an uninstall pointed at the wrong folder deletes whatever is in it.
 
 Before any job touches the folder, Compass puts the game back the way the manifests expect: the
 original `Astrolabe.dll` restored and the patch removed (`004`), and every placed mod file removed
-(`006`; mods are only in the folder during a launch). fischl's `keep_files` matches whole relative
-file paths, so a folder entry such as `mods/` protects nothing. Compass adds each file it owns by
-path (`config.ini`, the patch's `config.toml`), every file under `ScreenShot/`, and any files the
-user marked to keep.
+(`006`; mods are only in the folder during a launch).
 
 Uninstall deletes the files in the install's manifests plus Compass's own files, then removes the
 folder only if it's empty, so screenshots and anything else the user put there survive. The
@@ -175,15 +172,13 @@ Unit tests (`compass-core`):
   current or held;
 - `config.ini` and `audio_lang_14` read and write round trips;
 - version ordering (`7.10.0` after `7.2.0`);
-- the `keep_files` set for a repair includes every voice pack, Compass's own files by path and
-  every file under `ScreenShot/`;
 - the folder guard refuses a drive root, the home folder and a folder without the executable and
   its `_Data` folder.
 
 In-app checks, each on Windows and Linux: fresh install with one voice pack; update from the
-previous version; preload then update; repair after deleting a file and after adding a stray one;
-adopting a HoYoPlay install; install an older version as a new install; launching on official
-servers.
+previous version; preload then update; repair after deleting a file, and after adding a stray
+file, which survives; adopting a HoYoPlay install; install an older version as a new install;
+launching on official servers.
 
 ## Game core in `compass-core` (phase 1 design)
 
@@ -197,7 +192,7 @@ The parts below the UI, built on branch `feat/game-core`. Paths are `compass-cor
   arrive as strings and decode to `u64`.
 - `game`: `Version` (ordered by number, decodes from the API's tags), `VoicePack` (4 packs,
   folder name and category code), `Install` (folder plus region, guarded; reads and writes
-  `config.ini` and `audio_lang_14`), `update_plan`, `select_manifests`, `keep_files`,
+  `config.ini` and `audio_lang_14`), `update_plan`, `select_manifests`,
   `required_space`, `LaunchSpec`, `launch_elevated` (Windows) and the process watch.
 - `jobs`: `Jobs::claim(&Install)` returns a `JobSlot` that frees the folder in `Drop`;
   `JobSlot::run(self, &HypClient, Job, &watch::Sender<JobProgress>, cancel)` runs one job and
@@ -213,16 +208,17 @@ Decisions beyond the sections above:
   (Global `1`/`hoyoverse`/`0`, CN `1`/`mihoyo`/`1`, Bilibili `14`/`bilibili`/`0`) so the region
   reads back.
 - Before a job, the folder guard refuses any symlink anywhere under the folder, inside or
-  outside, since fischl writes through links and a repair's prune deletes the ones it doesn't
-  keep. Opening an install doesn't check, so one with an outside link (a `gi-dlss` link, say)
-  still opens and launches. The guard also refuses any folder that holds the home folder.
-- `keep_files` also keeps every file under `<Data>/Persistent/` (the game's hot-update data and
-  `audio_lang_14`), everything `sdk_pkg_version` names, and HoYoPlay's separately installed
-  editor (`BeyondAssets/` and `beyond_pkg_version`, about 485 MB, in no Sophon manifest; checked
-  against the 7.2.0 game manifest on 12-09-2026). Extras and `sdk_pkg_version` names are
-  normalised to `/`-joined paths with no leading `./` or `/`.
+  outside, since fischl writes through links. Opening an install doesn't check, so one with an
+  outside link (a `gi-dlss` link, say) still opens and launches. The guard also refuses any
+  folder that holds the home folder.
+- A repair never deletes a file no manifest lists. Every manifest's run gets the same empty
+  `keep_files` set, since fischl prunes everything outside its own manifest without one, and
+  Compass doesn't prune afterwards. `dxvk.conf`, ReShade presets, `<Data>/Persistent/`,
+  `sdk_pkg_version` and the files it names, and HoYoPlay's separately installed editor
+  (`BeyondAssets/`, `beyond_pkg_version`) all survive. So do files an older build had and the
+  live one dropped.
 - The installed voice packs are the ones `audio_lang_14` names plus any whose
-  `<Data>/StreamingAssets/AudioAssets/<folder>` exists and isn't empty, so a repair can't prune a
+  `<Data>/StreamingAssets/AudioAssets/<folder>` exists and isn't empty, so a repair still fixes a
   pack the list forgot.
 - Apply-preloaded is Update's patch path: a successful Preload writes the target tag, the
   source version and its categories to `.patching/compass_preload`. Update patches a manifest

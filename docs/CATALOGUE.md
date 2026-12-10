@@ -36,9 +36,10 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** preload while `pre_download` is up; once live, Update patches
     without a download and `.patching` is gone afterwards.
   - [ ] **In-app (Linux):** same, on a scratch copy.
-- [ ] **GAME-4** Repair: fixes the game and every installed voice pack, then prunes strays.
-  - [ ] **In-app (Windows):** delete a game file and add a stray one; repair restores the first,
-    removes the second, and keeps `ScreenShot/`, `BeyondAssets/`, `config.ini` and the voice packs.
+- [ ] **GAME-4** Repair: fixes the game and every installed voice pack, deleting nothing else.
+  - [ ] **In-app (Windows):** delete a game file and add a `dxvk.conf` the manifests don't list;
+    repair restores the first, and the `dxvk.conf`, `ScreenShot/`, `BeyondAssets/`, `config.ini`
+    and the voice packs survive.
   - [ ] **In-app (Linux):** same, on a scratch copy.
 - [ ] **GAME-5** Launch on official servers, with Running while the game is up.
   - [ ] **In-app (Windows):** press Play; the UAC prompt appears, the game starts, Running shows
