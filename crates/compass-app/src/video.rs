@@ -34,8 +34,8 @@ const DEFAULT_FPS: f32 = 30.;
 const PAUSE_POLL: Duration = Duration::from_millis(100);
 
 /// The largest frame decoded, so a huge window can't ask for gigabytes a second.
-const MAX_WIDTH: f32 = 3840.;
-const MAX_HEIGHT: f32 = 2160.;
+pub(crate) const MAX_WIDTH: f32 = 3840.;
+pub(crate) const MAX_HEIGHT: f32 = 2160.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FrameSize {

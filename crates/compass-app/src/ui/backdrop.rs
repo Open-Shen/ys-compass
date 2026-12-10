@@ -11,6 +11,7 @@ use compass_core::hyp::Region;
 use compass_core::settings::BackgroundSettings;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Global, RenderImage, Task, Window};
+use image::imageops::FilterType;
 use tracing::{debug, warn};
 
 use super::accent::{self, Rgb};
@@ -603,7 +604,13 @@ fn release(image: Arc<RenderImage>, cx: &mut App) {
 /// Decodes the art into GPUI's BGRA order and reads its accent, from the cache when saved.
 fn decode_still(cache_dir: &Path, path: &Path) -> anyhow::Result<Still> {
     let started = Instant::now();
-    let image = image::open(path).with_context(|| format!("can't decode {}", path.display()))?;
+    let mut image =
+        image::open(path).with_context(|| format!("can't decode {}", path.display()))?;
+    // A texture past the GPU's limit fails on every paint, so a huge custom image shrinks first.
+    if let Some((width, height)) = still_size(image.width(), image.height()) {
+        image = image.resize_exact(width, height, FilterType::Triangle);
+    }
+
     let dominant = accent::cached_dominant(cache_dir, path, || accent::dominant_of(&image));
     let mut pixels = image.into_rgba8();
     for pixel in pixels.pixels_mut() {
@@ -614,6 +621,27 @@ fn decode_still(cache_dir: &Path, path: &Path) -> anyhow::Result<Still> {
     debug!("decoded {} in {:?}", path.display(), started.elapsed());
 
     Ok(Still { image, dominant })
+}
+
+/// The size a still shrinks to: just covering 4K, no side past 4K's width; `None` keeps it.
+fn still_size(width: u32, height: u32) -> Option<(u32, u32)> {
+    let (width, height) = (f64::from(width), f64::from(height));
+    let (max_width, max_height) = (f64::from(video::MAX_WIDTH), f64::from(video::MAX_HEIGHT));
+    let cover = (max_width / width).max(max_height / height);
+    let scale = cover.min(max_width / width.max(height));
+    if scale >= 1. {
+        return None;
+    }
+
+    // Scaled below the source's own u32 sides, so the casts can't truncate or lose a sign.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "scaled down"
+    )]
+    let side = |length: f64| ((length * scale).round() as u32).max(1);
+
+    Some((side(width), side(height)))
 }
 
 #[cfg(test)]
@@ -796,6 +824,15 @@ mod tests {
             Some(false),
             "another region plays"
         );
+    }
+
+    #[test]
+    fn a_still_past_4k_shrinks_to_cover_it_and_no_side_passes_4k() {
+        assert_eq!(still_size(2560, 1440), None, "under 4K");
+        assert_eq!(still_size(7680, 4320), Some((3840, 2160)), "8K");
+        assert_eq!(still_size(10_000, 2000), Some((3840, 768)), "panorama");
+        assert_eq!(still_size(2000, 10_000), Some((768, 3840)), "tall");
+        assert_eq!(still_size(8000, 8000), Some((3840, 3840)), "square");
     }
 
     #[test]
