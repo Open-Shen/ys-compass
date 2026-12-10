@@ -14,6 +14,7 @@ use crate::compat::LinuxOptions;
 use crate::game::VoicePack;
 use crate::hyp::Region;
 use crate::mods::InstallMods;
+use crate::network::NetworkSettings;
 use crate::openshen::{ServerMode, ServerSettings};
 
 pub const SETTINGS_FILE: &str = "compass.toml";
@@ -51,6 +52,7 @@ pub enum SettingsError {
 pub struct Settings {
     pub launcher: Launcher,
     pub installs: Vec<Install>,
+    pub network: Lenient<NetworkSettings>,
     /// Keys this version doesn't know, written back so a downgrade doesn't lose them.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -498,6 +500,11 @@ mod tests {
                 },
                 extra: toml::Table::new(),
             }],
+            network: Lenient::Known(NetworkSettings {
+                method: crate::network::Method::Playit,
+                frps_address: "frps.example.org".to_owned(),
+                ..NetworkSettings::default()
+            }),
             extra: toml::Table::new(),
         };
 
@@ -822,6 +829,29 @@ mod tests {
             "wrappers key"
         );
         assert_eq!(install["mods"]["profile"].as_str(), Some("pvp"), "mods key");
+    }
+
+    #[test]
+    fn the_network_table_is_optional_and_a_newer_one_survives_a_save() {
+        let missing: Settings = toml::from_str("[launcher]\n").unwrap();
+        assert_eq!(missing.network, Lenient::default(), "no table");
+
+        let text = r#"
+            [network]
+            method = "frp"
+            frps_address = "frps.example.org"
+            relay = "eu"
+        "#;
+        let loaded: Settings = toml::from_str(text).unwrap();
+        let network = loaded.network.known().expect("typed");
+        assert_eq!(network.method, crate::network::Method::Frp, "method");
+        let saved: toml::Table = toml::to_string(&loaded).unwrap().parse().unwrap();
+        assert_eq!(saved["network"]["relay"].as_str(), Some("eu"), "new key");
+
+        let newer: Settings = toml::from_str("[network]\nmethod = \"pcp\"\n").unwrap();
+        assert_eq!(newer.network.known(), None, "unknown method");
+        let saved: toml::Table = toml::to_string(&newer).unwrap().parse().unwrap();
+        assert_eq!(saved["network"]["method"].as_str(), Some("pcp"), "kept");
     }
 
     #[test]

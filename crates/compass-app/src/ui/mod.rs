@@ -8,6 +8,7 @@ mod home;
 mod launch_options;
 mod launcher_settings;
 mod mods;
+mod network;
 mod notifications;
 mod play;
 mod remove_install;

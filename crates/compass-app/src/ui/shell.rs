@@ -28,6 +28,7 @@ use super::game_settings::GameSettingsPage;
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::mods::ModsPage;
+use super::network::{self, NetworkPage};
 use super::notifications::{Inbox, age_text};
 use super::server::ServerPage;
 use super::{add_install, theme};
@@ -62,7 +63,7 @@ fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
             cx.background_executor().timer(QUIT_POLL).await;
         }
 
-        cx.update(|cx| cx.quit());
+        cx.update(network::quit_after_unmap);
     })
     .detach();
 }
@@ -92,26 +93,34 @@ impl SwitcherWidth {
 enum Page {
     Home,
     Server,
+    Network,
     Mods,
     GameSettings,
 }
 
 impl Page {
-    /// The tabs for `install`: Server for the Local server mode, or while its server runs.
+    /// The tabs for `install`: Server and Network for the Local server mode, or while it runs.
     fn for_install(install: Option<&Install>, server_install: Option<&InstallId>) -> Vec<Self> {
         let local = install.is_some_and(|install| {
             runs_local_server(install) || server_install == Some(&install.id)
         });
-        [Self::Home, Self::Server, Self::Mods, Self::GameSettings]
-            .into_iter()
-            .filter(|page| *page != Self::Server || local)
-            .collect()
+        [
+            Self::Home,
+            Self::Server,
+            Self::Network,
+            Self::Mods,
+            Self::GameSettings,
+        ]
+        .into_iter()
+        .filter(|page| !matches!(page, Self::Server | Self::Network) || local)
+        .collect()
     }
 
     fn label(self) -> String {
         match self {
             Self::Home => t("page.home"),
             Self::Server => t("page.server"),
+            Self::Network => t("page.network"),
             Self::Mods => t("page.mods"),
             Self::GameSettings => t("page.game_settings"),
         }
@@ -128,6 +137,7 @@ pub(crate) struct Shell {
     page: Page,
     server: Entity<ServerPage>,
     mods: Entity<ModsPage>,
+    network: Entity<NetworkPage>,
     /// The install whose server runs, kept so the shell redraws only when it changes.
     server_install: Option<InstallId>,
     focus: FocusHandle,
@@ -210,6 +220,7 @@ impl Shell {
         let first_install = settings.installs.first().map(|install| install.id.clone());
         let mods = cx.new(|cx| ModsPage::new(store.clone(), first_install.clone(), cx));
         let server = cx.new(|cx| ServerPage::new(store.clone(), first_install, cx));
+        let network = cx.new(|cx| NetworkPage::new(store.clone(), server.clone(), window, cx));
         let mut subscriptions = subscriptions;
         subscriptions.push(cx.observe(&server, |this, server, cx| {
             let running = server.read(cx).running_install().cloned();
@@ -229,6 +240,7 @@ impl Shell {
             page: Page::Home,
             server,
             mods,
+            network,
             server_install: None,
             focus,
             applied,
@@ -346,7 +358,7 @@ impl Shell {
                 .server
                 .update(cx, |server, cx| server.request_quit(window, cx))
             {
-                cx.quit();
+                network::quit_after_unmap(cx);
             }
             return;
         }
@@ -493,6 +505,9 @@ impl Shell {
                                     if this.page == Page::Server {
                                         this.server
                                             .update(cx, |server, cx| server.focus(window, cx));
+                                    }
+                                    if this.page == Page::Network {
+                                        this.network.update(cx, NetworkPage::shown);
                                     }
                                     cx.notify();
                                 })),
@@ -663,6 +678,7 @@ impl Shell {
         match self.page {
             Page::Home => pane.child(home),
             Page::Server => pane.p_4().child(self.server.clone()),
+            Page::Network => pane.p_4().child(self.network.clone()),
             Page::Mods => pane.p_4().child(self.mods.clone()),
             Page::GameSettings => pane.p_4().children(self.game_settings.clone()),
         }
@@ -906,7 +922,13 @@ mod tests {
 
     #[test]
     fn the_server_tab_shows_only_for_the_local_server_mode() {
-        let with_server = vec![Page::Home, Page::Server, Page::Mods, Page::GameSettings];
+        let with_server = vec![
+            Page::Home,
+            Page::Server,
+            Page::Network,
+            Page::Mods,
+            Page::GameSettings,
+        ];
         let without = vec![Page::Home, Page::Mods, Page::GameSettings];
 
         assert_eq!(
@@ -925,14 +947,20 @@ mod tests {
     #[test]
     fn the_server_tab_stays_for_the_install_whose_server_runs() {
         let switched = install(ServerMode::Official);
-        let with_server = vec![Page::Home, Page::Server, Page::Mods, Page::GameSettings];
+        let with_server = vec![
+            Page::Home,
+            Page::Server,
+            Page::Network,
+            Page::Mods,
+            Page::GameSettings,
+        ];
 
         let pages = Page::for_install(Some(&switched), Some(&switched.id));
         let elsewhere = Page::for_install(Some(&switched), Some(&InstallId("other".to_owned())));
 
         assert_eq!(pages, with_server, "mode changed while running");
         assert!(
-            !elsewhere.contains(&Page::Server),
+            !elsewhere.contains(&Page::Server) && !elsewhere.contains(&Page::Network),
             "another install's server"
         );
     }

@@ -16,6 +16,7 @@ The 14 non-English locales are machine translations; every one needs native revi
 - Source: home.news vs home.posts_info: "News" heading over tabs including "Info" makes 新闻/资讯 close in meaning.
 - game_settings.text_language, game_settings.voice_language, game_settings.windowed: 文本语言/语音语言/窗口 should match the game's own settings menu; confirm against the client.
 - mods.kind_chainload, mods.kind_companion: 链式加载 DLL / 伴随程序 are coined; no established Chinese terms for these mod kinds.
+- network.playit_claim, network.state_claim: 认领 for "claim", 代理 for agent; 代理 also means proxy, which frp uses elsewhere ({proxy}).
 
 ## zh-tw
 
@@ -31,6 +32,8 @@ The 14 non-English locales are machine translations; every one needs native revi
 - game_settings.text_language, game_settings.voice_language, game_settings.windowed: 文字語言/語音語言/視窗 should match the game's own settings menu; confirm against the client.
 - mods.kind_chainload, mods.kind_companion: 鏈式載入 DLL / 伴隨程式 are coined; no established terms.
 - mods.patch: 用戶端修補程式 follows Microsoft zh-tw style; 客戶端補丁 is the more casual gaming wording.
+- network.error_files and tunnel keys: "tunnel" rendered 通道; 隧道 is also common in Taiwan networking docs.
+- network.playit_claim, network.state_claim: 認領 for "claim".
 
 ## fr-fr
 
@@ -56,6 +59,9 @@ Source issues:
 - job.sizes: "{phase} {done} of {total} GB" reads awkwardly without a separator after {phase}; kept the source shape.
 - home.social_link: "Social link" is vague; rendered "Réseau social".
 - installs.unavailable / home.news_unavailable: "lands" is an idiom (ships); translated as "becomes available".
+- installs.unavailable / home.news_unavailable / mods.unavailable: "lands" is an idiom (ships); translated as "becomes available".
+- network.playit_claim, network.state_claim: "revendiquer" for playit's "claim"; "associer" may read more natural.
+- network.frps_token: "Jeton" rather than "Token"; frp's docs and users mostly say "token".
 
 ## de-de
 
@@ -70,6 +76,8 @@ Source issues:
 - remove.kept_more.one: "1 weiteres Element" adds a noun since the kept items' gender is unknown.
 - job.phase_*: infinitives ("Herunterladen") so they read in "{phase} {done} von {total} GB".
 - mods.kind_chainload: "Chainload-DLL" keeps the English jargon; no common German term.
+- network.playit_claim, network.state_claim: "beanspruchen" for playit's "claim"; "zuordnen" or "verknüpfen" may read more natural.
+- network.method_upnp, network.error_upnp*: "Portweiterleitung" for port mapping; some routers say "Portfreigabe".
 
 ## es-es
 
@@ -85,6 +93,8 @@ Source issues:
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous (does "Off" mean the toggle is off?); translated literally.
 - mods.kind_chainload: "DLL de carga encadenada" is a coined calque.
 - mods.ban_*: "banear"/"baneada" is gamer slang; "suspender" is the formal alternative.
+- network.restart_needed: "anunciando" for "hands out" (the address given to clients); "facilitando" is an alternative.
+- network.playit_claim, network.state_claim: "reclamar" for playit's "claim"; unverified against playit's own Spanish wording (if any).
 
 ## pt-pt
 
@@ -100,6 +110,8 @@ Source issues:
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated literally.
 - mods.kind_chainload: "DLL de carregamento encadeado" is a coined calque.
 - mods.ban_*: "banir"/"banida" is gamer usage; "suspender" is the formal alternative.
+- Written in pt-BR like the rest of the file (baixar, arquivo, log).
+- network.playit_claim, network.state_claim: "reivindicar" for playit's "claim"; "vincular" may read more natural.
 
 ## ru-ru
 
@@ -117,6 +129,8 @@ Source issues:
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; rendered as "when off, the system setting is used".
 - settings.speed_limit_unit: "КБ/с" (Russian unit convention) instead of "kB/s".
 - mods.kind_chainload, mods.kind_companion: "DLL цепной загрузки" / "Сопутствующая программа" are coined; no established terms.
+- network.playit_claim, network.state_claim: "привязать" for "claim" (bind the agent to the account), not a literal translation.
+- network.log: "Журнал {tool}" puts the tool name in nominative after a noun; fine for Latin names, odd if {tool} ever becomes a Russian word.
 
 ## ja-jp
 
@@ -132,6 +146,8 @@ Source issues:
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
 - game_settings.voice_language, game_settings.window_mode: ボイス言語/ウィンドウモード should match the game's own settings menu; confirm against the client.
 - mods.kind_companion: 同時起動プログラム describes what it does rather than translating "companion"; mods.kind_chainload チェーンロード is a transliteration.
+- network.playit_claim, network.state_claim: 登録 for "claim"; literal 申請/取得 read wrong, but 登録 loses the ownership nuance.
+- network.error_upnp_not_public: "public" rendered as グローバルアドレス (the usual JP term) rather than 公開アドレス.
 
 ## ko-kr
 
@@ -147,6 +163,8 @@ Source issues:
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
 - game_settings.window_mode, game_settings.windowed: 화면 모드 for the field and 창 모드 for the windowed option, to keep the two apart; confirm against the game's display settings.
 - mods.kind_chainload: 체인로드 is a transliteration; mods.kind_companion 동반 프로그램 is a literal calque.
+- network.method_upnp and router keys: "router" rendered 공유기 (home-router term), not 라우터.
+- network.playit_claim, network.state_claim: 등록 for "claim".
 
 ## th-th
 
@@ -169,6 +187,8 @@ Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (off = toggle off? or "Off" state follows system?).
 - job.phase_validating vs job.phase_verifying: two near-synonyms without context.
 - server_mode.hosted: no context for what "Hosted" means.
+- network.playit_claim, network.state_claim: "เคลม" transliteration for "claim".
+- network.restart_needed: "แจก" (hand out) for the address the server gives clients; may read too casual.
 
 ## vi-vn
 
@@ -187,6 +207,8 @@ Source issues:
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous.
 - job.phase_validating vs job.phase_verifying: near-synonyms without context.
+- network.playit_claim, network.state_claim: "Nhận agent" keeps "agent" in English; "tác nhân" is the literal alternative.
+- network.restart_needed: "đưa ra" for "hands out"; "cung cấp" may be clearer.
 
 ## id-id
 
@@ -215,6 +237,8 @@ Source issues:
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; translated as "when off, follows your system setting".
 - mods.add_hidden, mods.patch_on: Turkish "mod" means both mode and mod, so server modes are written "sunucu modu" here; check `server_mode.unknown` ("Bilinmeyen mod") for the same clash.
 - mods.kind_chainload: "Zincirleme yüklenen DLL" is coined.
+- network.error_download, error_exited, error_spawn, error_unsupported, log, state_downloading, restart_needed: restructured as "...: {placeholder}" so no case suffix attaches to a placeholder; reads stiff.
+- network.playit_claim, network.state_claim: "sahiplen" for "claim"; "ajan" for agent may read odd ("aracı" is the alternative).
 
 ## it-it
 
@@ -241,3 +265,5 @@ Source issues:
 - job.sizes: no separator after {phase}; kept source shape.
 - home.social_link: "Social link" is vague.
 - installs.unavailable / home.news_unavailable: "lands" idiom (ships) translated as "arrives".
+- installs.unavailable / home.news_unavailable / mods.unavailable: "lands" idiom (ships) translated as "arrives".
+- network.playit_claim, network.state_claim: "rivendicare" for playit's "claim"; "associare" is the alternative.

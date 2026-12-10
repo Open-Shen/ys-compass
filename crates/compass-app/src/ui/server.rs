@@ -5,6 +5,8 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::ops::ControlFlow;
+#[cfg(windows)]
+use std::path::Path;
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,7 +33,7 @@ use gpui_kit::{
 use tokio::sync::{oneshot, watch};
 use tracing::{info, warn};
 
-use super::theme;
+use super::{network, theme};
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
@@ -257,13 +259,36 @@ impl ServerPage {
         self.install = install;
     }
 
+    pub(crate) fn install(&self) -> Option<&InstallId> {
+        self.install.as_ref()
+    }
+
     fn is_running(&self) -> bool {
         self.phase.is_running()
+    }
+
+    /// From the press of Start until the server has fully stopped.
+    pub(crate) fn busy(&self) -> bool {
+        self.launching.is_some() || self.is_running()
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn binary(&self) -> &Path {
+        &self.paths.binary
     }
 
     pub(crate) fn running_install(&self) -> Option<&InstallId> {
         let session = self.session.as_ref().filter(|_| self.is_running())?;
         Some(&session.install)
+    }
+
+    /// The running install and its bound ports, once `/healthz` answers and until a stop.
+    pub(crate) fn ready(&self) -> Option<(&InstallId, Ports)> {
+        let session = self
+            .session
+            .as_ref()
+            .filter(|_| self.phase == Phase::Ready)?;
+        Some((&session.install, session.ports))
     }
 
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -336,16 +361,12 @@ impl ServerPage {
         };
 
         let paths = self.paths.clone();
-        let last = self
-            .store
-            .read(cx)
-            .settings()
-            .launcher
-            .server_config_sha256
-            .clone();
+        let settings = self.store.read(cx).settings();
+        let last = settings.launcher.server_config_sha256.clone();
+        let method = settings.network.get_or_default().method;
         self.phase = Phase::Idle;
         self.launching = Some(cx.spawn(async move |page, cx| {
-            let launched = launch(&page, cx, paths, server, last).await;
+            let launched = launch(&page, cx, paths, server, method, last).await;
             page.update(cx, |page, cx| page.launched(install, launched, cx))
                 .ok();
         }));
@@ -480,7 +501,7 @@ impl ServerPage {
 
         match std::mem::take(&mut self.after_stop) {
             AfterStop::Quit => {
-                cx.quit();
+                network::quit_after_unmap(cx);
                 return;
             }
             AfterStop::Restart => {
@@ -563,7 +584,7 @@ impl ServerPage {
         cx.notify();
     }
 
-    fn restart(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn restart(&mut self, cx: &mut Context<'_, Self>) {
         self.after_stop = self.after_stop.and_then(AfterStop::Restart);
         self.stop(cx);
     }
@@ -730,12 +751,13 @@ async fn launch(
     cx: &mut AsyncApp,
     paths: ServerPaths,
     server: ServerSettings,
+    method: Method,
     last_sha256: Option<String>,
 ) -> Result<(Prepared, Spawned), StartFailure> {
     let prepared = cx
         .background_spawn({
             let (paths, server) = (paths.clone(), server.clone());
-            async move { prepare(&paths, &server, last_sha256.as_deref()) }
+            async move { prepare(&paths, &server, method, last_sha256.as_deref()) }
         })
         .await?;
 
@@ -768,11 +790,12 @@ async fn launch(
 fn prepare(
     paths: &ServerPaths,
     server: &ServerSettings,
+    method: Method,
     last_sha256: Option<&str>,
 ) -> Result<Prepared, StartFailure> {
     let config_path = paths.config();
-    let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)
-        .map_err(StartFailure::Config)?;
+    let generated =
+        config::open_shen_toml(server, &paths.resources, method).map_err(StartFailure::Config)?;
     fs::create_dir_all(&paths.working_dir)
         .with_context(|| format!("create {}", paths.working_dir.display()))
         .map_err(StartFailure::Other)?;

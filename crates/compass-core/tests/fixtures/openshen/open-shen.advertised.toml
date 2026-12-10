@@ -23,7 +23,7 @@ gate_address = "play.example.org:41022"
 login_failures_per_address = 1000
 
 [sdk.http]
-listen = "0.0.0.0:18080"
+listen = "127.0.0.1:18080"
 
 [sdk.database]
 url = "sqlite://data/accounts.db"
@@ -36,7 +36,7 @@ title = "Open Shen"
 accept_versions = ["7.2"]
 
 [gate]
-listen = "0.0.0.0:22202"
+listen = "127.0.0.1:22202"
 advertise_domain = "play.example.org"
 advertise_port = 41022
 

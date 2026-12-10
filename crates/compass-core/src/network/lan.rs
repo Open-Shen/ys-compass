@@ -3,6 +3,9 @@
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 
+/// Any routable address: the OS picks the default route's interface, and nothing is sent.
+const ROUTE_PROBE: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)), 9);
+
 /// The private IPv4 addresses of this machine's interfaces, for players on the same network.
 pub fn lan_addresses() -> io::Result<Vec<Ipv4Addr>> {
     let mut addresses: Vec<Ipv4Addr> = if_addrs::get_if_addrs()?
@@ -16,6 +19,20 @@ pub fn lan_addresses() -> io::Result<Vec<Ipv4Addr>> {
     addresses.dedup();
 
     Ok(addresses)
+}
+
+/// The private address players on this network reach, on the default route's interface if any.
+pub fn lan_address() -> io::Result<Option<Ipv4Addr>> {
+    let routed = local_ip_toward(ROUTE_PROBE).ok();
+    Ok(preferred(&lan_addresses()?, routed))
+}
+
+/// `routed` when it's one of `addresses`, so a Docker or VPN bridge loses to the real LAN.
+fn preferred(addresses: &[Ipv4Addr], routed: Option<IpAddr>) -> Option<Ipv4Addr> {
+    let routed = addresses
+        .iter()
+        .find(|address| routed == Some(IpAddr::V4(**address)));
+    routed.or(addresses.first()).copied()
 }
 
 /// Is `external` reachable from the internet, rather than private, CGNAT, loopback or unset?
@@ -60,6 +77,22 @@ mod tests {
 
     fn public(ip: &str) -> bool {
         is_public(ip.parse().expect("valid IP"))
+    }
+
+    #[test]
+    fn the_routed_address_wins_over_a_bridge_listed_first() {
+        let bridge = Ipv4Addr::new(172, 17, 0, 1);
+        let lan = Ipv4Addr::new(192, 168, 1, 20);
+        let routed = |ip: Ipv4Addr| Some(IpAddr::V4(ip));
+
+        assert_eq!(preferred(&[bridge, lan], routed(lan)), Some(lan), "routed");
+        assert_eq!(
+            preferred(&[bridge, lan], routed(Ipv4Addr::new(203, 0, 113, 7))),
+            Some(bridge),
+            "a public route falls back to the first"
+        );
+        assert_eq!(preferred(&[bridge], None), Some(bridge), "no route");
+        assert_eq!(preferred(&[], routed(lan)), None, "no private address");
     }
 
     #[test]
