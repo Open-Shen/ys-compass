@@ -1,7 +1,7 @@
 //! The accent colour taken from the background art.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gpui_kit::{App, Global};
 use image::DynamicImage;
@@ -49,7 +49,7 @@ pub(crate) fn cached_dominant(
     art: &Path,
     compute: impl FnOnce() -> Option<Rgb>,
 ) -> Option<Rgb> {
-    let saved = saved_path(cache_dir, art);
+    let saved = art::accent_path(cache_dir, art);
     if let Some(colour) = read_saved(&saved, art) {
         return Some(colour);
     }
@@ -91,12 +91,7 @@ fn read_saved(saved: &Path, art: &Path) -> Option<Rgb> {
 
 /// Has `art`'s colour been saved, so showing it builds no cache?
 pub(crate) fn is_saved(cache_dir: &Path, art: &Path) -> bool {
-    read_saved(&saved_path(cache_dir, art), art).is_some()
-}
-
-/// `<hash of the art's path>.accent`, which holds `rrggbb`.
-fn saved_path(cache_dir: &Path, art: &Path) -> PathBuf {
-    cache_dir.join(format!("{}.accent", art::hash_name(&art.to_string_lossy())))
+    read_saved(&art::accent_path(cache_dir, art), art).is_some()
 }
 
 /// Median cut over a 5-bit histogram of RGBA pixels.
@@ -429,7 +424,7 @@ mod tests {
         assert_eq!(first, Some(Rgb(1, 2, 3)), "computed");
         assert_eq!(second, Some(Rgb(1, 2, 3)), "read back");
         assert_eq!(
-            fs::read_to_string(saved_path(dir.path(), &art)).unwrap(),
+            fs::read_to_string(art::accent_path(dir.path(), &art)).unwrap(),
             "010203",
             "saved as hex"
         );
@@ -444,7 +439,10 @@ mod tests {
         let failed = cached_dominant(dir.path(), &art, || None);
 
         assert_eq!(failed, None, "nothing computed");
-        assert!(!saved_path(dir.path(), &art).exists(), "nothing saved");
+        assert!(
+            !art::accent_path(dir.path(), &art).exists(),
+            "nothing saved"
+        );
         assert_eq!(
             cached_dominant(dir.path(), &art, || Some(Rgb(9, 8, 7))),
             Some(Rgb(9, 8, 7)),
@@ -459,10 +457,10 @@ mod tests {
         fs::write(&art, b"webp").unwrap();
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
         for cut_short in ["1a2", "", "+1a2b3", "zz0000"] {
-            fs::write(saved_path(dir.path(), &art), cut_short).unwrap();
+            fs::write(art::accent_path(dir.path(), &art), cut_short).unwrap();
             fs::File::options()
                 .write(true)
-                .open(saved_path(dir.path(), &art))
+                .open(art::accent_path(dir.path(), &art))
                 .unwrap()
                 .set_modified(later)
                 .unwrap();

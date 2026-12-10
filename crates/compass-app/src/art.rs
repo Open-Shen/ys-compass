@@ -39,6 +39,11 @@ pub(crate) fn hash_name(text: &str) -> String {
     hash
 }
 
+/// `<hash of the art's path>.accent`, which holds `rrggbb`.
+pub(crate) fn accent_path(dir: &Path, art: &Path) -> PathBuf {
+    dir.join(format!("{}.accent", hash_name(&art.to_string_lossy())))
+}
+
 /// 16 hex digits of the URL's SHA-256, then the URL's own extension.
 pub(crate) fn cache_name(url: &str) -> String {
     let hash = hash_name(url);
