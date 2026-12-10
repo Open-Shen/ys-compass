@@ -51,6 +51,9 @@ Outside dependencies the plan commits to:
 | `interprocess` | The single-instance local socket |
 | `reflink-copy` | Copying an install for an older version (`002`) |
 | `tracing`, `tracing-subscriber` | Logging, to a rolling file in the data folder |
+| `tracing-appender` | The daily rolling log file |
+| `sys-locale` | The system language, for the first start's pick |
+| `windows-sys` | A message box for startup failures, which a Windows release build can't print |
 | `thiserror`, `anyhow` | Errors, per `rust.md` |
 | `self-replace` | Swapping the running binary during self-update |
 
@@ -128,8 +131,10 @@ Compass share one copy; in portable mode they go under the portable data folder 
 A second launch must not start a second set of jobs on the same installs. The first instance
 holds an exclusive `File::try_lock` on `compass.lock` in the data folder and listens on an
 `interprocess` local socket; a second launch that fails the lock sends "show yourself" over the
-socket and exits, and the first raises its window. On Wayland a window can only raise itself with
-an activation token, so the second launch forwards its `XDG_ACTIVATION_TOKEN` over the socket.
+socket and exits, and the first raises its window. The socket name goes in `compass.socket` beside
+the lock, since Windows won't let another process read a locked file. On Wayland a window can only
+raise itself with an activation token; GPUI 0.3.15 can't hand one to an open window, so the second
+launch doesn't forward `XDG_ACTIVATION_TOKEN` until it can.
 
 ## Build and release
 
@@ -175,12 +180,20 @@ of time; there is no safe way to block the main thread on the runtime.
 - `Install` holds the id, name, folder, region and server mode (plain strings until their types
   land), hosted address, version hold (a bool, `002`), launch arguments and environment.
 - `Settings::load(path) -> Result<Option<Settings>>`: `None` when the file doesn't exist, which is
-  how the app knows it's the first start. Unknown keys are ignored on load and dropped on the next
-  save. Every field has a default, so a file from an older version loads.
-- `Settings::save(&self, path)`: temp file beside it, `sync_all`, rename.
+  how the app knows it's the first start. Unknown keys are kept in an `extra` table on each struct
+  and written back on save, so a downgrade loses nothing. An enum value a newer version wrote
+  falls back to its default. Every field has a default, so a file from an older version loads.
+- `Settings::save(&self, path)`: temp file beside it, `sync_all`, rename, then a sync of the folder
+  on Unix. A failed rename removes the temp file.
+- `broken_file_backup(error, unix_secs)`: `compass.toml.broken-<secs>` for a parse error, `None`
+  for anything else. The app moves only an unparsable file aside; an I/O error stops startup with
+  a message box on Windows and stderr on Linux, and leaves the file alone.
 
 Unit tests: the data-folder choice (portable, XDG, the `~/.local/share` fallback, a relative
-`XDG_DATA_HOME`), the round trip, unknown keys, a missing file, an empty file.
+`XDG_DATA_HOME`), the round trip, unknown keys surviving a save, unknown enum values, a missing
+file, an empty file, the parse-only backup and a failed rename. In `compass-app`: every key the
+code asks for exists in `en-us.json`, every locale file is embedded, and an unknown saved language
+falls back to English.
 
 `compass-app`: `runtime` (the tokio `Handle` as a GPUI `Global`, `spawn` returning a handle that
 aborts on drop), `instance` (the lock and the socket), `logging`, `i18n` (`Locale` with all 15
@@ -188,8 +201,12 @@ codes, `t`/`tf`, the system-locale pick, the coverage test), and `ui` (`theme`, 
 `launcher_settings`), plus `store` (the loaded settings as an entity that saves on change). The
 installer's Hyprland resize workaround isn't carried over: Hyprland honours the requested and
 minimum sizes, and Compass never resizes its own window. The socket name is
-`ys-compass-<hash of the data folder>`, so two portable copies don't answer each other. GPUI
-0.3.15 has no way to hand a forwarded `XDG_ACTIVATION_TOKEN` to a window, so the first instance
-calls `activate_window` without one; on Hyprland the window then doesn't take focus. Settings save
-synchronously in the click handler: the file is under a kilobyte, and one writer keeps the renames
-in order. A failed save raises a notification. In-app checks go in `docs/CATALOGUE.md` under APP.
+`ys-compass-<pid>.sock`, written to `compass.socket` by the instance holding the lock; a second
+launch reads it and retries the connect for 3 s while the first is still starting. GPUI 0.3.15 has
+no way to hand a forwarded `XDG_ACTIVATION_TOKEN` to a window, so the first instance calls
+`activate_window` without one; on Hyprland the window then doesn't take focus. Settings save on
+GPUI's background executor, each write queued behind the last, and the app waits for the last one
+when it quits. A failed save raises a notification. The speed limit saves on blur or Enter and
+shows an error under the field for anything but a whole number. Ctrl+Q and a button in launcher
+settings quit, since Minimize on close leaves no other way out without a tray. In-app checks go in
+`docs/CATALOGUE.md` under APP.
