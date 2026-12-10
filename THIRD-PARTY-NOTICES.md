@@ -48,8 +48,8 @@ SOFTWARE.
 
 ## Font Awesome Free
 
-The bell in `assets/icons/fontawesome/bell.svg`, from Font Awesome Free 6.7.2 by Fonticons, Inc.
-(https://fontawesome.com). Its icons are licensed under the Creative Commons Attribution 4.0
-International License (https://creativecommons.org/licenses/by/4.0/); the file is unchanged and
-keeps its attribution comment. The full Font Awesome Free licence sits beside it in
-`assets/icons/fontawesome/LICENSE.txt`.
+The bell, pause and play glyphs in `assets/icons/fontawesome/`, from Font Awesome Free 6.7.2 by
+Fonticons, Inc. (https://fontawesome.com). Its icons are licensed under the Creative Commons
+Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/); the files
+are unchanged and keep their attribution comment. The full Font Awesome Free licence sits beside
+them in `assets/icons/fontawesome/LICENSE.txt`.
