@@ -13,10 +13,10 @@ use fischl::games::{FailedChunk, GameDownloadOptions, GameDownloader, Operation}
 use tokio::sync::watch;
 
 use crate::game::{
-    GameError, Hold, Install, StagedPreload, UpdatePlan, Version, VoicePack, check_space,
+    GameError, Hold, Install, PatchRecord, UpdatePlan, Version, VoicePack, check_space,
     select_manifests, update_plan,
 };
-use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest};
+use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
 /// Where fischl stages a patch, and where a preload waits.
 const PATCHING: &str = ".patching";
@@ -29,6 +29,8 @@ pub enum JobError {
     GameRunning,
     #[error("there's no preload to download")]
     NoPreload,
+    #[error("update to {live} before preloading")]
+    UpdateFirst { live: Version },
     #[error("{installed:?} can't patch to {target}")]
     NotPatchable {
         installed: Option<Version>,
@@ -90,7 +92,9 @@ pub enum JobPhase {
     Finishing,
 }
 
-/// The latest state of a job; bytes and speeds are for the current manifest.
+/// The latest state of a job.
+///
+/// Bytes and speeds are for the current manifest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JobProgress {
     pub phase: JobPhase,
@@ -113,11 +117,21 @@ pub struct Jobs {
     busy: Busy,
 }
 
-/// The right to run one job on an install; dropping it frees the install.
+/// The right to run one job on an install.
+///
+/// Dropping it frees the install.
 #[derive(Debug)]
 pub struct JobSlot {
     install: Install,
     busy: Busy,
+}
+
+/// How a repair's space check treats the files already in the folder.
+#[derive(Clone, Copy, Debug)]
+enum OnDisk {
+    Reused,
+    /// An older version's files, which a repair mostly rewrites.
+    Ignored,
 }
 
 impl Jobs {
@@ -167,25 +181,28 @@ impl JobSlot {
             return Err(JobError::GameRunning);
         }
 
-        let checked = install.clone();
+        progress.send_replace(JobProgress::default());
+        let run = Run { install, client, progress, cancel };
         let fresh = matches!(job, Job::Install { .. });
-        tokio::task::spawn_blocking(move || {
+        run.blocking(move |install| {
             if fresh {
-                checked.check_target()
+                install.check_target()
             } else {
-                checked.check()
+                install.check()
             }
         })
-        .await??;
+        .await?;
 
-        progress.send_replace(JobProgress::default());
         let branches = client.branches(install.region()).await?;
-        let run = Run { install, client, progress, cancel };
+
         match job {
             Job::Install { voice_packs } => run.install(&branches.main, &voice_packs).await,
             Job::Update => run.update(&branches.main).await,
-            Job::Preload => run.preload(branches.pre_download.as_ref()).await,
-            Job::Repair => run.repair(&branches.main).await,
+            Job::Preload => {
+                run.preload(&branches.main, branches.pre_download.as_ref())
+                    .await
+            }
+            Job::Repair => run.repair(&branches.main, OnDisk::Reused).await,
         }
     }
 }
@@ -216,87 +233,123 @@ impl Run<'_> {
         self.run_manifests(runs, Operation::Download).await?;
 
         self.finish(JobPhase::Finishing);
-        self.install.write_voice_packs(packs)?;
-        self.install.write_version(&build.tag)?;
-
-        Ok(())
+        let (packs, tag) = (packs.to_vec(), build.tag);
+        self.blocking(move |install| {
+            install.write_voice_packs(&packs)?;
+            install.write_version(&tag)
+        })
+        .await
     }
 
     async fn update(&self, live: &Branch) -> Result<(), JobError> {
-        let installed = self.install.installed_version()?;
+        let (installed, written, unfinished) = self
+            .blocking(|install| {
+                let installed = install.installed_version()?;
+                Ok((
+                    installed,
+                    install.written_version()?,
+                    install.unfinished_patch(),
+                ))
+            })
+            .await?;
+
+        if let Some(record) = resumable(unfinished, written, live) {
+            return self.patch(live, record).await;
+        }
+
         match update_plan(installed.as_ref(), live, Hold::Off) {
             UpdatePlan::UpToDate | UpdatePlan::Held => Ok(()),
-            UpdatePlan::Patch { from } => self.patch(live, from).await,
-            UpdatePlan::Repair => self.repair(live).await,
+            UpdatePlan::Patch { from } => {
+                let record = PatchRecord { tag: live.tag, from, manifests: Vec::new() };
+                self.patch(live, record).await
+            }
+            UpdatePlan::Repair => self.repair(live, OnDisk::Ignored).await,
         }
     }
 
-    async fn patch(&self, live: &Branch, from: Version) -> Result<(), JobError> {
+    /// Patches every manifest `record` hasn't finished, recording each as it finishes.
+    async fn patch(&self, live: &Branch, mut record: PatchRecord) -> Result<(), JobError> {
+        let from = record.from;
         let patch = self.client.patch_build(self.install.region(), live).await?;
-        let packs = self.install.voice_packs()?;
+        let (packs, staged) = self
+            .blocking(|install| Ok((install.voice_packs()?, install.staged_preload())))
+            .await?;
         let mut manifests = select_manifests(&patch.manifests, &packs)?;
-        let staged = self
-            .install
-            .staged_preload()
-            .filter(|staged| staged.tag == patch.tag && staged.from == from);
-        let preloaded = |manifest: &PatchManifest| {
-            staged
-                .as_ref()
-                .is_some_and(|staged| staged.categories.contains(&manifest.matching_field))
-        };
+        manifests.retain(|manifest| !record.manifests.contains(&manifest.manifest.id));
+        let preloaded =
+            |manifest: &PatchManifest| is_preloaded(staged.as_ref(), patch.tag, from, manifest);
 
         // Preloaded first: fischl deletes `.patching` after any patch that isn't `preloaded`.
         manifests.sort_by_key(|manifest| !preloaded(manifest));
 
-        // Without a preload, the diff blobs and the patched files sit on disk together.
-        let needed = manifests
+        let full = if manifests
             .iter()
-            .filter_map(|manifest| {
-                let size = manifest.stats.get(&from)?.uncompressed_size;
-                Some(if preloaded(manifest) {
-                    size
-                } else {
-                    size.saturating_mul(2)
-                })
-            })
-            .fold(0, u64::saturating_add);
+            .any(|manifest| !manifest.stats.contains_key(&from))
+        {
+            Some(self.client.build(self.install.region(), live, None).await?)
+        } else {
+            None
+        };
+
+        let needed = patch_space(&manifests, from, preloaded, |manifest| {
+            full_size(full.as_ref(), manifest)
+        });
         check_space(self.install.folder(), needed)?;
 
-        let runs = manifests
-            .iter()
-            .map(|manifest| {
-                let options =
-                    GameDownloadOptions { preloaded: preloaded(manifest), ..self.options() };
-                (patch_sophon(manifest, from), options)
-            })
-            .collect();
+        record.tag = patch.tag;
+        self.record(&record).await?;
 
-        self.install.mark_patching()?;
-        self.run_manifests(runs, Operation::Patch).await?;
+        let total = manifests.len();
+        for (index, manifest) in manifests.into_iter().enumerate() {
+            let options = GameDownloadOptions { preloaded: preloaded(manifest), ..self.options() };
+            let sophon = patch_sophon(manifest, from);
+            let ran = self
+                .run_manifest(sophon, options, Operation::Patch, index + 1, total)
+                .await;
+            if let Err(error) = ran {
+                // fischl stops a cancel before moving files, so only a cancel can resume.
+                if !matches!(error, JobError::Cancelled)
+                    && let Err(mark) = self.blocking(|install| Ok(install.mark_patching()?)).await
+                {
+                    tracing::warn!("couldn't leave the failed patch to a repair: {mark}");
+                }
+
+                return Err(error);
+            }
+
+            record.manifests.push(manifest.manifest.id.clone());
+            self.record(&record).await?;
+        }
 
         self.finish(JobPhase::Finishing);
         if staged.is_some() {
             remove_dir_if_present(self.install.folder().join(PATCHING)).await?;
         }
 
-        self.install.write_version(&patch.tag)?;
-        self.install.clear_patching_mark()?;
-
-        Ok(())
+        let tag = patch.tag;
+        self.blocking(move |install| {
+            install.write_version(&tag)?;
+            Ok(install.clear_patching_mark()?)
+        })
+        .await
     }
 
-    async fn preload(&self, preload: Option<&Branch>) -> Result<(), JobError> {
+    async fn record(&self, record: &PatchRecord) -> Result<(), JobError> {
+        let record = record.clone();
+        self.blocking(move |install| Ok(install.record_patch(&record)?))
+            .await
+    }
+
+    async fn preload(&self, live: &Branch, preload: Option<&Branch>) -> Result<(), JobError> {
         let preload = preload.ok_or(JobError::NoPreload)?;
-        let installed = self.install.installed_version()?;
-        let Some(from) = installed.filter(|version| preload.diff_tags.contains(version)) else {
-            return Err(JobError::NotPatchable { installed, target: preload.tag });
-        };
+        let installed = self.blocking(Install::installed_version).await?;
+        let from = preload_source(installed, live, preload)?;
 
         let patch = self
             .client
             .patch_build(self.install.region(), preload)
             .await?;
-        let packs = self.install.voice_packs()?;
+        let packs = self.blocking(Install::voice_packs).await?;
         let manifests = select_manifests(&patch.manifests, &packs)?;
         let needed = manifests
             .iter()
@@ -314,29 +367,31 @@ impl Run<'_> {
         self.run_manifests(runs, Operation::Preload).await?;
 
         self.finish(JobPhase::Finishing);
-        let categories = manifests
+        let ids = manifests
             .iter()
-            .map(|manifest| manifest.matching_field.clone())
+            .map(|manifest| manifest.manifest.id.clone())
             .collect();
-        self.install
-            .write_staged_preload(&StagedPreload { tag: patch.tag, from, categories })?;
+        let staged = PatchRecord { tag: patch.tag, from, manifests: ids };
 
-        Ok(())
+        self.blocking(move |install| Ok(install.write_staged_preload(&staged)?))
+            .await
     }
 
-    async fn repair(&self, live: &Branch) -> Result<(), JobError> {
+    async fn repair(&self, live: &Branch, on_disk: OnDisk) -> Result<(), JobError> {
         let build = self.client.build(self.install.region(), live, None).await?;
-        let packs = self.install.voice_packs()?;
+        let packs = self.blocking(Install::voice_packs).await?;
         let manifests = select_manifests(&build.manifests, &packs)?;
 
-        let install = self.install.clone();
-        let present = tokio::task::spawn_blocking(move || install.size_on_disk()).await??;
+        let present = match on_disk {
+            OnDisk::Reused => Some(self.blocking(Install::size_on_disk).await?),
+            OnDisk::Ignored => None,
+        };
 
         let total = manifests
             .iter()
             .map(|manifest| manifest.stats.uncompressed_size)
             .fold(0, u64::saturating_add);
-        check_space(self.install.folder(), total.saturating_sub(present))?;
+        check_space(self.install.folder(), repair_space(total, present))?;
 
         // fischl prunes every file outside its manifest unless we hand it a keep set.
         let options = GameDownloadOptions { keep_files: Some(Arc::default()), ..self.options() };
@@ -345,16 +400,24 @@ impl Run<'_> {
             .map(|manifest| (build_sophon(manifest, build.tag), options.clone()))
             .collect();
 
+        self.blocking(|install| Ok(install.mark_patching()?))
+            .await?;
         self.run_manifests(runs, Operation::Repair).await?;
 
         self.finish(JobPhase::Finishing);
-        self.install.write_version(&build.tag)?;
-        self.install.clear_patching_mark()?;
-        if self
-            .install
-            .staged_preload()
-            .is_some_and(|staged| staged.tag <= build.tag)
-        {
+        let tag = build.tag;
+        let stale = self
+            .blocking(move |install| {
+                install.write_version(&tag)?;
+                install.clear_patching_mark()?;
+                Ok(install
+                    .staged_preload()
+                    .is_none_or(|staged| staged.tag <= tag))
+            })
+            .await?;
+
+        // A preload of the next version keeps `.patching`, anything else left in it is stale.
+        if stale {
             remove_dir_if_present(self.install.folder().join(PATCHING)).await?;
         }
 
@@ -374,29 +437,127 @@ impl Run<'_> {
         runs: Vec<(Sophon, GameDownloadOptions)>,
         operation: Operation,
     ) -> Result<(), JobError> {
-        let manifests = runs.len();
+        let total = runs.len();
         for (index, (sophon, options)) in runs.into_iter().enumerate() {
-            let sender = self.progress.clone();
-            let manifest = index + 1;
-            let downloader = GameDownloader::new(options).on_progress(move |progress| {
-                sender.send_replace(job_progress(progress, manifest, manifests));
-            });
-
-            let failed = downloader.run(operation, &sophon).await?;
-            if !failed.is_empty() {
-                let first = failed
-                    .first()
-                    .map(|chunk| format!("{}: {}", chunk.file_name, chunk.error));
-                return Err(JobError::ChunksFailed { first, failed });
-            }
+            self.run_manifest(sophon, options, operation, index + 1, total)
+                .await?;
         }
 
         Ok(())
     }
 
+    /// Runs manifest `number` of `total`, 1-based.
+    async fn run_manifest(
+        &self,
+        sophon: Sophon,
+        options: GameDownloadOptions,
+        operation: Operation,
+        number: usize,
+        total: usize,
+    ) -> Result<(), JobError> {
+        let sender = self.progress.clone();
+        let downloader = GameDownloader::new(options).on_progress(move |progress| {
+            sender.send_replace(job_progress(progress, number, total));
+        });
+
+        let failed = downloader.run(operation, &sophon).await?;
+        if !failed.is_empty() {
+            let first = failed
+                .first()
+                .map(|chunk| format!("{}: {}", chunk.file_name, chunk.error));
+            return Err(JobError::ChunksFailed { first, failed });
+        }
+
+        Ok(())
+    }
+
+    /// Runs folder work on the blocking pool.
+    async fn blocking<T, F>(&self, work: F) -> Result<T, JobError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Install) -> Result<T, GameError> + Send + 'static,
+    {
+        let install = self.install.clone();
+        Ok(tokio::task::spawn_blocking(move || work(&install)).await??)
+    }
+
     fn finish(&self, phase: JobPhase) {
         self.progress.send_modify(|progress| progress.phase = phase);
     }
+}
+
+/// The interrupted patch an update picks up: same source as `config.ini`, same target as live.
+fn resumable(
+    unfinished: Option<PatchRecord>,
+    written: Option<Version>,
+    live: &Branch,
+) -> Option<PatchRecord> {
+    unfinished.filter(|record| Some(record.from) == written && record.tag == live.tag)
+}
+
+/// Did the staged preload cover this manifest of the `from` -> `tag` patch?
+fn is_preloaded(
+    staged: Option<&PatchRecord>,
+    tag: Version,
+    from: Version,
+    manifest: &PatchManifest,
+) -> bool {
+    staged.is_some_and(|staged| {
+        staged.tag == tag && staged.from == from && staged.manifests.contains(&manifest.manifest.id)
+    })
+}
+
+/// Bytes a patch needs free: twice the diff, once when preloaded.
+///
+/// A manifest with no stats for `from` counts at `full_size`.
+fn patch_space(
+    manifests: &[&PatchManifest],
+    from: Version,
+    preloaded: impl Fn(&PatchManifest) -> bool,
+    full_size: impl Fn(&PatchManifest) -> u64,
+) -> u64 {
+    let mut needed: u64 = 0;
+    for manifest in manifests {
+        let size = match manifest.stats.get(&from) {
+            None => full_size(manifest),
+            Some(stats) if preloaded(manifest) => stats.uncompressed_size,
+            Some(stats) => stats.uncompressed_size.saturating_mul(2),
+        };
+        needed = needed.saturating_add(size);
+    }
+
+    needed
+}
+
+/// The uncompressed size of `manifest`'s category in the full build, 0 when it isn't there.
+fn full_size(build: Option<&SophonBuild>, manifest: &PatchManifest) -> u64 {
+    build
+        .into_iter()
+        .flat_map(|build| &build.manifests)
+        .find(|built| built.matching_field == manifest.matching_field)
+        .map_or(0, |built| built.stats.uncompressed_size)
+}
+
+/// Bytes a repair needs free: the build, less what's on disk when it's reusable.
+fn repair_space(total: u64, present: Option<u64>) -> u64 {
+    present.map_or(total, |present| total.saturating_sub(present))
+}
+
+/// The version a preload starts from, which has to be the live one.
+fn preload_source(
+    installed: Option<Version>,
+    live: &Branch,
+    preload: &Branch,
+) -> Result<Version, JobError> {
+    if installed != Some(live.tag) {
+        return Err(JobError::UpdateFirst { live: live.tag });
+    }
+
+    if !preload.diff_tags.contains(&live.tag) {
+        return Err(JobError::NotPatchable { installed, target: preload.tag });
+    }
+
+    Ok(live.tag)
 }
 
 fn build_sophon(manifest: &BuildManifest, tag: Version) -> Sophon {
@@ -448,8 +609,43 @@ async fn remove_dir_if_present(path: PathBuf) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::hyp::Region;
+
+    fn version(text: &str) -> Version {
+        text.parse().expect("test versions are well formed")
+    }
+
+    fn branch(tag: &str, diff_tags: &[&str]) -> Branch {
+        serde_json::from_value(json!({
+            "package_id": "p", "branch": "main", "password": "x", "tag": tag,
+            "diff_tags": diff_tags, "categories": [],
+        }))
+        .expect("test branch decodes")
+    }
+
+    fn manifest(field: &str, id: &str, stats: &serde_json::Value) -> PatchManifest {
+        serde_json::from_value(json!({
+            "category_id": "1", "matching_field": field, "manifest": {"id": id},
+            "diff_download": {"url_prefix": "d"}, "manifest_download": {"url_prefix": "m"},
+            "stats": stats,
+        }))
+        .expect("test manifest decodes")
+    }
+
+    fn diff(from: &str, size: u64) -> serde_json::Value {
+        json!({from: {"compressed_size": size.to_string(), "uncompressed_size": size.to_string()}})
+    }
+
+    fn record(tag: &str, from: &str, manifests: &[&str]) -> PatchRecord {
+        PatchRecord {
+            tag: version(tag),
+            from: version(from),
+            manifests: manifests.iter().map(|id| (*id).to_owned()).collect(),
+        }
+    }
 
     #[test]
     fn one_job_per_install_and_the_slot_frees_it_on_drop() {
@@ -472,5 +668,88 @@ mod tests {
         drop(slot);
         assert!(!jobs.is_busy(&first), "idle after drop");
         assert!(jobs.claim(&first).is_ok(), "freed on drop");
+    }
+
+    #[test]
+    fn an_update_picks_up_a_patch_only_from_the_same_version_to_the_live_one() {
+        let unfinished = record("7.3.0", "7.2.0", &["game"]);
+        let live = branch("7.3.0", &["7.2.0"]);
+        let picked = resumable(Some(unfinished.clone()), Some(version("7.2.0")), &live);
+        assert_eq!(picked, Some(unfinished.clone()), "same patch");
+
+        let older = resumable(Some(unfinished.clone()), Some(version("7.1.0")), &live);
+        assert_eq!(older, None, "config.ini disagrees");
+        let moved = resumable(
+            Some(unfinished),
+            Some(version("7.2.0")),
+            &branch("7.4.0", &[]),
+        );
+        assert_eq!(moved, None, "live moved on");
+        assert_eq!(
+            resumable(None, Some(version("7.2.0")), &live),
+            None,
+            "bare mark"
+        );
+    }
+
+    #[test]
+    fn a_manifest_counts_as_preloaded_only_when_its_id_was_staged() {
+        let staged = record("7.3.0", "7.2.0", &["game_a"]);
+        let (tag, from) = (version("7.3.0"), version("7.2.0"));
+        let game = manifest("game", "game_a", &diff("7.2.0", 1));
+        let republished = manifest("game", "game_b", &diff("7.2.0", 1));
+
+        assert!(is_preloaded(Some(&staged), tag, from, &game), "staged id");
+        assert!(
+            !is_preloaded(Some(&staged), tag, from, &republished),
+            "republished"
+        );
+        assert!(
+            !is_preloaded(Some(&staged), tag, version("7.1.0"), &game),
+            "other source"
+        );
+        assert!(!is_preloaded(None, tag, from, &game), "nothing staged");
+    }
+
+    #[test]
+    fn patch_space_doubles_fresh_diffs_and_counts_a_missing_diff_at_full_size() {
+        let game = manifest("game", "game", &diff("7.2.0", 100));
+        let english = manifest("en-us", "en", &diff("7.2.0", 10));
+        let japanese = manifest("ja-jp", "ja", &diff("7.1.0", 5));
+        let needed = patch_space(
+            &[&game, &english, &japanese],
+            version("7.2.0"),
+            |manifest| manifest.matching_field == "game",
+            |_| 1000,
+        );
+        assert_eq!(needed, 100 + 2 * 10 + 1000);
+    }
+
+    #[test]
+    fn repair_space_subtracts_the_folder_only_when_its_files_are_reusable() {
+        assert_eq!(repair_space(100, Some(30)), 70, "reused");
+        assert_eq!(repair_space(100, Some(300)), 0, "more on disk");
+        assert_eq!(repair_space(100, None), 100, "ignored");
+    }
+
+    #[test]
+    fn a_preload_starts_only_from_the_live_version() {
+        let (live, preload) = (branch("7.2.0", &[]), branch("7.3.0", &["7.2.0"]));
+        let source = preload_source(Some(version("7.2.0")), &live, &preload);
+        assert_eq!(source.ok(), Some(version("7.2.0")), "on live");
+
+        for installed in [Some(version("7.1.0")), None] {
+            let refused = preload_source(installed, &live, &preload);
+            assert!(
+                matches!(refused, Err(JobError::UpdateFirst { .. })),
+                "{refused:?}"
+            );
+        }
+
+        let unpatchable = preload_source(Some(version("7.2.0")), &live, &branch("7.3.0", &[]));
+        assert!(
+            matches!(unpatchable, Err(JobError::NotPatchable { .. })),
+            "{unpatchable:?}"
+        );
     }
 }

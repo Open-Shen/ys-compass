@@ -10,7 +10,7 @@ mod voice;
 use std::io;
 use std::path::PathBuf;
 
-pub use install::{Install, StagedPreload};
+pub use install::{Install, PatchRecord};
 pub use launch::{GameState, LaunchSpec, launch_elevated, watch_game};
 pub use plan::{Categorized, Hold, UpdatePlan, check_space, select_manifests, update_plan};
 pub use version::{BadVersion, Version};

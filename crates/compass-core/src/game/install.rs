@@ -14,7 +14,7 @@ const STAGED_PRELOAD: &str = ".patching/compass_preload";
 const AUDIO_LANG: &str = "audio_lang_14";
 const AUDIO_ASSETS: &str = "StreamingAssets/AudioAssets";
 
-/// Present while a patch runs, so a failed one reads as an unknown version.
+/// Present while a patch or repair runs, so a failed one reads as an unknown version.
 const PATCHING_MARKER: &str = ".compass_patching";
 
 /// Folders in no Sophon manifest: screenshots, and the editor the official launcher installs.
@@ -26,13 +26,13 @@ const STAGING_FOLDERS: [&str; 3] = [".downloading", ".patching", ".repairing"];
 /// The game's hot-update data and `audio_lang_14`, under the data folder.
 const PERSISTENT: &str = "Persistent";
 
-/// The blobs a finished preload left in `.patching`.
+/// A patch from `from` to `tag`, and the manifests a preload or an update finished for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StagedPreload {
+pub struct PatchRecord {
     pub tag: Version,
     pub from: Version,
-    /// The `matching_field` of each manifest the preload covered.
-    pub categories: Vec<String>,
+    /// The `manifest.id` of each, which changes when a manifest is republished.
+    pub manifests: Vec<String>,
 }
 
 /// A game folder and its region.
@@ -103,6 +103,11 @@ impl Install {
             return Ok(None);
         }
 
+        self.written_version()
+    }
+
+    /// The `game_version` in `config.ini`, even mid-patch.
+    pub(crate) fn written_version(&self) -> Result<Option<Version>, GameError> {
         let Some(text) = read_optional(&self.folder.join(CONFIG_INI))? else {
             return Ok(None);
         };
@@ -166,35 +171,30 @@ impl Install {
     }
 
     /// What a finished preload staged in `.patching`, if anything.
-    pub fn staged_preload(&self) -> Option<StagedPreload> {
-        let text = fs::read_to_string(self.folder.join(STAGED_PRELOAD)).ok()?;
-        let mut lines = text.lines().map(str::trim);
-        let tag = lines.next()?.parse().ok()?;
-        let from = lines.next()?.parse().ok()?;
-        let categories = lines
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect();
-
-        Some(StagedPreload { tag, from, categories })
+    pub fn staged_preload(&self) -> Option<PatchRecord> {
+        read_record(&self.folder.join(STAGED_PRELOAD))
     }
 
-    /// Writes the target and source versions, then one category per line.
-    pub(crate) fn write_staged_preload(&self, staged: &StagedPreload) -> io::Result<()> {
+    pub(crate) fn write_staged_preload(&self, staged: &PatchRecord) -> io::Result<()> {
         let path = self.folder.join(STAGED_PRELOAD);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
 
-        let mut text = format!("{}\n{}\n", staged.tag, staged.from);
-        for category in &staged.categories {
-            text.push_str(category);
-            text.push('\n');
-        }
-
-        fs::write(path, text)
+        fs::write(path, record_text(staged))
     }
 
+    /// The patch an update left unfinished, when it can pick up where it stopped.
+    pub(crate) fn unfinished_patch(&self) -> Option<PatchRecord> {
+        read_record(&self.folder.join(PATCHING_MARKER))
+    }
+
+    /// Marks a patch under way that the next update can pick up.
+    pub(crate) fn record_patch(&self, record: &PatchRecord) -> io::Result<()> {
+        fs::write(self.folder.join(PATCHING_MARKER), record_text(record))
+    }
+
+    /// Marks a patch or repair under way that only a repair can settle.
     pub(crate) fn mark_patching(&self) -> io::Result<()> {
         fs::write(self.folder.join(PATCHING_MARKER), b"")
     }
@@ -308,6 +308,30 @@ fn write_replacing(path: &Path, text: &str) -> Result<(), GameError> {
     fs::rename(&temporary, path)?;
 
     Ok(())
+}
+
+/// The target and source versions, then one manifest id per line.
+fn record_text(record: &PatchRecord) -> String {
+    let mut text = format!("{}\n{}\n", record.tag, record.from);
+    for manifest in &record.manifests {
+        text.push_str(manifest);
+        text.push('\n');
+    }
+
+    text
+}
+
+fn read_record(path: &Path) -> Option<PatchRecord> {
+    let text = fs::read_to_string(path).ok()?;
+    let mut lines = text.lines().map(str::trim);
+    let tag = lines.next()?.parse().ok()?;
+    let from = lines.next()?.parse().ok()?;
+    let manifests = lines
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+
+    Some(PatchRecord { tag, from, manifests })
 }
 
 fn holds_entries(dir: &Path) -> bool {
@@ -634,18 +658,40 @@ mod tests {
         );
     }
 
+    fn record() -> PatchRecord {
+        PatchRecord {
+            tag: version("7.3.0"),
+            from: version("7.2.0"),
+            manifests: vec!["manifest_game".to_owned(), "manifest_en".to_owned()],
+        }
+    }
+
     #[test]
-    fn a_staged_preload_reads_back_its_versions_and_categories() {
+    fn a_staged_preload_reads_back_its_versions_and_manifests() {
         let dir = game_folder(Region::Global);
         let install = Install::open(dir.path()).expect("opens");
         assert_eq!(install.staged_preload(), None, "nothing staged");
 
-        let staged = StagedPreload {
-            tag: version("7.3.0"),
-            from: version("7.2.0"),
-            categories: vec!["game".to_owned(), "en-us".to_owned()],
-        };
-        install.write_staged_preload(&staged).expect("writes");
-        assert_eq!(install.staged_preload(), Some(staged), "staged");
+        install.write_staged_preload(&record()).expect("writes");
+        assert_eq!(install.staged_preload(), Some(record()), "staged");
+    }
+
+    #[test]
+    fn a_recorded_patch_can_be_picked_up_and_a_bare_mark_cant() {
+        let dir = game_folder(Region::Global);
+        let install = Install::open(dir.path()).expect("opens");
+        install.write_version(&version("7.2.0")).expect("writes");
+
+        install.record_patch(&record()).expect("records");
+        assert_eq!(install.unfinished_patch(), Some(record()), "resumable");
+        assert_eq!(install.installed_version().ok(), Some(None), "unknown");
+        assert_eq!(
+            install.written_version().ok().flatten(),
+            Some(version("7.2.0")),
+            "still written"
+        );
+
+        install.mark_patching().expect("marks");
+        assert_eq!(install.unfinished_patch(), None, "repair only");
     }
 }
