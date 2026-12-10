@@ -230,6 +230,9 @@ lists every check nobody has run yet.
     its own state ("Choose a Runner…"), not Running.
   - [ ] **In-app (Linux):** with the game running from another folder, a repair on a scratch
     install isn't refused as the game running.
+  - [ ] **In-app (Linux):** on a scratch install in Local server mode whose runner needs the Steam
+    Linux Runtime, press Cancel while it downloads; the launch stops, and the folder holds no
+    `AstrolabeOrig.dll`, no patch in `Plugins` and no mod file.
 - [ ] **GAME-6** Every job refuses while the game is running.
   - [ ] **In-app (Windows):** with the game open, start a repair; it refuses with "the game is
     running" and touches nothing.
@@ -296,6 +299,9 @@ lists every check nobody has run yet.
     removed and no job or Start Game can start on it.
   - [ ] **In-app (Linux):** tick "Also delete its Wine prefix" on an install whose prefix is under
     `<data>/prefixes`; the prefix folder is gone after Uninstall. A prefix elsewhere offers no box.
+  - [ ] **In-app (Linux):** on a scratch install with a `patch_swap` record and the patch in
+    `Plugins`, Uninstall with the box unticked puts the original `Astrolabe.dll` back first, then
+    drops the install; with the game running from it, "stays listed" shows and nothing changes.
 - [ ] **GAME-11** Game settings: text and voice language, window mode and resolution, written where the game reads them.
   - [ ] **In-app (Linux):** on a scratch copy with its own prefix, open Game Settings; the four
     values match the game's own settings menu.
@@ -432,22 +438,40 @@ lists every check nobody has run yet.
     `--server <host>:<port>` on its command line.
   - [x] **In-app (Linux):** Hosted with no address refuses with "Type the server's address in Game
     Settings first." and touches no file.
-  - [x] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
-    swaps the patch in, fails with the runner message and leaves the folder as it was, the
-    original's backup in `<data>/astrolabe/<install id>/<version>/`.
+  - [ ] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
+    fails with the runner message before the patch is swapped in; the folder is as it was.
   - [ ] **In-app (Linux):** kill Compass while the game runs patched, close the game, start Compass
     again; the original `Astrolabe.dll` is back and `patch_swap` is gone from `compass.toml`.
   - [x] **In-app (Linux):** a `patch_swap` record left in `compass.toml`, with the patch in
     `Plugins` and the original as `AstrolabeOrig.dll`, is put back when Compass starts.
-  - [x] **In-app (Linux):** with autopatch's client manifest unreachable, an Open Shen launch uses
+  - [ ] **In-app (Linux):** with autopatch's client manifest unreachable, an Open Shen launch uses
     the kept patch; with no kept patch it refuses with the download error.
   - [ ] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no
     `config.toml`, no `AstrolabeOrig.dll`, nothing saved to `compass.toml` but the play time.
   - [x] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
     red and isn't saved; `play.example.org` saves as `play.example.org:8080`.
-  - [x] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
+  - [ ] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
     the Error dialog; Cancel starts nothing, Play with mods saves the acceptance and goes on to the
     launch, and the dialog doesn't come back.
+  - [ ] **In-app (Linux):** on a scratch folder with `AstrolabeOrig.dll` beside the exe and no
+    record, an Official Start Game opens "Client Patch Left in the Game Folder" and starts nothing;
+    Restore Files moves the original back into `Plugins`, and the next Start Game launches.
+  - [ ] **In-app (Linux):** on a scratch folder swapped by an Open Shen launch, replace
+    `Plugins/Astrolabe.dll` with another file (an official update); Start Game offers Discard
+    Backup, which deletes `AstrolabeOrig.dll`, clears `patch_swap`, and the next launch patches.
+  - [ ] **In-app (Linux):** with a `patch_swap` record and the game running from that folder when
+    Compass starts, Start Game reads Restoring Files; once the game exits the original is back
+    within seconds and `patch_swap` is gone, with nothing pressed.
+  - [ ] **In-app (Linux):** Change Game Location on an install with a `patch_swap` record puts the
+    original back in the old folder before re-pointing; with its game running, "wasn't moved" shows.
+  - [ ] **In-app (Linux):** Local server mode with the server stopped: Start Game starts it, Home
+    reads Starting until `/healthz` answers, then the game starts.
+  - [x] **In-app (Linux):** same, with a server that fails to start (its HTTP port taken): "The
+    Local server didn't start" shows and no file in the game folder moved.
+  - [ ] **In-app (Linux):** with `open-shen.toml` hand-edited to listen on `0.0.0.0:8080`, a Local
+    server launch passes `--server 127.0.0.1:8080`; on a LAN address, it passes that address.
+  - [ ] **In-app (Linux):** a launch whose runner is gone while a `patch_swap` record can't be put
+    back (the folder read-only) shows both notices, the launch's and the restore's.
 
 ### NET: network
 
@@ -601,6 +625,8 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** the ban-risk and Remove dialogs are Collapse's Error dialog (red strip,
     circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset radios, and
     Other's name field, kind radios and Loads As field.
+  - [x] **In-app (Linux):** with a companion-only mod in the library, the page shows "Companion
+    Programs Don't Start Yet" and its switch is disabled while off; one already on can be turned off.
 
 ### UI: Home and the other screens
 
