@@ -92,7 +92,6 @@ impl RenderOnce for ToggleSwitch {
             cx,
         );
         let group = SharedString::from(format!("switch-{:?}", self.id));
-        let knob_inset = (tokens::SWITCH.height - tokens::SWITCH_KNOB) / 2.;
         let on_toggle = self.on_toggle;
 
         h_flex()
@@ -114,16 +113,27 @@ impl RenderOnce for ToggleSwitch {
                 .h(tokens::SWITCH.height)
                 .rounded(tokens::pill(tokens::SWITCH.height))
                 .when(!on, |el| el.border_1().border_color(palette.stroke_strong))
+                // A square cell the knob centres in, so it grows evenly on hover.
                 .child(
                     div()
                         .absolute()
-                        .left(knob_inset + travel * slide)
-                        .size(tokens::SWITCH_KNOB)
-                        .rounded(tokens::pill(tokens::SWITCH_KNOB))
-                        .bg(knob_colour)
-                        .when(!disabled, |el| {
-                            el.group_hover(group, |style| style.size(tokens::SWITCH_KNOB_HOVER))
-                        }),
+                        .top_0()
+                        .left(travel * slide)
+                        .size(tokens::SWITCH.height)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .size(tokens::SWITCH_KNOB)
+                                .rounded(tokens::pill(tokens::SWITCH_KNOB_HOVER))
+                                .bg(knob_colour)
+                                .when(!disabled, |el| {
+                                    el.group_hover(group, |style| {
+                                        style.size(tokens::SWITCH_KNOB_HOVER)
+                                    })
+                                }),
+                        ),
                 )
                 .when(!disabled, |el| {
                     el.on_click(move |_, window, cx| on_toggle(!on, window, cx))
