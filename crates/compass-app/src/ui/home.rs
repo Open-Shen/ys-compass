@@ -132,9 +132,13 @@ impl Home {
         ];
 
         let play_focus = cx.focus_handle().tab_stop(true);
-        if !window.has_active_dialog(cx) && !window.has_active_sheet(cx) {
-            play_focus.focus(window, cx);
-        }
+        let focus = play_focus.clone();
+        // Deferred: the first Home is built before Kit's root, which the dialog check reads.
+        window.defer(cx, move |window, cx| {
+            if !window.has_active_dialog(cx) && !window.has_active_sheet(cx) {
+                focus.focus(window, cx);
+            }
+        });
 
         let mut home = Self {
             id: install.id.clone(),
