@@ -74,7 +74,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** press the disabled Back; the window doesn't move and Tab skips it.
   - [ ] **In-app (Linux):** with the notifications sheet open, a job ends; the badge stays clear
     and the bell keeps its filled look until the sheet closes.
-  - [ ] **In-app (Linux):** turn High contrast on; the band, rail, caption pill and smoke turn
+  - [ ] **In-app (Linux):** turn High Contrast on; the band, rail, caption pill and smoke turn
     opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
     dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
@@ -88,13 +88,13 @@ lists every check nobody has run yet.
   left and About on the right, saving each change as it's made.
   - [ ] **In-app (Linux):** change each row; `compass.toml` changes after each one, and the window
     follows the theme, high contrast and language at once.
-  - [ ] **In-app (Linux):** Open folder opens the data folder in the file manager.
+  - [ ] **In-app (Linux):** Open Folder opens the data folder in the file manager.
   - [ ] **In-app (Linux):** with "When the window closes" set to Minimize, the close button
     minimizes instead of quitting.
   - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Quit YS Compass" under App
     Behaviour.
   - [ ] **In-app (Windows):** same.
-  - [ ] **In-app (Linux):** with the data folder read-only, toggle High contrast; the theme
+  - [ ] **In-app (Linux):** with the data folder read-only, toggle High Contrast; the theme
     follows and a "Couldn't save settings" notification appears.
   - [ ] **In-app (Linux):** pick Small under Window Size; the window shrinks to 1024 by 576 at
     once, `compass.toml` reads `window_size = "small"`, and the next start opens at that size.
@@ -108,7 +108,7 @@ lists every check nobody has run yet.
     and language combos and the runner picker all draw the same filled field with a thin stroke.
   - [ ] **In-app (Linux):** Tab reaches every combo, radio, switch and button on the page, Enter
     and Space press them, and the ring shows on keyboard focus only.
-  - [ ] **In-app (Linux):** Linux Runners lists the runners Game Settings offers; Open folder
+  - [ ] **In-app (Linux):** Linux Runners lists the runners Game Settings offers; Open Folder
     opens the runners folder, creating it first. The section is absent on Windows.
   - [ ] **In-app (Linux):** Read the licence opens the AGPL v3 page in the browser.
 - [x] **APP-4** Data folder: `ys-compass-data` beside the binary with a `portable` file, otherwise
@@ -191,7 +191,7 @@ lists every check nobody has run yet.
     they're ignored on Windows and Play still starts the game.
   - [ ] **In-app (Linux):** Play is disabled while an update runs on that install.
   - [x] **In-app (Linux):** with the game running from another folder, a second install shows
-    its own state ("Choose a runner…"), not Running.
+    its own state ("Choose a Runner…"), not Running.
   - [ ] **In-app (Linux):** with the game running from another folder, a repair on a scratch
     install isn't refused as the game running.
 - [ ] **GAME-6** Every job refuses while the game is running.
@@ -234,7 +234,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Locate Game lists the CN
     install, says "Added 1 install found on this computer." and Global stays on show.
   - [ ] **In-app (Linux):** with Global listed in an empty folder and nothing detected, Locate Game
-    says no installation was found; Locate Directory on a game folder re-points the Global install
+    says no installation was found; "Locate directory" on a game folder re-points the Global install
     and Home shows Start Game.
 - [ ] **GAME-10** Remove install: Collapse's "Uninstalling Game" dialog; forgets the install, and
   deletes the folder only when asked.
@@ -325,12 +325,12 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
 - [ ] **LINUX-4** Runner section of Game Settings: runner, prefix and wrappers per install.
   - [ ] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
-    saves it to `compass.toml` and Home's "Choose a runner…" turns into Play.
-  - [ ] **In-app (Linux):** Download latest GE-Proton shows its percentage, then the new runner
+    saves it to `compass.toml` and Home's "Choose a Runner…" turns into Play.
+  - [ ] **In-app (Linux):** Download Latest GE-Proton shows its percentage, then the new runner
     is listed as "(downloaded)", selected and saved.
-  - [ ] **In-app (Linux):** start Download latest GE-Proton, then switch region and back, or
+  - [ ] **In-app (Linux):** start Download Latest GE-Proton, then switch region and back, or
     change the language; the percentage carries on and the runner is still picked when it ends.
-  - [ ] **In-app (Linux):** "Choose a runner…" on Home opens Game Settings, whose Launch Options
+  - [ ] **In-app (Linux):** "Choose a Runner…" on Home opens Game Settings, whose Launch Options
     section holds the runner, the prefix and the wrappers; Quick Settings has no launch options
     sheet.
   - [ ] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
@@ -432,7 +432,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same as the first check.
 - [ ] **UI-2** Start button: the accent pill bottom left whose label and action follow the
   install's state, with the progress card and the info bar over the art.
-  - [ ] **In-app (Linux):** a 7.2.0 install with no runner shows "Choose a runner…" and a "Runner
+  - [ ] **In-app (Linux):** a 7.2.0 install with no runner shows "Choose a Runner…" and a "Runner
     needed" info bar.
   - [ ] **In-app (Linux):** with a runner picked, the same install shows "Start Game", and its
     tooltip names the version.
@@ -453,11 +453,11 @@ lists every check nobody has run yet.
 - [ ] **UI-3** Quick Settings and Playtime: the glass pills bottom right.
   - [ ] **In-app (Linux):** Playtime shows the install's time as "1h 22m"; pressing it opens the
     statistics flyout with the total.
-  - [ ] **In-app (Linux):** Quick Settings opens above its pill: Open game folder and Open
-    screenshots folder open in the file manager.
-  - [ ] **In-app (Linux):** Repair game opens the Game Repair page; Custom start-up arguments opens
+  - [ ] **In-app (Linux):** Quick Settings opens above its pill: Open Game Folder and Open
+    Screenshot Folder open in the file manager.
+  - [ ] **In-app (Linux):** Repair Game opens the Game Repair page; Custom Start-up Arguments opens
     Game Settings.
-  - [ ] **In-app (Linux):** Uninstall game on a scratch install opens the remove dialog with the
+  - [ ] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
     accent title strip; Cancel closes it.
   - [ ] **In-app (Linux):** with no install for the region, the folder, repair, uninstall and
     start-up items are disabled.
