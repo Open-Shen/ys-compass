@@ -7,11 +7,12 @@ use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ElementId, FontWeight, Role, SharedString, Text, Toggled, Window, div, transparent_black,
+    App, ElementId, FontWeight, Hsla, Role, SharedString, Text, Toggled, Window, div,
+    transparent_black,
 };
 
 use super::{Fills, Glyph, Press};
-use crate::ui::tokens;
+use crate::ui::tokens::{self, Palette};
 
 type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -21,8 +22,10 @@ pub(crate) struct RadioGroup {
     label: SharedString,
     options: Vec<SharedString>,
     glyphs: Vec<Glyph>,
+    descriptions: Vec<SharedString>,
     selected: Option<usize>,
     horizontal: bool,
+    disabled: bool,
     on_pick: OnPick,
 }
 
@@ -40,8 +43,10 @@ impl RadioGroup {
             label: label.into(),
             options,
             glyphs: Vec::new(),
+            descriptions: Vec::new(),
             selected,
             horizontal: false,
+            disabled: false,
             on_pick: Rc::new(on_pick),
         }
     }
@@ -49,6 +54,17 @@ impl RadioGroup {
     /// A glyph before each option's label, in the options' order.
     pub(crate) fn glyphs(mut self, glyphs: Vec<Glyph>) -> Self {
         self.glyphs = glyphs;
+        self
+    }
+
+    /// A caption under each option's label, in the options' order.
+    pub(crate) fn descriptions(mut self, descriptions: Vec<SharedString>) -> Self {
+        self.descriptions = descriptions;
+        self
+    }
+
+    pub(crate) fn disabled(mut self) -> Self {
+        self.disabled = true;
         self
     }
 
@@ -68,28 +84,10 @@ impl RenderOnce for RadioGroup {
         let radios = self.options.into_iter().enumerate().map(|(index, option)| {
             let picked = self.selected == Some(index);
             let glyph = self.glyphs.get(index).copied();
+            let description = self.descriptions.get(index).cloned();
+            let disabled = self.disabled;
             let group = SharedString::from(format!("radio-{:?}-{index}", self.id));
-            let (ring, dot) = if picked {
-                (
-                    Fills {
-                        rest: accent,
-                        hover: accent.opacity(0.9),
-                        pressed: accent.opacity(0.8),
-                        disabled: palette.accent_disabled,
-                    },
-                    palette.on_accent,
-                )
-            } else {
-                (
-                    Fills {
-                        rest: palette.control,
-                        hover: palette.control_hover,
-                        pressed: palette.control_pressed,
-                        disabled: clear,
-                    },
-                    clear,
-                )
-            };
+            let (ring, dot) = ring_fills(OptionState { picked, disabled }, accent, palette);
             let on_pick = Rc::clone(&self.on_pick);
 
             Press {
@@ -102,7 +100,7 @@ impl RenderOnce for RadioGroup {
                     disabled: clear,
                 },
                 text: Fills::text(palette),
-                disabled: false,
+                disabled,
                 focus: None,
             }
             .build(
@@ -116,7 +114,11 @@ impl RenderOnce for RadioGroup {
             } else {
                 Toggled::False
             })
+            .when_some(description.clone(), |el, description| {
+                el.aria_description(description)
+            })
             .min_h(tokens::CONTROL_HEIGHT)
+            .when(description.is_some(), |el| el.py(tokens::STATUS_GAP))
             .gap(tokens::BUTTON_GAP)
             .rounded(tokens::RADIUS_CONTROL)
             .child(
@@ -126,11 +128,17 @@ impl RenderOnce for RadioGroup {
                     .justify_center()
                     .size(tokens::RADIO)
                     .rounded(tokens::pill(tokens::RADIO))
-                    .bg(ring.rest)
+                    .bg(if disabled { ring.disabled } else { ring.rest })
                     .when(!picked, |el| {
-                        el.border_1().border_color(palette.stroke_strong)
+                        el.border_1().border_color(if disabled {
+                            palette.text_disabled
+                        } else {
+                            palette.stroke_strong
+                        })
                     })
-                    .group_hover(group, |style| style.bg(ring.hover))
+                    .when(!disabled, |el| {
+                        el.group_hover(group, |style| style.bg(ring.hover))
+                    })
                     .child(
                         div()
                             .size(tokens::RADIO_DOT)
@@ -138,16 +146,17 @@ impl RenderOnce for RadioGroup {
                             .bg(dot),
                     ),
             )
-            .child(
-                h_flex()
-                    .gap(tokens::LABEL_GAP)
-                    .text_size(tokens::TEXT_BODY)
-                    .children(glyph.map(|glyph| Icon::new(glyph).with_size(tokens::ICON_RADIO)))
-                    .when(glyph.is_some(), |el| el.font_weight(FontWeight::MEDIUM))
-                    .child(Text::new_inaccessible(option)),
-            )
-            .on_click(move |_, window, cx| on_pick(index, window, cx))
-            .a11y_disabled(false)
+            .child(option_label(
+                option,
+                glyph,
+                description,
+                OptionState { picked, disabled },
+                palette,
+            ))
+            .when(!disabled, |el| {
+                el.on_click(move |_, window, cx| on_pick(index, window, cx))
+            })
+            .a11y_disabled(disabled)
         });
 
         let list = if self.horizontal {
@@ -160,4 +169,67 @@ impl RenderOnce for RadioGroup {
             .aria_label(self.label)
             .children(radios)
     }
+}
+
+#[derive(Clone, Copy)]
+struct OptionState {
+    picked: bool,
+    disabled: bool,
+}
+
+/// The ring's fills, then its dot's colour.
+fn ring_fills(state: OptionState, accent: Hsla, palette: &Palette) -> (Fills, Hsla) {
+    let clear = transparent_black();
+    if !state.picked {
+        let ring = Fills {
+            rest: palette.control,
+            hover: palette.control_hover,
+            pressed: palette.control_pressed,
+            disabled: clear,
+        };
+        return (ring, clear);
+    }
+
+    let ring = Fills {
+        rest: accent,
+        hover: accent.opacity(0.9),
+        pressed: accent.opacity(0.8),
+        disabled: palette.text_disabled,
+    };
+    let dot = if state.disabled {
+        palette.on_accent_disabled
+    } else {
+        palette.on_accent
+    };
+
+    (ring, dot)
+}
+
+/// An option's name, after its glyph if it has one, over its caption if it has one.
+fn option_label(
+    option: SharedString,
+    glyph: Option<Glyph>,
+    description: Option<SharedString>,
+    state: OptionState,
+    palette: &Palette,
+) -> impl IntoElement {
+    v_flex()
+        .child(
+            h_flex()
+                .gap(tokens::LABEL_GAP)
+                .text_size(tokens::TEXT_BODY)
+                .children(glyph.map(|glyph| Icon::new(glyph).with_size(tokens::ICON_RADIO)))
+                .when(glyph.is_some(), |el| el.font_weight(FontWeight::MEDIUM))
+                .child(Text::new_inaccessible(option)),
+        )
+        .children(description.map(|description| {
+            div()
+                .text_size(tokens::TEXT_CAPTION)
+                .text_color(if state.disabled {
+                    palette.text_disabled
+                } else {
+                    palette.text_secondary
+                })
+                .child(Text::new_inaccessible(description))
+        }))
 }
