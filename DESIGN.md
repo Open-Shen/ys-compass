@@ -294,8 +294,9 @@ Add Mod… (a plain button), then each mod: its name in SemiBold, how it loads a
 its switch with Enabled or Disabled and a round Remove button. A refused switch gets an Error
 bar under its row. Turning a mod on for the official servers, and removing one, open Collapse's
 Error dialog with Cancel as the accent default. Add a Mod is an Informational dialog: the preset
-radios, Other's name field (Kit's themed input), kind and start radios, Choose file… beside the
-path, and "Copy its whole folder" as a switch. The Warning bar takes WinUI's caution fill
+combo, as Collapse's download settings dialog picks from a list, Other's Fluent text boxes for the
+name and the file the game loads, kind and start radios, Choose file… beside the path, and "Copy
+its whole folder" as a switch. The Warning bar takes WinUI's caution fill
 (`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
 
 ## Network

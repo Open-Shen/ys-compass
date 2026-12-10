@@ -601,7 +601,7 @@ lists every check nobody has run yet.
     the Open Shen and Mod Library sections with 20px headers, each mod's name, caption, Collapse
     switch and round Remove button, and no Kit-styled control.
   - [x] **In-app (Linux):** the ban-risk and Remove dialogs are Collapse's Error dialog (red strip,
-    circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset radios, and
+    circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset combo, and
     Other's name field, kind radios and Loads As field.
 
 ### UI: Home and the other screens

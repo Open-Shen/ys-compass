@@ -16,8 +16,8 @@ use tracing::debug;
 
 use super::add_install::DIALOG_REM;
 use super::components::{
-    DialogTheme, Glyph, PillButton, RadioGroup, Severity, TextBox, ToggleSwitch, dialog_shell,
-    labelled,
+    ComboBox, DialogTheme, Glyph, PillButton, RadioGroup, Severity, TextBox, ToggleSwitch,
+    dialog_shell, labelled,
 };
 use super::mods::{ModsPage, loads_on};
 use super::tokens;
@@ -284,7 +284,7 @@ impl Render for AddMod {
         let choices: Vec<Option<Preset>> =
             Preset::ALL.into_iter().map(Some).chain([None]).collect();
         let preset_index = choices.iter().position(|choice| *choice == self.preset);
-        let presets = RadioGroup::new(
+        let presets = ComboBox::new(
             "mod-preset",
             t("mods.add_preset"),
             choices
@@ -315,7 +315,7 @@ impl Render for AddMod {
                     .text_color(palette.text_secondary)
                     .child(text!(t("mods.add_hint"))),
             )
-            .child(labelled(t("mods.add_preset"), presets).w_full())
+            .child(labelled(t("mods.add_preset"), presets).items_start())
             .when(dxvk, |el| {
                 el.child(
                     div()
