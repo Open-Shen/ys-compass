@@ -94,9 +94,26 @@ impl Phase {
     fn is_running(&self) -> bool {
         matches!(self, Self::Starting | Self::Ready | Self::Stopping { .. })
     }
+
+    /// The phase once Stop, Restart or quitting asks, or `None` when no keys may go out.
+    fn stop(&self, now: Instant) -> Option<Self> {
+        matches!(self, Self::Starting | Self::Ready)
+            .then_some(Self::Stopping { sent_at: now, line: ShutdownLine::Missing })
+    }
+
+    /// The phase once the server logs `shutdown requested`, whoever sent the Ctrl+C.
+    fn shutdown_line(&self, now: Instant) -> Self {
+        let sent_at = match self {
+            Self::Starting | Self::Ready => now,
+            Self::Stopping { sent_at, .. } => *sent_at,
+            Self::Idle | Self::Exited(_) | Self::Failed(_) => return self.clone(),
+        };
+
+        Self::Stopping { sent_at, line: ShutdownLine::Seen }
+    }
 }
 
-/// Has the log shown `shutdown requested` since Stop?
+/// Has the log shown `shutdown requested` yet?
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShutdownLine {
     Missing,
@@ -401,14 +418,11 @@ impl ServerPage {
 
     fn terminal_event(&mut self, event: TerminalEvent, cx: &mut Context<'_, Self>) {
         match event {
-            TerminalEvent::LineSeen => self.shutdown_line_seen(),
+            TerminalEvent::LineSeen => {
+                self.phase = self.phase.shutdown_line(Instant::now());
+                cx.notify();
+            }
             TerminalEvent::Exited(code) => self.exited(Exit::from_code(code), cx),
-        }
-    }
-
-    fn shutdown_line_seen(&mut self) {
-        if let Phase::Stopping { sent_at, .. } = self.phase {
-            self.phase = Phase::Stopping { sent_at, line: ShutdownLine::Seen };
         }
     }
 
@@ -439,9 +453,9 @@ impl ServerPage {
         let Some(session) = &self.session else {
             return;
         };
-        if !matches!(self.phase, Phase::Starting | Phase::Ready) {
+        let Some(stopping) = self.phase.stop(Instant::now()) else {
             return;
-        }
+        };
 
         let terminal = session.terminal.downgrade();
         let keys = session.plan.graceful;
@@ -458,10 +472,7 @@ impl ServerPage {
         })
         .detach();
 
-        self.phase = Phase::Stopping {
-            sent_at: Instant::now(),
-            line: ShutdownLine::Missing,
-        };
+        self.phase = stopping;
         cx.notify();
     }
 
@@ -1003,6 +1014,47 @@ mod tests {
             StopOffers { another_ctrl_c: false, force_stop: true },
             "past the timeout and the margin"
         );
+    }
+
+    #[test]
+    fn stop_sends_the_keys_only_from_starting_or_ready() {
+        let now = Instant::now();
+        let stopping = Phase::Stopping { sent_at: now, line: ShutdownLine::Missing };
+
+        assert_eq!(
+            Phase::Starting.stop(now),
+            Some(stopping.clone()),
+            "starting"
+        );
+        assert_eq!(Phase::Ready.stop(now), Some(stopping.clone()), "ready");
+        assert_eq!(stopping.stop(now), None, "already stopping");
+        assert_eq!(Phase::Idle.stop(now), None, "idle");
+        assert_eq!(Phase::Exited(Exit::Clean).stop(now), None, "exited");
+    }
+
+    #[test]
+    fn a_shutdown_line_in_any_running_phase_means_a_stop_is_under_way() {
+        let (earlier, now) = (Instant::now(), Instant::now() + Duration::from_secs(3));
+        let seen = |sent_at| Phase::Stopping { sent_at, line: ShutdownLine::Seen };
+
+        assert_eq!(
+            Phase::Ready.shutdown_line(now),
+            seen(now),
+            "Ctrl+C typed while ready"
+        );
+        assert_eq!(
+            Phase::Starting.shutdown_line(now),
+            seen(now),
+            "typed while starting"
+        );
+        let sent = Phase::Stopping { sent_at: earlier, line: ShutdownLine::Missing };
+        assert_eq!(sent.shutdown_line(now), seen(earlier), "after our Stop");
+        assert_eq!(
+            Phase::Ready.shutdown_line(now).stop(now),
+            None,
+            "no second signal"
+        );
+        assert_eq!(Phase::Idle.shutdown_line(now), Phase::Idle, "not running");
     }
 
     #[test]
