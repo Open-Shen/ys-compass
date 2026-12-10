@@ -26,9 +26,15 @@ filtered by `game_id` (or `game_ids[]`) where it applies. Verified 12-09-2026:
 
 These are constants in `compass-core::hyp`, as one `Region` enum with `const fn` accessors
 (`rust.md`), never loose strings. Sophon for Global is `sg-public-api.hoyoverse.com` (`getBuild`,
-GET) and `sg-downloader-api.hoyoverse.com` (`getPatchBuild`, POST). The CN and Bilibili Sophon
-hosts weren't checked; read them out of a CN `getGameBranches` reply in phase 1 before writing
-them down.
+GET) and `sg-downloader-api.hoyoverse.com` (`getPatchBuild`, POST). CN and Bilibili use
+`api-takumi.mihoyo.com` (`getBuild`) and `downloader-api.mihoyo.com` (`getPatchBuild`); both CN
+hosts answer both calls, checked live on 12-09-2026 with the CN `package_id` and `password` from
+`getGameBranches` (the reply doesn't name a host). Every Sophon call takes `branch`, `package_id`
+and `password` from the branch, plus `tag` for an older build. CN chunks come from
+`autopatchcn.yuanshen.com`, Global from `autopatchhk.yuanshen.com`.
+
+Bilibili's `getBuild` returns the same build and manifest ids as CN's: its Sophon files are the
+CN files.
 
 The endpoints Compass uses:
 
@@ -51,8 +57,10 @@ the client only ever sends a code from that list.
 - The folder, the region and its executable, checked as `GenshinImpact.exe` with
   `GenshinImpact_Data` or `YuanShen.exe` with `YuanShen_Data` (the installer's rule, in
   `open-shen-install`). CN and Bilibili both use `YuanShen.exe`, so Compass tells them apart by
-  the `channel`, `sub_channel` and `cps` fields in `config.ini`. Bilibili's SDK files are in its
-  manifest, so a repair keeps them.
+  the `channel`, `sub_channel` and `cps` fields in `config.ini` (`cps=bilibili` or `channel=14`
+  is Bilibili). Bilibili's SDK files are **not** in its Sophon manifest (above); HoYoPlay fetches
+  them as a zip from `getGameChannelSDKs` and lists them in `sdk_pkg_version`. A repair keeps
+  every file that list names. Installing the SDK on a fresh Bilibili install isn't built yet.
 - The installed version: `game_version` in the folder's `config.ini`, which HoYoPlay writes and
   Compass writes after every job, keeping every key it doesn't own. An install with no
   `config.ini` is offered a repair against the live version, which settles it.
@@ -78,8 +86,8 @@ figure.
   manifest. When it isn't (too old to patch), the update becomes a repair against the live build,
   which only fetches what changed.
 - **Preload.** When `getGameBranches` has a `pre_download`, `getPatchBuild` for it and `preload`.
-  When the version goes live, Update runs `patch` with `preloaded = true`. fischl leaves the
-  `.patching` folder behind after a preloaded patch; Compass deletes it once the patch succeeds.
+  When the version goes live, Update runs `patch` with `preloaded = true` for the manifests the
+  preload covered, and Compass deletes `.patching` afterwards (see "Game core" below).
 - **Repair.** One job over the game and every installed voice pack, sharing one `keep_files` set,
   then one prune at the end. fischl's repair with no shared set deletes every file outside its own
   manifest, so repairing the game alone would delete the voice packs.
@@ -97,8 +105,8 @@ Before a job starts, Compass checks three things and refuses with the reason whe
   helper is phase 1 work.
 
 Repair, move and uninstall also refuse unless the folder directly holds the game executable and its
-`_Data` folder, and they refuse a drive root or the home folder outright, since a prune or an
-uninstall pointed at the wrong folder deletes whatever is in it.
+`_Data` folder, and they refuse a drive root, the home folder or a folder holding it outright,
+since a prune or an uninstall pointed at the wrong folder deletes whatever is in it.
 
 Before any job touches the folder, Compass puts the game back the way the manifests expect: the
 original `Astrolabe.dll` restored and the patch removed (`004`), and every placed mod file removed
@@ -176,6 +184,67 @@ In-app checks, each on Windows and Linux: fresh install with one voice pack; upd
 previous version; preload then update; repair after deleting a file and after adding a stray one;
 adopting a HoYoPlay install; install an older version as a new install; launching on official
 servers.
+
+## Game core in `compass-core` (phase 1 design)
+
+The parts below the UI, built on branch `feat/game-core`. Paths are `compass-core::<module>`.
+
+- `hyp`: `Region` (`host`, `launcher_id`, `game_id`, `biz`, `executable`, `data_folder`,
+  `sophon_build_host`, `sophon_patch_host`), `Language` (the 15 codes), `HypClient` over one
+  shared `reqwest::Client` with one method per endpoint. Each method returns the region's own entry
+  (`getGames` lists every game), found by id and decoded alone, so a malformed sibling entry can't
+  fail the reply. A `diff_tags` entry that isn't a version is skipped with a warning. Sophon sizes
+  arrive as strings and decode to `u64`.
+- `game`: `Version` (ordered by number, decodes from the API's tags), `VoicePack` (4 packs,
+  folder name and category code), `Install` (folder plus region, guarded; reads and writes
+  `config.ini` and `audio_lang_14`), `update_plan`, `select_manifests`, `keep_files`,
+  `required_space`, `LaunchSpec`, `launch_elevated` (Windows) and the process watch.
+- `jobs`: `Jobs::claim(&Install)` returns a `JobSlot` that frees the folder in `Drop`;
+  `JobSlot::run(self, &HypClient, Job, &watch::Sender<JobProgress>, cancel)` runs one job and
+  frees the slot when it returns. `Jobs::is_busy(&Install)` lets launching refuse while a job
+  runs. Jobs are keyed
+  by the install's canonical folder: settings has no install id yet, and the folder is what two
+  jobs must not share.
+
+Decisions beyond the sections above:
+
+- `config.ini` is edited line by line: the BOM, `CRLF` endings, key order and every other key
+  stay as they were. A fresh install seeds `channel`, `cps` and `sub_channel` for its region
+  (Global `1`/`hoyoverse`/`0`, CN `1`/`mihoyo`/`1`, Bilibili `14`/`bilibili`/`0`) so the region
+  reads back.
+- Before a job, the folder guard refuses any symlink anywhere under the folder, inside or
+  outside, since fischl writes through links and a repair's prune deletes the ones it doesn't
+  keep. Opening an install doesn't check, so one with an outside link (a `gi-dlss` link, say)
+  still opens and launches. The guard also refuses any folder that holds the home folder.
+- `keep_files` also keeps every file under `<Data>/Persistent/` (the game's hot-update data and
+  `audio_lang_14`), everything `sdk_pkg_version` names, and HoYoPlay's separately installed
+  editor (`BeyondAssets/` and `beyond_pkg_version`, about 485 MB, in no Sophon manifest; checked
+  against the 7.2.0 game manifest on 12-09-2026). Extras and `sdk_pkg_version` names are
+  normalised to `/`-joined paths with no leading `./` or `/`.
+- The installed voice packs are the ones `audio_lang_14` names plus any whose
+  `<Data>/StreamingAssets/AudioAssets/<folder>` exists and isn't empty, so a repair can't prune a
+  pack the list forgot.
+- Apply-preloaded is Update's patch path: a successful Preload writes the target tag, the
+  source version and its categories to `.patching/compass_preload`. Update patches a manifest
+  with `preloaded = true` only when that file names the live tag, the installed version and the
+  manifest's category, and patches those first, since fischl deletes `.patching` after any patch
+  that isn't preloaded. Every other manifest downloads its diff as usual. Compass deletes
+  `.patching` once the whole update succeeds.
+- A patch writes `.compass_patching` at the folder root before it starts and removes it after
+  `config.ini` has the new version. While it exists the installed version reads as unknown, so
+  a failed or cancelled patch makes the next Update a repair. A repair removes the marker, and a
+  staged preload no newer than the repaired build, once it succeeds.
+- An installed version newer than the live tag is up to date: an update never downgrades.
+- Space needed: install, the selected manifests' uncompressed size; update, twice the diff size
+  (blobs plus staged files); preload, the diff size; apply-preloaded, the diff size; repair, the
+  uncompressed size less what the folder already holds, not counting fischl's staging folders,
+  `ScreenShot/` or `BeyondAssets/`. A volume that reports no size isn't
+  blocked.
+- Voice packs missing from a build fail the job instead of being skipped.
+
+Unit tests cover what "Tests" lists plus the process watch's state changes (paused time). Jobs,
+launching and the process watch against the real game are in-app checks (GAME-1 to GAME-6 in
+`docs/CATALOGUE.md`), which wait for the UI.
 
 ## Limits
 
