@@ -377,12 +377,15 @@ pub(crate) const RADIUS_CARD: Pixels = px(20.);
 pub(crate) const RADIUS_TILE: Pixels = px(12.);
 pub(crate) const RADIUS_OVERLAY: Pixels = px(8.);
 pub(crate) const RADIUS_CONTROL: Pixels = px(4.);
+/// The version badge on the logo.
+pub(crate) const RADIUS_BADGE: Pixels = px(3.);
 
 pub(crate) fn pill(height: Pixels) -> Pixels {
     height / 2.
 }
 
 /// Text sizes in rems of a 16 px root, so Kit's font size setting scales them.
+pub(crate) const TEXT_VERSION: Rems = rems(0.5);
 pub(crate) const TEXT_BADGE: Rems = rems(0.625);
 pub(crate) const TEXT_CAPTION: Rems = rems(0.75);
 pub(crate) const TEXT_BODY: Rems = rems(0.875);
@@ -422,6 +425,9 @@ pub(crate) const CAPTION_GLYPH: Pixels = px(12.);
 pub(crate) const BAND_INSET: Pixels = px(8.);
 pub(crate) const LOGO_HEIGHT: Pixels = px(33.);
 pub(crate) const LOGO_LEFT: Pixels = px(58.);
+pub(crate) const VERSION_PAD_X: Pixels = px(3.);
+/// Raises the version badge above the wordmark's centre line.
+pub(crate) const VERSION_RAISE: Pixels = px(-12.);
 pub(crate) const SELECTOR_HEIGHT: Pixels = px(32.);
 pub(crate) const GAME_COMBO_MIN: Pixels = px(167.);
 pub(crate) const REGION_COMBO_MIN: Pixels = px(148.);

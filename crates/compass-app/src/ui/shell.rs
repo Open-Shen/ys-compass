@@ -756,8 +756,13 @@ fn logo_pill(cx: &App) -> impl IntoElement {
         )
         .child(
             div()
-                .text_size(tokens::TEXT_CAPTION)
-                .text_color(palette.text_secondary)
+                .mt(tokens::VERSION_RAISE)
+                .px(tokens::VERSION_PAD_X)
+                .rounded(tokens::RADIUS_BADGE)
+                .bg(tokens::accent(cx))
+                .text_color(palette.on_accent)
+                .text_size(tokens::TEXT_VERSION)
+                .font_weight(FontWeight::BOLD)
                 .child(env!("CARGO_PKG_VERSION")),
         )
 }
