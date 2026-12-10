@@ -84,9 +84,18 @@ pub(crate) struct Home {
     post_tab: usize,
     carousel: Entity<CarouselState>,
     job_was_running: bool,
-    runtimetasks: Vec<RuntimeTask<()>>,
-    tasks: Vec<Task<()>>,
+    /// One task per kind of read, so a refresh replaces the one before it.
+    disk_read: Option<Task<()>>,
+    branches_fetch: Option<Fetch>,
+    news_fetch: Option<Fetch>,
+    carousel_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// A read running on tokio and the GPUI task that applies its result.
+struct Fetch {
+    _run: RuntimeTask<()>,
+    _apply: Task<()>,
 }
 
 impl Home {
@@ -136,8 +145,10 @@ impl Home {
             post_tab: 0,
             carousel: cx.new(|_| CarouselState::new(0).with_looping(true)),
             job_was_running: false,
-            runtimetasks: Vec::new(),
-            tasks: Vec::new(),
+            disk_read: None,
+            branches_fetch: None,
+            news_fetch: None,
+            carousel_timer: None,
             _subscriptions: subscriptions,
         };
         home.read_disk(cx);
@@ -173,7 +184,7 @@ impl Home {
 
         let folder = install.folder;
         let read = cx.background_spawn(async move { read_disk(&folder) });
-        self.tasks.push(cx.spawn(async move |this, cx| {
+        self.disk_read = Some(cx.spawn(async move |this, cx| {
             let (disk, region) = read.await;
             this.update(cx, |home, cx| {
                 home.disk = disk;
@@ -196,7 +207,7 @@ impl Home {
         };
 
         let client = self.games.read(cx).client().clone();
-        self.onruntimetasks(
+        self.branches_fetch = Some(Self::fetch_on_runtime(
             cx,
             async move { client.branches(region).await },
             |home, branches, _| {
@@ -208,7 +219,7 @@ impl Home {
                     }
                 };
             },
-        );
+        ));
     }
 
     fn fetch_news(&mut self, cx: &mut Context<'_, Self>) {
@@ -222,7 +233,7 @@ impl Home {
         let (client, http) = (games.client().clone(), games.http().clone());
         let dir = art::art_dir(self.store.read(cx).data_dir());
         let language = self.language;
-        self.onruntimetasks(
+        self.news_fetch = Some(Self::fetch_on_runtime(
             cx,
             async move { fetch_news(&client, &http, &dir, region, language).await },
             |home, fetched, cx| match fetched {
@@ -238,12 +249,12 @@ impl Home {
                     home.news = Remote::Failed;
                 }
             },
-        );
+        ));
     }
 
     /// Moves the banners on every few seconds, unless motion is reduced.
     fn advance_carousel(&mut self, cx: &mut Context<'_, Self>) {
-        self.tasks.push(cx.spawn(async move |this, cx| {
+        self.carousel_timer = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(CAROUSEL_INTERVAL).await;
                 let advanced = this.update(cx, |home, cx| {
@@ -259,17 +270,16 @@ impl Home {
     }
 
     /// Runs `future` on tokio and applies its output here, dropping it if Home goes first.
-    fn onruntimetasks<T: Send + 'static>(
-        &mut self,
+    fn fetch_on_runtime<T: Send + 'static>(
         cx: &mut Context<'_, Self>,
         future: impl Future<Output = T> + Send + 'static,
         apply: impl FnOnce(&mut Self, T, &mut Context<'_, Self>) + 'static,
-    ) {
+    ) -> Fetch {
         let (sender, receiver) = oneshot::channel();
-        self.runtimetasks.push(runtime::spawn(cx, async move {
+        let run = runtime::spawn(cx, async move {
             sender.send(future.await).ok();
-        }));
-        self.tasks.push(cx.spawn(async move |this, cx| {
+        });
+        let apply = cx.spawn(async move |this, cx| {
             let Ok(output) = receiver.await else {
                 return;
             };
@@ -279,7 +289,9 @@ impl Home {
                 cx.notify();
             })
             .ok();
-        }));
+        });
+
+        Fetch { _run: run, _apply: apply }
     }
 
     fn start_job(&mut self, kind: JobKind, cx: &mut Context<'_, Self>) {
