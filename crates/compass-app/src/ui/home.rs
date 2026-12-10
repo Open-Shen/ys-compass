@@ -16,8 +16,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, 
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, AnyElement, App, ClickEvent, Div, Entity, EventEmitter, FocusHandle, FontWeight,
-    ObjectFit, Pixels, Rems, Role, SharedString, Stateful, Subscription, Task, Text, WeakEntity,
-    Window, div, img, transparent_black,
+    ObjectFit, Pixels, Rems, Role, SharedString, Stateful, StyleRefinement, Subscription, Task,
+    Text, WeakEntity, Window, div, img, transparent_black,
 };
 use reqwest::Url;
 use tokio::sync::oneshot;
@@ -693,11 +693,13 @@ impl Home {
             .iter()
             .enumerate()
             .map(|(index, (banner, image))| {
+                // Kit pads each slide 16 px, which shows as a dark gap while they move.
                 let item = CarouselItem::new(
                     SharedString::from(format!("banner-{}", banner.id)),
                     index,
                     state,
-                );
+                )
+                .pl_0();
                 // GPUI doesn't clip a child to its parent's corners, so the image rounds itself.
                 let picture = img(image.clone())
                     .size_full()
@@ -761,7 +763,12 @@ impl Home {
                 Carousel::new("banners", state)
                     .accessibility_label(t("home.banners"))
                     .size_full()
-                    .child(CarouselContent::new(state).size_full().children(items)),
+                    .child(
+                        CarouselContent::new(state)
+                            .track_style(StyleRefinement::default().ml_0())
+                            .size_full()
+                            .children(items),
+                    ),
             )
             .when(count > 1, |el| {
                 el.child(
