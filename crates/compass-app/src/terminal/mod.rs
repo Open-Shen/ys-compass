@@ -2,6 +2,7 @@
 //! Grid drawing and key mapping adapted from `gpui_xterm` (MIT), notice in `LICENSE-gpui_xterm`.
 
 mod input;
+mod pty;
 mod render;
 mod theme;
 
@@ -12,11 +13,12 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions as _, Scroll};
-use alacritty_terminal::index::{Column, Line, Side};
+use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::test::TermSize;
@@ -33,14 +35,13 @@ use gpui_kit::{
 use tokio::sync::mpsc;
 
 use self::input::CursorKeys;
+use self::pty::{LineWatch, WatchedPty};
 use self::render::{CursorStyle, Layout};
 use crate::i18n::t;
 
 gpui_kit::actions!(terminal, [CopySelection, PasteClipboard, LeaveTerminal]);
 
 const CONTEXT: &str = "Terminal";
-/// The screen plus some history, enough to hold a line logged just before a burst of output.
-const RECENT_LINES: i32 = 200;
 const INITIAL_ROWS: u16 = 24;
 const BRACKETED_PASTE_START: &str = "\x1b[200~";
 const BRACKETED_PASTE_END: &str = "\x1b[201~";
@@ -60,11 +61,13 @@ pub(crate) struct Command {
     pub(crate) args: Vec<String>,
     pub(crate) working_dir: PathBuf,
     pub(crate) env: HashMap<String, String>,
+    /// The output line that raises `TerminalEvent::LineSeen`, once.
+    pub(crate) watch: fn(&str) -> bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerminalEvent {
-    Output,
+    LineSeen,
     /// The exit code, or `None` when a signal ended the program.
     Exited(Option<i32>),
 }
@@ -81,6 +84,8 @@ impl EventListener for Listener {
 pub(crate) struct Terminal {
     term: Arc<FairMutex<Term<Listener>>>,
     pty: EventLoopSender,
+    line_seen: Arc<AtomicBool>,
+    line_reported: bool,
     focus: FocusHandle,
     font_fallbacks: FontFallbacks,
     layout: Rc<Cell<Option<Layout>>>,
@@ -123,18 +128,21 @@ impl Terminal {
             cell_width: 1,
             cell_height: 1,
         };
+        let line_seen = Arc::new(AtomicBool::new(false));
         let pty = tty::new(&options, window_size, 0)?;
+        let pty = WatchedPty::new(pty, LineWatch::new(command.watch), Arc::clone(&line_seen));
         let event_loop = EventLoop::new(Arc::clone(&term), listener, pty, true, false)?;
         let pty = event_loop.channel();
         // Detached: the child's exit or `kill` ends the thread, and dropping its loop hangs up.
         drop(event_loop.spawn());
 
-        Ok(cx.new(|cx| Self::new(term, pty, events, font_fallbacks, cx)))
+        Ok(cx.new(|cx| Self::new(term, pty, line_seen, events, font_fallbacks, cx)))
     }
 
     fn new(
         term: Arc<FairMutex<Term<Listener>>>,
         pty: EventLoopSender,
+        line_seen: Arc<AtomicBool>,
         mut events: mpsc::UnboundedReceiver<Event>,
         font_fallbacks: FontFallbacks,
         cx: &mut Context<'_, Self>,
@@ -180,6 +188,8 @@ impl Terminal {
         Self {
             term,
             pty,
+            line_seen,
+            line_reported: false,
             focus,
             font_fallbacks,
             layout: Rc::default(),
@@ -200,26 +210,13 @@ impl Terminal {
         let _ = self.pty.send(Msg::Shutdown);
     }
 
-    /// Does any of the last lines on the grid satisfy `matches`?
-    pub(crate) fn recent_lines_contain(&self, matches: impl Fn(&str) -> bool) -> bool {
-        let term = self.term.lock();
-        let grid = term.grid();
-        let bottom = grid.bottommost_line().0;
-        let top = grid.topmost_line().0.max(bottom - RECENT_LINES);
-
-        (top..=bottom).any(|line| {
-            let row = &grid[Line(line)];
-            let text: String = (0..grid.columns())
-                .map(|column| row[Column(column)].c)
-                .collect();
-            matches(&text)
-        })
-    }
-
     fn handle(&mut self, event: Event, cx: &mut Context<'_, Self>) {
         match event {
             Event::Wakeup => {
-                cx.emit(TerminalEvent::Output);
+                if !self.line_reported && self.line_seen.load(Ordering::Relaxed) {
+                    self.line_reported = true;
+                    cx.emit(TerminalEvent::LineSeen);
+                }
                 cx.notify();
             }
             Event::PtyWrite(reply) => self.write(reply.into_bytes()),

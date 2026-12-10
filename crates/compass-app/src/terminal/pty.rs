@@ -1,0 +1,170 @@
+//! The PTY under a terminal, with its output watched for one line as it streams in.
+
+use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use alacritty_terminal::event::{OnResize, WindowSize};
+use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
+use polling::{Event, PollMode, Poller};
+
+/// Enough for the longest line the watch looks for, escape codes and all.
+const CARRY_LIMIT: usize = 1024;
+
+/// Finds the first line `matches` accepts in a byte stream, however the reads split it.
+pub(super) struct LineWatch {
+    matches: fn(&str) -> bool,
+    carry: Vec<u8>,
+    seen: bool,
+}
+
+impl LineWatch {
+    pub(super) fn new(matches: fn(&str) -> bool) -> Self {
+        Self { matches, carry: Vec::new(), seen: false }
+    }
+
+    /// Takes the next read, and says whether a matching line has shown up yet.
+    pub(super) fn feed(&mut self, bytes: &[u8]) -> bool {
+        if self.seen {
+            return true;
+        }
+
+        self.carry.extend_from_slice(bytes);
+        self.seen = self
+            .carry
+            .split(|byte| *byte == b'\n')
+            .any(|line| (self.matches)(&String::from_utf8_lossy(line)));
+
+        let finished = self.carry.iter().rposition(|byte| *byte == b'\n');
+        let keep_from = finished.map_or(0, |newline| newline + 1);
+        let keep_from = keep_from.max(self.carry.len().saturating_sub(CARRY_LIMIT));
+        self.carry.drain(..keep_from);
+
+        self.seen
+    }
+}
+
+/// A PTY whose reads also go through a `LineWatch`, so the event loop's bytes are seen first.
+pub(super) struct WatchedPty {
+    pty: tty::Pty,
+    watch: LineWatch,
+    seen: Arc<AtomicBool>,
+}
+
+impl WatchedPty {
+    pub(super) fn new(pty: tty::Pty, watch: LineWatch, seen: Arc<AtomicBool>) -> Self {
+        Self { pty, watch, seen }
+    }
+}
+
+impl io::Read for WatchedPty {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.pty.reader().read(buf)?;
+        if self.watch.feed(&buf[..read]) {
+            self.seen.store(true, Ordering::Relaxed);
+        }
+
+        Ok(read)
+    }
+}
+
+impl EventedReadWrite for WatchedPty {
+    type Reader = Self;
+    type Writer = <tty::Pty as EventedReadWrite>::Writer;
+
+    unsafe fn register(
+        &mut self,
+        poll: &Arc<Poller>,
+        event: Event,
+        mode: PollMode,
+    ) -> io::Result<()> {
+        // SAFETY: the PTY lives in `self`, so it outlives its registration as long as we do.
+        unsafe { self.pty.register(poll, event, mode) }
+    }
+
+    fn reregister(&mut self, poll: &Arc<Poller>, event: Event, mode: PollMode) -> io::Result<()> {
+        self.pty.reregister(poll, event, mode)
+    }
+
+    fn deregister(&mut self, poll: &Arc<Poller>) -> io::Result<()> {
+        self.pty.deregister(poll)
+    }
+
+    fn reader(&mut self) -> &mut Self {
+        self
+    }
+
+    fn writer(&mut self) -> &mut Self::Writer {
+        self.pty.writer()
+    }
+}
+
+impl EventedPty for WatchedPty {
+    fn next_child_event(&mut self) -> Option<ChildEvent> {
+        self.pty.next_child_event()
+    }
+}
+
+impl OnResize for WatchedPty {
+    fn on_resize(&mut self, size: WindowSize) {
+        self.pty.on_resize(size);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use compass_core::openshen::readiness::is_shutdown_requested;
+
+    use super::*;
+
+    fn fed(chunks: &[&str]) -> Vec<bool> {
+        let mut watch = LineWatch::new(is_shutdown_requested);
+        chunks
+            .iter()
+            .map(|chunk| watch.feed(chunk.as_bytes()))
+            .collect()
+    }
+
+    #[test]
+    fn a_line_split_across_reads_still_matches_once_its_end_arrives() {
+        assert_eq!(
+            fed(&["INFO server ready\r\nINFO shutdown req", "uested\r\n"]),
+            [false, true],
+            "split in the phrase"
+        );
+        assert_eq!(
+            fed(&["\u{1b}[3", "2m INFO\u{1b}[0m shutdown requested"]),
+            [false, true],
+            "split in a colour code"
+        );
+    }
+
+    #[test]
+    fn the_watch_stays_latched_and_ignores_lines_that_dont_match() {
+        assert_eq!(
+            fed(&[
+                "INFO shutdown requested\n",
+                "ERROR second shutdown signal\n"
+            ]),
+            [true, true],
+            "latched"
+        );
+        assert_eq!(
+            fed(&["INFO shutdown\n", "requested\n"]),
+            [false, false],
+            "the phrase broken by a newline is two lines"
+        );
+    }
+
+    #[test]
+    fn a_long_line_without_a_newline_keeps_only_its_tail() {
+        let mut watch = LineWatch::new(is_shutdown_requested);
+        watch.feed(&[b'x'; 10 * CARRY_LIMIT]);
+        assert!(
+            watch.carry.len() <= CARRY_LIMIT,
+            "{} bytes kept",
+            watch.carry.len()
+        );
+        assert!(watch.feed(b" shutdown requested"), "still watching");
+    }
+}

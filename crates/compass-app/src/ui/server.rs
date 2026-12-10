@@ -340,6 +340,7 @@ impl ServerPage {
                 ("COLORTERM".to_owned(), "truecolor".to_owned()),
                 (ADMIN_TOKEN_ENV.to_owned(), server.admin_token.clone()),
             ]),
+            watch: readiness::is_shutdown_requested,
         };
         let terminal = Terminal::spawn(command, theme::font_fallbacks(), cx)
             .with_context(|| format!("start {}", paths.binary.display()))?;
@@ -400,24 +401,13 @@ impl ServerPage {
 
     fn terminal_event(&mut self, event: TerminalEvent, cx: &mut Context<'_, Self>) {
         match event {
-            TerminalEvent::Output => self.look_for_shutdown_line(cx),
+            TerminalEvent::LineSeen => self.shutdown_line_seen(),
             TerminalEvent::Exited(code) => self.exited(Exit::from_code(code), cx),
         }
     }
 
-    fn look_for_shutdown_line(&mut self, cx: &App) {
-        let Phase::Stopping { line: ShutdownLine::Missing, sent_at } = self.phase else {
-            return;
-        };
-        let Some(session) = &self.session else {
-            return;
-        };
-
-        if session
-            .terminal
-            .read(cx)
-            .recent_lines_contain(readiness::is_shutdown_requested)
-        {
+    fn shutdown_line_seen(&mut self) {
+        if let Phase::Stopping { sent_at, .. } = self.phase {
             self.phase = Phase::Stopping { sent_at, line: ShutdownLine::Seen };
         }
     }
