@@ -1,0 +1,1023 @@
+//! The Server page: download, start, watch and stop the Local server in its terminal.
+
+use std::collections::HashMap;
+use std::fs;
+use std::ops::ControlFlow;
+use std::slice;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result};
+use compass_core::network::{Method, Ports};
+use compass_core::openshen::ServerSettings;
+use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, WriteOutcome};
+use compass_core::openshen::local::{self, LocalError, ServerFile, ServerPaths};
+use compass_core::openshen::readiness::{self, NotReady};
+use compass_core::openshen::stop::{Os, StopPlan};
+use compass_core::settings::InstallId;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
+use gpui_kit::component::progress::Progress;
+use gpui_kit::component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, App, Entity, Focusable as _, FontWeight, Hsla, Role, Subscription, Task, Window,
+    div, text,
+};
+use tokio::sync::{oneshot, watch};
+use tracing::{info, warn};
+
+use super::theme;
+use crate::i18n::{t, tf};
+use crate::runtime::{self, RuntimeTask};
+use crate::store::SettingsStore;
+use crate::terminal::{Command, Terminal, TerminalEvent};
+
+/// Loading the resource pack takes a while on a slow disk, and `/healthz` waits for all of it.
+const READY_TIMEOUT: Duration = Duration::from_secs(300);
+const TICK: Duration = Duration::from_millis(500);
+/// The server's line editor drops a Ctrl+C that arrives in the same read as the Ctrl+U.
+const KEY_GAP: Duration = Duration::from_millis(150);
+const KEYS_DIR: &str = "resources/keys";
+const BYTES_PER_MB: f64 = 1_000_000.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Exit {
+    Clean,
+    Failed,
+    BadConfig,
+    Forced,
+    Killed,
+    Code(i32),
+}
+
+impl Exit {
+    /// Open Shen's exit codes, or `Killed` when a signal ended it.
+    fn from_code(code: Option<i32>) -> Self {
+        match code {
+            Some(0) => Self::Clean,
+            Some(1) => Self::Failed,
+            Some(2) => Self::BadConfig,
+            Some(130) => Self::Forced,
+            Some(code) => Self::Code(code),
+            None => Self::Killed,
+        }
+    }
+
+    fn describe(self) -> String {
+        match self {
+            Self::Clean => t("server.exit_clean"),
+            Self::Failed => t("server.exit_failed"),
+            Self::BadConfig => t("server.exit_bad_config"),
+            Self::Forced => t("server.exit_forced"),
+            Self::Killed => t("server.exit_killed"),
+            Self::Code(code) => tf("server.exit_code", &[("code", &code)]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Phase {
+    Idle,
+    Starting,
+    Ready,
+    Stopping {
+        sent_at: Instant,
+        line: ShutdownLine,
+    },
+    Exited(Exit),
+    Failed(String),
+}
+
+impl Phase {
+    fn is_running(&self) -> bool {
+        matches!(self, Self::Starting | Self::Ready | Self::Stopping { .. })
+    }
+}
+
+/// Has the log shown `shutdown requested` since Stop?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShutdownLine {
+    Missing,
+    Seen,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct StopOffers {
+    another_ctrl_c: bool,
+    force_stop: bool,
+}
+
+/// What the page offers while a stop is under way, `elapsed` after the plan's bytes went out.
+fn stop_offers(plan: &StopPlan, elapsed: Duration, line: ShutdownLine) -> StopOffers {
+    StopOffers {
+        another_ctrl_c: line == ShutdownLine::Missing && elapsed >= plan.confirm_wait,
+        force_stop: elapsed >= plan.wait,
+    }
+}
+
+/// `1:02:03` past an hour, `02:03` before.
+fn uptime(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        return format!("{hours}:{minutes:02}:{seconds:02}");
+    }
+
+    format!("{minutes:02}:{seconds:02}")
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a download is far below 2^52 bytes"
+)]
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / BYTES_PER_MB)
+}
+
+/// One run of the server, kept after it exits so its last log lines stay on screen.
+struct Session {
+    terminal: Entity<Terminal>,
+    plan: StopPlan,
+    ports: Ports,
+    hand_edited: bool,
+    started_at: Instant,
+    forced_at: Option<Instant>,
+    not_answering: bool,
+    exited: watch::Sender<bool>,
+    _ready: Task<()>,
+    _readiness: RuntimeTask<()>,
+    _events: Subscription,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct DownloadProgress {
+    file: Option<ServerFile>,
+    done: u64,
+    total: Option<u64>,
+}
+
+struct Download {
+    progress: DownloadProgress,
+    cancel: Arc<AtomicBool>,
+    _task: RuntimeTask<()>,
+    _progress: Task<()>,
+}
+
+pub(crate) struct ServerPage {
+    store: Entity<SettingsStore>,
+    install: Option<InstallId>,
+    paths: ServerPaths,
+    missing: Vec<ServerFile>,
+    keys_missing: bool,
+    download: Option<Download>,
+    download_error: Option<String>,
+    phase: Phase,
+    session: Option<Session>,
+    quit_after_stop: bool,
+    restart_after_stop: bool,
+    ticker: Option<Task<()>>,
+}
+
+impl ServerPage {
+    pub(crate) fn new(store: Entity<SettingsStore>, install: Option<InstallId>, cx: &App) -> Self {
+        let data_dir = store.read(cx).data_dir();
+        let paths = ServerPaths::locate(data_dir);
+        info!("Local server files: {paths:?}");
+
+        let mut page = Self {
+            store,
+            install,
+            paths,
+            missing: Vec::new(),
+            keys_missing: false,
+            download: None,
+            download_error: None,
+            phase: Phase::Idle,
+            session: None,
+            quit_after_stop: false,
+            restart_after_stop: false,
+            ticker: None,
+        };
+        page.check_files();
+
+        page
+    }
+
+    pub(crate) fn select_install(&mut self, install: Option<InstallId>) {
+        self.install = install;
+    }
+
+    pub(crate) fn is_running(&self) -> bool {
+        self.phase.is_running()
+    }
+
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
+        if let Some(session) = &self.session {
+            session.terminal.focus_handle(cx).focus(window, cx);
+        }
+    }
+
+    /// Asks before quitting while the server runs, since quitting hangs it up unsaved.
+    ///
+    /// True when the app may quit now.
+    pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        if !self.is_running() {
+            return true;
+        }
+        if window.has_active_dialog(cx) {
+            return false;
+        }
+
+        let page = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let page = page.clone();
+            alert
+                .title(t("server.quit_title"))
+                .description(t("server.quit_description"))
+                .ok_text(t("server.quit_confirm"))
+                .show_cancel(true)
+                .on_ok(move |_, _, cx| {
+                    page.update(cx, |page, cx| {
+                        page.quit_after_stop = true;
+                        page.stop(cx);
+                    })
+                    .ok();
+                    true
+                })
+        });
+
+        false
+    }
+
+    fn check_files(&mut self) {
+        self.missing = self.paths.missing();
+        self.keys_missing = !self.paths.working_dir.join(KEYS_DIR).is_dir();
+    }
+
+    fn server_settings(&self, cx: &App) -> Option<ServerSettings> {
+        let install = self.install.as_ref()?;
+        let settings = self.store.read(cx).settings();
+        let found = settings
+            .installs
+            .iter()
+            .find(|candidate| &candidate.id == install)?;
+
+        Some(found.server.clone())
+    }
+
+    fn start(&mut self, cx: &mut Context<'_, Self>) {
+        if self.is_running() {
+            return;
+        }
+
+        self.check_files();
+        let Some(server) = self.server_settings(cx) else {
+            return;
+        };
+
+        match self.launch(&server, cx) {
+            Ok(session) => {
+                self.session = Some(session);
+                self.phase = Phase::Starting;
+                self.ticker = Some(Self::tick_while_running(cx));
+            }
+            Err(error) => {
+                warn!("couldn't start the Local server: {error:#}");
+                self.phase = Phase::Failed(format!("{error:#}"));
+            }
+        }
+
+        cx.notify();
+    }
+
+    /// Writes the config, spawns the server in a terminal and starts watching `/healthz`.
+    fn launch(&self, server: &ServerSettings, cx: &mut Context<'_, Self>) -> Result<Session> {
+        let paths = &self.paths;
+        let config_path = paths.config();
+        let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)?;
+        fs::create_dir_all(&paths.working_dir)
+            .with_context(|| format!("create {}", paths.working_dir.display()))?;
+
+        let last = self
+            .store
+            .read(cx)
+            .settings()
+            .launcher
+            .server_config_sha256
+            .clone();
+        let (config_text, ports, hand_edited) =
+            match config::write_guarded(&config_path, &generated, last.as_deref())? {
+                WriteOutcome::Written { sha256 } => {
+                    self.store.update(cx, |store, cx| {
+                        store.update_launcher(
+                            |launcher| launcher.server_config_sha256 = Some(sha256),
+                            cx,
+                        );
+                    });
+                    let ports = Ports { http: server.http_port, game: server.game_port };
+                    (generated, ports, false)
+                }
+                WriteOutcome::HandEdited => {
+                    let text = fs::read_to_string(&config_path)
+                        .with_context(|| format!("read {}", config_path.display()))?;
+                    let ports = config::bound_ports(&text)
+                        .unwrap_or(Ports { http: server.http_port, game: server.game_port });
+                    (text, ports, true)
+                }
+            };
+
+        let command = Command {
+            program: paths.binary.clone(),
+            args: vec![
+                "--config".to_owned(),
+                config_path.to_string_lossy().into_owned(),
+            ],
+            working_dir: paths.working_dir.clone(),
+            env: HashMap::from([
+                ("TERM".to_owned(), "xterm-256color".to_owned()),
+                ("COLORTERM".to_owned(), "truecolor".to_owned()),
+                (ADMIN_TOKEN_ENV.to_owned(), server.admin_token.clone()),
+            ]),
+        };
+        let terminal = Terminal::spawn(command, theme::font_fallbacks(), cx)
+            .with_context(|| format!("start {}", paths.binary.display()))?;
+        info!("started the Local server on HTTP port {}", ports.http);
+
+        let events = cx.subscribe(&terminal, |page, _, event, cx| {
+            page.terminal_event(*event, cx);
+        });
+
+        let (exited, mut exit_watch) = watch::channel(false);
+        let (ready_sender, ready_receiver) = oneshot::channel();
+        let readiness = runtime::spawn(cx, async move {
+            let exit = async move {
+                let _ = exit_watch.wait_for(|exited| *exited).await;
+            };
+            let result = readiness::wait_until_healthy(ports.http, READY_TIMEOUT, exit).await;
+            let _ = ready_sender.send(result);
+        });
+        let ready = cx.spawn(async move |page, cx| {
+            if let Ok(result) = ready_receiver.await {
+                page.update(cx, |page, cx| page.readiness(result, cx)).ok();
+            }
+        });
+
+        Ok(Session {
+            terminal,
+            plan: StopPlan::new(Os::CURRENT, &config_text),
+            ports,
+            hand_edited,
+            started_at: Instant::now(),
+            forced_at: None,
+            not_answering: false,
+            exited,
+            _ready: ready,
+            _readiness: readiness,
+            _events: events,
+        })
+    }
+
+    fn readiness(&mut self, result: Result<(), NotReady>, cx: &mut Context<'_, Self>) {
+        if self.phase != Phase::Starting {
+            return;
+        }
+
+        match result {
+            Ok(()) => self.phase = Phase::Ready,
+            Err(NotReady::Exited) => {}
+            Err(error) => {
+                warn!("the Local server isn't ready: {error}");
+                if let Some(session) = &mut self.session {
+                    session.not_answering = true;
+                }
+            }
+        }
+
+        cx.notify();
+    }
+
+    fn terminal_event(&mut self, event: TerminalEvent, cx: &mut Context<'_, Self>) {
+        match event {
+            TerminalEvent::Output => self.look_for_shutdown_line(cx),
+            TerminalEvent::Exited(code) => self.exited(Exit::from_code(code), cx),
+        }
+    }
+
+    fn look_for_shutdown_line(&mut self, cx: &App) {
+        let Phase::Stopping { line: ShutdownLine::Missing, sent_at } = self.phase else {
+            return;
+        };
+        let Some(session) = &self.session else {
+            return;
+        };
+
+        if session
+            .terminal
+            .read(cx)
+            .recent_lines_contain(readiness::is_shutdown_requested)
+        {
+            self.phase = Phase::Stopping { sent_at, line: ShutdownLine::Seen };
+        }
+    }
+
+    fn exited(&mut self, exit: Exit, cx: &mut Context<'_, Self>) {
+        if !self.is_running() {
+            return;
+        }
+
+        info!("the Local server exited: {exit:?}");
+        self.phase = Phase::Exited(exit);
+        self.ticker = None;
+        if let Some(session) = &self.session {
+            session.exited.send_replace(true);
+        }
+
+        if self.quit_after_stop {
+            cx.quit();
+        }
+        if std::mem::take(&mut self.restart_after_stop) {
+            self.start(cx);
+        }
+
+        cx.notify();
+    }
+
+    /// Sends the stop plan's bytes once, then waits for the server to save and exit.
+    fn stop(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        if !matches!(self.phase, Phase::Starting | Phase::Ready) {
+            return;
+        }
+
+        let terminal = session.terminal.downgrade();
+        let keys = session.plan.graceful;
+        cx.spawn(async move |_, cx| {
+            for (index, key) in keys.iter().enumerate() {
+                if index > 0 {
+                    cx.background_executor().timer(KEY_GAP).await;
+                }
+                let sent = terminal.update(cx, |terminal, _| terminal.write(slice::from_ref(key)));
+                if sent.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+
+        self.phase = Phase::Stopping {
+            sent_at: Instant::now(),
+            line: ShutdownLine::Missing,
+        };
+        cx.notify();
+    }
+
+    fn send_another_ctrl_c(&mut self, cx: &mut Context<'_, Self>) {
+        let (Some(session), Phase::Stopping { sent_at, .. }) = (&self.session, &self.phase) else {
+            return;
+        };
+
+        session.terminal.read(cx).write(session.plan.force);
+        self.phase = Phase::Stopping { sent_at: *sent_at, line: ShutdownLine::Seen };
+        cx.notify();
+    }
+
+    fn confirm_force_stop(window: &mut Window, cx: &mut Context<'_, Self>) {
+        let page = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let page = page.clone();
+            alert
+                .title(t("server.force_title"))
+                .description(t("server.data_loss"))
+                .ok_text(t("server.force_stop"))
+                .ok_variant(ButtonVariant::Danger)
+                .show_cancel(true)
+                .on_ok(move |_, _, cx| {
+                    page.update(cx, Self::force_stop).ok();
+                    true
+                })
+        });
+    }
+
+    /// A second Ctrl+C makes the server exit 130 without saving; a kill follows if it hangs.
+    fn force_stop(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if !self.phase.is_running() || session.forced_at.is_some() {
+            return;
+        }
+
+        session.terminal.read(cx).write(session.plan.force);
+        session.forced_at = Some(Instant::now());
+        cx.notify();
+    }
+
+    fn restart(&mut self, cx: &mut Context<'_, Self>) {
+        self.restart_after_stop = true;
+        self.stop(cx);
+    }
+
+    fn tick_while_running(cx: &mut Context<'_, Self>) -> Task<()> {
+        cx.spawn(async move |page, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                if page.update(cx, Self::tick).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// Kills a force-stopped server that outlived its grace, and redraws the uptime and offers.
+    fn tick(&mut self, cx: &mut Context<'_, Self>) {
+        let hung = self.session.as_ref().is_some_and(|session| {
+            session
+                .forced_at
+                .is_some_and(|forced| forced.elapsed() >= session.plan.force_wait)
+        });
+        if hung {
+            warn!("the Local server ignored a forced stop, killing it");
+            if let Some(session) = &self.session {
+                session.terminal.read(cx).kill();
+            }
+            self.exited(Exit::Killed, cx);
+        }
+
+        cx.notify();
+    }
+
+    fn start_download(&mut self, cx: &mut Context<'_, Self>) {
+        if self.download.is_some() {
+            return;
+        }
+
+        let files = self.missing.clone();
+        let paths = self.paths.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (progress, mut progress_watch) = watch::channel(DownloadProgress::default());
+        let (done, done_receiver) = oneshot::channel();
+
+        let task = runtime::spawn(cx, {
+            let cancel = Arc::clone(&cancel);
+            async move {
+                let _ = done.send(download_all(files, &paths, &progress, &cancel).await);
+            }
+        });
+        let watch_progress = cx.spawn(async move |page, cx| {
+            while progress_watch.changed().await.is_ok() {
+                let now = *progress_watch.borrow_and_update();
+                let shown = page.update(cx, |page, cx| {
+                    if let Some(download) = &mut page.download {
+                        download.progress = now;
+                    }
+                    cx.notify();
+                });
+                if shown.is_err() {
+                    return;
+                }
+            }
+
+            let result = done_receiver.await;
+            page.update(cx, |page, cx| page.download_finished(result.ok(), cx))
+                .ok();
+        });
+
+        self.download_error = None;
+        self.download = Some(Download {
+            progress: DownloadProgress::default(),
+            cancel,
+            _task: task,
+            _progress: watch_progress,
+        });
+        cx.notify();
+    }
+
+    fn download_finished(
+        &mut self,
+        result: Option<Result<(), LocalError>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let cancelled = self
+            .download
+            .take()
+            .is_some_and(|download| download.cancel.load(Ordering::Relaxed));
+        if let Some(Err(error)) = result.filter(|_| !cancelled) {
+            warn!("couldn't download the Local server: {error}");
+            self.download_error = Some(error.to_string());
+        }
+
+        self.check_files();
+        cx.notify();
+    }
+
+    fn cancel_download(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(download) = &self.download {
+            download.cancel.store(true, Ordering::Relaxed);
+        }
+
+        cx.notify();
+    }
+}
+
+/// Downloads each missing file in turn, stopping at the first failure or a cancel.
+async fn download_all(
+    files: Vec<ServerFile>,
+    paths: &ServerPaths,
+    progress: &watch::Sender<DownloadProgress>,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(), LocalError> {
+    for file in files {
+        let progress = progress.clone();
+        let cancel = Arc::clone(cancel);
+        local::download(file, paths, move |done, total| {
+            progress.send_replace(DownloadProgress { file: Some(file), done, total });
+            if cancel.load(Ordering::Relaxed) {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+impl Render for ServerPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let body = if !self.missing.is_empty() && !self.is_running() {
+            self.render_missing(cx)
+        } else if let Some(session) = &self.session {
+            v_flex()
+                .size_full()
+                .gap_3()
+                .child(self.render_status(session, cx))
+                .child(div().flex_1().min_h_0().child(session.terminal.clone()))
+                .into_any_element()
+        } else {
+            self.render_idle(cx)
+        };
+
+        div().id("server-page").size_full().child(body)
+    }
+}
+
+impl ServerPage {
+    fn render_missing(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let theme = cx.theme();
+        let mut content = v_flex().items_center().gap_2().w_full();
+
+        if let Some(download) = &self.download {
+            let progress = download.progress;
+            let label = match progress.file {
+                Some(ServerFile::Binary) => t("server.downloading_binary"),
+                Some(ServerFile::Resources) => t("server.downloading_resources"),
+                None => t("server.download_preparing"),
+            };
+            let figure = progress.total.filter(|total| *total > 0).map(|total| {
+                tf(
+                    "server.download_size",
+                    &[
+                        ("done", &megabytes(progress.done)),
+                        ("total", &megabytes(total)),
+                    ],
+                )
+            });
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a percentage needs no exact bytes"
+            )]
+            let percent = progress
+                .total
+                .filter(|total| *total > 0)
+                .map_or(0., |total| progress.done as f32 * 100. / total as f32);
+
+            content = content
+                .child(
+                    Progress::new("server-download")
+                        .value(percent)
+                        .loading(progress.total.is_none())
+                        .accessibility_label(label.clone()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(text!(figure.map_or_else(
+                            || label.clone(),
+                            |figure| format!("{label}, {figure}")
+                        ))),
+                )
+                .child(
+                    Button::new("server-download-cancel")
+                        .label(t("server.cancel"))
+                        .on_click(cx.listener(|page, _, _, cx| page.cancel_download(cx))),
+                );
+        } else {
+            content = content.child(
+                Button::new("server-download")
+                    .primary()
+                    .icon(IconName::ArrowDown)
+                    .label(t("server.download"))
+                    .on_click(cx.listener(|page, _, _, cx| page.start_download(cx))),
+            );
+        }
+
+        if let Some(error) = &self.download_error {
+            content = content.child(
+                div()
+                    .id("server-download-error")
+                    .role(Role::Alert)
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(text!(tf("server.download_failed", &[("error", error)]))),
+            );
+        }
+
+        empty_state(
+            "server-missing",
+            t("server.missing_title"),
+            t("server.missing_description"),
+            content.into_any_element(),
+        )
+    }
+
+    fn render_idle(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let theme = cx.theme();
+        let mut content = v_flex().items_center().gap_2().child(
+            Button::new("server-start")
+                .primary()
+                .icon(IconName::Play)
+                .label(t("server.start"))
+                .on_click(cx.listener(|page, _, window, cx| {
+                    page.start(cx);
+                    page.focus(window, cx);
+                })),
+        );
+
+        if let Phase::Failed(reason) = &self.phase {
+            content = content.child(
+                div()
+                    .id("server-start-error")
+                    .role(Role::Alert)
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(text!(tf("server.start_failed", &[("error", reason)]))),
+            );
+        }
+        if self.keys_missing {
+            let folder = self.paths.working_dir.join(KEYS_DIR);
+            content = content.child(div().text_xs().text_color(theme.muted_foreground).child(
+                text!(tf("server.keys_missing", &[("folder", &folder.display())])),
+            ));
+        }
+
+        empty_state(
+            "server-idle",
+            t("server.idle_title"),
+            t("server.idle_description"),
+            content.into_any_element(),
+        )
+    }
+
+    fn render_status(&self, session: &Session, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let mono = theme.mono_font_family.clone();
+        let running = self.is_running();
+        let (state, color) =
+            self.state_label(theme.success, theme.warning, theme.danger, theme.foreground);
+
+        let mut notes = vec![tf(
+            "server.ports",
+            &[("http", &session.ports.http), ("game", &session.ports.game)],
+        )];
+        if session.hand_edited {
+            notes.push(t("server.hand_edited"));
+        }
+        if session.not_answering && self.phase == Phase::Starting {
+            notes.push(t("server.not_answering"));
+        }
+        if let Phase::Exited(exit) = self.phase {
+            notes.push(exit.describe());
+        }
+        if let Phase::Failed(reason) = &self.phase {
+            notes.push(tf("server.start_failed", &[("error", reason)]));
+        }
+
+        let summary = v_flex()
+            .id("server-state")
+            .role(Role::Status)
+            .gap_1()
+            .min_w_0()
+            .flex_1()
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color)
+                    .child(text!(state)),
+            )
+            .children(notes.into_iter().enumerate().map(|(index, note)| {
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .when(index == 0, |el| el.font_family(mono.clone()))
+                    .child(text!(id = ("server-note", index), note))
+            }));
+
+        let figure = running.then(|| {
+            v_flex()
+                .items_end()
+                .child(
+                    div()
+                        .id("server-uptime")
+                        .role(Role::Status)
+                        .aria_label(tf(
+                            "server.uptime_label",
+                            &[("time", &uptime(session.started_at.elapsed()))],
+                        ))
+                        // taste: allow display-type
+                        .text_3xl()
+                        .font_family(mono.clone())
+                        .child(uptime(session.started_at.elapsed())),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(text!(t("server.uptime"))),
+                )
+        });
+
+        h_flex()
+            .items_center()
+            .gap_4()
+            .p_4()
+            .bg(theme.secondary)
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius)
+            .child(summary)
+            .child(self.render_actions(session, cx))
+            .children(figure)
+    }
+
+    fn state_label(
+        &self,
+        success: Hsla,
+        warning: Hsla,
+        danger: Hsla,
+        plain: Hsla,
+    ) -> (String, Hsla) {
+        match &self.phase {
+            Phase::Idle | Phase::Exited(Exit::Clean) => (t("server.state_stopped"), plain),
+            Phase::Starting => (t("server.state_starting"), plain),
+            Phase::Ready => (t("server.state_ready"), success),
+            Phase::Stopping { .. } => (t("server.state_stopping"), warning),
+            Phase::Exited(_) | Phase::Failed(_) => (t("server.state_error"), danger),
+        }
+    }
+
+    fn render_actions(&self, session: &Session, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let mut actions = h_flex().gap_2().items_center();
+
+        match &self.phase {
+            Phase::Starting | Phase::Ready => {
+                actions = actions
+                    .child(
+                        Button::new("server-restart")
+                            .icon(IconName::RefreshCw)
+                            .label(t("server.restart"))
+                            .on_click(cx.listener(|page, _, _, cx| page.restart(cx))),
+                    )
+                    .child(
+                        Button::new("server-stop")
+                            .icon(IconName::Square)
+                            .label(t("server.stop"))
+                            .on_click(cx.listener(|page, _, _, cx| page.stop(cx))),
+                    );
+            }
+            Phase::Stopping { sent_at, line } => {
+                let offers = stop_offers(&session.plan, sent_at.elapsed(), *line);
+                let forcing = session.forced_at.is_some();
+                if offers.another_ctrl_c && !forcing {
+                    actions = actions.child(
+                        Button::new("server-ctrl-c")
+                            .label(t("server.another_ctrl_c"))
+                            .tooltip(t("server.data_loss"))
+                            .on_click(cx.listener(|page, _, _, cx| page.send_another_ctrl_c(cx))),
+                    );
+                }
+                if offers.force_stop && !forcing {
+                    actions = actions.child(
+                        Button::new("server-force-stop")
+                            .danger()
+                            .label(t("server.force_stop_ellipsis"))
+                            .on_click(cx.listener(|_, _, window, cx| {
+                                Self::confirm_force_stop(window, cx);
+                            })),
+                    );
+                }
+                if offers.another_ctrl_c && !forcing {
+                    actions = actions.child(
+                        div()
+                            .max_w(gpui_kit::rems(16.))
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(text!(t("server.data_loss"))),
+                    );
+                }
+            }
+            Phase::Idle | Phase::Exited(_) | Phase::Failed(_) => {
+                actions = actions.child(
+                    Button::new("server-start")
+                        .primary()
+                        .icon(IconName::Play)
+                        .label(t("server.start"))
+                        .on_click(cx.listener(|page, _, window, cx| {
+                            page.start(cx);
+                            page.focus(window, cx);
+                        })),
+                );
+            }
+        }
+
+        actions
+    }
+}
+
+fn empty_state(
+    id: &'static str,
+    title: String,
+    description: String,
+    content: AnyElement,
+) -> AnyElement {
+    div()
+        .id(id)
+        .role(Role::Status)
+        .flex()
+        .size_full()
+        .child(
+            Empty::new()
+                .header(
+                    EmptyHeader::new()
+                        .title(EmptyTitle::new().child(text!(title)))
+                        .description(EmptyDescription::new().child(text!(description))),
+                )
+                .content(EmptyContent::new().child(content)),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_codes_take_open_shen_meanings() {
+        assert_eq!(Exit::from_code(Some(0)), Exit::Clean, "0");
+        assert_eq!(Exit::from_code(Some(1)), Exit::Failed, "1");
+        assert_eq!(Exit::from_code(Some(2)), Exit::BadConfig, "2");
+        assert_eq!(Exit::from_code(Some(130)), Exit::Forced, "130");
+        assert_eq!(Exit::from_code(Some(101)), Exit::Code(101), "a panic");
+        assert_eq!(Exit::from_code(None), Exit::Killed, "a signal");
+    }
+
+    #[test]
+    fn another_ctrl_c_is_offered_only_without_the_shutdown_line_and_force_only_after_the_wait() {
+        let plan = StopPlan::new(Os::Unix, "[server]\nshutdown_timeout_ms = 10000\n");
+        let at = |seconds| Duration::from_secs(seconds);
+
+        assert_eq!(
+            stop_offers(&plan, at(1), ShutdownLine::Missing),
+            StopOffers::default(),
+            "too early"
+        );
+        assert_eq!(
+            stop_offers(&plan, at(2), ShutdownLine::Missing),
+            StopOffers { another_ctrl_c: true, force_stop: false },
+            "no shutdown line after 2 s"
+        );
+        assert_eq!(
+            stop_offers(&plan, at(5), ShutdownLine::Seen),
+            StopOffers::default(),
+            "the line showed, so only waiting"
+        );
+        assert_eq!(
+            stop_offers(&plan, at(15), ShutdownLine::Seen),
+            StopOffers { another_ctrl_c: false, force_stop: true },
+            "past the timeout and the margin"
+        );
+    }
+
+    #[test]
+    fn uptime_shows_hours_only_once_there_are_some() {
+        assert_eq!(uptime(Duration::from_secs(65)), "01:05", "minutes");
+        assert_eq!(uptime(Duration::from_secs(3723)), "1:02:03", "hours");
+    }
+}

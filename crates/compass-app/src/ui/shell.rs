@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 
 use super::launcher_settings::LauncherSettings;
+use super::server::ServerPage;
 use super::theme;
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
@@ -34,6 +35,7 @@ const NEWS_PANEL_REM: f32 = 24.;
 const NOTIFICATIONS_PANEL_REM: f32 = 16.;
 const FOCUS_PANE_MIN_REM: f32 = 40.;
 const SETTINGS_DIALOG_REM: f32 = 36.;
+const LOCAL_SERVER_MODE: &str = "local";
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
@@ -61,16 +63,25 @@ impl SwitcherWidth {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
+    Server,
     Mods,
     GameSettings,
 }
 
 impl Page {
-    const ALL: [Self; 3] = [Self::Home, Self::Mods, Self::GameSettings];
+    /// The tabs for `install`: Server only for the Local server mode.
+    fn for_install(install: Option<&Install>) -> Vec<Self> {
+        let local = install.is_some_and(|install| install.server_mode == LOCAL_SERVER_MODE);
+        [Self::Home, Self::Server, Self::Mods, Self::GameSettings]
+            .into_iter()
+            .filter(|page| *page != Self::Server || local)
+            .collect()
+    }
 
     fn label(self) -> String {
         match self {
             Self::Home => t("page.home"),
+            Self::Server => t("page.server"),
             Self::Mods => t("page.mods"),
             Self::GameSettings => t("page.game_settings"),
         }
@@ -81,6 +92,7 @@ pub(crate) struct Shell {
     store: Entity<SettingsStore>,
     selected: Option<usize>,
     page: Page,
+    server: Entity<ServerPage>,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
@@ -138,11 +150,14 @@ impl Shell {
         let settings = store.read(cx).settings();
         let selected = (!settings.installs.is_empty()).then_some(0);
         let applied = settings.launcher.clone();
+        let first_install = settings.installs.first().map(|install| install.id.clone());
+        let server = cx.new(|cx| ServerPage::new(store.clone(), first_install, cx));
 
         Self {
             store,
             selected,
             page: Page::Home,
+            server,
             focus,
             applied,
             _subscriptions: subscriptions,
@@ -152,14 +167,26 @@ impl Shell {
     }
 
     /// Answers the close button, minimizing instead when the launcher is set to.
-    pub(crate) fn should_close(&self, window: &mut Window, cx: &App) -> bool {
+    pub(crate) fn should_close(&self, window: &mut Window, cx: &mut App) -> bool {
         match self.store.read(cx).settings().launcher.close {
-            CloseBehaviour::Quit => true,
+            CloseBehaviour::Quit => self.may_quit(window, cx),
             CloseBehaviour::Minimize => {
                 window.minimize_window();
                 false
             }
         }
+    }
+
+    /// Quits now, or once the Local server has stopped if the user agrees to stop it.
+    pub(crate) fn quit(&self, window: &mut Window, cx: &mut App) {
+        if self.may_quit(window, cx) {
+            cx.quit();
+        }
+    }
+
+    fn may_quit(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.server
+            .update(cx, |server, cx| server.request_quit(window, cx))
     }
 
     fn select_install(
@@ -168,10 +195,19 @@ impl Shell {
         _: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if action.0 < self.store.read(cx).settings().installs.len() {
-            self.selected = Some(action.0);
-            cx.notify();
+        let installs = &self.store.read(cx).settings().installs;
+        let Some(install) = installs.get(action.0) else {
+            return;
+        };
+
+        let id = install.id.clone();
+        if !Page::for_install(Some(install)).contains(&self.page) {
+            self.page = Page::Home;
         }
+        self.selected = Some(action.0);
+        self.server
+            .update(cx, |server, _| server.select_install(Some(id)));
+        cx.notify();
     }
 
     fn open_launcher_settings(
@@ -216,7 +252,9 @@ impl Shell {
         let has_installs = self.selected.is_some();
         let rail = width == SwitcherWidth::Rail;
         let leading = if rail { RAIL_REM } else { SWITCHER_REM };
-        let page_index = Page::ALL
+        let installs = &self.store.read(cx).settings().installs;
+        let pages = Page::for_install(self.selected.and_then(|index| installs.get(index)));
+        let page_index = pages
             .iter()
             .position(|page| *page == self.page)
             .unwrap_or(0);
@@ -242,9 +280,17 @@ impl Shell {
                             TabBar::new("pages")
                                 .underline()
                                 .selected_index(page_index)
-                                .children(Page::ALL.map(|page| Tab::new().label(page.label())))
-                                .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                    this.page = Page::ALL[*index];
+                                .children(pages.iter().map(|page| Tab::new().label(page.label())))
+                                .on_click(cx.listener(move |this, index: &usize, window, cx| {
+                                    let Some(page) = pages.get(*index) else {
+                                        return;
+                                    };
+
+                                    this.page = *page;
+                                    if this.page == Page::Server {
+                                        this.server
+                                            .update(cx, |server, cx| server.focus(window, cx));
+                                    }
                                     cx.notify();
                                 })),
                         )
@@ -372,6 +418,7 @@ impl Shell {
 
         match self.page {
             Page::Home => pane.child(home(install, cx)),
+            Page::Server => pane.child(self.server.clone()),
             Page::Mods => pane.child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
             Page::GameSettings => pane.child(placeholder_page(
                 Page::GameSettings,

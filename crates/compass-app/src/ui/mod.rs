@@ -1,6 +1,7 @@
 //! The GPUI side: window, theme, views.
 
 mod launcher_settings;
+mod server;
 mod shell;
 mod theme;
 
@@ -33,13 +34,12 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
             theme::install_fonts(cx);
             theme::install_themes(cx);
             bind_keys(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
 
             let store = cx.new(|cx| {
                 cx.on_app_quit(SettingsStore::finish_saving).detach();
                 store
             });
-            open_window(window_options(cx), cx, |window, cx| {
+            let (window, shell) = open_window(window_options(cx), cx, |window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
                 apply_launcher(&launcher, window, cx);
 
@@ -53,6 +53,18 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
                 shell
             })
             .expect("open the main window");
+            let shell = shell.downgrade();
+            // Deferred, since a key binding dispatches while the window is still borrowed.
+            cx.on_action(move |_: &Quit, cx| {
+                let shell = shell.clone();
+                cx.defer(move |cx| {
+                    window
+                        .update(cx, |_, window, cx| {
+                            shell.update(cx, |shell, cx| shell.quit(window, cx)).ok();
+                        })
+                        .ok();
+                });
+            });
             cx.activate(true);
         });
 }
@@ -79,6 +91,7 @@ fn bind_keys(cx: &mut App) {
         .enumerate()
         .map(|(index, keys)| KeyBinding::new(keys, SelectInstall(index), Some("Shell")));
     cx.bind_keys(installs);
+    crate::terminal::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-,", OpenLauncherSettings, None),
         KeyBinding::new("ctrl-q", Quit, None),

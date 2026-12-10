@@ -10,6 +10,7 @@ license = "AGPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
+alacritty_terminal = "0.26"
 anyhow = "1"
 compass-core = { path = "crates/compass-core" }
 fischl = { path = "vendor/fischl" }

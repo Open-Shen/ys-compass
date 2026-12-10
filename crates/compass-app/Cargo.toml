@@ -10,6 +10,7 @@ name = "ys-compass"
 path = "src/main.rs"
 
 [dependencies]
+alacritty_terminal = { workspace = true }
 anyhow = { workspace = true }
 compass-core = { workspace = true }
 gpui-kit = { workspace = true }
