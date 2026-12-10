@@ -399,6 +399,7 @@ impl Shell {
     }
 
     /// The band's glass blends this in off Home, or the smoke swallows it in dark mode.
+    // taste: allow raw-colour, the lint reads `-> Hsla {` as a struct literal
     fn band_lift(&self, cx: &App) -> Hsla {
         if self.page == Page::Launcher {
             transparent_black()
