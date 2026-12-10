@@ -10,7 +10,9 @@ pub use library::{
     ChainloadDll, CompanionProgram, CompanionStart, Mod, ModId, ModLibrary, ModManifest, Preset,
     ProxyDll,
 };
-pub use placement::{CompanionStep, FileCopy, InstallMods, Placement, Plan, Target, plan};
+pub use placement::{
+    CompanionStep, FileCopy, InstallMods, PlacedFile, Placement, Plan, Target, plan,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModsError {
@@ -42,4 +44,6 @@ pub enum ModsError {
     Occupied(PathBuf),
     #[error("{0} is running")]
     GameRunning(String),
+    #[error("the last launch's mod files aren't all removed yet")]
+    Uncleaned,
 }

@@ -1,11 +1,12 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::ModsError;
 use super::library::{CompanionStart, Mod, ModId, ModManifest, ProxyDll};
@@ -59,12 +60,22 @@ pub struct Plan {
     pub skipped: Vec<ModId>,
 }
 
+/// A placed file and its hash, so cleanup leaves a file that changed alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacedFile {
+    pub from: PathBuf,
+    /// Relative to the game folder.
+    pub to: PathBuf,
+    pub size: u64,
+    pub sha256: String,
+}
+
 /// The paths a placement writes, persisted before it writes them so a crash is cleaned up.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Placement {
-    pub files: Vec<PathBuf>,
-    /// Folders the placement creates, outermost first.
+    pub files: Vec<PlacedFile>,
+    /// Folders the placement creates, relative to the game folder, outermost first.
     pub dirs: Vec<PathBuf>,
 }
 
@@ -172,10 +183,8 @@ impl Plan {
         self.chainload.push(entry);
     }
 
-    /// The record to persist before `place`.
-    ///
     /// Refuses any target that already exists, so cleanup never deletes a game file.
-    pub fn placement(&self, game_dir: &Path) -> Result<Placement, ModsError> {
+    fn placement(&self, game_dir: &Path) -> Result<Placement, ModsError> {
         let mut placement = Placement::default();
         for copy in &self.copies {
             let target = game_dir.join(&copy.to);
@@ -184,68 +193,188 @@ impl Plan {
             }
 
             let mut missing = Vec::new();
-            let mut dir = target.parent();
+            let mut dir = copy.to.parent();
             while let Some(parent) = dir
-                && parent != game_dir
-                && !parent.exists()
+                && !parent.as_os_str().is_empty()
+                && !game_dir.join(parent).exists()
                 && !placement.dirs.iter().any(|planned| planned == parent)
             {
                 missing.push(parent.to_path_buf());
                 dir = parent.parent();
             }
 
+            let (size, sha256) = fingerprint(&copy.from)?;
             placement.dirs.extend(missing.into_iter().rev());
-            placement.files.push(target);
+            placement.files.push(PlacedFile {
+                from: copy.from.clone(),
+                to: copy.to.clone(),
+                size,
+                sha256,
+            });
         }
 
         Ok(placement)
     }
+}
 
-    /// Copies the files in, after the caller has persisted `placement`'s record.
-    pub fn place(&self, game_dir: &Path) -> Result<(), ModsError> {
-        refuse_while_running()?;
-
-        for copy in &self.copies {
-            let target = game_dir.join(&copy.to);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-
-            let mut source = File::open(&copy.from)?;
-            let mut dest = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)?;
-            io::copy(&mut source, &mut dest)?;
+impl InstallMods {
+    /// Records where `plan` writes, to persist before `Placement::place`.
+    ///
+    /// Refused while the last placement still has files left to clean.
+    pub fn record_placement(&mut self, plan: &Plan, game_dir: &Path) -> Result<(), ModsError> {
+        if self
+            .placement
+            .as_ref()
+            .is_some_and(|placement| !placement.is_clean())
+        {
+            return Err(ModsError::Uncleaned);
         }
+
+        self.placement = Some(plan.placement(game_dir)?);
 
         Ok(())
     }
 }
 
 impl Placement {
-    /// Removes what a placement wrote, counting files already gone as removed.
-    pub fn clean(&self) -> Result<(), ModsError> {
+    /// Copies the recorded files into the game folder.
+    ///
+    /// A target that appeared since is dropped from the record, so persist it again.
+    pub fn place(&mut self, game_dir: &Path) -> Result<(), ModsError> {
         refuse_while_running()?;
 
-        for file in &self.files {
-            match fs::remove_file(file) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-                _ => {}
-            }
-        }
+        for index in 0..self.files.len() {
+            let file = &self.files[index];
+            let Some(target) = inside(game_dir, &file.to) else {
+                return Err(ModsError::BadPath(file.to.display().to_string()));
+            };
 
-        for dir in self.dirs.iter().rev() {
-            match fs::remove_dir(dir) {
-                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
-                    debug!("keeping {}, something else is in it", dir.display());
-                }
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-                _ => {}
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
             }
+
+            let mut source = File::open(&file.from)?;
+            let created = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target);
+            let mut dest = match created {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    self.files.remove(index);
+                    return Err(ModsError::Occupied(target));
+                }
+                created => created?,
+            };
+
+            io::copy(&mut source, &mut dest)?;
         }
 
         Ok(())
+    }
+
+    /// Removes what the placement wrote, keeping only what it couldn't remove.
+    ///
+    /// A file gone or changed since placing counts as done.
+    /// Nothing outside `game_dir` is touched.
+    pub fn clean(&mut self, game_dir: &Path) -> Result<(), ModsError> {
+        refuse_while_running()?;
+
+        let mut failure = None;
+        self.files
+            .retain(|file| match remove_if_unchanged(game_dir, file) {
+                Ok(()) => false,
+                Err(error) => {
+                    warn!("can't remove {}: {error}", file.to.display());
+                    failure.get_or_insert(error);
+                    true
+                }
+            });
+
+        let mut kept = Vec::new();
+        for dir in self.dirs.iter().rev() {
+            if self.files.iter().any(|file| file.to.starts_with(dir)) {
+                kept.push(dir.clone());
+                continue;
+            }
+
+            if let Err(error) = remove_dir_if_empty(game_dir, dir) {
+                warn!("can't remove {}: {error}", dir.display());
+                failure.get_or_insert(error);
+                kept.push(dir.clone());
+            }
+        }
+
+        kept.reverse();
+        self.dirs = kept;
+
+        failure.map_or(Ok(()), Err)
+    }
+
+    pub fn is_clean(&self) -> bool {
+        self.files.is_empty() && self.dirs.is_empty()
+    }
+}
+
+/// `relative` under `game_dir`, or `None` when it's empty or climbs out.
+fn inside(game_dir: &Path, relative: &Path) -> Option<PathBuf> {
+    let normal = relative
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)));
+
+    (normal && !relative.as_os_str().is_empty()).then(|| game_dir.join(relative))
+}
+
+fn fingerprint(path: &Path) -> io::Result<(u64, String)> {
+    let mut hasher = Sha256::new();
+    let size = io::copy(&mut File::open(path)?, &mut hasher)?;
+
+    Ok((size, format!("{:x}", hasher.finalize())))
+}
+
+fn remove_if_unchanged(game_dir: &Path, file: &PlacedFile) -> Result<(), ModsError> {
+    let Some(target) = inside(game_dir, &file.to) else {
+        warn!(
+            "not cleaning {}, it's outside the game folder",
+            file.to.display()
+        );
+        return Ok(());
+    };
+
+    match fingerprint(&target) {
+        Ok((size, sha256)) if size == file.size && sha256 == file.sha256 => {}
+        Ok(_) => {
+            debug!(
+                "keeping {}, it changed since it was placed",
+                target.display()
+            );
+            return Ok(());
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    }
+
+    match fs::remove_file(&target) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+fn remove_dir_if_empty(game_dir: &Path, dir: &Path) -> Result<(), ModsError> {
+    let Some(path) = inside(game_dir, dir) else {
+        warn!(
+            "not cleaning {}, it's outside the game folder",
+            dir.display()
+        );
+        return Ok(());
+    };
+
+    match fs::remove_dir(&path) {
+        Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
+            debug!("keeping {}, something else is in it", path.display());
+            Ok(())
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
     }
 }
 
@@ -477,7 +606,7 @@ mod tests {
     }
 
     struct Game {
-        _temp: tempfile::TempDir,
+        temp: tempfile::TempDir,
         dir: PathBuf,
         plan: Plan,
     }
@@ -499,33 +628,47 @@ mod tests {
                 },
                 FileCopy {
                     from: library.join("gi_dlss.dll"),
-                    to: PathBuf::from("mods/gi-dlss/gi_dlss.dll"),
+                    to: Path::new("mods").join("gi-dlss").join("gi_dlss.dll"),
                 },
             ],
             ..Plan::default()
         };
 
-        Game { _temp: temp, dir, plan }
+        Game { temp, dir, plan }
+    }
+
+    fn sha256_of(text: &str) -> String {
+        format!("{:x}", Sha256::digest(text.as_bytes()))
     }
 
     #[test]
     fn placing_records_every_path_and_cleaning_removes_them() {
         let game = game_with_two_mods();
 
-        let placement = game.plan.placement(&game.dir).expect("record");
+        let mut placement = game.plan.placement(&game.dir).expect("record");
         assert_eq!(
             placement,
             Placement {
                 files: vec![
-                    game.dir.join("dxgi.dll"),
-                    game.dir.join("mods/gi-dlss/gi_dlss.dll")
+                    PlacedFile {
+                        from: game.plan.copies[0].from.clone(),
+                        to: PathBuf::from("dxgi.dll"),
+                        size: 7,
+                        sha256: sha256_of("reshade"),
+                    },
+                    PlacedFile {
+                        from: game.plan.copies[1].from.clone(),
+                        to: game.plan.copies[1].to.clone(),
+                        size: 4,
+                        sha256: sha256_of("dlss"),
+                    },
                 ],
-                dirs: vec![game.dir.join("mods/gi-dlss")],
+                dirs: vec![Path::new("mods").join("gi-dlss")],
             },
-            "record lists files and only the folders it creates"
+            "record lists files with their hashes and only the folders it creates"
         );
 
-        game.plan.place(&game.dir).expect("places");
+        placement.place(&game.dir).expect("places");
         assert_eq!(
             fs::read_to_string(game.dir.join("dxgi.dll")).expect("placed"),
             "reshade",
@@ -536,7 +679,8 @@ mod tests {
             "chainload placed"
         );
 
-        placement.clean().expect("cleans");
+        placement.clean(&game.dir).expect("cleans");
+        assert!(placement.is_clean(), "record emptied");
         assert!(!game.dir.join("dxgi.dll").exists(), "proxy removed");
         assert!(
             !game.dir.join("mods/gi-dlss").exists(),
@@ -569,15 +713,119 @@ mod tests {
     #[test]
     fn a_recorded_placement_cut_short_by_a_crash_still_cleans_up() {
         let game = game_with_two_mods();
-        let placement = game.plan.placement(&game.dir).expect("record");
+        let mut placement = game.plan.placement(&game.dir).expect("record");
         fs::copy(&game.plan.copies[0].from, game.dir.join("dxgi.dll")).expect("first copy only");
 
-        placement.clean().expect("cleans what got placed");
+        placement.clean(&game.dir).expect("cleans what got placed");
 
+        assert!(placement.is_clean(), "record emptied");
         assert!(!game.dir.join("dxgi.dll").exists(), "placed file removed");
         assert!(
             game.dir.join("mods/someone-else").is_dir(),
             "existing folders kept"
+        );
+    }
+
+    #[test]
+    fn cleaning_leaves_a_file_that_changed_since_it_was_placed() {
+        let game = game_with_two_mods();
+        let mut placement = game.plan.placement(&game.dir).expect("record");
+        placement.place(&game.dir).expect("places");
+        fs::write(game.dir.join("dxgi.dll"), "the user's own").expect("replaced by hand");
+
+        placement.clean(&game.dir).expect("cleans");
+
+        assert_eq!(
+            fs::read_to_string(game.dir.join("dxgi.dll")).expect("kept"),
+            "the user's own",
+            "changed file kept"
+        );
+        assert!(placement.is_clean(), "dropped from the record");
+    }
+
+    #[test]
+    fn a_file_that_appears_before_placing_is_dropped_from_the_record() {
+        let game = game_with_two_mods();
+        let mut placement = game.plan.placement(&game.dir).expect("record");
+        fs::write(game.dir.join("dxgi.dll"), "someone else's").expect("appears");
+
+        let refused = placement.place(&game.dir);
+
+        assert!(
+            matches!(refused, Err(ModsError::Occupied(_))),
+            "refused: {refused:?}"
+        );
+        assert!(
+            placement
+                .files
+                .iter()
+                .all(|file| file.to != Path::new("dxgi.dll")),
+            "dropped from the record"
+        );
+
+        placement.clean(&game.dir).expect("cleans");
+        assert_eq!(
+            fs::read_to_string(game.dir.join("dxgi.dll")).expect("kept"),
+            "someone else's",
+            "never deleted"
+        );
+    }
+
+    #[test]
+    fn cleaning_never_touches_a_path_outside_the_game_folder() {
+        let game = game_with_two_mods();
+        let outside = game.temp.path().join("outside.dll");
+        fs::write(&outside, "reshade").expect("outside file");
+        let mut placement = Placement {
+            files: vec![PlacedFile {
+                from: game.plan.copies[0].from.clone(),
+                to: Path::new("..").join("outside.dll"),
+                size: 7,
+                sha256: sha256_of("reshade"),
+            }],
+            dirs: vec![PathBuf::from("..")],
+        };
+
+        let cleaned = placement.clean(&game.dir);
+
+        assert!(outside.is_file(), "outside file kept: {cleaned:?}");
+        assert!(game.dir.is_dir(), "game folder kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_removal_stays_in_the_record_and_blocks_the_next_placement() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let game = game_with_two_mods();
+        let mut mods = InstallMods::default();
+        mods.record_placement(&game.plan, &game.dir)
+            .expect("record");
+        let placement = mods.placement.as_mut().expect("recorded");
+        placement.place(&game.dir).expect("places");
+
+        let locked = fs::Permissions::from_mode(0o555);
+        fs::set_permissions(&game.dir, locked).expect("lock the game folder");
+        let cleaned = placement.clean(&game.dir);
+        let unlocked = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(&game.dir, unlocked).expect("unlock the game folder");
+
+        assert!(cleaned.is_err(), "clean reports the failure");
+        assert!(
+            !game.dir.join("mods/gi-dlss/gi_dlss.dll").exists(),
+            "later files still removed"
+        );
+        let left: Vec<&Path> = placement
+            .files
+            .iter()
+            .map(|file| file.to.as_path())
+            .collect();
+        assert_eq!(left, [Path::new("dxgi.dll")], "only the stuck file left");
+
+        let refused = mods.record_placement(&game.plan, &game.dir);
+        assert!(
+            matches!(refused, Err(ModsError::Uncleaned)),
+            "refused: {refused:?}"
         );
     }
 
