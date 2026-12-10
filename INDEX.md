@@ -9,6 +9,8 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 ---
 
 - `.claude/`: Rules copied from Open Shen and adapted (`rules/`), and the `agent-index` skill.
+- `.github/installer-rev`: The installer commit both workflows build against.
+- `.github/workflows/`: `ci.yml`, the fmt, clippy and test gate on both OSes.
 - `.gpui-taste/history.json`: The theme dealer's history; keeps the next deal off this one.
 - `AGENTS.md`: Project instructions for every agent; `CLAUDE.md` imports it.
 - `DESIGN.md`: The visual design: the Tasteful deal, shell, Home layout, states, lexicon.
