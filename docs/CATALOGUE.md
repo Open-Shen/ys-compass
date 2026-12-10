@@ -24,13 +24,13 @@ lists every check nobody has run yet.
 
 - [x] **APP-1** Window: fixed-size client-drawn shell: the art behind everything, the top band,
   the navigation rail and the current page.
-  - [ ] **In-app (Linux):** start with an install listed; the window opens at the saved Window Size
+  - [x] **In-app (Linux):** start with an install listed; the window opens at the saved Window Size
     (1280 by 720 by default) with no system title bar, the art covering it behind the band, the rail
     and Home, cropped rather than stretched.
-  - [ ] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
+  - [x] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
     version, "Genshin Impact" joined to the region combo, the bell, and the minimize and close
     pill, in dark and light.
-  - [ ] **In-app (Linux):** in dark mode, open App Settings, Game Repair and Game Settings; the
+  - [x] **In-app (Linux):** in dark mode, open App Settings, Game Repair and Game Settings; the
     band's pills, selector, bell and caption pill stay visible over the smoke.
   - [ ] **In-app (Linux):** hover and press minimize, then close; the fill follows the pill's
     rounded outer corners (minimize rounded on the left, close on the right), with no square edge.
@@ -243,7 +243,7 @@ lists every check nobody has run yet.
     and Home shows Start Game.
 - [ ] **GAME-10** Remove install: Collapse's "Uninstalling Game" dialog; forgets the install, and
   deletes the folder only when asked.
-  - [ ] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on the
+  - [x] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on the
     critical red strip with the circle-xmark glyph, naming the folder, with Cancel and Uninstall
     pills.
   - [x] **In-app (Linux):** Uninstall with the box unticked drops it from `compass.toml`
@@ -410,10 +410,10 @@ lists every check nobody has run yet.
 
 - [ ] **UI-1** Home: the region's art, a glass card with the banner carousel over the Events,
   Notices and Info posts, and the social rail on the right edge.
-  - [ ] **In-app (Linux):** with an install selected, the card sits bottom left above the Start
+  - [x] **In-app (Linux):** with an install selected, the card sits bottom left above the Start
     button, 340 wide, each banner image clipped to the carousel's rounded corners: banners on top with their pips, then the tabs and posts with dates in bold
     accent; the social rail is centred on the right edge. Dark mode.
-  - [ ] **In-app (Linux):** same in light mode; the social icons draw black on the light rail.
+  - [x] **In-app (Linux):** same in light mode; the social icons draw black on the light rail.
   - [ ] **In-app (Linux):** at Small, the card and Start are 280 wide with a 130 high carousel and
     80 high news; the social rail stays between the band and the button bar, scrolling if it has
     more tiles than fit.
