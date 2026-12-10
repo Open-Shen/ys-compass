@@ -57,7 +57,7 @@ pub(crate) fn dialog_shell(
         .max_w(tokens::DIALOG_MAX)
         .bg(palette.dialog)
         .text_color(palette.text)
-        .border_color(palette.stroke)
+        .border_0()
         .rounded(tokens::RADIUS_OVERLAY)
         .close_button(false)
         .child(
