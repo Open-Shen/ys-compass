@@ -253,7 +253,7 @@ fn parse_configs(region: Region, body: &[u8]) -> Result<LaunchConfig, HypError> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hyp::PostKind;
+    use crate::hyp::{Background, BackgroundKind, PostKind};
 
     macro_rules! fixture {
         ($name:literal) => {
@@ -297,7 +297,43 @@ mod tests {
                 info.backgrounds[0].background.url.contains(".webp"),
                 "{region:?} poster"
             );
+            assert_eq!(
+                info.backgrounds[0].kind,
+                BackgroundKind::Image,
+                "{region:?} type"
+            );
         }
+    }
+
+    #[test]
+    fn a_background_type_reads_as_video_only_when_it_says_so() {
+        let kind = |json: &str| {
+            let entry = format!(
+                r#"{{"id":"a","background":{{"url":"p.webp"}},"icon":{{"url":""}},{json}}}"#
+            );
+            serde_json::from_str::<Background>(&entry).map(|background| background.kind)
+        };
+
+        assert_eq!(
+            kind(r#""type":"BACKGROUND_TYPE_VIDEO","video":{"url":"v.webm"}"#).unwrap(),
+            BackgroundKind::Video,
+            "video"
+        );
+        assert_eq!(
+            kind(r#""type":"BACKGROUND_TYPE_UNSPECIFIED""#).unwrap(),
+            BackgroundKind::Image,
+            "unspecified"
+        );
+        assert_eq!(
+            kind(r#""type":"BACKGROUND_TYPE_HOLOGRAM""#).unwrap(),
+            BackgroundKind::Image,
+            "unknown"
+        );
+        assert_eq!(
+            kind(r#""theme":{"url":""}"#).unwrap(),
+            BackgroundKind::Image,
+            "no type, no video"
+        );
     }
 
     #[test]

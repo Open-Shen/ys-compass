@@ -10,10 +10,10 @@ use serde::{Deserialize, Serialize};
 
 pub use client::HypClient;
 pub use types::{
-    Background, Banner, Branch, BuildManifest, Category, Game, GameBasicInfo, GameBranches,
-    GameContent, GameDisplay, GameRef, Image, LaunchConfig, ManifestFile, PatchManifest, Post,
-    PostKind, SizeStats, SocialLink, SocialMedia, SophonBuild, SophonDownload, SophonPatchBuild,
-    Video,
+    Background, BackgroundKind, Banner, Branch, BuildManifest, Category, Game, GameBasicInfo,
+    GameBranches, GameContent, GameDisplay, GameRef, Image, LaunchConfig, ManifestFile,
+    PatchManifest, Post, PostKind, SizeStats, SocialLink, SocialMedia, SophonBuild, SophonDownload,
+    SophonPatchBuild, Video,
 };
 
 #[derive(Debug, thiserror::Error)]
