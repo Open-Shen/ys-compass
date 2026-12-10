@@ -546,5 +546,10 @@ mod tests {
             "fps-unlocker",
             "slug"
         );
+        assert_eq!(
+            setup.library.free_id("!!").as_str(),
+            "mod",
+            "nothing left to slug"
+        );
     }
 }
