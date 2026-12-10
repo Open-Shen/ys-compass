@@ -39,15 +39,16 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
                 store
             });
             open_window(window_options(cx), cx, |window, cx| {
-                window.set_window_title(&i18n::t("app.title"));
                 let launcher = store.read(cx).settings().launcher.clone();
                 apply_launcher(&launcher, window, cx);
+
                 let shell = cx.new(|cx| Shell::new(store, window, cx));
                 let weak = shell.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
                     weak.update(cx, |shell, cx| shell.should_close(window, cx))
                         .unwrap_or(true)
                 });
+
                 shell
             })
             .expect("open the main window");
@@ -58,6 +59,7 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
 /// Applies the language, then the look, since the language picks the UI face.
 fn apply_launcher(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     i18n::set_locale(Locale::from_code(&launcher.language).unwrap_or_default());
+    window.set_window_title(&i18n::t("app.title"));
     theme::apply(launcher, window, cx);
     cx.refresh_windows();
 }
