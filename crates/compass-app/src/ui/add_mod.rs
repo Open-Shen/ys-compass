@@ -6,22 +6,25 @@ use compass_core::mods::{
     ChainloadDll, CompanionProgram, CompanionStart, ModId, ModLibrary, ModManifest, ModsError,
     Preset, ProxyDll, Target,
 };
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, WeakEntity, Window, div, text};
+use gpui_kit::{
+    AnyElement, App, Div, Entity, PathPromptOptions, Pixels, Role, Text, WeakEntity, Window, div,
+    px, text,
+};
 use tracing::debug;
 
 use super::add_install::DIALOG_REM;
-use super::field;
+use super::components::{
+    DialogTheme, Glyph, PillButton, RadioGroup, Severity, ToggleSwitch, dialog_shell,
+};
 use super::mods::{ModsPage, loads_on};
+use super::tokens;
 use crate::i18n::{t, tf};
+
+/// The window margins, title strip, padding and command bar around the body, which scrolls.
+const DIALOG_CHROME: Pixels = px(240.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -244,7 +247,15 @@ impl AddMod {
                     Ok(added) => {
                         if !loads_on(&added, target) {
                             let text = tf("mods.add_hidden", &[("name", &added.manifest.name)]);
-                            window.push_notification(Notification::info(text), cx);
+                            page.update(cx, |page, cx| {
+                                page.show_notice(
+                                    Severity::Informational,
+                                    t("mods.added"),
+                                    text,
+                                    cx,
+                                );
+                            })
+                            .ok();
                         }
                         window.close_dialog(cx);
                     }
@@ -267,127 +278,127 @@ fn file_name(path: &Path) -> String {
 }
 
 impl Render for AddMod {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let palette = tokens::palette(cx);
+        let this = cx.entity().downgrade();
         let choices: Vec<Option<Preset>> =
             Preset::ALL.into_iter().map(Some).chain([None]).collect();
         let preset_index = choices.iter().position(|choice| *choice == self.preset);
-        let presets = RadioGroup::horizontal("mod-preset")
-            .children(choices.iter().map(|choice| preset_label(*choice)))
-            .selected_index(preset_index)
-            .on_change(cx.listener(move |this, index: &usize, _, cx| {
-                this.preset = choices[*index];
-                this.error = None;
-                cx.notify();
-            }));
+        let presets = RadioGroup::new(
+            "mod-preset",
+            t("mods.add_preset"),
+            choices
+                .iter()
+                .map(|choice| preset_label(*choice).into())
+                .collect(),
+            preset_index,
+            move |index, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.preset = choices[index];
+                    this.error = None;
+                    cx.notify();
+                })
+                .ok();
+            },
+        );
 
         let dxvk = cfg!(target_os = "linux") && self.preset.is_some_and(Preset::collides_with_dxvk);
-        let muted = cx.theme().muted_foreground;
+        let room = window.viewport_size().height - DIALOG_CHROME;
 
         v_flex()
-            .gap_4()
+            .id("mod-add-body")
+            .max_h(room)
+            .overflow_y_scroll()
+            .gap(tokens::SECTION_GAP)
             .child(
                 div()
-                    .text_sm()
-                    .text_color(muted)
+                    .text_color(palette.text_secondary)
                     .child(text!(t("mods.add_hint"))),
             )
-            .child(field(
-                "mod-preset-group",
-                t("mods.add_preset"),
-                None,
-                presets.into_any_element(),
-                cx,
-            ))
+            .child(labelled(t("mods.add_preset"), presets))
             .when(dxvk, |el| {
                 el.child(
                     div()
                         .id("mod-dxvk")
-                        .text_xs()
-                        .text_color(muted)
+                        .text_size(tokens::TEXT_CAPTION)
+                        .text_color(palette.text_secondary)
                         .child(text!(t("mods.add_dxvk"))),
                 )
             })
             .when(self.preset.is_none(), |el| el.child(self.other_fields(cx)))
             .child(self.file_field(cx))
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("mod-add-cancel")
-                            .label(t("mods.cancel"))
-                            .disabled(self.adding)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("mod-add-confirm")
-                            .primary()
-                            .label(t("mods.add_confirm"))
-                            .loading(self.adding)
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                    ),
-            )
+            .when(self.adding, |el| {
+                el.child(
+                    div()
+                        .id("mod-adding")
+                        .role(Role::Status)
+                        .text_color(palette.text_secondary)
+                        .child(text!(t("mods.adding"))),
+                )
+            })
+            .when_some(self.error.clone(), |el, error| {
+                el.child(
+                    div()
+                        .id("mod-add-error")
+                        .role(Role::Alert)
+                        .text_color(palette.critical)
+                        .child(text!(error)),
+                )
+            })
     }
 }
 
 impl AddMod {
     fn other_fields(&self, cx: &Context<'_, Self>) -> AnyElement {
         let kind_index = Kind::ALL.iter().position(|kind| *kind == self.kind);
-        let kinds = RadioGroup::horizontal("mod-kind")
-            .children(Kind::ALL.map(Kind::label))
-            .selected_index(kind_index)
-            .on_change(cx.listener(|this, index: &usize, _, cx| {
-                this.kind = Kind::ALL[*index];
-                cx.notify();
-            }));
+        let this = cx.entity().downgrade();
+        let kinds = RadioGroup::new(
+            "mod-kind",
+            t("mods.add_kind"),
+            Kind::ALL.map(|kind| kind.label().into()).to_vec(),
+            kind_index,
+            move |index, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.kind = Kind::ALL[index];
+                    cx.notify();
+                })
+                .ok();
+            },
+        );
 
         let mut fields = v_flex()
-            .gap_4()
-            .child(field(
-                "mod-name-group",
+            .gap(tokens::SECTION_GAP)
+            .child(labelled(
                 t("mods.add_name"),
-                None,
-                Input::new(&self.name)
-                    .aria_label(t("mods.add_name"))
-                    .into_any_element(),
-                cx,
+                Input::new(&self.name).aria_label(t("mods.add_name")),
             ))
-            .child(field(
-                "mod-kind-group",
-                t("mods.add_kind"),
-                None,
-                kinds.into_any_element(),
-                cx,
-            ));
+            .child(labelled(t("mods.add_kind"), kinds));
 
         match self.kind {
             Kind::Proxy => {
-                fields = fields.child(field(
-                    "mod-loads-as-group",
-                    t("mods.add_loads_as"),
-                    Some(t("mods.add_loads_as_hint")),
-                    Input::new(&self.loads_as)
-                        .aria_label(t("mods.add_loads_as"))
-                        .into_any_element(),
-                    cx,
-                ));
+                let input = v_flex()
+                    .gap(tokens::STATUS_GAP)
+                    .child(Input::new(&self.loads_as).aria_label(t("mods.add_loads_as")))
+                    .child(caption(t("mods.add_loads_as_hint"), cx));
+                fields = fields.child(labelled(t("mods.add_loads_as"), input));
             }
             Kind::Companion => {
                 let start_index = STARTS.iter().position(|start| *start == self.start);
-                let starts = RadioGroup::horizontal("mod-start")
-                    .children(STARTS.map(start_label))
-                    .selected_index(start_index)
-                    .on_change(cx.listener(|this, index: &usize, _, cx| {
-                        this.start = STARTS[*index];
-                        cx.notify();
-                    }));
-                fields = fields.child(field(
-                    "mod-start-group",
+                let this = cx.entity().downgrade();
+                let starts = RadioGroup::new(
+                    "mod-start",
                     t("mods.add_start"),
-                    None,
-                    starts.into_any_element(),
-                    cx,
-                ));
+                    STARTS.map(|start| start_label(start).into()).to_vec(),
+                    start_index,
+                    move |index, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.start = STARTS[index];
+                            cx.notify();
+                        })
+                        .ok();
+                    },
+                );
+                fields = fields.child(labelled(t("mods.add_start"), starts));
             }
             Kind::Chainload => {}
         }
@@ -396,7 +407,7 @@ impl AddMod {
     }
 
     fn file_field(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
+        let palette = tokens::palette(cx);
         let shown = self
             .file
             .as_ref()
@@ -407,60 +418,72 @@ impl AddMod {
             .and_then(|file| file.parent())
             .map(|folder| folder.display().to_string());
 
-        let row = h_flex()
-            .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .font_family(theme.mono_font_family.clone())
-                    .text_color(if self.file.is_some() {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child(text!(id = "mod-file-path", shown)),
-            )
-            .child(
-                Button::new("mod-browse")
-                    .icon(IconName::FolderOpen)
-                    .label(t("mods.add_choose_file"))
-                    .on_click(cx.listener(|_, _, window, cx| Self::browse(window, cx))),
-            );
+        let this = cx.entity().downgrade();
+        let browse = PillButton::standard("mod-browse", t("mods.add_choose_file"))
+            .glyph(Glyph::Folder)
+            .on_click(move |_, window, cx| {
+                this.update(cx, |_, cx| Self::browse(window, cx)).ok();
+            });
+        let path = div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(tokens::TEXT_CAPTION)
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_color(if self.file.is_some() {
+                palette.text
+            } else {
+                palette.text_secondary
+            })
+            .child(text!(id = "mod-file-path", shown));
+        let row = h_flex().gap(tokens::BUTTON_GAP).child(browse).child(path);
+
+        let whole_folder = folder.map(|folder| {
+            let label = tf("mods.add_whole_folder", &[("folder", &folder)]);
+            let this = cx.entity().downgrade();
+            let toggle = ToggleSwitch::new("mod-whole-folder", label.clone(), move |on, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.whole_folder = on;
+                    cx.notify();
+                })
+                .ok();
+            })
+            .state_text(t(if self.whole_folder {
+                "settings.enabled"
+            } else {
+                "settings.disabled"
+            }))
+            .when(self.whole_folder, ToggleSwitch::on);
+
+            labelled(label, toggle)
+        });
 
         v_flex()
-            .gap_2()
-            .child(field(
-                "mod-file-group",
-                t("mods.add_file"),
-                None,
-                row.into_any_element(),
-                cx,
-            ))
-            .when_some(folder, |el, folder| {
-                el.child(
-                    Checkbox::new("mod-whole-folder")
-                        .label(tf("mods.add_whole_folder", &[("folder", &folder)]))
-                        .checked(self.whole_folder)
-                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                            this.whole_folder = *on;
-                            cx.notify();
-                        })),
-                )
-            })
-            .when_some(self.error.clone(), |el, error| {
-                el.child(
-                    div()
-                        .id("mod-add-error")
-                        .role(Role::Alert)
-                        .text_xs()
-                        .text_color(theme.danger)
-                        .child(text!(error)),
-                )
-            })
+            .gap(tokens::SECTION_GAP)
+            .child(labelled(t("mods.add_file"), row))
+            .children(whole_folder)
             .into_any_element()
     }
+}
+
+/// A control with its name 10 px above it, as Collapse lays out a setting.
+fn labelled(label: String, control: impl IntoElement) -> Div {
+    v_flex()
+        .w_full()
+        .gap(tokens::LABEL_GAP)
+        .child(
+            div()
+                .text_size(tokens::TEXT_BODY)
+                .child(Text::new_inaccessible(label.into())),
+        )
+        .child(control)
+}
+
+fn caption(body: String, cx: &App) -> impl IntoElement {
+    div()
+        .text_size(tokens::TEXT_CAPTION)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text!(body))
 }
 
 /// Opens the dialog over the window.
@@ -480,13 +503,29 @@ pub(super) fn open(
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, cx| {
         let adding = panel.read(cx).adding;
-        dialog
-            .title(t("mods.add_title"))
-            .w(width)
-            .close_button(!adding)
-            .keyboard(!adding)
-            .overlay_closable(!adding)
-            .child(panel.clone())
+        let confirming = panel.clone();
+        let add = PillButton::accent("mod-add-confirm", t("mods.add_confirm"))
+            .compact()
+            .when(adding, PillButton::disabled)
+            .on_click(move |_, window, cx| {
+                confirming.update(cx, |panel, cx| panel.confirm(window, cx));
+            });
+        let cancel = PillButton::standard("mod-add-cancel", t("mods.cancel"))
+            .when(adding, PillButton::disabled)
+            .on_click(|_, window, cx| window.close_dialog(cx));
+        let buttons = h_flex().gap(tokens::BUTTON_GAP).child(add).child(cancel);
+
+        // Escape and a press outside would close it mid-copy.
+        dialog_shell(
+            dialog.w(width),
+            DialogTheme::Informational,
+            t("mods.add_title"),
+            panel.clone(),
+            buttons,
+            cx,
+        )
+        .keyboard(!adding)
+        .overlay_closable(!adding)
     });
 }
 
