@@ -186,7 +186,6 @@ pub(crate) struct Games {
     /// Installs whose folder is being deleted.
     removing: HashSet<InstallId>,
     steamrt_lock: Arc<tokio::sync::Mutex<()>>,
-    detecting: Option<Task<()>>,
 }
 
 impl EventEmitter<GamesEvent> for Games {}
@@ -212,7 +211,6 @@ impl Games {
             failures: HashMap::new(),
             removing: HashSet::new(),
             steamrt_lock: Arc::default(),
-            detecting: None,
         }
     }
 
@@ -313,10 +311,6 @@ impl Games {
         } else {
             None
         }
-    }
-
-    pub(crate) fn is_detecting(&self) -> bool {
-        self.detecting.is_some()
     }
 
     pub(crate) fn cancel(&self, id: &InstallId) {
@@ -525,12 +519,14 @@ impl Games {
         });
     }
 
-    /// Finds installs other launchers left on this computer and lists them in empty regions.
-    pub(crate) fn detect(&mut self, cx: &mut Context<'_, Self>) {
-        if self.detecting.is_some() {
-            return;
-        }
-
+    /// Lists the installs other launchers left in other empty regions, and hands back `region`'s.
+    ///
+    /// `region`'s own is left for the caller to confirm: its folder and the Wine prefix it ran in.
+    pub(crate) fn detect(
+        &self,
+        region: Region,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Option<(PathBuf, Option<PathBuf>)>> {
         let listed: Vec<_> = self
             .store
             .read(cx)
@@ -541,21 +537,25 @@ impl Games {
             .collect();
         let found = cx.background_spawn(async move { unlisted_games(&listed) });
 
-        self.detecting = Some(cx.spawn(async move |this, cx| {
-            let found = found.await;
+        cx.spawn(async move |this, cx| {
+            let mut found = found.await;
+            let own = found
+                .iter()
+                .position(|(_, found, _)| *found == region)
+                .map(|index| found.remove(index));
             this.update(cx, |games, cx| {
-                games.detecting = None;
                 let mut added = 0;
                 games.store.update(cx, |store, cx| {
                     store.update_settings(|settings| added = add_found(settings, found), cx);
                 });
-
-                cx.emit(GamesEvent::Detected { added });
-                cx.notify();
+                if added > 0 {
+                    cx.emit(GamesEvent::Detected { added });
+                }
             })
             .ok();
-        }));
-        cx.notify();
+
+            own.map(|(folder, _, prefix)| (folder, prefix))
+        })
     }
 
     /// Takes the install off the list, deleting the game's files first when asked.
@@ -680,20 +680,17 @@ async fn open_or_prepare(
     Ok(opened?)
 }
 
-/// Lists the games detection found and returns how many it added.
+/// Lists the games detection found in regions with no install and returns how many it added.
 ///
-/// The region on show keeps showing if it has an install, else the first one found shows.
+/// The region on show stays on show, since detection runs inside its Locate flow.
 fn add_found(settings: &mut Settings, found: Vec<(PathBuf, Region, Option<PathBuf>)>) -> usize {
     let before = settings.installs.len();
-    let shown = selected_region(&settings.launcher);
-    let keep = region_install(&settings.installs, shown).map(|_| shown);
-    let mut first = None;
+    let shown = settings.launcher.region.clone();
     for (folder, region, prefix) in found {
         if add_install(settings, folder, region, Vec::new()).is_none() {
             continue;
         }
 
-        first.get_or_insert(region);
         let last = settings.installs.last_mut();
         if let (Some(install), Some(prefix)) = (last, prefix) {
             let linux = LinuxOptions { prefix: Some(prefix), ..LinuxOptions::default() };
@@ -701,10 +698,41 @@ fn add_found(settings: &mut Settings, found: Vec<(PathBuf, Region, Option<PathBu
         }
     }
 
-    if let Some(region) = keep.or(first) {
-        settings.launcher.region = Lenient::Known(region);
-    }
+    settings.launcher.region = shown;
     settings.installs.len() - before
+}
+
+/// Points `region`'s install at a located game folder, listing a new install if it has none.
+///
+/// The prefix the game ran in is only taken when the install hasn't picked one.
+pub(crate) fn locate_install(
+    settings: &mut Settings,
+    folder: PathBuf,
+    region: Region,
+    prefix: Option<PathBuf>,
+) -> Option<Install> {
+    let listed = settings
+        .installs
+        .iter()
+        .position(|install| install.region.known() == Some(&region));
+    let install = if let Some(index) = listed {
+        let install = &mut settings.installs[index];
+        install.folder = folder;
+        install
+    } else {
+        add_install(settings, folder, region, Vec::new())?;
+        settings.installs.last_mut()?
+    };
+
+    if let Some(prefix) = prefix {
+        let mut linux = install.linux.get_or_default();
+        if linux.prefix.is_none() {
+            linux.prefix = Some(prefix);
+            install.linux = Lenient::Known(linux);
+        }
+    }
+
+    Some(install.clone())
 }
 
 /// The games `find_games` sees that aren't listed yet, by canonical folder.
@@ -1068,7 +1096,7 @@ mod tests {
     }
 
     #[test]
-    fn detected_installs_show_only_when_the_shown_region_has_none() {
+    fn detection_lists_empty_regions_but_keeps_the_shown_one() {
         let found = |regions: &[Region]| {
             regions
                 .iter()
@@ -1076,19 +1104,69 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut settings = Settings::default();
+        settings.launcher.region = Lenient::Known(Region::Global);
 
         let added = add_found(&mut settings, found(&[Region::Cn, Region::Bilibili]));
 
         assert_eq!(added, 2, "both listed");
         assert_eq!(
             selected_region(&settings.launcher),
-            Region::Cn,
-            "first found"
+            Region::Global,
+            "still on show"
+        );
+    }
+
+    #[test]
+    fn locating_repoints_the_listed_install_and_keeps_its_own_prefix() {
+        let mut listed = listed_in("global-1", Region::Global);
+        listed.folder = PathBuf::from("/empty");
+        let mut settings = Settings { installs: vec![listed], ..Settings::default() };
+
+        let located = locate_install(
+            &mut settings,
+            PathBuf::from("/game"),
+            Region::Global,
+            Some(PathBuf::from("/other-prefix")),
+        )
+        .expect("located");
+
+        assert_eq!(located.id.0, "global-1", "same install");
+        assert_eq!(settings.installs.len(), 1, "nothing added");
+        assert_eq!(
+            settings.installs[0].folder,
+            PathBuf::from("/game"),
+            "re-pointed"
+        );
+        assert_eq!(
+            settings.installs[0].linux.get_or_default().prefix,
+            Some(PathBuf::from("/other-prefix")),
+            "prefix taken when none was set"
         );
 
-        add_found(&mut settings, found(&[Region::Global]));
+        locate_install(
+            &mut settings,
+            PathBuf::from("/game2"),
+            Region::Global,
+            Some(PathBuf::from("/third-prefix")),
+        );
 
-        assert_eq!(selected_region(&settings.launcher), Region::Cn, "kept");
+        assert_eq!(
+            settings.installs[0].linux.get_or_default().prefix,
+            Some(PathBuf::from("/other-prefix")),
+            "an existing prefix kept"
+        );
+    }
+
+    #[test]
+    fn locating_in_an_empty_region_lists_a_new_install() {
+        let mut settings = Settings::default();
+
+        let located =
+            locate_install(&mut settings, PathBuf::from("/cn"), Region::Cn, None).expect("listed");
+
+        assert_eq!(located.region, Lenient::Known(Region::Cn), "region");
+        assert_eq!(settings.installs.len(), 1, "added");
+        assert!(located.voice_packs.is_empty(), "no packs to download");
     }
 
     #[test]

@@ -46,10 +46,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Game Repair shows its placeholder; Game Settings shows the game
     settings, or "Add an install" when the region has no install.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
-    with "Install Game", and Install Game and the chevron's "Locate an existing install" both open
-    the Add an install dialog.
-  - [ ] **In-app (Linux):** the Add an install dialog's Detect installs tab runs a detection,
-    closes the dialog and reports the result as a notification.
+    with "Install Game"; Install Game opens the install flow and the chevron's "Locate an existing
+    install" opens Locate Game.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's play button has
     focus.
   - [ ] **In-app (Linux):** on Home, Enter runs the play button's action without a click first.
@@ -223,12 +221,17 @@ lists every check nobody has run yet.
     version.
   - [ ] **In-app (Linux):** remove the newest install, add another; `compass.toml` gives it a new
     id, not the removed one's.
-- [ ] **GAME-9** Detect installs: finds the installs other launchers know about and lists the new ones.
-  - [ ] **In-app (Linux):** with no installs, Detect installs adds the install another launcher
-    knows about as "Genshin Impact (Global)" and shows it.
+- [ ] **GAME-9** Detect installs: the install flow and Locate Game first look for the installs
+  other launchers know about, offer the shown region's and list the rest in empty regions.
+  - [ ] **In-app (Linux):** with no installs and another launcher's Global install on disk, Home's
+    chevron, "Locate an existing install", offers it in "Existing Installation Detected!"; "Use
+    this install" lists it as "Genshin Impact (Global)" and Home shows Start Game.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
-  - [ ] **In-app (Linux):** with every detected install already listed, Detect installs says "No
-    new installs found".
+  - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Locate Game lists the CN
+    install, says "Added 1 install found on this computer." and Global stays on show.
+  - [ ] **In-app (Linux):** with Global listed in an empty folder and nothing detected, Locate Game
+    says no installation was found; Locate Directory on a game folder re-points the Global install
+    and Home shows Start Game.
 - [ ] **GAME-10** Remove install: Collapse's "Uninstalling Game" dialog; forgets the install, and
   deletes the folder only when asked.
   - [x] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on an

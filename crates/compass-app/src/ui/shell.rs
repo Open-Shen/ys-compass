@@ -3,18 +3,16 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use compass_core::hyp::Region;
-use compass_core::settings::{Appearance, CloseBehaviour, Launcher, Lenient};
+use compass_core::hyp::{Language, Region};
+use compass_core::settings::{Appearance, CloseBehaviour, InstallId, Launcher, Lenient};
 use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, MouseButton,
     ObjectFit, Role, SharedString, Stateful, Subscription, Task, Window, WindowControlArea, div,
-    img, text, transparent_black,
+    img, transparent_black,
 };
 use tokio::sync::mpsc;
 use tracing::info;
@@ -29,7 +27,7 @@ use super::home::{Home, HomeEvent};
 use super::launcher_settings::LauncherSettings;
 use super::notifications::{self, Inbox};
 use super::repair::{self, RepairPage};
-use super::{add_install, theme, tokens};
+use super::{theme, tokens};
 use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
 use crate::i18n::{t, tf, tp};
 use crate::runtime::{self, RuntimeTask};
@@ -85,11 +83,21 @@ impl Page {
     }
 }
 
+/// Home and the install pages are rebuilt when any of this changes, a re-located folder included.
+#[derive(PartialEq)]
+struct HomeKey {
+    region: Region,
+    install: Option<(InstallId, PathBuf)>,
+    language: Language,
+}
+
 pub(crate) struct Shell {
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     inbox: Entity<Inbox>,
     home: Option<Entity<Home>>,
+    /// What the current Home was built for.
+    home_key: Option<HomeKey>,
     game_settings: Option<Entity<GameSettingsPage>>,
     repair: Option<Entity<RepairPage>>,
     launcher_settings: Option<Entity<LauncherSettings>>,
@@ -179,6 +187,7 @@ impl Shell {
             games,
             inbox: cx.new(|_| Inbox::default()),
             home: None,
+            home_key: None,
             game_settings: None,
             repair: None,
             launcher_settings: None,
@@ -210,22 +219,18 @@ impl Shell {
         let region = selected_region(&settings.launcher);
         let install = region_install(&settings.installs, region).cloned();
         let language = settings.launcher.language.parse().unwrap_or_default();
-        let wanted = (
+        let wanted = HomeKey {
             region,
-            install.as_ref().map(|install| install.id.clone()),
+            install: install
+                .as_ref()
+                .map(|install| (install.id.clone(), install.folder.clone())),
             language,
-        );
-        let current = self.home.as_ref().map(|home| {
-            let home = home.read(cx);
-            (
-                home.selected_region(),
-                home.install_id().cloned(),
-                home.language(),
-            )
-        });
-        if current == Some(wanted) {
+        };
+        if self.home_key.as_ref() == Some(&wanted) {
             return;
         }
+
+        self.home_key = Some(wanted);
 
         let (store, games) = (self.store.clone(), self.games.clone());
         self.game_settings = install.as_ref().map(|install| {
@@ -308,10 +313,6 @@ impl Shell {
             self.page = page;
             cx.notify();
         }
-    }
-
-    fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        add_install::open(self.store.clone(), self.games.clone(), window, cx);
     }
 
     fn open_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -558,11 +559,9 @@ impl Shell {
 
     fn render_page(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         match (self.page, &self.home, &self.game_settings) {
-            (Page::Launcher, Some(home), _) => home.clone().into_any_element(),
-            (Page::Launcher, None, _) => div()
+            (Page::Launcher, ..) => div()
                 .size_full()
-                .p(tokens::PAGE_MARGIN_X)
-                .child(no_installs(cx, &self.games))
+                .children(self.home.clone())
                 .into_any_element(),
             (Page::GameSettings, _, None) => repair::not_installed(cx),
             // The page draws its own title.
@@ -852,49 +851,6 @@ fn caption_click(event: &ClickEvent) -> bool {
     !cfg!(windows) || event.is_keyboard()
 }
 
-fn no_installs(cx: &mut Context<'_, Shell>, games: &Entity<Games>) -> impl IntoElement {
-    let detecting = games.read(cx).is_detecting();
-    let title = t("installs.empty_title");
-    let description = t("installs.empty_description");
-
-    div()
-        .id("no-installs")
-        .role(Role::Status)
-        .flex()
-        .size_full()
-        .child(
-            Empty::new()
-                .header(
-                    EmptyHeader::new()
-                        .title(EmptyTitle::new().child(text!(title)))
-                        .description(EmptyDescription::new().child(text!(description))),
-                )
-                .content(
-                    EmptyContent::new().child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("detect-installs")
-                                    .primary()
-                                    .icon(IconName::Search)
-                                    .label(t("installs.detect"))
-                                    .loading(detecting)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.games.update(cx, Games::detect);
-                                    })),
-                            )
-                            .child(
-                                Button::new("download-install")
-                                    .label(t("installs.download"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_add_install(window, cx);
-                                    })),
-                            ),
-                    ),
-                ),
-        )
-}
-
 /// The finished, failed or refused work a notification reports.
 fn notification(event: &GamesEvent) -> Notification {
     let text = event_text(event);
@@ -930,7 +886,6 @@ fn event_text(event: &GamesEvent) -> String {
             "notify.launch_failed",
             &[("name", name), ("reason", &launch_error_text(error))],
         ),
-        GamesEvent::Detected { added: 0 } => t("notify.detected_none"),
         GamesEvent::Detected { added } => tp("notify.detected", *added, &[]),
         GamesEvent::RemoveFailed { name, error } => tf(
             "notify.remove_failed",

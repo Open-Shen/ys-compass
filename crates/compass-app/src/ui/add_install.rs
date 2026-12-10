@@ -2,10 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use compass_core::compat::LinuxOptions;
 use compass_core::game::{self, GameError, VoicePack};
 use compass_core::hyp::{BuildManifest, Region};
-use compass_core::settings::Lenient;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -20,14 +18,23 @@ use super::errors::game_error_text;
 use super::play::gigabytes;
 use super::tokens;
 use crate::games::{
-    Games, JobKind, add_install, is_listed, region_code, region_install, selected_region,
-    unlisted_games,
+    Games, JobKind, add_install, is_listed, locate_install, region_code, region_install,
+    selected_region,
 };
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
 const DIALOG_REM: f32 = 32.;
+
+/// What the flow was opened for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Entry {
+    /// Install Game on a region with nothing listed.
+    Install,
+    /// Collapse's Locate Game: point the region at a game already on disk, with no download.
+    Locate,
+}
 
 /// How a folder is taken on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +74,7 @@ enum Space {
 pub(crate) struct AddInstall {
     store: Entity<SettingsStore>,
     games: Entity<Games>,
+    entry: Entry,
     region: Region,
     step: Step,
     voice_packs: Vec<VoicePack>,
@@ -80,25 +88,19 @@ pub(crate) struct AddInstall {
 }
 
 impl AddInstall {
-    fn new(store: Entity<SettingsStore>, games: Entity<Games>, cx: &mut Context<'_, Self>) -> Self {
-        let settings = store.read(cx).settings();
-        let region = selected_region(&settings.launcher);
-        let listed: Vec<_> = settings
-            .installs
-            .iter()
-            .map(|install| install.folder.clone())
-            .collect();
-
-        let found = cx.background_spawn(async move {
-            unlisted_games(&listed)
-                .into_iter()
-                .find(|(_, found, _)| *found == region)
-        });
+    fn new(
+        store: Entity<SettingsStore>,
+        games: Entity<Games>,
+        entry: Entry,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let region = selected_region(&store.read(cx).settings().launcher);
+        let found = games.update(cx, |games, cx| games.detect(region, cx));
         let work = cx.spawn(async move |this, cx| {
             let found = found.await;
             this.update(cx, |this, cx| {
                 this.step = match found {
-                    Some((folder, _, prefix)) => Step::Existing { folder, prefix },
+                    Some((folder, prefix)) => Step::Existing { folder, prefix },
                     None => Step::Folder,
                 };
                 cx.notify();
@@ -109,6 +111,7 @@ impl AddInstall {
         Self {
             store,
             games,
+            entry,
             region,
             step: Step::Detecting,
             voice_packs: vec![VoicePack::EnglishUs],
@@ -142,7 +145,11 @@ impl AddInstall {
                 return;
             };
 
-            this.update(cx, |this, cx| this.check(path, cx)).ok();
+            this.update_in(cx, |this, window, cx| match this.entry {
+                Entry::Install => this.check(path, cx),
+                Entry::Locate => this.use_existing(path, None, window, cx),
+            })
+            .ok();
         }));
     }
 
@@ -188,7 +195,6 @@ impl AddInstall {
         }));
     }
 
-    /// Reads the download size of the picked packs and the folder's free space.
     fn read_space(&mut self, cx: &mut Context<'_, Self>) {
         let Some(folder) = self.folder.clone() else {
             return;
@@ -227,7 +233,7 @@ impl AddInstall {
         cx.notify();
     }
 
-    /// Lists the install, starting its download for `Mode::Download`, and closes the dialog.
+    /// Lists the install or re-points the region's, starts a download's job and closes the dialog.
     fn finish(
         &mut self,
         mode: Mode,
@@ -236,23 +242,15 @@ impl AddInstall {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let voice_packs = match mode {
-            Mode::Download => self.voice_packs.clone(),
-            Mode::Existing => Vec::new(),
-        };
-        let region = self.region;
-
+        let (region, voice_packs) = (self.region, self.voice_packs.clone());
         let added = self.store.update(cx, |store, cx| {
             let mut added = None;
             store.update_settings(
                 |settings| {
-                    added = add_install(settings, folder, region, voice_packs);
-                    let install = settings.installs.last_mut().filter(|_| added.is_some());
-                    if let (Some(install), Some(prefix)) = (install, prefix) {
-                        let linux =
-                            LinuxOptions { prefix: Some(prefix), ..LinuxOptions::default() };
-                        install.linux = Lenient::Known(linux);
-                    }
+                    added = match mode {
+                        Mode::Download => add_install(settings, folder, region, voice_packs),
+                        Mode::Existing => locate_install(settings, folder, region, prefix),
+                    };
                 },
                 cx,
             );
@@ -274,11 +272,20 @@ impl AddInstall {
         window.close_dialog(cx);
     }
 
-    /// Adopts the folder the Existing step names, checking it off the UI thread first.
-    fn use_existing(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Step::Existing { folder, prefix } = self.step.clone() else {
-            return;
-        };
+    fn use_found(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Step::Existing { folder, prefix } = self.step.clone() {
+            self.use_existing(folder, prefix, window, cx);
+        }
+    }
+
+    /// Adopts a folder that holds the game, checking it off the UI thread first.
+    fn use_existing(
+        &mut self,
+        folder: PathBuf,
+        prefix: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let listed: Vec<_> = self
             .store
             .read(cx)
@@ -315,6 +322,7 @@ impl AddInstall {
 
     fn title(&self) -> String {
         match self.step {
+            Step::Detecting | Step::Folder if self.entry == Entry::Locate => t("add.locate_title"),
             Step::Detecting | Step::Folder => t("add.folder_title"),
             Step::Existing { .. } => t("add.existing_title"),
             Step::Voice => t("add.voice_title"),
@@ -345,26 +353,35 @@ impl AddInstall {
                 button.disabled()
             }
         };
+        let locate = |button: PillButton| gate(button, !busy, Self::locate);
 
-        let actions: Vec<PillButton> = match &self.step {
-            Step::Detecting => Vec::new(),
-            Step::Existing { .. } => vec![
-                gate(
-                    PillButton::standard("add-keep-installing", t("add.keep_installing")),
-                    !busy,
-                    |flow, _, cx| {
-                        flow.step = Step::Folder;
-                        flow.error = None;
-                        cx.notify();
-                    },
-                ),
+        let actions: Vec<PillButton> = match (&self.step, self.entry) {
+            (Step::Detecting, _) => Vec::new(),
+            (Step::Existing { .. }, entry) => vec![
+                match entry {
+                    Entry::Install => gate(
+                        PillButton::standard("add-keep-installing", t("add.keep_installing")),
+                        !busy,
+                        |flow, _, cx| {
+                            flow.step = Step::Folder;
+                            flow.error = None;
+                            cx.notify();
+                        },
+                    ),
+                    Entry::Locate => locate(PillButton::standard("add-locate", t("add.locate"))),
+                },
                 gate(
                     PillButton::accent("add-use-existing", t("add.use_existing")).compact(),
                     !busy,
-                    Self::use_existing,
+                    Self::use_found,
                 ),
             ],
-            Step::Folder => vec![
+            (Step::Folder, Entry::Locate) => {
+                vec![locate(
+                    PillButton::accent("add-locate", t("add.locate")).compact(),
+                )]
+            }
+            (Step::Folder, Entry::Install) => vec![
                 gate(
                     PillButton::standard("add-default-folder", t("add.use_default")),
                     !busy,
@@ -373,13 +390,9 @@ impl AddInstall {
                         flow.check(folder, cx);
                     },
                 ),
-                gate(
-                    PillButton::accent("add-locate", t("add.locate")).compact(),
-                    !busy,
-                    Self::locate,
-                ),
+                locate(PillButton::accent("add-locate", t("add.locate")).compact()),
             ],
-            Step::Voice => vec![gate(
+            (Step::Voice, _) => vec![gate(
                 PillButton::accent("add-next", t("add.next")).compact(),
                 !self.voice_packs.is_empty(),
                 |flow, _, cx| {
@@ -387,7 +400,7 @@ impl AddInstall {
                     flow.read_space(cx);
                 },
             )],
-            Step::Confirm => {
+            (Step::Confirm, _) => {
                 let fits = match self.space {
                     Space::Known { needed, free: Some(free) } => free >= needed,
                     Space::Known { free: None, .. } | Space::Unknown => true,
@@ -580,8 +593,14 @@ impl Render for AddInstall {
         let body = match &self.step {
             Step::Detecting => text!(t("add.detecting")).into_any_element(),
             Step::Existing { folder, .. } => {
-                text!(tf("add.existing_message", &[("folder", &folder.display())]))
-                    .into_any_element()
+                let message = match self.entry {
+                    Entry::Install => "add.existing_message",
+                    Entry::Locate => "add.found_message",
+                };
+                text!(tf(message, &[("folder", &folder.display())])).into_any_element()
+            }
+            Step::Folder if self.entry == Entry::Locate => {
+                text!(t("add.locate_message")).into_any_element()
             }
             Step::Folder => v_flex()
                 .gap(tokens::BUTTON_GAP)
@@ -638,8 +657,9 @@ pub(super) fn voice_pack_name(pack: VoicePack) -> String {
     }
 }
 
-/// Opens the install flow for the region on show, unless it already has an install.
+/// Opens the flow for the region on show; Install only while the region has nothing listed.
 pub(crate) fn open(
+    entry: Entry,
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     window: &mut Window,
@@ -647,11 +667,11 @@ pub(crate) fn open(
 ) {
     let settings = store.read(cx).settings();
     let taken = region_install(&settings.installs, selected_region(&settings.launcher)).is_some();
-    if taken || window.has_active_dialog(cx) {
+    if (entry == Entry::Install && taken) || window.has_active_dialog(cx) {
         return;
     }
 
-    let flow = cx.new(|cx| AddInstall::new(store, games, cx));
+    let flow = cx.new(|cx| AddInstall::new(store, games, entry, cx));
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, cx| {
         let state = flow.read(cx);

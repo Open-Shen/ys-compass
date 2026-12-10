@@ -21,7 +21,7 @@ use gpui_kit::{
 use reqwest::Url;
 use tokio::sync::oneshot;
 
-use super::add_install;
+use super::add_install::{self, Entry};
 use super::components::{
     Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, UnderlineTabs,
     glass_card, tooltip,
@@ -57,8 +57,6 @@ pub(crate) enum HomeEvent {
 }
 
 pub(crate) struct Home {
-    /// The region picked in the top band, which the shell keys Home by.
-    selected: Region,
     /// The region the news comes from: the folder's own once it's read.
     region: Region,
     /// The region's install, if one is listed.
@@ -157,7 +155,6 @@ impl Home {
         let play_focus = cx.focus_handle().tab_stop(true);
 
         let mut home = Self {
-            selected,
             region,
             id: install.map(|install| install.id.clone()),
             store,
@@ -194,18 +191,6 @@ impl Home {
         home.advance_carousel(window, cx);
 
         home
-    }
-
-    pub(crate) fn selected_region(&self) -> Region {
-        self.selected
-    }
-
-    pub(crate) fn install_id(&self) -> Option<&InstallId> {
-        self.id.as_ref()
-    }
-
-    pub(crate) fn language(&self) -> Language {
-        self.language
     }
 
     /// Focuses Start, unless a dialog or sheet holds focus.
@@ -370,8 +355,8 @@ impl Home {
         self.games.update(cx, |games, cx| games.play(&install, cx));
     }
 
-    fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        add_install::open(self.store.clone(), self.games.clone(), window, cx);
+    fn open_add_install(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<'_, Self>) {
+        add_install::open(entry, self.store.clone(), self.games.clone(), window, cx);
     }
 
     fn select_background(&mut self, index: usize, cx: &mut Context<'_, Self>) {
@@ -824,7 +809,7 @@ impl Home {
                         if listed {
                             this.start_job(JobKind::Install, cx);
                         } else {
-                            this.open_add_install(window, cx);
+                            this.open_add_install(Entry::Install, window, cx);
                         }
                     }));
                 return h_flex()
@@ -918,7 +903,9 @@ impl Home {
                 let home = home.clone();
                 menu.item(PopupMenuItem::new(t("home.locate_game")).on_click(
                     move |_, window, cx| {
-                        let _ = home.update(cx, |home, cx| home.open_add_install(window, cx));
+                        let _ = home.update(cx, |home, cx| {
+                            home.open_add_install(Entry::Locate, window, cx);
+                        });
                     },
                 ))
             })

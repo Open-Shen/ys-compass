@@ -174,3 +174,7 @@ Source issues:
 - job.sizes: no separator after {phase}; kept source shape.
 - home.social_link: "Social link" is vague.
 - installs.unavailable / home.news_unavailable / mods.unavailable: "lands" idiom (ships) translated as "arrives".
+
+## Every locale: Collapse pages, round 1
+
+- add.locate_title, add.locate_message, add.found_message: the Locate Game flow (Collapse's "Locate Game"), which finds an install already on disk and never downloads; check that "locate" reads as pointing at an existing folder, not searching the web.
