@@ -66,6 +66,8 @@ pub(crate) enum PlayState {
     },
     NeedsRunner,
     Running,
+    /// What the last launch left in the folder is being put back.
+    Settling,
     Job,
     Removing,
 }
@@ -75,6 +77,7 @@ pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
         Activity::Removing => return PlayState::Removing,
         Activity::Job => return PlayState::Job,
         Activity::Playing => return PlayState::Running,
+        Activity::Settling => return PlayState::Settling,
         Activity::Idle => {}
     }
 
@@ -408,9 +411,15 @@ mod tests {
             ..input(&disk, Live::Known(&live))
         };
         let job = PlayInput { activity: Activity::Job, ..running };
+        let settling = PlayInput { activity: Activity::Settling, ..running };
 
         assert_eq!(play_state(&running), PlayState::Running, "game running");
         assert_eq!(play_state(&job), PlayState::Job, "job");
+        assert_eq!(
+            play_state(&settling),
+            PlayState::Settling,
+            "files going back"
+        );
     }
 
     #[test]
@@ -473,6 +482,7 @@ mod tests {
             PlayState::Missing,
             PlayState::Install { available: false },
             PlayState::Running,
+            PlayState::Settling,
             PlayState::Job,
             PlayState::Removing,
         ];

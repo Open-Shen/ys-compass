@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::io;
+use std::net::SocketAddr;
 use std::ops::ControlFlow;
 #[cfg(windows)]
 use std::path::Path;
@@ -485,7 +486,7 @@ impl ServerPage {
         Some(found.server.clone())
     }
 
-    fn start(&mut self, install: Option<InstallId>, cx: &mut Context<'_, Self>) {
+    pub(crate) fn start(&mut self, install: Option<InstallId>, cx: &mut Context<'_, Self>) {
         if self.is_running() || self.launching.is_some() {
             return;
         }
@@ -558,13 +559,15 @@ impl ServerPage {
             page.terminal_event(*event, cx);
         });
 
+        let http = config::local_address(&config_text)
+            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], ports.http)));
         let (exited, mut exit_watch) = watch::channel(false);
         let (ready_sender, ready_receiver) = oneshot::channel();
         let readiness = runtime::spawn(cx, async move {
             let exit = async move {
                 let _ = exit_watch.wait_for(|exited| *exited).await;
             };
-            let result = readiness::wait_until_healthy(ports.http, READY_TIMEOUT, exit).await;
+            let result = readiness::wait_until_healthy(http, READY_TIMEOUT, exit).await;
             let _ = ready_sender.send(result);
         });
         let ready = cx.spawn(async move |page, cx| {

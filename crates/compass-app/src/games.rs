@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +33,8 @@ use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How often a settle that found the game running tries again.
+const SETTLE_RETRY: Duration = Duration::from_secs(5);
 /// Between reads, so a large download isn't cut off but a stalled one is.
 const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -73,6 +76,8 @@ pub(crate) enum Activity {
     Idle,
     /// The game is starting or running.
     Playing,
+    /// What the last launch left in the folder is being put back.
+    Settling,
     Job,
     /// The folder is being deleted.
     Removing,
@@ -115,6 +120,10 @@ pub(crate) enum JobFailure {
 )]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LaunchError {
+    #[error("the launch was cancelled before any file moved")]
+    Cancelled,
+    #[error("the Local server didn't get ready")]
+    ServerNotReady,
     #[error("the game didn't start in time")]
     NeverStarted,
     #[error("no runner is picked")]
@@ -151,6 +160,8 @@ pub(crate) enum LaunchError {
 
 #[derive(Debug)]
 pub(crate) enum RemoveError {
+    /// What the last launch left in the folder couldn't be put back.
+    Restore(LaunchError),
     Folder(JobError),
     /// The delete's task ended before it finished.
     Interrupted,
@@ -174,6 +185,37 @@ pub(crate) enum GamesEvent {
         name: String,
         error: RemoveError,
     },
+    RelocateFailed {
+        name: String,
+        error: LaunchError,
+    },
+    /// A launch found a patch file no record explains, or a backup an update made stale.
+    Leftover {
+        id: InstallId,
+        leftover: Leftover,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leftover {
+    /// `AstrolabeOrig.dll` sits beside the game on an Official launch.
+    Patch,
+    StaleBackup,
+}
+
+/// What a settle does while the game it's putting back runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WhileRunning {
+    Refuse,
+    Wait,
+}
+
+/// The work that puts the game folder back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PutBack {
+    Settle(WhileRunning),
+    RestoreLeftover,
+    DiscardStale,
 }
 
 pub(crate) struct ActiveJob {
@@ -188,6 +230,8 @@ struct Session {
     started: Option<Instant>,
     /// Bytes done and total while the runner's runtime downloads.
     runtime: Option<(u64, u64)>,
+    /// Stops the launch, until its first file moves.
+    cancel: Option<oneshot::Sender<()>>,
     _run: RuntimeTask<()>,
 }
 
@@ -212,6 +256,10 @@ pub(crate) struct Games {
     failures: HashMap<InstallId, FailedJob>,
     /// Installs whose folder is being deleted.
     removing: HashSet<InstallId>,
+    /// Installs whose folder is being put back as the last launch found it.
+    settling: HashMap<InstallId, RuntimeTask<()>>,
+    /// Launches waiting for the Local server to get ready.
+    waiting: HashMap<InstallId, Task<()>>,
     steamrt_lock: Arc<tokio::sync::Mutex<()>>,
     runner_download: RunnerDownload,
     /// The download and the task that follows it, held here so a rebuilt page doesn't drop them.
@@ -240,6 +288,8 @@ impl Games {
             sessions: HashMap::new(),
             failures: HashMap::new(),
             removing: HashSet::new(),
+            settling: HashMap::new(),
+            waiting: HashMap::new(),
             steamrt_lock: Arc::default(),
             runner_download: RunnerDownload::Idle,
             runner_tasks: None,
@@ -268,7 +318,7 @@ impl Games {
 
     /// Is the game from this install starting or running?
     pub(crate) fn is_playing(&self, id: &InstallId) -> bool {
-        self.sessions.contains_key(id)
+        self.sessions.contains_key(id) || self.waiting.contains_key(id)
     }
 
     pub(crate) fn is_running(&self, id: &InstallId) -> bool {
@@ -282,15 +332,13 @@ impl Games {
         self.sessions.get(id).and_then(|session| session.runtime)
     }
 
-    /// Stops a launch that hasn't started the game yet.
-    pub(crate) fn stop_launch(&mut self, id: &InstallId, cx: &mut Context<'_, Self>) {
-        if self
-            .sessions
-            .get(id)
-            .is_some_and(|session| session.started.is_none())
+    /// Stops a launch that hasn't moved a file yet; later on, the game starts anyway.
+    pub(crate) fn stop_launch(&mut self, id: &InstallId) {
+        if let Some(session) = self.sessions.get_mut(id)
+            && session.started.is_none()
+            && let Some(cancel) = session.cancel.take()
         {
-            self.sessions.remove(id);
-            cx.notify();
+            cancel.send(()).ok();
         }
     }
 
@@ -400,6 +448,8 @@ impl Games {
             Activity::Removing
         } else if self.active.contains_key(id) {
             Activity::Job
+        } else if self.settling.contains_key(id) {
+            Activity::Settling
         } else if self.is_playing(id) {
             Activity::Playing
         } else {
@@ -419,6 +469,8 @@ impl Games {
             Some(t("job.error_game_running"))
         } else if self.is_removing(id) {
             Some(t("remove.removing"))
+        } else if self.settling.contains_key(id) {
+            Some(t("job.error_settling"))
         } else {
             None
         }
@@ -535,6 +587,53 @@ impl Games {
         .detach();
     }
 
+    /// Plays once `ready` says the Local server answers, showing the install as starting meanwhile.
+    pub(crate) fn play_when_ready(
+        &mut self,
+        install: &Install,
+        ready: Task<bool>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.busy_reason(&install.id).is_some() {
+            return;
+        }
+
+        let (id, name) = (install.id.clone(), install.name.clone());
+        let wait = cx.spawn(async move |this, cx| {
+            let ready = ready.await;
+            this.update(cx, |games, cx| {
+                games.waiting.remove(&id);
+                cx.notify();
+                if !ready {
+                    warn!("not launching {name}, the Local server isn't ready");
+                    let error = LaunchError::ServerNotReady;
+                    cx.emit(GamesEvent::LaunchFailed { name, error });
+                    return;
+                }
+
+                // The install may have changed while the server started.
+                let install = games.listed(&id, cx);
+                if let Some(install) = install {
+                    games.play(&install, cx);
+                }
+            })
+            .ok();
+        });
+
+        self.waiting.insert(install.id.clone(), wait);
+        cx.notify();
+    }
+
+    fn listed(&self, id: &InstallId, cx: &App) -> Option<Install> {
+        self.store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .find(|install| install.id == *id)
+            .cloned()
+    }
+
     /// Starts the game, then watches it until it exits and adds the session to the play time.
     pub(crate) fn play(&mut self, install: &Install, cx: &mut Context<'_, Self>) {
         if self.busy_reason(&install.id).is_some() {
@@ -549,33 +648,27 @@ impl Games {
             lock: Arc::clone(&self.steamrt_lock),
             progress: runtime_sender,
         };
+        let (cancel, cancelled) = oneshot::channel::<()>();
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
         let run = runtime::spawn(cx, async move {
-            let game = match open_or_prepare(launched.folder.clone(), None).await {
-                Ok(game) => game,
-                Err(error) => {
-                    done_sender.send((Err(error.into()), None)).ok();
-                    return;
-                }
-            };
-
-            let backup_root = swap::backup_root(&data_dir, &launched.id.0);
-            let mut files = launch_files(&launched);
-            let result = async {
-                let plan = stage_launch(&launched, &game, &data_dir, &mut files, &persist).await?;
-                launch(&launched, &game, &data_dir, &plan, download).await?;
-                info!("started the game from {}", game.folder().display());
-
-                Ok::<_, LaunchError>(watch_game(&game, &state_sender).await)
-            }
-            .await;
-
-            let restored = settle_files(game, backup_root, files, persist).await.err();
-            done_sender.send((result, restored)).ok();
+            let ended = run_launch(
+                launched,
+                data_dir,
+                persist,
+                download,
+                cancelled,
+                state_sender,
+            );
+            done_sender.send(ended.await).ok();
         });
 
-        let session = Session { started: None, runtime: None, _run: run };
+        let session = Session {
+            started: None,
+            runtime: None,
+            cancel: Some(cancel),
+            _run: run,
+        };
         self.sessions.insert(install.id.clone(), session);
         cx.notify();
 
@@ -625,23 +718,53 @@ impl Games {
                 games.sessions.remove(&id);
                 cx.notify();
 
-                let error = match ended {
+                let failed = match ended {
                     Ok(GameState::Exited { session }) => {
                         games.add_play_time(&id, session.as_secs(), cx);
-                        restored.map(LaunchError::Restore)
+                        None
                     }
                     Ok(_) => Some(LaunchError::NeverStarted),
+                    Err(LaunchError::Cancelled) => None,
                     Err(error) => Some(error),
                 };
-
-                if let Some(error) = error {
-                    warn!("launching {name} failed: {error}");
-                    cx.emit(GamesEvent::LaunchFailed { name, error });
-                }
+                games.report_launch(&id, &name, failed, restored, cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Tells the user what went wrong in a launch, the launch first, then the files left behind.
+    fn report_launch(
+        &mut self,
+        id: &InstallId,
+        name: &str,
+        failed: Option<LaunchError>,
+        restored: Option<LaunchFilesError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(error) = failed {
+            warn!("launching {name} failed: {error}");
+            let name = name.to_owned();
+            match leftover(&error) {
+                Some(leftover) => cx.emit(GamesEvent::Leftover { id: id.clone(), leftover }),
+                None => cx.emit(GamesEvent::LaunchFailed { name, error }),
+            }
+        }
+
+        // The stale backup's offer already went out with the launch's own error.
+        let Some(error) = restored.filter(|error| !matches!(error, LaunchFilesError::StaleBackup))
+        else {
+            return;
+        };
+
+        warn!("can't put back the files the launch of {name} moved: {error}");
+        let running = game_running(&error);
+        let (name, error) = (name.to_owned(), LaunchError::Restore(error));
+        cx.emit(GamesEvent::LaunchFailed { name, error });
+        if running && let Some(install) = self.listed(id, cx) {
+            self.settle_leftover(&install, cx);
+        }
     }
 
     fn add_play_time(&self, id: &InstallId, secs: u64, cx: &mut App) {
@@ -658,33 +781,99 @@ impl Games {
     }
 
     /// Puts back what an earlier session left in each game folder, as after a crash.
-    pub(crate) fn settle_leftovers(&self, cx: &mut Context<'_, Self>) {
-        let data_dir = self.data_dir(cx).to_owned();
+    pub(crate) fn settle_leftovers(&mut self, cx: &mut Context<'_, Self>) {
         let installs = self.store.read(cx).settings().installs.clone();
         for install in installs {
-            let files = launch_files(&install);
-            if files.is_clean() {
-                continue;
-            }
-
-            let persist = self.persister(&install.id, cx);
-            let backup_root = swap::backup_root(&data_dir, &install.id.0);
-            // A bare tokio handle, since dropping a `RuntimeTask` would abort the settle.
-            cx.global::<runtime::Runtime>().0.spawn(async move {
-                let settled = async {
-                    let game = open_or_prepare(install.folder.clone(), None).await?;
-                    settle_files(game, backup_root, files, persist).await?;
-                    Ok::<_, LaunchError>(())
-                }
-                .await;
-                if let Err(error) = settled {
-                    warn!(
-                        "can't put back what the last launch of {} left: {error}",
-                        install.name
-                    );
-                }
-            });
+            self.settle_leftover(&install, cx);
         }
+    }
+
+    /// Puts back what `install`'s last launch left, waiting for its game to exit first.
+    fn settle_leftover(&mut self, install: &Install, cx: &mut Context<'_, Self>) {
+        if launch_files(install).is_clean() || self.busy_reason(&install.id).is_some() {
+            return;
+        }
+
+        let name = install.name.clone();
+        let wait = PutBack::Settle(WhileRunning::Wait);
+        self.put_back(install, wait, cx, move |_, settled, _| {
+            if let Err(error) = settled {
+                warn!("can't put back what the last launch of {name} left: {error}");
+            }
+        });
+    }
+
+    /// Restores or discards what a launch found in the folder, refusing while the game runs.
+    pub(crate) fn fix_leftover(
+        &mut self,
+        id: &InstallId,
+        leftover: Leftover,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(install) = self.listed(id, cx) else {
+            return;
+        };
+        if self.busy_reason(id).is_some() {
+            return;
+        }
+
+        let work = match leftover {
+            Leftover::Patch => PutBack::RestoreLeftover,
+            Leftover::StaleBackup => PutBack::DiscardStale,
+        };
+        let name = install.name.clone();
+        self.put_back(&install, work, cx, move |_, fixed, cx| {
+            if let Err(error) = fixed {
+                warn!("can't put back the files of {name}: {error}");
+                let error = LaunchError::Restore(restore_failure(error));
+                cx.emit(GamesEvent::LaunchFailed { name, error });
+            }
+        });
+    }
+
+    /// Runs `work` on the install's folder, keeping the install busy until `then` runs.
+    ///
+    /// A settle with nothing recorded calls `then` at once.
+    fn put_back(
+        &mut self,
+        install: &Install,
+        work: PutBack,
+        cx: &mut Context<'_, Self>,
+        then: impl FnOnce(&mut Self, Result<(), LaunchError>, &mut Context<'_, Self>) + 'static,
+    ) {
+        let files = launch_files(install);
+        if matches!(work, PutBack::Settle(_)) && files.is_clean() {
+            then(self, Ok(()), cx);
+            return;
+        }
+
+        let persist = self.persister(&install.id, cx);
+        let backup_root = swap::backup_root(self.data_dir(cx), &install.id.0);
+        let folder = install.folder.clone();
+        let (done_sender, done) = oneshot::channel();
+        let run = runtime::spawn(cx, async move {
+            let done = put_back_files(folder, backup_root, files, persist, work).await;
+            done_sender.send(done).ok();
+        });
+
+        let id = install.id.clone();
+        self.settling.insert(id.clone(), run);
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let done = done.await.unwrap_or_else(|_| {
+                Err(LaunchError::Io(io::Error::other(
+                    "the settle stopped early",
+                )))
+            });
+            this.update(cx, |games, cx| {
+                games.settling.remove(&id);
+                cx.notify();
+                then(games, done, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// A `persist` for `stage` and `settle` that saves the record into `id`'s entry.
@@ -753,6 +942,7 @@ impl Games {
 
     /// Takes the install off the list, deleting the game's files first when asked.
     ///
+    /// What the last launch left is put back first, and the install stays when that fails.
     /// The caller checks `busy_reason` first, so it can say why nothing happened.
     pub(crate) fn remove(
         &mut self,
@@ -765,6 +955,33 @@ impl Games {
             return;
         }
 
+        // The record may have changed since the dialog read the install.
+        let removed = self
+            .listed(&install.id, cx)
+            .unwrap_or_else(|| install.clone());
+        let refuse = PutBack::Settle(WhileRunning::Refuse);
+        self.put_back(
+            &removed.clone(),
+            refuse,
+            cx,
+            move |games, settled, cx| match settled {
+                Err(error) if !folder_gone(&error) => {
+                    warn!("not removing {}: {error}", removed.name);
+                    let (name, error) = (removed.name, RemoveError::Restore(error));
+                    cx.emit(GamesEvent::RemoveFailed { name, error });
+                }
+                _ => games.remove_settled(&removed, removal, prefix, cx),
+            },
+        );
+    }
+
+    fn remove_settled(
+        &mut self,
+        install: &Install,
+        removal: Removal,
+        prefix: Option<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (id, name, folder) = (
             install.id.clone(),
             install.name.clone(),
@@ -839,6 +1056,44 @@ impl Games {
         .detach();
     }
 
+    /// Points the install at `folder` once what its last launch left in the old one is put back.
+    pub(crate) fn relocate(
+        &mut self,
+        id: &InstallId,
+        folder: PathBuf,
+        region: Region,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(install) = self.listed(id, cx) else {
+            return;
+        };
+        if self.busy_reason(id).is_some() {
+            return;
+        }
+
+        let (id, name) = (id.clone(), install.name.clone());
+        let refuse = PutBack::Settle(WhileRunning::Refuse);
+        self.put_back(
+            &install,
+            refuse,
+            cx,
+            move |games, settled, cx| match settled {
+                Err(error) if !folder_gone(&error) => {
+                    warn!("not moving {name}: {error}");
+                    cx.emit(GamesEvent::RelocateFailed { name, error });
+                }
+                _ => games.store.update(cx, |store, cx| {
+                    store.update_settings(
+                        |settings| {
+                            locate_install(settings, Some(&id), folder, region, None);
+                        },
+                        cx,
+                    );
+                }),
+            },
+        );
+    }
+
     fn forget(&self, id: &InstallId, cx: &mut App) {
         self.store.update(cx, |store, cx| {
             store.update_installs(|installs| installs.retain(|install| install.id != *id), cx);
@@ -876,14 +1131,56 @@ fn write_launch_files(install: &mut Install, files: &LaunchFiles) {
     }
 }
 
-/// Plans the launch and puts its patch and mods in the game folder.
-async fn stage_launch(
+/// Launches the game and watches it, then puts back what the launch moved.
+///
+/// Gives the launch's end and, apart from it, why the folder couldn't be put back.
+async fn run_launch(
+    launched: Install,
+    data_dir: PathBuf,
+    persist: Persister,
+    download: RuntimeDownload,
+    cancelled: oneshot::Receiver<()>,
+    state: watch::Sender<GameState>,
+) -> (Result<GameState, LaunchError>, Option<LaunchFilesError>) {
+    let game = match open_or_prepare(launched.folder.clone(), None).await {
+        Ok(game) => game,
+        Err(error) => return (Err(error.into()), None),
+    };
+
+    let backup_root = swap::backup_root(&data_dir, &launched.id.0);
+    let mut files = launch_files(&launched);
+    let result = async {
+        let ready = async {
+            let (plan, client) = plan_and_fetch(&launched, &data_dir).await?;
+            let prepared = prepare(&launched, &data_dir, download).await?;
+            Ok::<_, LaunchError>((plan, client, prepared))
+        };
+        // Nothing has moved yet, so a cancel here leaves the folder as it was.
+        let (plan, client, prepared) = tokio::select! {
+            ready = ready => ready?,
+            _ = cancelled => return Err(LaunchError::Cancelled),
+        };
+
+        stage_files(
+            &launched, &game, &data_dir, &plan, client, &mut files, &persist,
+        )
+        .await?;
+        launch(&launched, &game, &data_dir, &plan, prepared).await?;
+        info!("started the game from {}", game.folder().display());
+
+        Ok(watch_game(&game, &state).await)
+    }
+    .await;
+
+    let restored = settle_files(game, backup_root, files, persist).await.err();
+    (result, restored)
+}
+
+/// Plans the launch and fetches the client patch it needs.
+async fn plan_and_fetch(
     install: &Install,
-    game: &game::Install,
     data_dir: &Path,
-    files: &mut LaunchFiles,
-    persist: &Persister,
-) -> Result<LaunchPlan, LaunchError> {
+) -> Result<(LaunchPlan, Option<PathBuf>), LaunchError> {
     let plan = {
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
@@ -900,6 +1197,19 @@ async fn stage_launch(
         None => None,
     };
 
+    Ok((plan, client))
+}
+
+/// Puts the plan's patch and mods in the game folder.
+async fn stage_files(
+    install: &Install,
+    game: &game::Install,
+    data_dir: &Path,
+    plan: &LaunchPlan,
+    client: Option<PathBuf>,
+    files: &mut LaunchFiles,
+    persist: &Persister,
+) -> Result<(), LaunchError> {
     let (game, mods) = (game.clone(), plan.mods.clone());
     let backup_root = swap::backup_root(data_dir, &install.id.0);
     let (mut staged, persist) = (files.clone(), persist.clone());
@@ -916,9 +1226,8 @@ async fn stage_launch(
     })
     .await?;
     *files = staged;
-    result?;
 
-    Ok(plan)
+    Ok(result?)
 }
 
 /// Reads the mod library only when a mod is on, so a vanilla launch never depends on it.
@@ -933,23 +1242,22 @@ fn plan_launch(install: &Install, data_dir: &Path) -> Result<LaunchPlan, LaunchE
         Vec::new()
     };
 
-    let local = install.server_mode == Lenient::Known(ServerMode::LocalServer);
-    let http_port = if local {
-        local_http_port(install, data_dir)
+    let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, install.server.http_port));
+    let local = if install.server_mode == Lenient::Known(ServerMode::LocalServer) {
+        local_address(data_dir).unwrap_or(loopback)
     } else {
-        install.server.http_port
+        loopback
     };
 
-    Ok(launch_plan(install, &library, http_port)?)
+    Ok(launch_plan(install, &library, local)?)
 }
 
-/// The port the server's config file binds, hand-edited or not, else the install's setting.
-fn local_http_port(install: &Install, data_dir: &Path) -> u16 {
+/// Where the server's config file binds its HTTP listener, hand-edited or not.
+fn local_address(data_dir: &Path) -> Option<SocketAddr> {
     let config = ServerPaths::locate(data_dir).config();
-    std::fs::read_to_string(config)
-        .ok()
-        .and_then(|text| config::bound_ports(&text))
-        .map_or(install.server.http_port, |ports| ports.http)
+    let text = std::fs::read_to_string(config).ok()?;
+
+    config::local_address(&text)
 }
 
 /// Undoes what `files` records in the game folder.
@@ -970,6 +1278,72 @@ async fn settle_files(
     })
     .await
     .map_err(|error| LaunchFilesError::Io(io::Error::other(error)))?
+}
+
+/// Runs `work` on blocking threads, retrying a settle that waits while the game runs.
+async fn put_back_files(
+    folder: PathBuf,
+    backup_root: PathBuf,
+    files: LaunchFiles,
+    persist: Persister,
+    work: PutBack,
+) -> Result<(), LaunchError> {
+    let game = open_or_prepare(folder, None).await?;
+    loop {
+        let (game, backup_root) = (game.clone(), backup_root.clone());
+        let (mut files, persist) = (files.clone(), persist.clone());
+        let done = tokio::task::spawn_blocking(move || {
+            let mut persist = |record: &LaunchFiles| persist.save(record);
+            match work {
+                PutBack::Settle(_) => game::settle(&game, &backup_root, &mut files, &mut persist),
+                PutBack::RestoreLeftover => game::restore_leftover_patch(&game, &backup_root),
+                PutBack::DiscardStale => {
+                    game::discard_stale_backup(&game, &backup_root, &mut files, &mut persist)
+                }
+            }
+        })
+        .await?;
+
+        match done {
+            // The refusal comes before any file moves, so the same record goes again.
+            Err(error) if work == PutBack::Settle(WhileRunning::Wait) && game_running(&error) => {
+                tokio::time::sleep(SETTLE_RETRY).await;
+            }
+            done => return Ok(done?),
+        }
+    }
+}
+
+fn game_running(error: &LaunchFilesError) -> bool {
+    matches!(error, LaunchFilesError::Game(GameError::GameRunning))
+}
+
+/// What a launch error says the user can fix with one press.
+fn leftover(error: &LaunchError) -> Option<Leftover> {
+    match error {
+        LaunchError::Files(LaunchFilesError::LeftoverPatch) => Some(Leftover::Patch),
+        LaunchError::Files(LaunchFilesError::StaleBackup) => Some(Leftover::StaleBackup),
+        _ => None,
+    }
+}
+
+/// The files error behind a failed put-back, so the notice can say why.
+fn restore_failure(error: LaunchError) -> LaunchFilesError {
+    match error {
+        LaunchError::Files(error) => error,
+        error => LaunchFilesError::Io(io::Error::other(error)),
+    }
+}
+
+/// A folder that's gone or no longer holds the game has nothing to put back.
+fn folder_gone(error: &LaunchError) -> bool {
+    match error {
+        LaunchError::Job(JobError::Game(GameError::NotAGameFolder(_))) => true,
+        LaunchError::Job(JobError::Game(GameError::Io(error))) => {
+            error.kind() == io::ErrorKind::NotFound
+        }
+        _ => false,
+    }
 }
 
 /// A job refuses to start on a folder the last launch didn't fully put back.
@@ -1234,13 +1608,68 @@ pub(crate) fn prefixes_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("prefixes")
 }
 
+/// What a launch readies before any file moves: on Linux the runner, its runtime downloaded.
+#[cfg(windows)]
+struct Prepared;
+
+#[cfg(not(windows))]
+struct Prepared(compass_core::compat::Runner);
+
+#[cfg(windows)]
+fn prepare(
+    _install: &Install,
+    _data_dir: &Path,
+    _download: RuntimeDownload,
+) -> std::future::Ready<Result<Prepared, LaunchError>> {
+    std::future::ready(Ok(Prepared))
+}
+
+/// Finds the install's runner and downloads the runtime it runs in.
+#[cfg(not(windows))]
+async fn prepare(
+    install: &Install,
+    data_dir: &Path,
+    download: RuntimeDownload,
+) -> Result<Prepared, LaunchError> {
+    use compass_core::compat::{download_steamrt, list_runners};
+
+    let Some(runner_id) = install.linux.get_or_default().runner else {
+        return Err(LaunchError::NoRunner);
+    };
+
+    let runners = runners_dir(data_dir);
+    let runner = tokio::task::spawn_blocking(move || list_runners(&runners))
+        .await?
+        .into_iter()
+        .find(|runner| runner.id() == runner_id)
+        .ok_or(LaunchError::RunnerGone)?;
+
+    if let Some(runtime) = runner.runtime {
+        let _one_at_a_time = download.lock.lock().await;
+        let progress = download.progress.clone();
+        let report = move |current, total, _, _| {
+            progress.send_replace(Some((current, total)));
+        };
+        let downloaded = download_steamrt(runtime, &steamrt_dir(data_dir), report, |_, _| {}).await;
+        download.progress.send_replace(None);
+        downloaded.map_err(LaunchError::Runtime)?;
+    }
+
+    Ok(Prepared(runner))
+}
+
+#[cfg(not(windows))]
+fn steamrt_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("steamrt")
+}
+
 #[cfg(windows)]
 async fn launch(
     install: &Install,
     game: &game::Install,
     _data_dir: &Path,
     plan: &LaunchPlan,
-    _download: RuntimeDownload,
+    Prepared: Prepared,
 ) -> Result<(), LaunchError> {
     let spec = game.launch_spec(plan.args.clone());
     if !install.env.is_empty() {
@@ -1255,44 +1684,21 @@ async fn launch(
     Ok(())
 }
 
-/// Starts the game through the install's runner, setting up its runtime and prefix first.
+/// Starts the game through the prepared runner, setting up its prefix first.
 #[cfg(not(windows))]
 async fn launch(
     install: &Install,
     game: &game::Install,
     data_dir: &Path,
     plan: &LaunchPlan,
-    download: RuntimeDownload,
+    Prepared(runner): Prepared,
 ) -> Result<(), LaunchError> {
     use compass_core::compat::{
-        Companion, LaunchInput, download_steamrt, first_run_command, launch_command, list_runners,
-        needs_first_run,
+        Companion, LaunchInput, first_run_command, launch_command, needs_first_run,
     };
 
     let linux = install.linux.get_or_default();
-    let Some(runner_id) = linux.runner.clone() else {
-        return Err(LaunchError::NoRunner);
-    };
-
-    let runners = runners_dir(data_dir);
-    let runner = tokio::task::spawn_blocking(move || list_runners(&runners))
-        .await?
-        .into_iter()
-        .find(|runner| runner.id() == runner_id)
-        .ok_or(LaunchError::RunnerGone)?;
-
-    let steamrt_root = data_dir.join("steamrt");
-    if let Some(runtime) = runner.runtime {
-        let _one_at_a_time = download.lock.lock().await;
-        let progress = download.progress.clone();
-        let report = move |current, total, _, _| {
-            progress.send_replace(Some((current, total)));
-        };
-        let downloaded = download_steamrt(runtime, &steamrt_root, report, |_, _| {}).await;
-        download.progress.send_replace(None);
-        downloaded.map_err(LaunchError::Runtime)?;
-    }
-
+    let steamrt_root = steamrt_dir(data_dir);
     let prefix = linux.prefix_dir(&prefixes_dir(data_dir), &install.id.0);
     tokio::fs::create_dir_all(&prefix).await?;
 
