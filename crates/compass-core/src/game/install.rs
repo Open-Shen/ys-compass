@@ -16,7 +16,7 @@ const AUDIO_ASSETS: &str = "StreamingAssets/AudioAssets";
 const PATCHING_MARKER: &str = ".compass_patching";
 
 /// Folders in no Sophon manifest: screenshots, and the editor the official launcher installs.
-const KEPT_FOLDERS: [&str; 2] = ["ScreenShot", "BeyondAssets"];
+const UNLISTED_FOLDERS: [&str; 2] = ["ScreenShot", "BeyondAssets"];
 
 /// Where fischl stages its jobs, under the game folder.
 const STAGING_FOLDERS: [&str; 3] = [".downloading", ".patching", ".repairing"];
@@ -206,7 +206,7 @@ impl Install {
         let mut total: u64 = 0;
         walk_files(&self.folder, &self.folder, &mut |relative, size| {
             let top = relative.split('/').next().unwrap_or_default();
-            if !STAGING_FOLDERS.contains(&top) && !KEPT_FOLDERS.contains(&top) {
+            if !STAGING_FOLDERS.contains(&top) && !UNLISTED_FOLDERS.contains(&top) {
                 total = total.saturating_add(size);
             }
         })?;
