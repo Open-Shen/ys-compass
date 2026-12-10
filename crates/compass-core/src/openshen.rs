@@ -9,6 +9,7 @@ pub mod stop;
 use std::fmt::{self, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+pub use open_shen_install::config::Edition;
 use serde::{Deserialize, Serialize};
 
 /// The port Open Shen's HTTP listener binds by default, and the patch's default.
@@ -39,22 +40,6 @@ impl ServerMode {
             Self::Official => None,
             Self::Offline => Some(Edition::Offline),
             Self::Hosted | Self::LocalServer => Some(Edition::Patch),
-        }
-    }
-}
-
-/// The client patch build, autopatch's `edition` parameter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edition {
-    Patch,
-    Offline,
-}
-
-impl Edition {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Patch => "patch",
-            Self::Offline => "offline",
         }
     }
 }

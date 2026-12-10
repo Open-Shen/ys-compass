@@ -3,12 +3,14 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use open_shen_install::net::{self, Download, Release};
 use reqwest::header::USER_AGENT;
 use serde::Deserialize;
 use tokio::fs;
 use tokio::process::Command;
+use tokio::task::JoinError;
 
-use crate::openshen::autopatch::{AutopatchError, Platform, download_verified, is_version};
+use crate::openshen::autopatch::{blocking, is_version};
 
 /// frp's checksum asset, `<sha256>  <asset name>` per line.
 pub const FRP_CHECKSUMS: &str = "frp_sha256_checksums.txt";
@@ -19,8 +21,10 @@ const API_USER_AGENT: &str = "ys-compass";
 pub enum AgentError {
     #[error("GitHub: {0}")]
     Http(#[from] reqwest::Error),
-    #[error("{0}")]
-    Download(#[from] AutopatchError),
+    #[error("download: {0}")]
+    Download(#[from] open_shen_install::Error),
+    #[error("download task: {0}")]
+    Task(#[from] JoinError),
     #[error("the release has no `{0}`")]
     MissingAsset(String),
     #[error("no published checksum for `{0}`")]
@@ -31,6 +35,26 @@ pub enum AgentError {
     Extract(String),
     #[error("{0}")]
     Io(#[from] io::Error),
+}
+
+/// The platforms the agents publish builds for, `x86` meaning x86-64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    WindowsX86,
+    LinuxX86,
+    LinuxArm64,
+}
+
+impl Platform {
+    pub const CURRENT: Option<Self> = if cfg!(all(windows, target_arch = "x86_64")) {
+        Some(Self::WindowsX86)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(Self::LinuxX86)
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Some(Self::LinuxArm64)
+    } else {
+        None
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +168,7 @@ pub async fn install(
     tool: Tool,
     release: &GithubRelease,
     platform: Platform,
-    progress: impl FnMut(u64, u64),
+    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
 ) -> Result<PathBuf, AgentError> {
     let version = release.version();
     if !is_version(version) {
@@ -170,7 +194,7 @@ pub async fn install(
                 .ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
 
             let archive = dir.join(&name);
-            download_verified(client, url, &archive, sha256, asset.size, progress).await?;
+            download(url, &archive, sha256, asset.size, progress).await?;
             extract(&archive, &dir).await?;
             fs::remove_file(&archive).await?;
         }
@@ -181,7 +205,7 @@ pub async fn install(
                 .and_then(|digest| digest.strip_prefix("sha256:"));
             let sha256 = digest.ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
 
-            download_verified(client, url, &binary, sha256, asset.size, progress).await?;
+            download(url, &binary, sha256, asset.size, progress).await?;
             #[cfg(unix)]
             make_executable(&binary)?;
         }
@@ -192,6 +216,27 @@ pub async fn install(
     }
 
     Ok(binary)
+}
+
+/// Downloads `url` to `dest` through `open-shen-install`, checked against `sha256` and `size`.
+async fn download(
+    url: &str,
+    dest: &Path,
+    sha256: &str,
+    size: u64,
+    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
+) -> Result<(), AgentError> {
+    let expect = Release {
+        version: String::new(),
+        sha256: sha256.to_owned(),
+        size,
+        released: None,
+    };
+    let (url, dest) = (url.to_owned(), dest.to_owned());
+    blocking(move || net::download(&Download { url, expect: Some(&expect) }, &dest, progress))
+        .await??;
+
+    Ok(())
 }
 
 /// The system `tar`; Windows 10 1803 and newer ship bsdtar, which reads zip too.
