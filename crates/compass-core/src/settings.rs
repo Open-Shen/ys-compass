@@ -67,6 +67,8 @@ pub struct Launcher {
     pub download_speed_limit_kb: Option<u32>,
     #[serde(deserialize_with = "or_default")]
     pub close: CloseBehaviour,
+    /// The `n` the next install id takes; it never goes down, so no prefix is inherited.
+    pub next_install_number: u32,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -80,6 +82,7 @@ impl Default for Launcher {
             reduced_motion: false,
             download_speed_limit_kb: None,
             close: CloseBehaviour::default(),
+            next_install_number: 0,
             extra: toml::Table::new(),
         }
     }
@@ -414,6 +417,7 @@ mod tests {
                 reduced_motion: true,
                 download_speed_limit_kb: Some(2500),
                 close: CloseBehaviour::Minimize,
+                next_install_number: 3,
                 extra: toml::Table::new(),
             },
             installs: vec![Install {

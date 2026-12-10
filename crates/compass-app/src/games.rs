@@ -10,7 +10,7 @@ use anyhow::Result;
 use compass_core::game::{self, GameState, VoicePack, watch_game};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
-use compass_core::settings::{Install, InstallId, Lenient};
+use compass_core::settings::{Install, InstallId, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use tokio::sync::oneshot::error::RecvError;
 use tokio::sync::{oneshot, watch};
@@ -92,7 +92,10 @@ struct Session {
 }
 
 /// What a Linux launch reports its runtime download through.
-#[cfg_attr(windows, expect(dead_code, reason = "Windows launches need no runtime"))]
+#[cfg_attr(
+    windows,
+    expect(dead_code, reason = "Windows launches need no runtime")
+)]
 struct RuntimeDownload {
     /// One runtime download at a time, so two launches never extract into one folder.
     lock: Arc<tokio::sync::Mutex<()>>,
@@ -467,11 +470,10 @@ impl Games {
                 games.detecting = None;
                 let added = found.len();
                 games.store.update(cx, |store, cx| {
-                    store.update_installs(
-                        |installs| {
+                    store.update_settings(
+                        |settings| {
                             for (folder, region) in found {
-                                let install = new_install(installs, folder, region, Vec::new());
-                                installs.push(install);
+                                add_install(settings, folder, region, Vec::new());
                             }
                         },
                         cx,
@@ -602,32 +604,41 @@ pub(crate) fn is_listed(listed: &[PathBuf], canonical: &Path) -> bool {
         .any(|folder| folder.canonicalize().as_deref().unwrap_or(folder) == canonical)
 }
 
-/// `<region>-<n>`, the lowest `n` no install has, since the prefix folder takes the id's name.
-pub(crate) fn next_install_id(installs: &[Install], region: Region) -> InstallId {
-    let code = region_code(region);
-    let taken = |id: &str| installs.iter().any(|install| install.id.0 == id);
-    let id = (1..=installs.len() + 1)
-        .map(|n| format!("{code}-{n}"))
-        .find(|id| !taken(id))
-        .expect("n installs can't take n + 1 ids");
+/// `<region>-<n>` with an `n` no install ever had, since the prefix folder takes the id's name.
+pub(crate) fn next_install_id(settings: &mut Settings, region: Region) -> InstallId {
+    let highest_listed = settings
+        .installs
+        .iter()
+        .filter_map(|install| install.id.0.rsplit_once('-')?.1.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    let number = settings
+        .launcher
+        .next_install_number
+        .max(highest_listed.saturating_add(1));
+    settings.launcher.next_install_number = number.saturating_add(1);
 
-    InstallId(id)
+    InstallId(format!("{}-{number}", region_code(region)))
 }
 
-pub(crate) fn new_install(
-    installs: &[Install],
+/// Lists a new install of `region` in `folder` and returns it.
+pub(crate) fn add_install(
+    settings: &mut Settings,
     folder: PathBuf,
     region: Region,
     voice_packs: Vec<VoicePack>,
 ) -> Install {
-    Install {
-        id: next_install_id(installs, region),
+    let install = Install {
+        id: next_install_id(settings, region),
         name: tf("installs.default_name", &[("region", &region_name(region))]),
         folder,
         region: Lenient::Known(region),
         voice_packs: voice_packs.into_iter().map(Lenient::Known).collect(),
         ..Install::default()
-    }
+    };
+    settings.installs.push(install.clone());
+
+    install
 }
 
 /// The region's settings name, which also names its cached background.
@@ -795,19 +806,32 @@ mod tests {
     }
 
     #[test]
-    fn install_ids_take_the_lowest_free_number_per_region() {
-        let installs = [listed("global-1"), listed("global-3"), listed("cn-1")];
+    fn an_install_id_is_never_reused_after_a_removal() {
+        let mut settings = Settings::default();
+        let first = next_install_id(&mut settings, Region::Global);
+        assert_eq!(first.0, "global-1", "first");
+
+        settings.installs.push(listed(&first.0));
+        settings.installs.clear();
+        let second = next_install_id(&mut settings, Region::Global);
+        assert_eq!(second.0, "global-2", "after removing global-1");
+        assert_eq!(
+            next_install_id(&mut settings, Region::Cn).0,
+            "cn-3",
+            "shared count"
+        );
+    }
+
+    #[test]
+    fn an_install_id_skips_every_number_already_listed() {
+        let mut settings = Settings {
+            installs: vec![listed("global-5"), listed("cn-2")],
+            ..Settings::default()
+        };
 
         assert_eq!(
-            next_install_id(&installs, Region::Global).0,
-            "global-2",
-            "gap"
-        );
-        assert_eq!(next_install_id(&installs, Region::Cn).0, "cn-2", "next");
-        assert_eq!(
-            next_install_id(&installs, Region::Bilibili).0,
-            "bilibili-1",
-            "first"
+            next_install_id(&mut settings, Region::Bilibili).0,
+            "bilibili-6"
         );
     }
 }

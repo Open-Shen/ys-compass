@@ -53,6 +53,17 @@ impl SettingsStore {
         self.save(cx);
     }
 
+    /// Applies `change` to the whole settings, tells the observers, then saves.
+    pub(crate) fn update_settings(
+        &mut self,
+        change: impl FnOnce(&mut Settings),
+        cx: &mut Context<'_, Self>,
+    ) {
+        change(&mut self.settings);
+        cx.notify();
+        self.save(cx);
+    }
+
     /// The write still running, for the app to wait on when it quits.
     pub(crate) fn finish_saving(&mut self, _: &mut Context<'_, Self>) -> Task<()> {
         self.saving.take().unwrap_or_else(|| Task::ready(()))
