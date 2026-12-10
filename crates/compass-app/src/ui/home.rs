@@ -702,7 +702,11 @@ impl Home {
                     index,
                     state,
                 );
-                let picture = img(image.clone()).size_full().object_fit(ObjectFit::Cover);
+                // GPUI doesn't clip a child to its parent's corners, so the image rounds itself.
+                let picture = img(image.clone())
+                    .size_full()
+                    .rounded(tokens::RADIUS_PANEL)
+                    .object_fit(ObjectFit::Cover);
                 let link = banner.image.link.clone();
                 if link.is_empty() {
                     return item.child(picture);
