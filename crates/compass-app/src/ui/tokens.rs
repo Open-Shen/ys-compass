@@ -492,6 +492,7 @@ pub(crate) const MENU_ITEM_INSET: Rems = rems(0.5);
 pub(crate) const RADIO: Pixels = px(20.);
 pub(crate) const RADIO_DOT: Pixels = px(10.);
 pub(crate) const RADIO_COLUMN_GAP: Pixels = px(32.);
+pub(crate) const ICON_RADIO: Pixels = px(22.);
 /// Start, Quick Settings and the other bottom pills.
 pub(crate) const BUTTON_HEIGHT: Pixels = px(41.);
 pub(crate) const BUTTON_PAD_X: Pixels = px(16.);

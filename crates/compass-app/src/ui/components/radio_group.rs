@@ -4,11 +4,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::base::A11yDisabledExt as _;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ElementId, Role, SharedString, Text, Toggled, Window, div, transparent_black};
+use gpui_kit::{
+    App, ElementId, FontWeight, Role, SharedString, Text, Toggled, Window, div, transparent_black,
+};
 
-use super::{Fills, Press};
+use super::{Fills, Glyph, Press};
 use crate::ui::tokens;
 
 type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -18,6 +20,7 @@ pub(crate) struct RadioGroup {
     id: ElementId,
     label: SharedString,
     options: Vec<SharedString>,
+    glyphs: Vec<Glyph>,
     selected: Option<usize>,
     horizontal: bool,
     on_pick: OnPick,
@@ -36,10 +39,17 @@ impl RadioGroup {
             id: id.into(),
             label: label.into(),
             options,
+            glyphs: Vec::new(),
             selected,
             horizontal: false,
             on_pick: Rc::new(on_pick),
         }
+    }
+
+    /// A glyph before each option's label, in the options' order.
+    pub(crate) fn glyphs(mut self, glyphs: Vec<Glyph>) -> Self {
+        self.glyphs = glyphs;
+        self
     }
 
     /// Side by side, like Collapse's window size choice.
@@ -57,6 +67,7 @@ impl RenderOnce for RadioGroup {
 
         let radios = self.options.into_iter().enumerate().map(|(index, option)| {
             let picked = self.selected == Some(index);
+            let glyph = self.glyphs.get(index).copied();
             let group = SharedString::from(format!("radio-{:?}-{index}", self.id));
             let (ring, dot) = if picked {
                 (
@@ -128,8 +139,11 @@ impl RenderOnce for RadioGroup {
                     ),
             )
             .child(
-                div()
+                h_flex()
+                    .gap(tokens::LABEL_GAP)
                     .text_size(tokens::TEXT_BODY)
+                    .children(glyph.map(|glyph| Icon::new(glyph).with_size(tokens::ICON_RADIO)))
+                    .when(glyph.is_some(), |el| el.font_weight(FontWeight::MEDIUM))
                     .child(Text::new_inaccessible(option)),
             )
             .on_click(move |_, window, cx| on_pick(index, window, cx))

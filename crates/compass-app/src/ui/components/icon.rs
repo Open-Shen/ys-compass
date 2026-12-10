@@ -44,6 +44,9 @@ pub(crate) enum Glyph {
     Code,
     Pause,
     Play,
+    /// Font Awesome's solid expand and compress, on the Window Size radios.
+    Expand,
+    Compress,
     /// The badge on a failure's info bar.
     ErrorCircle,
     /// The Error dialog's title glyph, Font Awesome's solid circle-xmark as in Collapse.
@@ -51,7 +54,7 @@ pub(crate) enum Glyph {
 }
 
 impl Glyph {
-    const ALL: [Self; 28] = [
+    const ALL: [Self; 30] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -78,6 +81,8 @@ impl Glyph {
         Self::Code,
         Self::Pause,
         Self::Play,
+        Self::Expand,
+        Self::Compress,
         Self::ErrorCircle,
         Self::DialogError,
     ];
@@ -110,6 +115,8 @@ impl Glyph {
             Self::Code => icon!("fluent/code.svg"),
             Self::Pause => icon!("fontawesome/pause.svg"),
             Self::Play => icon!("fontawesome/play.svg"),
+            Self::Expand => icon!("fontawesome/expand.svg"),
+            Self::Compress => icon!("fontawesome/compress.svg"),
             Self::ErrorCircle => icon!("fluent/error_circle.svg"),
             Self::DialogError => icon!("fontawesome/circle-xmark.svg"),
         }

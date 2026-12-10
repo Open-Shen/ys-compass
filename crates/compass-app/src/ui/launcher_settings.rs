@@ -12,7 +12,7 @@ use gpui_kit::{
     Text, Window, div, text,
 };
 
-use super::components::{ComboBox, PillButton, RadioGroup, ToggleSwitch};
+use super::components::{ComboBox, Glyph, PillButton, RadioGroup, ToggleSwitch};
 use super::shell::Quit;
 use super::tokens::{self, WindowProfile};
 use crate::games::runners_dir;
@@ -207,6 +207,7 @@ impl LauncherSettings {
                 );
             },
         )
+        .glyphs(vec![Glyph::Expand, Glyph::Compress])
         .horizontal();
 
         section("section-window-size", t("settings.window_size")).child(sizes)
