@@ -6,7 +6,7 @@ use compass_core::mods::{
     ChainloadDll, CompanionProgram, CompanionStart, ModId, ModLibrary, ModManifest, ModsError,
     Preset, ProxyDll, Target,
 };
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -16,7 +16,8 @@ use tracing::debug;
 
 use super::add_install::DIALOG_REM;
 use super::components::{
-    DialogTheme, Glyph, PillButton, RadioGroup, Severity, ToggleSwitch, dialog_shell, labelled,
+    DialogTheme, Glyph, PillButton, RadioGroup, Severity, TextBox, ToggleSwitch, dialog_shell,
+    labelled,
 };
 use super::mods::{ModsPage, loads_on};
 use super::tokens;
@@ -367,22 +368,16 @@ impl AddMod {
 
         let mut fields = v_flex()
             .gap(tokens::SECTION_GAP)
-            .child(
-                labelled(
-                    t("mods.add_name"),
-                    Input::new(&self.name).aria_label(t("mods.add_name")),
-                )
-                .w_full(),
-            )
+            .child(TextBox::new(&self.name, t("mods.add_name")))
             .child(labelled(t("mods.add_kind"), kinds).w_full());
 
         match self.kind {
             Kind::Proxy => {
                 let input = v_flex()
                     .gap(tokens::STATUS_GAP)
-                    .child(Input::new(&self.loads_as).aria_label(t("mods.add_loads_as")))
+                    .child(TextBox::new(&self.loads_as, t("mods.add_loads_as")))
                     .child(caption(t("mods.add_loads_as_hint"), cx));
-                fields = fields.child(labelled(t("mods.add_loads_as"), input).w_full());
+                fields = fields.child(input);
             }
             Kind::Companion => {
                 let start_index = STARTS.iter().position(|start| *start == self.start);
