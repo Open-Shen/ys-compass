@@ -97,8 +97,6 @@ lists every check nobody has run yet.
     opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
     dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
-  - [ ] **In-app (Linux):** press Ctrl+Q while the Open Shen server runs; the dialog names the
-    server, and Quit stops it before exiting.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
   - [ ] **In-app (Linux):** with Compass running, start it again; the second process exits and
     the first window is raised or marked urgent.
@@ -318,7 +316,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** type `-screen-width 1280 -screen-height 720` under Start-up Arguments
     and press Enter; `compass.toml` lists both pairs in `launch_args` and the game opens at
     1280 x 720.
-  - [x] **In-app (Linux):** type `-popupwindow` under Start-up Arguments and Tab away;
+  - [ ] **In-app (Linux):** type `-popupwindow` under Start-up Arguments and Tab away;
     `compass.toml` saves `launch_args = ["-popupwindow"]`.
   - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "The game hasn't
     saved its settings yet" with Retry; after one launch, Retry shows the four values.
@@ -387,14 +385,13 @@ lists every check nobody has run yet.
     "<binary> isn't installed".
   - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section
     says it was saved by a newer version and saving another install keeps the table unchanged.
-  - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
+  - [ ] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
     Tab away; the key is gone.
 
 ### OS: Open Shen modes, server, terminal
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
-  - [ ] **In-app (Linux):** start the Local server; Play unlocks only after `/healthz` answers.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
     unchanged afterwards.
   - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
@@ -417,8 +414,6 @@ lists every check nobody has run yet.
     warns about unsaved progress.
   - [x] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
     the process is gone and its ports are free.
-  - [ ] **In-app (Linux):** with the server running, quit Compass; it asks first, and "Stop and
-    quit" stops the server gracefully before the window closes.
   - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks in
     Collapse's dialog, and confirming cancels the download and stops the server with exit 0
     before Compass closes.
@@ -445,7 +440,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
-- [x] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
+- [ ] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
   colours, prompt, completion and history.
   - [x] **In-app (Linux):** Tab completes a command at the prompt.
   - [x] **In-app (Linux):** Up recalls the last command.
@@ -476,7 +471,7 @@ lists every check nobody has run yet.
     fails with the runner message before the patch is swapped in; the folder is as it was.
   - [ ] **In-app (Linux):** kill Compass while the game runs patched, close the game, start Compass
     again; the original `Astrolabe.dll` is back and `patch_swap` is gone from `compass.toml`.
-  - [x] **In-app (Linux):** a `patch_swap` record left in `compass.toml`, with the patch in
+  - [ ] **In-app (Linux):** a `patch_swap` record left in `compass.toml`, with the patch in
     `Plugins` and the original as `AstrolabeOrig.dll`, is put back when Compass starts.
   - [ ] **In-app (Linux):** with autopatch's client manifest unreachable, an Open Shen launch uses
     the kept patch; with no kept patch it refuses with the download error.
@@ -487,21 +482,39 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
     the Error dialog; Cancel starts nothing, Play with mods saves the acceptance and goes on to the
     launch, and the dialog doesn't come back.
-  - [ ] **In-app (Linux):** on a scratch folder with `AstrolabeOrig.dll` beside the exe and no
-    record, an Official Start Game opens "Client Patch Left in the Game Folder" and starts nothing;
-    Restore Files moves the original back into `Plugins`, and the next Start Game launches.
+  - [ ] **In-app (Linux):** on a scratch folder with the client patch Compass fetched in `Plugins`,
+    `AstrolabeOrig.dll` beside the exe and no record, an Official Start Game opens "Client Patch
+    Left in the Game Folder" and starts nothing; Restore files moves the original back into
+    `Plugins`, and the next Start Game launches.
+  - [ ] **In-app (Linux):** same, with an unknown `Plugins/Astrolabe.dll`; Restore files leaves it,
+    renames `AstrolabeOrig.dll` to `AstrolabeOrig.dll.aside`, and the notice says to repair.
+  - [ ] **In-app (Linux):** with only the old installer's `Plugins/Astrolabe.dll.orig` beside a
+    patched `Astrolabe.dll`, an Official Start Game opens the same dialog and starts nothing.
   - [ ] **In-app (Linux):** on a scratch folder swapped by an Open Shen launch, replace
-    `Plugins/Astrolabe.dll` with another file (an official update); Start Game offers Discard
-    Backup, which deletes `AstrolabeOrig.dll`, clears `patch_swap`, and the next launch patches.
+    `Plugins/Astrolabe.dll` and raise `game_version` in `config.ini` (an official update); Start
+    Game opens "Out-of-Date Game Backup", and Discard backup renames `AstrolabeOrig.dll` aside,
+    clears `patch_swap`, and the next launch patches.
+  - [ ] **In-app (Linux):** same, without raising the version; Start Game opens "Client Patch Left
+    in the Game Folder" instead and `patch_swap` stays until Restore files.
+  - [ ] **In-app (Linux):** Uninstall, list only, on an install with that out-of-date backup opens
+    the same dialog instead of a notice; after Discard backup, Uninstall goes through.
   - [ ] **In-app (Linux):** with a `patch_swap` record and the game running from that folder when
-    Compass starts, Start Game reads Restoring Files; once the game exits the original is back
-    within seconds and `patch_swap` is gone, with nothing pressed.
+    Compass starts, Start Game reads Cancel, its tooltip says the game from this folder is still
+    running; once the game exits the original is back within seconds and `patch_swap` is gone,
+    with nothing pressed. Cancel instead leaves `patch_swap` for the next start.
+  - [ ] **In-app (Windows):** with an antivirus scan holding `AstrolabeOrig.dll` as the game exits,
+    the settle retries for about 30 s, then opens the Restore files dialog.
   - [ ] **In-app (Linux):** Change Game Location on an install with a `patch_swap` record puts the
-    original back in the old folder before re-pointing; with its game running, "wasn't moved" shows.
+    original back in the old folder before re-pointing; with its game running, "still points at
+    its old folder" shows.
+  - [ ] **In-app (Linux):** with a `patch_swap` record on a folder whose drive is unmounted,
+    Uninstall (list only) keeps the install and says to connect the drive.
   - [ ] **In-app (Linux):** Local server mode with the server stopped: Start Game starts it, Home
     reads Starting until `/healthz` answers, then the game starts.
-  - [x] **In-app (Linux):** same, with a server that fails to start (its HTTP port taken): "The
-    Local server didn't start" shows and no file in the game folder moved.
+  - [ ] **In-app (Linux):** with the server running for one install, Start Game on another Local
+    Server install says the server runs for the first and starts nothing.
+  - [ ] **In-app (Linux):** same, with a server that fails to start (its HTTP port taken): "The
+    Local Server didn't start" shows and no file in the game folder moved.
   - [ ] **In-app (Linux):** with `open-shen.toml` hand-edited to listen on `0.0.0.0:8080`, a Local
     server launch passes `--server 127.0.0.1:8080`; on a LAN address, it passes that address.
   - [ ] **In-app (Linux):** a launch whose runner is gone while a `patch_swap` record can't be put
@@ -517,6 +530,8 @@ lists every check nobody has run yet.
     line under Ports explains, nothing is saved, and a valid port saves on Tab.
   - [x] **In-app (Linux):** type `Europe` into Region Name and press Enter; the region error
     shows. `eu` saves, and `compass.toml` holds `region = "eu"` for the install.
+  - [ ] **In-app (Linux):** type a new HTTP Port and press Start without Tab; `compass.toml` holds
+    the new port and the status row shows the server on it.
   - [ ] **In-app (Linux):** Open Config File is disabled before the first start and opens
     `open-shen.toml` after it.
   - [ ] **In-app (Linux):** in dark, light and both high contrast modes, at Normal and Small, the
@@ -683,8 +698,11 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** the ban-risk and Remove dialogs are Collapse's Error dialog (red strip,
     circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset combo, and
     Other's name field, kind radios and Loads As field.
-  - [x] **In-app (Linux):** with a companion-only mod in the library, the page shows "Companion
-    Programs Don't Start Yet" and its switch is disabled while off; one already on can be turned off.
+  - [ ] **In-app (Linux):** with a companion-only mod in the library, the page shows "Companion
+    Programs Don't Start Yet" with its whole message wrapped at Normal and Small, and its switch is
+    disabled while off; one already on can be turned off.
+  - [ ] **In-app (Linux):** in Add a Mod, the FPS unlocker and XXMI presets, and Other with the
+    Companion kind, show the line saying companion programs can't be turned on yet.
 
 ### UI: Home and the other screens
 
