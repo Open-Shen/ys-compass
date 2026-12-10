@@ -1,13 +1,11 @@
 //! The App Settings page, laid out like Collapse's: sections on the left, About on the right.
 
 use std::ffi::OsStr;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
 
 use compass_core::compat::{Runner, list_runners};
-use compass_core::settings::{
-    Appearance, BackgroundSettings, CloseBehaviour, Launcher, WindowSize,
-};
+use compass_core::settings::{Appearance, CloseBehaviour, Launcher, WindowSize};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -16,6 +14,7 @@ use gpui_kit::{
     Subscription, Task, Text, Window, div, text,
 };
 
+use super::backdrop::{self, FfmpegStatus};
 use super::components::{ComboBox, Glyph, PillButton, RadioGroup, ToggleSwitch};
 use super::shell::Quit;
 use super::tokens::{self, WindowProfile};
@@ -43,7 +42,10 @@ pub(crate) struct LauncherSettings {
 
 impl LauncherSettings {
     pub(crate) fn new(store: Entity<SettingsStore>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&store, |_, _, cx| cx.notify())];
+        let subscriptions = vec![
+            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe_global::<FfmpegStatus>(|_, cx| cx.notify()),
+        ];
 
         let list = cfg!(target_os = "linux").then(|| {
             let dir = runners_dir(store.read(cx).data_dir());
@@ -242,16 +244,13 @@ impl LauncherSettings {
                 t("settings.video_background"),
             ))
             .children(flags)
-            .when(settings.use_ffmpeg, |el| {
-                el.child(Self::ffmpeg(&settings, cx))
-            })
+            .when(settings.use_ffmpeg, |el| el.child(Self::ffmpeg(cx)))
     }
 
     /// Whether `ffmpeg` was found, where, and a button to locate another.
-    fn ffmpeg(settings: &BackgroundSettings, cx: &mut Context<'_, Self>) -> Div {
+    fn ffmpeg(cx: &mut Context<'_, Self>) -> Div {
         let palette = tokens::palette(cx);
-        let path_var = env::var_os("PATH");
-        let found = video::find_ffmpeg(settings.ffmpeg_path.as_deref(), path_var.as_deref());
+        let found = backdrop::ffmpeg_status(cx).path;
         let (status, colour) = if found.is_some() {
             (t("settings.ffmpeg_installed"), palette.success)
         } else {

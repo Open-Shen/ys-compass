@@ -9,13 +9,29 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use compass_core::settings::BackgroundSettings;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, RenderImage, Task, Window};
+use gpui_kit::{App, Global, RenderImage, Task, Window};
 use tracing::{debug, warn};
 
 use super::accent::{self, Rgb};
 use super::tokens::{ART_FADE, ART_FADE_DELAY};
 use crate::news::BackgroundArt;
 use crate::video::{self, FrameSize, Player};
+
+/// The `ffmpeg` found, shared by the backdrop and App Settings so it's looked up once.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FfmpegStatus {
+    pub(crate) path: Option<PathBuf>,
+    /// The located folder searched before `PATH`.
+    pub(crate) searched: Option<PathBuf>,
+    /// A video is playing through it.
+    pub(crate) in_use: bool,
+}
+
+impl Global for FfmpegStatus {}
+
+pub(crate) fn ffmpeg_status(cx: &App) -> FfmpegStatus {
+    cx.try_global::<FfmpegStatus>().cloned().unwrap_or_default()
+}
 
 /// What should be on screen.
 #[derive(Clone, Debug, PartialEq, Eq)]

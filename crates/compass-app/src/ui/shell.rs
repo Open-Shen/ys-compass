@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 
 use super::accent::{self, ArtColour};
-use super::backdrop::{self, Backdrop, Layer};
+use super::backdrop::{self, Backdrop, FfmpegStatus, Layer};
 use super::components::{
     Fills, Glyph, NavHeader, NavItem, NavRail, Press, SelectorPill, Severity, side_sheet, tooltip,
 };
@@ -97,6 +97,7 @@ struct ArtKey {
     art: Option<BackgroundArt>,
     posters: Vec<PathBuf>,
     settings: BackgroundSettings,
+    ffmpeg: Option<PathBuf>,
     reduce_motion: bool,
 }
 
@@ -129,6 +130,8 @@ pub(crate) struct Shell {
     backdrop: Entity<Backdrop>,
     /// What the backdrop was last told to show.
     art_key: Option<ArtKey>,
+    /// Should `ffmpeg` be looked up again even if its located folder didn't change?
+    ffmpeg_stale: bool,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
@@ -189,11 +192,19 @@ impl Shell {
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 gpui_kit::base::apply_system_reduce_motion(cx);
+                // FFmpeg may have been installed while the window was away.
+                this.ffmpeg_stale = true;
                 this.sync_art(window, cx);
                 cx.notify();
             }),
             // The accent changes in the frame its art lands in.
             cx.observe_in(&backdrop, window, |this, backdrop, window, cx| {
+                let playing = backdrop.read(cx).playing_video();
+                let status = backdrop::ffmpeg_status(cx);
+                if status.in_use != playing {
+                    cx.set_global(FfmpegStatus { in_use: playing, ..status });
+                }
+
                 let colour = backdrop.read(cx).accent();
                 if accent::art_colour(cx) != colour {
                     cx.set_global(ArtColour(colour));
@@ -233,6 +244,7 @@ impl Shell {
             inbox_focus: cx.focus_handle(),
             backdrop,
             art_key: None,
+            ffmpeg_stale: true,
             focus,
             applied,
             _subscriptions: subscriptions,
@@ -311,11 +323,13 @@ impl Shell {
             .launcher
             .background
             .get_or_default();
+        self.find_ffmpeg(&settings, cx);
         let home = self.home.as_ref().map(|home| home.read(cx));
         let key = ArtKey {
             art: home.and_then(Home::background).cloned(),
             posters: home.map_or_else(Vec::new, Home::posters),
             settings,
+            ffmpeg: backdrop::ffmpeg_status(cx).path,
             reduce_motion: cx.reduce_motion(),
         };
         self.backdrop
@@ -324,10 +338,8 @@ impl Shell {
             return;
         }
 
-        let path_var = env::var_os("PATH");
-        let ffmpeg = video::find_ffmpeg(key.settings.ffmpeg_path.as_deref(), path_var.as_deref())
-            .filter(|_| !key.reduce_motion);
-        let wanted = backdrop::choose(key.art.as_ref(), &key.settings, ffmpeg.as_deref());
+        let ffmpeg = key.ffmpeg.as_deref().filter(|_| !key.reduce_motion);
+        let wanted = backdrop::choose(key.art.as_ref(), &key.settings, ffmpeg);
         let viewport = window.viewport_size();
         let scale = window.scale_factor();
         let size = video::frame_size(
@@ -338,6 +350,23 @@ impl Shell {
         self.backdrop
             .update(cx, |backdrop, cx| backdrop.show(wanted, posters, size, cx));
         self.art_key = Some(key);
+    }
+
+    /// Looks `ffmpeg` up again once its located folder changed or the window came back.
+    fn find_ffmpeg(&mut self, settings: &BackgroundSettings, cx: &mut App) {
+        let status = backdrop::ffmpeg_status(cx);
+        if !self.ffmpeg_stale && status.searched == settings.ffmpeg_path {
+            return;
+        }
+
+        let path_var = env::var_os("PATH");
+        let path = video::find_ffmpeg(settings.ffmpeg_path.as_deref(), path_var.as_deref());
+        self.ffmpeg_stale = false;
+        cx.set_global(FfmpegStatus {
+            path,
+            searched: settings.ffmpeg_path.clone(),
+            ..status
+        });
     }
 
     fn navigate(&mut self, page: Page, cx: &mut Context<'_, Self>) {
