@@ -155,13 +155,6 @@ impl Home {
         ];
 
         let play_focus = cx.focus_handle().tab_stop(true);
-        let focus = play_focus.clone();
-        // Deferred: the first Home is built before Kit's root, which the dialog check reads.
-        window.defer(cx, move |window, cx| {
-            if !window.has_active_dialog(cx) && !window.has_active_sheet(cx) {
-                focus.focus(window, cx);
-            }
-        });
 
         let mut home = Self {
             selected,
@@ -213,6 +206,17 @@ impl Home {
 
     pub(crate) fn language(&self) -> Language {
         self.language
+    }
+
+    /// Focuses Start, unless a dialog or sheet holds focus.
+    pub(crate) fn focus_start(&self, window: &mut Window, cx: &mut App) {
+        let focus = self.play_focus.clone();
+        // Deferred: the first Home is built before Kit's root, which the dialog check reads.
+        window.defer(cx, move |window, cx| {
+            if !window.has_active_dialog(cx) && !window.has_active_sheet(cx) {
+                focus.focus(window, cx);
+            }
+        });
     }
 
     /// The launcher art, which the shell draws behind every page.

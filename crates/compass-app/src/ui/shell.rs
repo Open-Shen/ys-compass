@@ -247,6 +247,12 @@ impl Shell {
                 this.navigate(page, window, cx);
             }),
         ];
+
+        // Only a Home on screen takes focus, or a rebuild behind a sub-page loses the user's place.
+        if self.page == Page::Launcher {
+            home.update(cx, |home, cx| home.focus_start(window, cx));
+        }
+
         self.home = Some(home);
         self.sync_art(window, cx);
     }
