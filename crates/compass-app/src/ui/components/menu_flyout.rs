@@ -2,11 +2,10 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::Selectable;
-use gpui_kit::component::h_flex;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{Icon, Selectable, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, Interactivity, SharedString, Stateful, StyleRefinement, Window, div};
+use gpui_kit::{App, Div, Interactivity, SharedString, Stateful, StyleRefinement, Window, div, px};
 
 use crate::ui::tokens;
 
@@ -57,6 +56,8 @@ impl RenderOnce for MenuTrigger {
 impl DropdownMenu for MenuTrigger {}
 
 /// One item per option, the `selected` one filled and marked with the accent pill.
+///
+/// Every item takes an empty icon so Kit's check glyph stays hidden while it reports the pick.
 pub(crate) fn choice_menu(
     mut menu: PopupMenu,
     options: &[SharedString],
@@ -74,6 +75,8 @@ pub(crate) fn choice_menu(
                         .child(picked_marker(cx))
                 })
             })
+            .icon(Icon::empty().with_size(px(0.)))
+            .checked(picked)
             .accessibility_label(option.clone())
             .on_click(move |_, window, cx| on_pick(index, window, cx)),
         );
@@ -87,7 +90,8 @@ fn choice_row(label: SharedString) -> Div {
         .relative()
         .flex_1()
         .h(tokens::MENU_ITEM_HEIGHT)
-        .mx(-tokens::MENU_ITEM_INSET)
+        .ml(-tokens::MENU_ROW_REACH)
+        .mr(-tokens::MENU_ITEM_INSET)
         .px(tokens::MENU_ITEM_INSET)
         .rounded(tokens::RADIUS_CONTROL)
         .child(label)

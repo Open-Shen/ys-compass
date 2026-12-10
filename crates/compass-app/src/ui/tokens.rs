@@ -504,6 +504,8 @@ pub(crate) const COMBO_MENU_MAX: Pixels = px(400.);
 /// Kit's popup menu item: its height and side padding, which a full-width row reaches over.
 pub(crate) const MENU_ITEM_HEIGHT: Rems = rems(1.625);
 pub(crate) const MENU_ITEM_INSET: Rems = rems(0.5);
+/// The inset plus Kit's gap after an item's icon slot, empty in a choice menu.
+pub(crate) const MENU_ROW_REACH: Rems = rems(0.75);
 pub(crate) const RADIO: Pixels = px(20.);
 pub(crate) const RADIO_DOT: Pixels = px(10.);
 pub(crate) const RADIO_COLUMN_GAP: Pixels = px(32.);
