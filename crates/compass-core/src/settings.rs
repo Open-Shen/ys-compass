@@ -14,12 +14,15 @@ use crate::compat::LinuxOptions;
 use crate::game::VoicePack;
 use crate::hyp::Region;
 use crate::mods::InstallMods;
-use crate::openshen::ServerMode;
+use crate::openshen::{ServerMode, ServerSettings};
 
 pub const SETTINGS_FILE: &str = "compass.toml";
 
 /// A file with this name beside the binary keeps the data folder beside it too.
 const PORTABLE_MARKER: &str = "portable";
+
+#[cfg(unix)]
+const OWNER_ONLY: u32 = 0o600;
 
 const PORTABLE_DATA_DIR: &str = "ys-compass-data";
 const APP_DIR: &str = "ys-compass";
@@ -71,6 +74,8 @@ pub struct Launcher {
     ///
     /// It never goes down, so a new install can't inherit a removed one's prefix.
     pub next_install_number: u32,
+    /// The sha256 of the last `open-shen.toml` Compass wrote, shared by every install.
+    pub server_config_sha256: Option<String>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -85,6 +90,7 @@ impl Default for Launcher {
             download_speed_limit_kb: None,
             close: CloseBehaviour::default(),
             next_install_number: 0,
+            server_config_sha256: None,
             extra: toml::Table::new(),
         }
     }
@@ -132,6 +138,7 @@ pub struct Install {
     pub linux: Lenient<LinuxOptions>,
     pub mods: Lenient<InstallMods>,
     pub play_time_secs: u64,
+    pub server: ServerSettings,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -152,6 +159,7 @@ impl Default for Install {
             linux: Lenient::default(),
             mods: Lenient::default(),
             play_time_secs: 0,
+            server: ServerSettings::default(),
             extra: toml::Table::new(),
         }
     }
@@ -267,6 +275,13 @@ impl Settings {
         let io_error = |source| SettingsError::Io { path: path.to_owned(), source };
 
         let mut file = fs::File::create(&temp).map_err(io_error)?;
+        // It holds every install's admin token.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            file.set_permissions(fs::Permissions::from_mode(OWNER_ONLY))
+                .map_err(io_error)?;
+        }
         file.write_all(text.as_bytes()).map_err(io_error)?;
         file.sync_all().map_err(io_error)?;
         drop(file);
@@ -301,6 +316,11 @@ pub fn broken_file_backup(error: &SettingsError, unix_secs: u64) -> Option<PathB
     };
 
     Some(path.with_extension(format!("toml.broken-{unix_secs}")))
+}
+
+/// Is `data_dir` the portable folder beside the binary?
+pub fn is_portable(data_dir: &Path) -> bool {
+    data_dir.file_name() == Some(PORTABLE_DATA_DIR.as_ref())
 }
 
 /// `ys-compass-data` beside the binary when a `portable` file sits there, else the platform folder.
@@ -360,6 +380,14 @@ mod tests {
             Some(exe_dir.path().join("ys-compass-data")),
             "marker wins"
         );
+        assert!(
+            is_portable(&exe_dir.path().join("ys-compass-data")),
+            "portable"
+        );
+        assert!(
+            !is_portable(Path::new("/data/ys-compass")),
+            "platform folder"
+        );
     }
 
     #[cfg(not(windows))]
@@ -409,6 +437,22 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_settings_file_is_readable_only_by_its_owner() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+        Settings::default().save(&path).unwrap();
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "mode {mode:o}");
+    }
+
     #[test]
     fn settings_round_trip_through_the_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -422,6 +466,7 @@ mod tests {
                 download_speed_limit_kb: Some(2500),
                 close: CloseBehaviour::Minimize,
                 next_install_number: 3,
+                server_config_sha256: Some("ab12".to_owned()),
                 extra: toml::Table::new(),
             },
             installs: vec![Install {
@@ -446,6 +491,11 @@ mod tests {
                 }),
                 mods: Lenient::default(),
                 play_time_secs: 3600,
+                server: ServerSettings {
+                    http_port: 18080,
+                    advertise_host: Some("play.example.org".to_owned()),
+                    ..ServerSettings::default()
+                },
                 extra: toml::Table::new(),
             }],
             extra: toml::Table::new(),

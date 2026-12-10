@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use compass_core::settings::{Appearance, CloseBehaviour, Install, InstallId, Launcher};
+use compass_core::openshen::ServerMode;
+use compass_core::settings::{Appearance, CloseBehaviour, Install, InstallId, Launcher, Lenient};
 use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
@@ -26,6 +27,7 @@ use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::notifications::{Inbox, age_text};
+use super::server::ServerPage;
 use super::{add_install, theme};
 use crate::games::{Games, GamesEvent, Outcome};
 use crate::i18n::{t, tf, tp};
@@ -87,16 +89,27 @@ impl SwitcherWidth {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
+    Server,
     Mods,
     GameSettings,
 }
 
 impl Page {
-    const ALL: [Self; 3] = [Self::Home, Self::Mods, Self::GameSettings];
+    /// The tabs for `install`: Server for the Local server mode, or while its server runs.
+    fn for_install(install: Option<&Install>, server_install: Option<&InstallId>) -> Vec<Self> {
+        let local = install.is_some_and(|install| {
+            runs_local_server(install) || server_install == Some(&install.id)
+        });
+        [Self::Home, Self::Server, Self::Mods, Self::GameSettings]
+            .into_iter()
+            .filter(|page| *page != Self::Server || local)
+            .collect()
+    }
 
     fn label(self) -> String {
         match self {
             Self::Home => t("page.home"),
+            Self::Server => t("page.server"),
             Self::Mods => t("page.mods"),
             Self::GameSettings => t("page.game_settings"),
         }
@@ -110,6 +123,9 @@ pub(crate) struct Shell {
     home: Option<Entity<Home>>,
     selected: Option<usize>,
     page: Page,
+    server: Entity<ServerPage>,
+    /// The install whose server runs, kept so the shell redraws only when it changes.
+    server_install: Option<InstallId>,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
@@ -187,6 +203,16 @@ impl Shell {
         let selected = (!settings.installs.is_empty()).then_some(0);
         let applied = settings.launcher.clone();
         let install_count = settings.installs.len();
+        let first_install = settings.installs.first().map(|install| install.id.clone());
+        let server = cx.new(|cx| ServerPage::new(store.clone(), first_install, cx));
+        let mut subscriptions = subscriptions;
+        subscriptions.push(cx.observe(&server, |this, server, cx| {
+            let running = server.read(cx).running_install().cloned();
+            if running != this.server_install {
+                this.server_install = running;
+                cx.notify();
+            }
+        }));
 
         let mut shell = Self {
             store,
@@ -195,6 +221,8 @@ impl Shell {
             home: None,
             selected,
             page: Page::Home,
+            server,
+            server_install: None,
             focus,
             applied,
             missing: HashSet::new(),
@@ -214,6 +242,14 @@ impl Shell {
     fn follow_installs(&mut self, count: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.selected = follow_selection(self.selected, self.install_count, count);
         self.install_count = count;
+
+        let installs = &self.store.read(cx).settings().installs;
+        let id = self
+            .selected
+            .and_then(|index| installs.get(index))
+            .map(|install| install.id.clone());
+        self.server
+            .update(cx, |server, _| server.select_install(id));
         self.sync_home(window, cx);
     }
 
@@ -279,7 +315,7 @@ impl Shell {
     /// Answers the close button, minimizing instead when the launcher is set to.
     pub(crate) fn should_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
         match self.store.read(cx).settings().launcher.close {
-            CloseBehaviour::Quit if self.games.read(cx).has_jobs() => {
+            CloseBehaviour::Quit if self.games.read(cx).has_jobs() || self.server_runs(cx) => {
                 self.request_quit(window, cx);
                 false
             }
@@ -291,10 +327,15 @@ impl Shell {
         }
     }
 
-    /// Quits, asking first when a job would be cancelled.
+    /// Quits, asking once first when a job would be cancelled or the Local server runs.
     pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !self.games.read(cx).has_jobs() {
-            cx.quit();
+            if self
+                .server
+                .update(cx, |server, cx| server.request_quit(window, cx))
+            {
+                cx.quit();
+            }
             return;
         }
 
@@ -302,20 +343,35 @@ impl Shell {
             window.close_dialog(cx);
         }
 
-        let games = self.games.clone();
+        let (games, server) = (self.games.clone(), self.server.clone());
+        let description = if self.server_runs(cx) {
+            t("quit.description_server")
+        } else {
+            t("quit.description")
+        };
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let games = games.clone();
+            let (games, server) = (games.clone(), server.clone());
             alert
                 .title(t("quit.title"))
-                .description(t("quit.description"))
+                .description(description.clone())
                 .ok_text(t("quit.confirm"))
                 .cancel_text(t("quit.keep"))
                 .show_cancel(true)
                 .on_ok(move |_, _, cx| {
-                    quit_after_jobs(games.clone(), cx);
+                    // The server's exit quits, so a slow save isn't cut short by the job wait.
+                    if server.read(cx).running_install().is_some() {
+                        games.read(cx).cancel_all();
+                        server.update(cx, ServerPage::stop_then_quit);
+                    } else {
+                        quit_after_jobs(games.clone(), cx);
+                    }
                     true
                 })
         });
+    }
+
+    fn server_runs(&self, cx: &App) -> bool {
+        self.server.read(cx).running_install().is_some()
     }
 
     fn select_install(
@@ -324,11 +380,21 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if action.0 < self.store.read(cx).settings().installs.len() {
-            self.selected = Some(action.0);
-            self.sync_home(window, cx);
-            cx.notify();
+        let installs = &self.store.read(cx).settings().installs;
+        let Some(install) = installs.get(action.0) else {
+            return;
+        };
+
+        let id = install.id.clone();
+        if !Page::for_install(Some(install), self.server_install.as_ref()).contains(&self.page) {
+            self.page = Page::Home;
         }
+
+        self.selected = Some(action.0);
+        self.server
+            .update(cx, |server, _| server.select_install(Some(id)));
+        self.sync_home(window, cx);
+        cx.notify();
     }
 
     fn open_launcher_settings(
@@ -363,6 +429,7 @@ impl Shell {
         window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> TitleBar {
+        let server_chip = self.render_server_chip(cx);
         let theme = cx.theme();
         let title_color = if window.is_window_active() {
             theme.foreground
@@ -373,7 +440,10 @@ impl Shell {
         let has_installs = self.selected.is_some();
         let rail = width == SwitcherWidth::Rail;
         let leading = if rail { RAIL_REM } else { SWITCHER_REM };
-        let page_index = Page::ALL
+        let installs = &self.store.read(cx).settings().installs;
+        let selected = self.selected.and_then(|index| installs.get(index));
+        let pages = Page::for_install(selected, self.server_install.as_ref());
+        let page_index = pages
             .iter()
             .position(|page| *page == self.page)
             .unwrap_or(0);
@@ -399,9 +469,17 @@ impl Shell {
                             TabBar::new("pages")
                                 .underline()
                                 .selected_index(page_index)
-                                .children(Page::ALL.map(|page| Tab::new().label(page.label())))
-                                .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                    this.page = Page::ALL[*index];
+                                .children(pages.iter().map(|page| Tab::new().label(page.label())))
+                                .on_click(cx.listener(move |this, index: &usize, window, cx| {
+                                    let Some(page) = pages.get(*index) else {
+                                        return;
+                                    };
+
+                                    this.page = *page;
+                                    if this.page == Page::Server {
+                                        this.server
+                                            .update(cx, |server, cx| server.focus(window, cx));
+                                    }
                                     cx.notify();
                                 })),
                         )
@@ -411,6 +489,7 @@ impl Shell {
                 h_flex()
                     .gap_1()
                     .pr_2()
+                    .children(server_chip)
                     .child(
                         Popover::new("notifications")
                             .trigger(
@@ -438,6 +517,36 @@ impl Shell {
                             })),
                     ),
             )
+    }
+
+    /// Leads back to the running server's page from any other install.
+    fn render_server_chip(&self, cx: &mut Context<'_, Self>) -> Option<Button> {
+        let running = self.server_install.as_ref()?;
+        let installs = &self.store.read(cx).settings().installs;
+        let selected = self.selected.and_then(|index| installs.get(index));
+        if selected.is_some_and(|install| &install.id == running) {
+            return None;
+        }
+
+        let index = installs.iter().position(|install| &install.id == running)?;
+        let tooltip = tf(
+            "titlebar.server_running_tooltip",
+            &[("install", &installs[index].name)],
+        );
+        let chip = Button::new("server-running")
+            .ghost()
+            .small()
+            .icon(IconName::SquareTerminal)
+            .label(t("titlebar.server_running"))
+            .tooltip(tooltip)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.select_install(&SelectInstall(index), window, cx);
+                this.page = Page::Server;
+                this.server
+                    .update(cx, |server, cx| server.focus(window, cx));
+            }));
+
+        Some(chip)
     }
 
     fn render_switcher(
@@ -539,6 +648,7 @@ impl Shell {
 
         match self.page {
             Page::Home => pane.child(home),
+            Page::Server => pane.p_4().child(self.server.clone()),
             Page::Mods => pane
                 .p_4()
                 .child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
@@ -761,6 +871,10 @@ fn notifications_panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+fn runs_local_server(install: &Install) -> bool {
+    install.server_mode == Lenient::Known(ServerMode::LocalServer)
+}
+
 /// The selection once the switcher goes from `before` installs to `count`.
 fn follow_selection(selected: Option<usize>, before: usize, count: usize) -> Option<usize> {
     let last = count.checked_sub(1)?;
@@ -799,6 +913,46 @@ fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn install(server_mode: ServerMode) -> Install {
+        Install {
+            server_mode: Lenient::Known(server_mode),
+            ..Install::default()
+        }
+    }
+
+    #[test]
+    fn the_server_tab_shows_only_for_the_local_server_mode() {
+        let with_server = vec![Page::Home, Page::Server, Page::Mods, Page::GameSettings];
+        let without = vec![Page::Home, Page::Mods, Page::GameSettings];
+
+        assert_eq!(
+            Page::for_install(Some(&install(ServerMode::LocalServer)), None),
+            with_server,
+            "local server"
+        );
+        assert_eq!(
+            Page::for_install(Some(&install(ServerMode::Official)), None),
+            without,
+            "official"
+        );
+        assert_eq!(Page::for_install(None, None), without, "no install");
+    }
+
+    #[test]
+    fn the_server_tab_stays_for_the_install_whose_server_runs() {
+        let switched = install(ServerMode::Official);
+        let with_server = vec![Page::Home, Page::Server, Page::Mods, Page::GameSettings];
+
+        let pages = Page::for_install(Some(&switched), Some(&switched.id));
+        let elsewhere = Page::for_install(Some(&switched), Some(&InstallId("other".to_owned())));
+
+        assert_eq!(pages, with_server, "mode changed while running");
+        assert!(
+            !elsewhere.contains(&Page::Server),
+            "another install's server"
+        );
+    }
 
     #[test]
     fn the_selection_follows_a_new_install_and_stays_in_range_after_a_removal() {

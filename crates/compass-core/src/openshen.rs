@@ -2,6 +2,7 @@
 
 pub mod autopatch;
 pub mod config;
+pub mod local;
 pub mod patch_config;
 pub mod readiness;
 pub mod stop;
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 /// The port Open Shen's HTTP listener binds by default, and the patch's default.
 pub const DEFAULT_HTTP_PORT: u16 = 8080;
 pub const DEFAULT_GAME_PORT: u16 = 22102;
+pub const DEFAULT_ADMIN_PORT: u16 = 22400;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -212,6 +214,8 @@ pub struct ServerSettings {
     pub region: String,
     pub http_port: u16,
     pub game_port: u16,
+    /// The admin gRPC API's port, always on loopback.
+    pub admin_port: u16,
     /// A host name or IP: an IP goes to `[gate] advertise_host`, a name to `advertise_domain`.
     pub advertise_host: Option<String>,
     pub advertise_port: Option<u16>,
@@ -227,6 +231,7 @@ impl Default for ServerSettings {
             region: "local".to_owned(),
             http_port: DEFAULT_HTTP_PORT,
             game_port: DEFAULT_GAME_PORT,
+            admin_port: DEFAULT_ADMIN_PORT,
             advertise_host: None,
             advertise_port: None,
             allow_new_accounts: false,
@@ -254,6 +259,7 @@ impl fmt::Debug for ServerSettings {
             .field("region", &self.region)
             .field("http_port", &self.http_port)
             .field("game_port", &self.game_port)
+            .field("admin_port", &self.admin_port)
             .field("advertise_host", &self.advertise_host)
             .field("advertise_port", &self.advertise_port)
             .field("allow_new_accounts", &self.allow_new_accounts)

@@ -212,19 +212,47 @@ lists every check nobody has run yet.
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
-  - [ ] **In-app (Linux):** start the Local server; Play unlocks only after `/healthz` answers, and
-    a hand-edited `open-shen.toml` survives the next start unchanged.
-  - [ ] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
+  - [ ] **In-app (Linux):** start the Local server; Play unlocks only after `/healthz` answers.
+  - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
+    unchanged afterwards.
+  - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
     `shutdown requested` and the server exits 0.
-  - [ ] **In-app (Windows):** with text typed at the prompt, press Stop; the typed line clears,
-    and after 2 s with no `shutdown requested` the page offers another Ctrl+C, which stops the
-    server with exit 0. Compass never sends that second Ctrl+C itself.
+  - [x] **In-app (Linux):** type Ctrl+C at an empty prompt; the page switches to Stopping, Stop
+    sends nothing more, and the server saves and exits 0.
+  - [ ] **In-app (Windows):** with text typed at the prompt, press Stop; the typed line clears and
+    after 2 s with no `shutdown requested` the page offers another Ctrl+C.
+  - [ ] **In-app (Windows):** press "Send Ctrl+C again" after a Stop the typed line ate; the server
+    exits 0.
   - [ ] **In-app (Linux):** start the Local server with a config it refuses; the exit-2 error
     shows at once instead of after the `/healthz` timeout.
+  - [x] **In-app (Linux):** start a server that exits 1 on startup; the page shows the failed exit
+    at once instead of waiting for `/healthz`.
+  - [x] **In-app (Linux):** with another program bound to the HTTP port, press Start; nothing is
+    spawned and the page names the busy port.
+  - [x] **In-app (Linux):** on the Server page press Start; the state reads Starting, then Ready
+    with the bound ports and an uptime figure once `/healthz` answers.
+  - [x] **In-app (Linux):** with the server running, press Stop and then Force stop…; the dialog
+    warns about unsaved progress.
+  - [x] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
+    the process is gone and its ports are free.
+  - [x] **In-app (Linux):** with the server running, quit Compass; it asks first, and "Stop and
+    quit" stops the server gracefully before the window closes.
+  - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks,
+    and confirming cancels the download and stops the server with exit 0 before Compass closes.
+  - [x] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
+    ends too.
+  - [ ] **In-app (Windows):** with the server running, quit Compass and confirm; the server
+    stops with exit 0 and no console window is left behind.
+  - [ ] **In-app (Windows):** end Compass from Task Manager while the server runs; the job object
+    takes the server down with it.
+  - [x] **In-app (Linux):** with the server running, open another install; a title bar chip shows,
+    and pressing it opens the running install's Server page.
 - [ ] **OS-2** Autopatch downloads: the server binary, resources and client patch are fetched and
   checked against the manifest's size and sha256.
   - [ ] **In-app (Linux):** download the latest server binary; a corrupted `.part` is deleted and
     the error names the hash mismatch.
+  - [ ] **In-app (Linux):** with no server binary, the Server page shows Download; pressing it
+    shows a progress bar with the size, and Cancel stops it and leaves no `.part` behind.
 - [ ] **OS-3** Server exposure follows the network method: Local only binds `127.0.0.1` and creates
   accounts on login, every other method binds `0.0.0.0` with account creation off unless allowed.
   - [ ] **In-app (Linux):** on Local only, a second machine can't reach port 8080; switched to LAN,
@@ -233,6 +261,25 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
+- [x] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
+  colours, prompt, completion and history.
+  - [x] **In-app (Linux):** the log shows its ANSI colours on the dark ground in both themes.
+  - [x] **In-app (Linux):** Tab completes a command at the prompt.
+  - [x] **In-app (Linux):** Up recalls the last command.
+  - [x] **In-app (Linux):** Ctrl+U clears the typed line.
+  - [x] **In-app (Linux):** drag across log text; on release it's on the clipboard.
+  - [x] **In-app (Linux):** Ctrl+Shift+V pastes the clipboard into the prompt.
+  - [x] **In-app (Linux):** paste text holding an ESC or Ctrl+C character; it arrives without it
+    and the server doesn't react to it.
+  - [x] **In-app (Linux):** the wheel scrolls back through the log.
+  - [x] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped.
+  - [x] **In-app (Linux):** in a narrow window, Shift+wheel scrolls the log sideways.
+  - [x] **In-app (Linux):** the hint under the console reads that Ctrl+Tab leaves it, and Ctrl+Tab
+    moves focus out.
+  - [ ] **In-app (Linux):** with high contrast on, dim log text draws in the lighter muted colour.
+  - [ ] **In-app (Windows):** the log shows its ANSI colours under ConPTY.
+  - [ ] **In-app (Windows):** type `help` and Enter; the server runs it and prints its commands.
+  - [ ] **In-app (Windows):** paste two lines; Compass asks before sending them.
 
 ### NET: network
 

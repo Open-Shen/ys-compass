@@ -8,6 +8,7 @@ mod launcher_settings;
 mod notifications;
 mod play;
 mod remove_install;
+mod server;
 mod shell;
 mod theme;
 
@@ -57,13 +58,17 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
 
                 let shell = cx.new(|cx| Shell::new(store, games, window, cx));
                 let (quitting, handle) = (shell.downgrade(), window.window_handle());
+                // Deferred: Ctrl+Q dispatches while the window is borrowed, so an update now fails.
                 cx.on_action(move |_: &Quit, cx| {
-                    let asked = handle.update(cx, |_, window, cx| {
-                        quitting.update(cx, |shell, cx| shell.request_quit(window, cx))
+                    let quitting = quitting.clone();
+                    cx.defer(move |cx| {
+                        let asked = handle.update(cx, |_, window, cx| {
+                            quitting.update(cx, |shell, cx| shell.request_quit(window, cx))
+                        });
+                        if !matches!(asked, Ok(Ok(()))) {
+                            cx.quit();
+                        }
                     });
-                    if !matches!(asked, Ok(Ok(()))) {
-                        cx.quit();
-                    }
                 });
 
                 let weak = shell.downgrade();
@@ -84,6 +89,7 @@ fn apply_launcher(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     i18n::set_locale(Locale::from_code(&launcher.language).unwrap_or_default());
     window.set_window_title(&i18n::t("app.title"));
     theme::apply(launcher, window, cx);
+    cx.set_global(crate::terminal::HighContrast(launcher.high_contrast));
     cx.refresh_windows();
 }
 
@@ -101,6 +107,7 @@ fn bind_keys(cx: &mut App) {
         .enumerate()
         .map(|(index, keys)| KeyBinding::new(keys, SelectInstall(index), Some("Shell")));
     cx.bind_keys(installs);
+    crate::terminal::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-,", OpenLauncherSettings, None),
         KeyBinding::new("ctrl-q", Quit, None),

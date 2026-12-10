@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -13,7 +13,6 @@ use crate::network::{Method, Ports};
 
 /// Read by `[[admin.tokens]] token_env`, and the server won't start while it's unset.
 pub const ADMIN_TOKEN_ENV: &str = "OPEN_SHEN_ADMIN_TOKEN";
-const ADMIN_LISTEN: &str = "127.0.0.1:22400";
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 90_000;
 
 /// The client version every dispatch region accepts, the one Open Shen targets.
@@ -45,6 +44,14 @@ pub enum ConfigError {
     Io(#[from] io::Error),
 }
 
+/// The sockets a server binds, as named in `open-shen.toml`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listener {
+    Http,
+    Game,
+    Admin,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum WriteOutcome {
     /// Store this sha256 as the last version Compass wrote.
@@ -61,6 +68,18 @@ pub fn open_shen_toml(
     resources: &Path,
     method: Method,
 ) -> Result<String, ConfigError> {
+    let local_only_settings;
+    let settings = if method == Method::LocalOnly {
+        local_only_settings = ServerSettings {
+            advertise_host: None,
+            advertise_port: None,
+            ..settings.clone()
+        };
+        &local_only_settings
+    } else {
+        settings
+    };
+
     let region = &settings.region;
     if !is_region_name(region) {
         return Err(ConfigError::Region(region.clone()));
@@ -97,7 +116,8 @@ pub fn open_shen_toml(
     let resources = quote(&resources.to_string_lossy());
     let gate_address = quote(&settings.gate_address());
     let region_quoted = quote(region);
-    let (http_port, game_port) = (settings.http_port, settings.game_port);
+    let (http_port, game_port, admin_port) =
+        (settings.http_port, settings.game_port, settings.admin_port);
     // Open Shen's docs: never let untrusted players create accounts by logging in.
     let local_only = method == Method::LocalOnly;
     let auto_create = local_only || settings.allow_new_accounts;
@@ -148,7 +168,7 @@ listen = "{bind}:{game_port}"
 services = [{services}]
 
 [admin]
-listen = "{ADMIN_LISTEN}"
+listen = "127.0.0.1:{admin_port}"
 
 [[admin.tokens]]
 name = "compass"
@@ -220,6 +240,41 @@ pub fn bound_ports(config_text: &str) -> Option<Ports> {
     };
 
     Some(Ports { http, game })
+}
+
+/// Every listener `config_text` binds, with the game's port defaulting as in `bound_ports`.
+pub fn listeners(config_text: &str) -> Vec<(Listener, SocketAddr)> {
+    let Ok(table) = config_text.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    let listen = |section: Option<&toml::Value>| {
+        section?.get("listen")?.as_str()?.parse::<SocketAddr>().ok()
+    };
+    let http = listen(table.get("sdk").and_then(|sdk| sdk.get("http")));
+    let game = table.get("gate").map(|gate| {
+        listen(Some(gate)).unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], DEFAULT_GAME_PORT)))
+    });
+    let admin = listen(table.get("admin"));
+
+    [
+        (Listener::Http, http),
+        (Listener::Game, game),
+        (Listener::Admin, admin),
+    ]
+    .into_iter()
+    .filter_map(|(listener, addr)| Some((listener, addr?)))
+    .collect()
+}
+
+/// The first of `listeners` another program already holds.
+pub fn busy_listener(listeners: &[(Listener, SocketAddr)]) -> Option<(Listener, SocketAddr)> {
+    listeners
+        .iter()
+        .copied()
+        .find(|(listener, addr)| match listener {
+            Listener::Http | Listener::Admin => TcpListener::bind(addr).is_err(),
+            Listener::Game => UdpSocket::bind(addr).is_err(),
+        })
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -356,12 +411,29 @@ mod tests {
                 advertise_host: Some(host.to_owned()),
                 ..settings()
             };
-            let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+            let text = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan).expect("valid");
+            let table: toml::Table = text.parse().expect("valid TOML");
             let gate = table["gate"].as_table().expect("[gate]");
             assert_eq!(gate.get(key).and_then(|v| v.as_str()), Some(host), "{host}");
             assert_eq!(gate.len(), 2, "{host}: listen and {key} only");
             assert_eq!(table["sdk"]["gate_address"].as_str(), Some(gate_address));
         }
+    }
+
+    #[test]
+    fn a_local_only_server_ignores_the_advertised_values() {
+        let settings = ServerSettings {
+            advertise_host: Some("play.example.org".to_owned()),
+            advertise_port: Some(41022),
+            ..settings()
+        };
+        let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+        let gate = table["gate"].as_table().expect("[gate]");
+        assert_eq!(gate.len(), 1, "listen only: {gate:?}");
+        assert_eq!(
+            table["sdk"]["gate_address"].as_str(),
+            Some("127.0.0.1:22102")
+        );
     }
 
     #[test]
@@ -476,6 +548,60 @@ mod tests {
         assert_eq!(fs::read_to_string(&old).expect("readable"), "a = 1\n");
         let names = fs::read_dir(dir.path()).expect("listable").count();
         assert_eq!(names, 2, "a temp file was left behind");
+    }
+
+    #[test]
+    fn the_admin_api_listens_on_loopback_at_the_configured_port() {
+        let settings = ServerSettings { admin_port: 22401, ..settings() };
+        let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+        assert_eq!(table["admin"]["listen"].as_str(), Some("127.0.0.1:22401"));
+    }
+
+    #[test]
+    fn the_listeners_come_from_the_file_that_will_run() {
+        let settings = ServerSettings { http_port: 18080, game_port: 22202, ..settings() };
+        let addr = |text: &str| text.parse::<SocketAddr>().expect("address");
+        assert_eq!(
+            listeners(&generate(&settings, "res.zip")),
+            [
+                (Listener::Http, addr("127.0.0.1:18080")),
+                (Listener::Game, addr("127.0.0.1:22202")),
+                (Listener::Admin, addr("127.0.0.1:22400")),
+            ]
+        );
+        assert_eq!(
+            listeners("[sdk.http]\nlisten = \"0.0.0.0:9090\"\n[gate]\n"),
+            [
+                (Listener::Http, addr("0.0.0.0:9090")),
+                (Listener::Game, addr("0.0.0.0:22102")),
+            ],
+            "the game's default port, no admin API"
+        );
+    }
+
+    #[test]
+    fn a_port_another_program_holds_is_busy_for_its_own_protocol() {
+        let tcp = TcpListener::bind("127.0.0.1:0").expect("bind TCP");
+        let udp = UdpSocket::bind("127.0.0.1:0").expect("bind UDP");
+        let held_tcp = tcp.local_addr().expect("TCP address");
+        let held_udp = udp.local_addr().expect("UDP address");
+
+        assert_eq!(
+            busy_listener(&[(Listener::Game, held_tcp), (Listener::Http, held_tcp)]),
+            Some((Listener::Http, held_tcp)),
+            "UDP is free on a TCP port, so HTTP is the busy one"
+        );
+        assert_eq!(
+            busy_listener(&[(Listener::Game, held_udp)]),
+            Some((Listener::Game, held_udp)),
+            "the game's UDP port"
+        );
+        drop((tcp, udp));
+        assert_eq!(
+            busy_listener(&[(Listener::Admin, held_tcp)]),
+            None,
+            "released"
+        );
     }
 
     #[test]

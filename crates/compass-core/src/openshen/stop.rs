@@ -6,6 +6,7 @@ use super::config::DEFAULT_SHUTDOWN_TIMEOUT_MS;
 
 const CTRL_U: u8 = 0x15;
 const CTRL_C: u8 = 0x03;
+const KEY_GAP: Duration = Duration::from_millis(150);
 /// The server logs `shutdown requested` as soon as it takes the Ctrl+C.
 const CONFIRM_WAIT: Duration = Duration::from_secs(2);
 /// Past `shutdown_timeout_ms`, so a server that times out still gets to exit on its own.
@@ -27,13 +28,15 @@ impl Os {
     };
 }
 
-/// Send `graceful` once, then wait up to `wait` for the server to save and exit.
+/// Send `graceful` once, `key_gap` apart, then wait up to `wait` for the server to save and exit.
 ///
 /// Never a second Ctrl+C unasked: after `shutdown requested` the server exits without saving.
 /// Force stop is the user's call after that: send `force`, then kill after `force_wait`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StopPlan {
     pub graceful: &'static [u8],
+    /// Between `graceful` keys: the line editor drops a Ctrl+C read with the Ctrl+U before it.
+    pub key_gap: Duration,
     /// No shutdown line by then: a typed line ate the Ctrl+C, so offer the user another.
     pub confirm_wait: Duration,
     pub wait: Duration,
@@ -53,6 +56,7 @@ impl StopPlan {
 
         Self {
             graceful,
+            key_gap: KEY_GAP,
             confirm_wait: CONFIRM_WAIT,
             wait: shutdown_timeout(config_text) + EXIT_MARGIN,
             force: &[CTRL_C],
@@ -87,6 +91,13 @@ mod tests {
         assert_eq!(StopPlan::new(Os::Unix, "").graceful, b"\x15\x03");
         assert_eq!(StopPlan::new(Os::Windows, "").graceful, b"\x03");
         assert_eq!(StopPlan::new(Os::Unix, "").force, b"\x03");
+    }
+
+    #[test]
+    fn the_graceful_keys_go_out_apart_so_the_line_editor_reads_each() {
+        let plan = StopPlan::new(Os::Unix, "");
+        assert!(plan.key_gap >= Duration::from_millis(100), "{plan:?}");
+        assert!(plan.key_gap < plan.confirm_wait, "{plan:?}");
     }
 
     #[test]
