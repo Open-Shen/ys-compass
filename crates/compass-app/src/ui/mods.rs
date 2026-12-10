@@ -103,6 +103,7 @@ impl ModsPage {
             listing: None,
             _store: observed,
         };
+
         page.refresh(cx);
 
         page
@@ -152,6 +153,7 @@ impl ModsPage {
         let Some(install) = self.install(cx) else {
             return;
         };
+
         let Lenient::Known(mods) = &install.mods else {
             return;
         };
@@ -344,6 +346,7 @@ impl Render for ModsPage {
         if target == Target::OpenShen && install.region.known() == Some(&Region::Global) {
             rows.push(gm_row(cx));
         }
+
         for loaded in &shown {
             rows.push(self.render_mod(loaded, &mods.enabled, cx));
         }

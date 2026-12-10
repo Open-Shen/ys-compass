@@ -79,6 +79,7 @@ fn other_manifest(
         chainload: None,
         companion: None,
     };
+
     match kind {
         Kind::Proxy => {
             let name = if loads_as.is_empty() {
@@ -170,6 +171,7 @@ impl AddMod {
                 this.loads_as.update(cx, |input, cx| {
                     input.set_placeholder(file_name, window, cx);
                 });
+
                 this.file = Some(path);
                 this.whole_folder = false;
                 this.error = None;
@@ -211,6 +213,7 @@ impl AddMod {
             Some(folder) if self.whole_folder => folder.to_owned(),
             _ => file,
         };
+
         let library = self.library.clone();
         let added = cx.background_spawn(async move { library.add(&source, manifest) });
         self.adding = true;
@@ -262,6 +265,7 @@ impl Render for AddMod {
                 this.error = None;
                 cx.notify();
             }));
+
         let dxvk = cfg!(target_os = "linux") && self.preset.is_some_and(Preset::collides_with_dxvk);
         let muted = cx.theme().muted_foreground;
 
