@@ -7,7 +7,7 @@ pub mod readiness;
 pub mod stop;
 
 use std::fmt::{self, Write as _};
-use std::net::Ipv6Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
 
@@ -81,15 +81,23 @@ pub enum AddressError {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ServerAddress {
-    pub host: String,
-    pub port: u16,
+    pub(crate) host: String,
+    pub(crate) port: u16,
 }
 
 impl ServerAddress {
-    /// Reads `host[:port]`; the port defaults to 8080.
+    /// Reads `host[:port]`, with the port 8080 when it's left out.
     pub fn parse(text: &str) -> Result<Self, AddressError> {
         let (host, port) = parse_host_port(text, DEFAULT_HTTP_PORT)?;
         Ok(Self { host, port })
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
     }
 }
 
@@ -174,11 +182,24 @@ pub(crate) fn parse_host_port(
     Ok((host.to_owned(), port))
 }
 
+/// Open Shen's host rule, minus empty or dash-edged labels and dotted digits that aren't IPv4.
 fn is_host_name(host: &str) -> bool {
-    !host.is_empty()
-        && host
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_'))
+    let valid_label = |label: &str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    };
+    if !host.split('.').all(valid_label) {
+        return false;
+    }
+
+    let numeric = host
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || byte == b'.');
+    !numeric || host.parse::<Ipv4Addr>().is_ok()
 }
 
 /// The game's extra arguments for a mode.
@@ -348,6 +369,34 @@ mod tests {
             ServerAddress::parse("host:"),
             Err(AddressError::Port(String::new()))
         );
+    }
+
+    #[test]
+    fn a_host_with_empty_or_dash_edged_labels_or_a_bad_ipv4_is_refused() {
+        for host in [
+            "-",
+            "..",
+            "a..b",
+            "-a.org",
+            "a-.org",
+            "999.1.1.1",
+            "1.2.3",
+            "org.",
+        ] {
+            assert_eq!(
+                ServerAddress::parse(host),
+                Err(AddressError::Host(host.to_owned())),
+                "{host}"
+            );
+        }
+        for host in [
+            "my_host.example-1.org",
+            "10.0.0.5",
+            "localhost",
+            "1password.com",
+        ] {
+            assert!(ServerAddress::parse(host).is_ok(), "{host} refused");
+        }
     }
 
     #[test]
