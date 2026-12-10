@@ -58,8 +58,8 @@ lists every check nobody has run yet.
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
     region isn't installed!", and Quick Settings' Repair Game is disabled.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
-    with "Install Game"; Install Game opens the install flow and Quick Settings' Locate Game opens
-    Locate Game.
+    with "Install Game"; Install Game opens the install flow and Quick Settings' Change Game
+    Location opens a folder picker.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's Start Game has focus.
   - [ ] **In-app (Linux):** on Home, Enter runs Start Game's action without a click first.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
@@ -147,8 +147,8 @@ lists every check nobody has run yet.
   the region's install is the one Home shows, and the pick is saved as `launcher.region`.
   - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; Home shows Install
     Game, and `compass.toml` reads `region = "cn"`. Pick Global again; Home returns with Start Game.
-  - [ ] **In-app (Linux):** with a Global install, Locate Game on a second Global game folder
-    re-points that install; `compass.toml` still lists one Global install.
+  - [ ] **In-app (Linux):** with a Global install, Change Game Location on a second Global game
+    folder re-points that install; `compass.toml` still lists one Global install.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
     and after a setting changes both are still in the file.
   - [ ] **In-app (Linux):** switch the language; the combo's region names follow it.
@@ -156,8 +156,8 @@ lists every check nobody has run yet.
     aligned, the picked region filled with an accent pill at its left, in dark and light.
   - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
     no `region` under `[launcher]`; Home shows that install, not Install Game.
-  - [ ] **In-app (Linux):** with a Global install showing, switch to Mainland China and locate a
-    scratch CN game folder; Home shows it under Mainland China.
+  - [ ] **In-app (Linux):** with a Global install showing, switch to Mainland China and pick a
+    scratch CN game folder in Change Game Location; Home shows it under Mainland China.
   - [ ] **In-app (Linux):** switch to a region whose art differs; the old art and accent stay until
     the new art loads, with no flash of the fallback accent.
   - [ ] **In-app (Windows):** same as the first.
@@ -242,17 +242,18 @@ lists every check nobody has run yet.
     version.
   - [ ] **In-app (Linux):** remove the newest install, add another; `compass.toml` gives it a new
     id, not the removed one's.
-- [ ] **GAME-9** Detect installs: the install flow and Locate Game first look for the installs
-  other launchers know about, offer the shown region's and list the rest in empty regions.
+- [ ] **GAME-9** Detect installs: the install flow first looks for the installs other launchers
+  know about, offers the shown region's and lists the rest in empty regions.
   - [ ] **In-app (Linux):** with no installs and another launcher's Global install on disk, Home's
     Install Game offers it in "Existing Installation Detected!"; "Use this install" lists it as
     "Genshin Impact (Global)" and Home shows Start Game.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
-  - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Locate Game lists the CN
-    install, says "Added 1 install found on this computer." and Global stays on show.
-  - [ ] **In-app (Linux):** with Global listed in an empty folder and nothing detected, Quick
-    Settings' Locate Game says no installation was found; "Locate directory" on a game folder
-    re-points the Global install and Home shows Start Game.
+  - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Install Game lists the
+    CN install, says "Added 1 install found on this computer." and Global stays on show.
+  - [ ] **In-app (Linux):** with Global listed in an empty folder, Quick Settings' Change Game
+    Location on a game folder re-points the Global install with no detection, and Home shows
+    Start Game; on a folder another install lists, or a CN game folder, it shows an error
+    notification and changes nothing.
 - [ ] **GAME-10** Remove install: Collapse's "Uninstalling Game" dialog; forgets the install, and
   deletes the folder only when asked.
   - [x] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on the
@@ -482,7 +483,8 @@ lists every check nobody has run yet.
     Screenshot Folder open in the file manager.
   - [x] **In-app (Linux):** Quick Settings opens a 280 wide flyout: Quick Settings, Game
     Installation and Start-up titles over full-width buttons, the first of each in the accent.
-    Locate Game opens the locate flow, which looks for other launchers' installs first.
+  - [ ] **In-app (Linux):** Change Game Location shows Font Awesome's solid folder-open, unlike
+    Open Game Folder's, and opens the system folder picker with no detection dialog.
   - [ ] **In-app (Linux):** Repair Game opens the Game Repair page; Custom Start-up Arguments opens
     Game Settings.
   - [x] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the

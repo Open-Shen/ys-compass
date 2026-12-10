@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use compass_core::game::{self, GameError, VoicePack};
 use compass_core::hyp::{BuildManifest, Region};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -15,6 +16,7 @@ use tokio::sync::oneshot;
 
 use super::components::{DialogTheme, PillButton, dialog_shell};
 use super::errors::game_error_text;
+use super::launcher_settings::storable;
 use super::play::gigabytes;
 use super::tokens;
 use crate::games::{
@@ -26,15 +28,6 @@ use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
 const DIALOG_REM: f32 = 32.;
-
-/// What the flow was opened for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Entry {
-    /// Install Game on a region with nothing listed.
-    Install,
-    /// Collapse's Locate Game: point the region at a game already on disk, with no download.
-    Locate,
-}
 
 /// How a folder is taken on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +67,6 @@ enum Space {
 pub(crate) struct AddInstall {
     store: Entity<SettingsStore>,
     games: Entity<Games>,
-    entry: Entry,
     region: Region,
     step: Step,
     voice_packs: Vec<VoicePack>,
@@ -88,12 +80,7 @@ pub(crate) struct AddInstall {
 }
 
 impl AddInstall {
-    fn new(
-        store: Entity<SettingsStore>,
-        games: Entity<Games>,
-        entry: Entry,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
+    fn new(store: Entity<SettingsStore>, games: Entity<Games>, cx: &mut Context<'_, Self>) -> Self {
         let region = selected_region(&store.read(cx).settings().launcher);
         let found = games.update(cx, |games, cx| games.detect(region, cx));
         let work = cx.spawn(async move |this, cx| {
@@ -111,7 +98,6 @@ impl AddInstall {
         Self {
             store,
             games,
-            entry,
             region,
             step: Step::Detecting,
             voice_packs: vec![VoicePack::EnglishUs],
@@ -145,11 +131,7 @@ impl AddInstall {
                 return;
             };
 
-            this.update_in(cx, |this, window, cx| match this.entry {
-                Entry::Install => this.check(path, cx),
-                Entry::Locate => this.use_existing(path, None, window, cx),
-            })
-            .ok();
+            this.update(cx, |this, cx| this.check(path, cx)).ok();
         }));
     }
 
@@ -332,7 +314,6 @@ impl AddInstall {
 
     fn title(&self) -> String {
         match self.step {
-            Step::Detecting | Step::Folder if self.entry == Entry::Locate => t("add.locate_title"),
             Step::Detecting | Step::Folder => t("add.folder_title"),
             Step::Existing { .. } => t("add.existing_title"),
             Step::Voice => t("add.voice_title"),
@@ -365,33 +346,25 @@ impl AddInstall {
         };
         let locate = |button: PillButton| gate(button, !busy, Self::locate);
 
-        let actions: Vec<PillButton> = match (&self.step, self.entry) {
-            (Step::Detecting, _) => Vec::new(),
-            (Step::Existing { .. }, entry) => vec![
+        let actions: Vec<PillButton> = match &self.step {
+            Step::Detecting => Vec::new(),
+            Step::Existing { .. } => vec![
                 gate(
                     PillButton::accent("add-use-existing", t("add.use_existing")).compact(),
                     !busy,
                     Self::use_found,
                 ),
-                match entry {
-                    Entry::Install => gate(
-                        PillButton::standard("add-keep-installing", t("add.keep_installing")),
-                        !busy,
-                        |flow, _, cx| {
-                            flow.step = Step::Folder;
-                            flow.error = None;
-                            cx.notify();
-                        },
-                    ),
-                    Entry::Locate => locate(PillButton::standard("add-locate", t("add.locate"))),
-                },
+                gate(
+                    PillButton::standard("add-keep-installing", t("add.keep_installing")),
+                    !busy,
+                    |flow, _, cx| {
+                        flow.step = Step::Folder;
+                        flow.error = None;
+                        cx.notify();
+                    },
+                ),
             ],
-            (Step::Folder, Entry::Locate) => {
-                vec![locate(
-                    PillButton::accent("add-locate", t("add.locate")).compact(),
-                )]
-            }
-            (Step::Folder, Entry::Install) => vec![
+            Step::Folder => vec![
                 gate(
                     PillButton::accent("add-default-folder", t("add.use_default")).compact(),
                     !busy,
@@ -402,7 +375,7 @@ impl AddInstall {
                 ),
                 locate(PillButton::standard("add-locate", t("add.locate"))),
             ],
-            (Step::Voice, _) => vec![gate(
+            Step::Voice => vec![gate(
                 PillButton::accent("add-next", t("add.next")).compact(),
                 !self.voice_packs.is_empty(),
                 |flow, _, cx| {
@@ -410,7 +383,7 @@ impl AddInstall {
                     flow.read_space(cx);
                 },
             )],
-            (Step::Confirm, _) => {
+            Step::Confirm => {
                 let fits = match self.space {
                     Space::Known { needed, free: Some(free) } => free >= needed,
                     Space::Known { free: None, .. } | Space::Unknown => true,
@@ -536,6 +509,7 @@ enum Refusal {
     RegionTaken,
     /// A download into a folder that already holds an install, which can be used as it is.
     HoldsInstall,
+    OtherRegion,
     Game(GameError),
 }
 
@@ -544,6 +518,7 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::Listed => t("add.already_listed"),
         Refusal::RegionTaken => t("add.region_taken"),
         Refusal::HoldsInstall => t("add.holds_install"),
+        Refusal::OtherRegion => t("add.other_region"),
         Refusal::Game(error) => game_error_text(error),
     }
 }
@@ -577,6 +552,19 @@ fn check_folder(
     Ok((install.folder().to_owned(), install.region()))
 }
 
+/// The canonical folder Change Game Location saves, which may be any folder, as in Collapse.
+fn check_relocation(folder: &Path, region: Region, others: &[PathBuf]) -> Result<PathBuf, Refusal> {
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    if is_listed(others, &folder) {
+        return Err(Refusal::Listed);
+    }
+
+    match game::Install::open(&folder) {
+        Ok(install) if install.region() != region => Err(Refusal::OtherRegion),
+        _ => Ok(folder),
+    }
+}
+
 /// What the game and `packs` unpack to, or `None` when the build lacks one of them.
 fn download_size(manifests: &[BuildManifest], packs: &[VoicePack]) -> Option<u64> {
     let manifests = game::select_manifests(manifests, packs).ok()?;
@@ -603,14 +591,8 @@ impl Render for AddInstall {
         let body = match &self.step {
             Step::Detecting => text!(t("add.detecting")).into_any_element(),
             Step::Existing { folder, .. } => {
-                let message = match self.entry {
-                    Entry::Install => "add.existing_message",
-                    Entry::Locate => "add.found_message",
-                };
-                text!(tf(message, &[("folder", &folder.display())])).into_any_element()
-            }
-            Step::Folder if self.entry == Entry::Locate => {
-                text!(t("add.locate_message")).into_any_element()
+                text!(tf("add.existing_message", &[("folder", &folder.display())]))
+                    .into_any_element()
             }
             Step::Folder => v_flex()
                 .gap(tokens::BUTTON_GAP)
@@ -667,9 +649,8 @@ pub(super) fn voice_pack_name(pack: VoicePack) -> String {
     }
 }
 
-/// Opens the flow for the region on show; Install only while the region has nothing listed.
+/// Opens the flow for the region on show, while it has nothing listed.
 pub(crate) fn open(
-    entry: Entry,
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     window: &mut Window,
@@ -677,11 +658,11 @@ pub(crate) fn open(
 ) {
     let settings = store.read(cx).settings();
     let taken = region_install(&settings.installs, selected_region(&settings.launcher)).is_some();
-    if (entry == Entry::Install && taken) || window.has_active_dialog(cx) {
+    if taken || window.has_active_dialog(cx) {
         return;
     }
 
-    let flow = cx.new(|cx| AddInstall::new(store, games, entry, cx));
+    let flow = cx.new(|cx| AddInstall::new(store, games, cx));
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, cx| {
         let state = flow.read(cx);
@@ -695,6 +676,55 @@ pub(crate) fn open(
             cx,
         )
     });
+}
+
+/// Collapse's Change Game Location: re-points the region's install at a picked folder.
+pub(crate) fn change_location(store: Entity<SettingsStore>, window: &mut Window, cx: &mut App) {
+    let settings = store.read(cx).settings();
+    let region = selected_region(&settings.launcher);
+    let others: Vec<_> = settings
+        .installs
+        .iter()
+        .filter(|install| install.region.known() != Some(&region))
+        .map(|install| install.folder.clone())
+        .collect();
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(t("add.locate_prompt").into()),
+    });
+
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return;
+            };
+            let checked = if storable(&folder) {
+                cx.background_spawn(async move { check_relocation(&folder, region, &others) })
+                    .await
+                    .map_err(|refusal| refusal_text(&refusal))
+            } else {
+                Err(t("settings.path_not_utf8"))
+            };
+
+            cx.update(|window, cx| match checked {
+                Ok(folder) => store.update(cx, |store, cx| {
+                    store.update_settings(
+                        |settings| {
+                            locate_install(settings, folder, region, None);
+                        },
+                        cx,
+                    );
+                }),
+                Err(refusal) => window.push_notification(Notification::error(refusal), cx),
+            })
+            .ok();
+        })
+        .detach();
 }
 
 #[cfg(test)]
@@ -738,6 +768,30 @@ mod tests {
 
         let refused = check_folder(Mode::Existing, &spelled, Region::Global, &[folder]);
         assert!(matches!(refused, Err(Refusal::Listed)), "{refused:?}");
+    }
+
+    #[test]
+    fn a_new_location_takes_any_folder_another_install_doesnt_list() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let empty = dir.path().join("empty");
+        fs::create_dir(&empty).expect("empty");
+        let moved = check_relocation(&empty, Region::Global, &[]).expect("an empty folder");
+        assert_eq!(moved, empty.canonicalize().expect("canonical"), "empty");
+
+        let game = game_folder(dir.path());
+        let moved = check_relocation(&game, Region::Global, &[]).expect("the region's game");
+        assert_eq!(moved, game.canonicalize().expect("canonical"), "game");
+
+        let refused = check_relocation(&empty, Region::Global, std::slice::from_ref(&empty));
+        assert!(matches!(refused, Err(Refusal::Listed)), "{refused:?}");
+    }
+
+    #[test]
+    fn a_new_location_refuses_another_regions_game() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let game = game_folder(dir.path());
+        let refused = check_relocation(&game, Region::Cn, &[]);
+        assert!(matches!(refused, Err(Refusal::OtherRegion)), "{refused:?}");
     }
 
     fn manifest(field: &str, size: u64) -> BuildManifest {

@@ -22,7 +22,7 @@ use gpui_kit::{
 use reqwest::Url;
 use tokio::sync::oneshot;
 
-use super::add_install::{self, Entry};
+use super::add_install;
 use super::backdrop::Backdrop;
 use super::components::{
     Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, Severity,
@@ -430,8 +430,8 @@ impl Home {
         self.games.update(cx, |games, cx| games.play(&install, cx));
     }
 
-    fn open_add_install(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<'_, Self>) {
-        add_install::open(entry, self.store.clone(), self.games.clone(), window, cx);
+    fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        add_install::open(self.store.clone(), self.games.clone(), window, cx);
     }
 
     fn select_background(&mut self, index: usize, cx: &mut Context<'_, Self>) {
@@ -883,7 +883,7 @@ impl Home {
                     if listed {
                         this.start_job(JobKind::Install, cx);
                     } else {
-                        this.open_add_install(Entry::Install, window, cx);
+                        this.open_add_install(window, cx);
                     }
                 })),
             PlayState::Checking | PlayState::Missing => {
@@ -1301,7 +1301,7 @@ fn flyout_title(text: String) -> Div {
         .child(text)
 }
 
-/// Repair, Uninstall and Locate Game, the flyout's Game Installation group.
+/// Repair, Uninstall and Change Game Location, the flyout's Game Installation group.
 fn installation_buttons(
     actions: &QuickActions,
     home: &WeakEntity<Home>,
@@ -1309,7 +1309,7 @@ fn installation_buttons(
     window: &mut Window,
     cx: &mut App,
 ) -> [AnyElement; 3] {
-    let (repair, remove, locate) = (home.clone(), home.clone(), home.clone());
+    let (repair, remove, relocate) = (home.clone(), home.clone(), home.clone());
     let can_remove = actions.folder.is_some() && !actions.busy;
 
     [
@@ -1342,14 +1342,14 @@ fn installation_buttons(
         )
         .into_any_element(),
         flyout_button(
-            "locate-game",
-            Glyph::Folder,
-            t("add.locate_title"),
+            "change-game-location",
+            Glyph::FolderOpen,
+            t("home.change_game_location"),
             Emphasis::Standard,
             (!actions.busy).then(|| {
                 dismissing(dismiss, move |window, cx| {
-                    let _ = locate.update(cx, |home, cx| {
-                        home.open_add_install(Entry::Locate, window, cx);
+                    let _ = relocate.update(cx, |home, cx| {
+                        add_install::change_location(home.store.clone(), window, cx);
                     });
                 })
             }),

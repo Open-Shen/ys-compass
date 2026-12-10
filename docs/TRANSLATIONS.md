@@ -162,7 +162,6 @@ Source issues:
 
 ## Every locale: Collapse pages, round 1
 
-- add.locate_title, add.locate_message, add.found_message: the Locate Game flow (Collapse's "Locate Game"), which finds an install already on disk and never downloads; check that "locate" reads as pointing at an existing folder, not searching the web.
 - game_settings.args_help: the new clause about double quotes must name the straight ASCII `"`, since that's the only quote the parser groups on; a locale's typographic quotes won't work in the field.
 - notifications.empty: shortened to Collapse's "No new notifications", shown alone in large faded type in the empty drawer; check it reads as a status, not an instruction.
 
@@ -173,5 +172,6 @@ Source issues:
 
 ## Every locale: backgrounds, review fixes
 
+- home.change_game_location: Collapse's own translations where it has them; es-es, it-it, ko-kr, pt-pt, tr-tr and zh-tw are ours. It re-points the install at another folder and moves no files, so it must not read as "move".
 - settings.path_not_utf8: ours in every locale. Shown when a picked file or folder's name can't be written to the settings file; it should tell the user to rename the file or folder, not that it's broken.
 - settings.background_unsupported: ours in every locale. Names the formats Compass decodes (JPG, PNG, WebP) and video; keep the format names as they are.

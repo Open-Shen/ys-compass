@@ -177,6 +177,8 @@ Each one matches Collapse Launcher, the user's direction.
 - The FFmpeg Decoding Mode combo: FFmpeg is the only decoder, so there's nothing to pick. The
   accent button reads "Locate & Use Existing Install", not "Start New Install or Locate Wizard",
   since it only locates.
+- Change Game Location refuses a folder another install lists, or another region's game, so two
+  installs never share a folder; Collapse takes any folder but a system one.
 - The accent jumps to the new art's colour instead of animating, since re-applying the theme
   every frame isn't cheap; the pager also stays live while art loads.
 - On Home: the event sprite, the carousel's prev/next arrows and countdown ring, Community Tools,
@@ -213,7 +215,7 @@ Each one matches Collapse Launcher, the user's direction.
   Playtime shows the total in the accent, no glyph after it. Quick Settings opens Collapse's
   flyout, 280 wide with 16 padding: section titles (Quick Settings, Game Installation, Start-up)
   over full-width radius-14 buttons, the first of each section in the accent. Game Installation
-  holds Repair Game, Uninstall Game and Locate Game.
+  holds Repair Game, Uninstall Game and Change Game Location (Font Awesome's solid folder-open).
 - Social rail: 64 wide, radius 16, 8 from the window edge, 28 under the band; 48 tiles with 32
   icons. It shows only the whole tiles that fit above the button bar and scrolls the rest. Hover
   grows an icon to 36.8 and lifts it 2; a press darkens the tile. Light mode draws a black copy of
@@ -238,12 +240,12 @@ GE-Proton download belongs to the shell, so it carries on through page rebuilds;
 
 ## Install flow
 
-Install Game, and Quick Settings' Locate Game, open Collapse's dialog chain over the
-smoke. Both first look for installs other launchers left: one for the region on show offers
-"Existing Installation Detected!", the rest are listed in their empty regions. Install then asks
-for the folder (Use default directory, Locate directory), the voice packs, and shows the size
-against the free space ("Insufficient Disk Space" on the red strip when it won't fit). Locate Game
-asks only for the folder, re-pointing the region's install when one is listed.
+Install Game opens Collapse's dialog chain over the smoke. It first looks for installs other
+launchers left: one for the region on show offers "Existing Installation Detected!", the rest are
+listed in their empty regions. It then asks for the folder (Use default directory, Locate
+directory), the voice packs, and shows the size against the free space ("Insufficient Disk Space"
+on the red strip when it won't fit). Quick Settings' Change Game Location is Collapse's plain
+folder picker: it re-points the region's install, or lists one, with no detection.
 
 ## Notifications sheet
 

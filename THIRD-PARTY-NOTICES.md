@@ -59,7 +59,7 @@ SOFTWARE.
 
 ## Font Awesome Free
 
-The bell (regular and solid), circle-xmark, pause and play glyphs in `assets/icons/fontawesome/`, from Font Awesome Free 6.7.2 by
+The bell (regular and solid), circle-xmark, folder-open, pause and play glyphs in `assets/icons/fontawesome/`, from Font Awesome Free 6.7.2 by
 Fonticons, Inc. (https://fontawesome.com). Its icons are licensed under the Creative Commons
 Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/); the files
 are unchanged and keep their attribution comment. The full Font Awesome Free licence sits beside

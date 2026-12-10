@@ -41,6 +41,8 @@ pub(crate) enum Glyph {
     Sync,
     Clock,
     Folder,
+    /// Font Awesome's solid folder-open, on Change Game Location as in Collapse.
+    FolderOpen,
     Image,
     Delete,
     Code,
@@ -56,7 +58,7 @@ pub(crate) enum Glyph {
 }
 
 impl Glyph {
-    const ALL: [Self; 31] = [
+    const ALL: [Self; 32] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -79,6 +81,7 @@ impl Glyph {
         Self::Sync,
         Self::Clock,
         Self::Folder,
+        Self::FolderOpen,
         Self::Image,
         Self::Delete,
         Self::Code,
@@ -114,6 +117,7 @@ impl Glyph {
             Self::Sync => icon!("fluent/arrow_sync.svg"),
             Self::Clock => icon!("fluent/clock.svg"),
             Self::Folder => icon!("fluent/folder_open.svg"),
+            Self::FolderOpen => icon!("fontawesome/folder-open.svg"),
             Self::Image => icon!("fluent/image.svg"),
             Self::Delete => icon!("fluent/delete.svg"),
             Self::Code => icon!("fluent/code.svg"),
