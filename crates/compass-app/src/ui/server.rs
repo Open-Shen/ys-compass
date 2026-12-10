@@ -995,21 +995,27 @@ impl ServerPage {
         let (state, color) =
             self.state_label(theme.success, theme.warning, theme.danger, theme.foreground);
 
-        let mut notes = vec![tf(
+        let ports = tf(
             "server.ports",
             &[("http", &session.ports.http), ("game", &session.ports.game)],
-        )];
+        );
+        let mut notes = Vec::new();
         if session.hand_edited {
-            notes.push(t("server.hand_edited"));
+            notes.push((t("server.hand_edited"), theme.foreground));
         }
         if session.not_answering && self.phase == Phase::Starting {
-            notes.push(t("server.not_answering"));
+            notes.push((t("server.not_answering"), theme.danger));
         }
         if let Phase::Exited(exit) = self.phase {
-            notes.push(exit.describe());
+            let tone = if exit == Exit::Clean {
+                theme.foreground
+            } else {
+                theme.danger
+            };
+            notes.push((exit.describe(), tone));
         }
         if let Phase::Failed(reason) = &self.phase {
-            notes.push(reason.clone());
+            notes.push((reason.clone(), theme.danger));
         }
 
         let summary = v_flex()
@@ -1024,11 +1030,17 @@ impl ServerPage {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(color),
             )
-            .children(notes.into_iter().enumerate().map(|(index, note)| {
+            .child(
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .when(index == 0, |el| el.font_family(mono.clone()))
+                    .font_family(mono.clone())
+                    .child(text!(id = "server-ports", ports)),
+            )
+            .children(notes.into_iter().enumerate().map(|(index, (note, tone))| {
+                div()
+                    .text_sm()
+                    .text_color(tone)
                     .child(text!(id = ("server-note", index), note))
             }));
 
