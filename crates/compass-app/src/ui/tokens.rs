@@ -481,6 +481,9 @@ pub(crate) const NAV_ITEM_INSET: Pixels = px(4.);
 pub(crate) const NAV_ITEM_GAP: Pixels = px(2.);
 pub(crate) const NAV_ICON_BOX: Pixels = px(40.);
 pub(crate) const NAV_INDICATOR: Size<Pixels> = size(px(3.), px(16.));
+/// `WinUI`'s info badge on a rail item: top right while collapsed, at the row's end while open.
+pub(crate) const NAV_DOT: Pixels = px(6.);
+pub(crate) const NAV_DOT_INSET: Pixels = px(2.);
 pub(crate) const ICON: Pixels = px(16.);
 pub(crate) const ICON_SMALL: Pixels = px(12.);
 pub(crate) const ICON_LARGE: Pixels = px(18.);
@@ -504,7 +507,6 @@ pub(crate) const SHEET_WIDTH: Pixels = px(608.);
 pub(crate) const SHEET_DIM: f32 = 0.3;
 pub(crate) const PAGE_MARGIN_X: Pixels = px(32.);
 pub(crate) const PAGE_MARGIN_TOP: Pixels = px(40.);
-pub(crate) const PAGE_TITLE_GAP: Pixels = px(16.);
 /// App Settings' right-hand column.
 pub(crate) const ABOUT_COLUMN: Pixels = px(360.);
 pub(crate) const SECTION_GAP: Pixels = px(16.);

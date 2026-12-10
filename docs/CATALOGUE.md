@@ -318,6 +318,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** type `-screen-width 1280 -screen-height 720` under Start-up Arguments
     and press Enter; `compass.toml` lists both pairs in `launch_args` and the game opens at
     1280 x 720.
+  - [x] **In-app (Linux):** type `-popupwindow` under Start-up Arguments and Tab away;
+    `compass.toml` saves `launch_args = ["-popupwindow"]`.
   - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "The game hasn't
     saved its settings yet" with Retry; after one launch, Retry shows the four values.
   - [ ] **In-app (Linux):** change a setting in the game, close it; the page shows the new value
@@ -385,15 +387,56 @@ lists every check nobody has run yet.
     "<binary> isn't installed".
   - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section
     says it was saved by a newer version and saving another install keeps the table unchanged.
+  - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
+    Tab away; the key is gone.
 
 ### OS: Open Shen modes, server, terminal
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
+  - [ ] **In-app (Linux):** start the Local server; Play unlocks only after `/healthz` answers.
+  - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
+    unchanged afterwards.
+  - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
+    `shutdown requested` and the server exits 0.
+  - [ ] **In-app (Linux):** type Ctrl+C at an empty prompt; the page switches to Stopping, Stop
+    sends nothing more, and the server saves and exits 0.
+  - [ ] **In-app (Windows):** with text typed at the prompt, press Stop; the typed line clears and
+    after 2 s with no `shutdown requested` the page offers another Ctrl+C.
+  - [ ] **In-app (Windows):** press "Send Ctrl+C again" after a Stop the typed line ate; the server
+    exits 0.
+  - [ ] **In-app (Linux):** start the Local server with a config it refuses; the exit-2 error
+    shows at once instead of after the `/healthz` timeout.
+  - [ ] **In-app (Linux):** start a server that exits 1 on startup; the page shows the failed exit
+    at once instead of waiting for `/healthz`.
+  - [ ] **In-app (Linux):** with another program bound to the HTTP port, press Start; nothing is
+    spawned and the page names the busy port.
+  - [ ] **In-app (Linux):** on the Server page press Start; the state reads Starting, then Ready
+    with the bound ports and an uptime figure once `/healthz` answers.
+  - [ ] **In-app (Linux):** with the server running, press Stop and then Force stop…; the dialog
+    warns about unsaved progress.
+  - [x] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
+    the process is gone and its ports are free.
+  - [ ] **In-app (Linux):** with the server running, quit Compass; it asks first, and "Stop and
+    quit" stops the server gracefully before the window closes.
+  - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks in
+    Collapse's dialog, and confirming cancels the download and stops the server with exit 0
+    before Compass closes.
+  - [x] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
+    ends too.
+  - [ ] **In-app (Windows):** with the server running, quit Compass and confirm; the server
+    stops with exit 0 and no console window is left behind.
+  - [ ] **In-app (Windows):** end Compass from Task Manager while the server runs; the job object
+    takes the server down with it.
+  - [ ] **In-app (Linux):** with the server running, open another install; the Server item in the
+    rail carries an accent dot, collapsed and open, and pressing it opens the running install's
+    Server page. The dot is gone once the server stops.
 - [ ] **OS-2** Autopatch downloads: the server binary, resources and client patch are fetched and
   checked against the manifest's size and sha256.
   - [ ] **In-app (Linux):** download the latest server binary; a corrupted `.part` is deleted and
     the error names the hash mismatch.
+  - [ ] **In-app (Linux):** with no server binary, the Server page shows Download; pressing it
+    shows a progress bar with the size, and Cancel stops it and leaves no `.part` behind.
 - [ ] **OS-3** Server exposure follows the network method: Local only binds `127.0.0.1` and creates
   accounts on login, every other method binds `0.0.0.0` with account creation off unless allowed.
   - [ ] **In-app (Linux):** on Local only, a second machine can't reach port 8080; switched to LAN,
@@ -402,32 +445,23 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
-- [ ] **OS-5** Server page in Collapse's idiom: title, status row with Start, Stop and Restart,
-  info bars, Console and Settings tabs, the terminal on a rounded panel in the token palette.
-  - [x] **In-app (Linux):** with the server files missing, the Console tab shows "Download the Open
-    Shen Server" with an accent Download; Start is disabled and no Kit-styled control shows.
-  - [x] **In-app (Linux):** with the files present and no run yet, the Console tab shows "The
-    Local Server Isn't Running" on an outlined panel, the status row says Stopped with the ports
-    from the install's settings, and Stop and Restart are disabled.
-  - [x] **In-app (Linux):** on the Settings tab, type 0 into HTTP Port and press Enter; the red
-    line under Ports explains, nothing is saved, and a valid port saves on blur.
-  - [x] **In-app (Linux):** type `Europe` into Region Name and press Enter; the region error
-    shows. `eu` saves, and `compass.toml` holds `region = "eu"` for the install.
-  - [ ] **In-app (Linux):** Open Config File is disabled before the first start and opens
-    `open-shen.toml` after it.
-  - [ ] **In-app (Linux):** in dark, light and both high contrast modes, at Normal and Small, the
-    page lays out without clipping and the console's ground, text and ANSI colours stay legible.
-  - [ ] **In-app (Linux):** start the server; the terminal panel takes focus with an accent
-    stroke, the uptime counts, and the Settings tab's boxes are disabled with "Stop the server to
-    change its settings."
-  - [ ] **In-app (Linux):** Stop, then wait past 2 s without the shutdown line; "Send Ctrl+C
-    Again" shows with the data-loss line, and after the wait "Force Stop…" opens the Error dialog
-    with Cancel as the accent.
-  - [ ] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
-    Collapse's dialog and Stop and quit waits for the exit.
-  - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
-    with Line Breaks?" asks in Collapse's dialog.
-  - [ ] **In-app (Windows):** the same states and dialogs, with the console under ConPTY.
+- [x] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
+  colours, prompt, completion and history.
+  - [x] **In-app (Linux):** Tab completes a command at the prompt.
+  - [x] **In-app (Linux):** Up recalls the last command.
+  - [x] **In-app (Linux):** Ctrl+U clears the typed line.
+  - [x] **In-app (Linux):** drag across log text; on release it's on the clipboard.
+  - [x] **In-app (Linux):** Ctrl+Shift+V pastes the clipboard into the prompt.
+  - [x] **In-app (Linux):** paste text holding an ESC or Ctrl+C character; it arrives without it
+    and the server doesn't react to it.
+  - [x] **In-app (Linux):** the wheel scrolls back through the log.
+  - [x] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped.
+  - [x] **In-app (Linux):** in a narrow window, Shift+wheel scrolls the log sideways.
+  - [ ] **In-app (Linux):** the hint under the console reads that Ctrl+Tab leaves it, and Ctrl+Tab
+    moves focus out.
+  - [ ] **In-app (Windows):** the log shows its ANSI colours under ConPTY.
+  - [ ] **In-app (Windows):** type `help` and Enter; the server runs it and prints its commands.
+  - [ ] **In-app (Windows):** paste two lines; Compass asks before sending them.
 - [x] **OS-6** Launch in an Open Shen mode: the client patch is swapped in for the launch and the
   original is back after it; Hosted and Local server pass `--server`.
   - [ ] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
@@ -472,6 +506,32 @@ lists every check nobody has run yet.
     server launch passes `--server 127.0.0.1:8080`; on a LAN address, it passes that address.
   - [ ] **In-app (Linux):** a launch whose runner is gone while a `patch_swap` record can't be put
     back (the folder read-only) shows both notices, the launch's and the restore's.
+- [ ] **OS-7** Server page in Collapse's idiom: title, status row with Start, Stop and Restart,
+  info bars, Console and Settings tabs, the terminal on a rounded panel in the token palette.
+  - [x] **In-app (Linux):** with the server files missing, the Console tab shows "Download the Open
+    Shen Server" with an accent Download; Start is disabled and no Kit-styled control shows.
+  - [x] **In-app (Linux):** with the files present and no run yet, the Console tab shows "The
+    Local Server Isn't Running" on an outlined panel, the status row says Stopped with the ports
+    from the install's settings, and Stop and Restart are disabled.
+  - [x] **In-app (Linux):** on the Settings tab, type 0 into HTTP Port and press Enter; the red
+    line under Ports explains, nothing is saved, and a valid port saves on Tab.
+  - [x] **In-app (Linux):** type `Europe` into Region Name and press Enter; the region error
+    shows. `eu` saves, and `compass.toml` holds `region = "eu"` for the install.
+  - [ ] **In-app (Linux):** Open Config File is disabled before the first start and opens
+    `open-shen.toml` after it.
+  - [ ] **In-app (Linux):** in dark, light and both high contrast modes, at Normal and Small, the
+    page lays out without clipping and the console's ground, text and ANSI colours stay legible.
+  - [ ] **In-app (Linux):** start the server; the terminal panel takes focus with an accent
+    stroke, the uptime counts, and the Settings tab's boxes are disabled with "Stop the server to
+    change its settings."
+  - [ ] **In-app (Linux):** Stop, then wait past 2 s without the shutdown line; "Send Ctrl+C
+    Again" shows with the data-loss line, and after the wait "Force Stop…" opens the Error dialog
+    with Cancel as the accent.
+  - [ ] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
+    Collapse's dialog and Stop and quit waits for the exit.
+  - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
+    with Line Breaks?" asks in Collapse's dialog.
+  - [ ] **In-app (Windows):** the same states and dialogs, with the console under ConPTY.
 
 ### NET: network
 
@@ -542,10 +602,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** switch to Same network and start; `open-shen.toml` binds `0.0.0.0`,
     the page asks for a restart to hand out the LAN address, and after Restart the note is gone
     and `[gate] advertise_host` is that address.
-  - [ ] **In-app (Linux):** type `bad host` in the frps address and Tab away; the error shows in
+  - [x] **In-app (Linux):** type `bad host` in the frps address and Tab away; the error shows in
     red and `compass.toml` keeps the old address.
-    - FAIL 12-10-2026 NET-6: Tab and clicking away commit nothing (no error, a typed token isn't
-      saved); Enter shows the error. Same on `feat/open-shen` before the restyle.
   - [ ] **In-app (Windows):** same tab, states and Copy.
   - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page has Collapse's title,
     section headers and bare controls with no card or Kit-styled control; the stopped server shows
@@ -586,8 +644,8 @@ lists every check nobody has run yet.
     placed files are removed.
 - [x] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
   install, the ban-risk notice, Add Mod… and Remove.
-  - [x] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
-    client patch row and "No mods yet" with Add Mod….
+  - [ ] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
+    client patch row and "No Mods Yet" with Add Mod….
   - [x] **In-app (Linux):** on an Official install, turning a mod on opens the ban-risk dialog;
     Cancel leaves it off, Turn on anyway turns it on and shows the Ban Risk bar, and a second
     mod on the same install turns on without asking.
@@ -602,7 +660,7 @@ lists every check nobody has run yet.
     install's `enabled` in `compass.toml` names it.
   - [x] **In-app (Linux):** a Global install in an Open Shen mode shows the GM panel row with its
     toggle disabled; an Official one doesn't.
-  - [ ] **In-app (Linux):** in 日本語, at the 60 by 36 rem minimum and in light mode, the page and
+  - [ ] **In-app (Linux):** in 日本語, at Small and in light mode, the page and
     the Add a Mod dialog draw without clipping.
   - [x] **In-app (Linux):** with the data folder read-only, remove a mod; an Error bar on the page
     says it wasn't removed and its library folder is still there.
@@ -612,8 +670,8 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** turn a chainload-only mod on in an Open Shen mode, then switch the
     install to Official; the mod stays listed, muted, with the line saying it won't load, and its
     switch turns it off.
-  - [x] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
-    shows "None of your mods load…" and Add Mod…, not "No mods yet".
+  - [ ] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
+    shows "None of your mods load…" and Add Mod…, not "No Mods Yet".
   - [ ] **In-app (Linux):** while a folder of a few GB copies in, Add mod and Cancel are disabled,
     "Copying the mod…" shows, and Escape or a press outside leaves the dialog open.
   - [x] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
@@ -623,7 +681,7 @@ lists every check nobody has run yet.
     the Open Shen and Mod Library sections with 20px headers, each mod's name, caption, Collapse
     switch and round Remove button, and no Kit-styled control.
   - [x] **In-app (Linux):** the ban-risk and Remove dialogs are Collapse's Error dialog (red strip,
-    circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset radios, and
+    circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset combo, and
     Other's name field, kind radios and Loads As field.
   - [x] **In-app (Linux):** with a companion-only mod in the library, the page shows "Companion
     Programs Don't Start Yet" and its switch is disabled while off; one already on can be turned off.

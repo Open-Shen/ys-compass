@@ -11,7 +11,7 @@
 
 # Agent - Open Shen
 
-Every install has a server mode, picked in the `Select` beside the play button: Official, Offline,
+Every install has a server mode, picked in the band's server mode combo: Official, Offline,
 Hosted or Local server. Official is `002` alone. The other three need the client patch, and Local
 server adds the server and its terminal. Phase 4. `compass-core::openshen` and `compass-app`'s
 `terminal` module.
@@ -31,8 +31,9 @@ swap first checks the game isn't running (`is_process_running`) and refuses with
 is.
 
 1. Before launch in an Open Shen mode, keep a pristine copy of the original in
-   `<data>/astrolabe/<game version>/Astrolabe.dll` (first time only, checked by hash), copy it to
-   `AstrolabeOrig.dll` beside the executable, and put the patch at `Plugins/Astrolabe.dll`.
+   `<data>/astrolabe/<install id>/<game version>/AstrolabeOrig.dll` (first time only, checked by
+   hash), copy it to `AstrolabeOrig.dll` beside the executable, and put the patch at
+   `Plugins/Astrolabe.dll`.
 2. When the game exits, and before any job (`002`), put the original back and remove
    `AstrolabeOrig.dll`.
 3. The swap state is written to the install's entry before the files move, so a Compass crash in
@@ -138,8 +139,8 @@ and the element draws the visible grid.
 - Input: keystrokes become the escape sequences the terminal's modes ask for (application cursor
   keys, bracketed paste); Ctrl+Shift+C and Ctrl+Shift+V copy and paste; mouse selection copies.
 - Scrollback of 10,000 lines; resizing the element resizes the PTY.
-- The 16-colour table lives in the module's `theme.rs` (the lint exempts `theme.rs`), derived from
-  the theme's roles where it can be and tuned to hold 4.5:1 on the dark ground (`DESIGN.md`).
+- The 16-colour table lives in the module's `theme.rs` (the lint exempts `theme.rs`), a dark and a
+  light set tuned to hold 4.5:1 on the ground each theme's tokens give it (`DESIGN.md`).
 - Focus: the terminal takes keyboard focus when the Server page opens. While it has focus, only
   Ctrl+Shift chords and Ctrl+Tab reach the app; every other key, Escape included, goes to the
   server. Ctrl+Tab leaves it.
@@ -294,12 +295,10 @@ API client yet, and players online needs one.
 - Drawing: a `canvas` paints cell backgrounds, then one shaped run per style change per row,
   positioned by column, so a wide glyph never shifts the cells after it; then the selection and
   a block cursor (outlined when unfocused).
-- Colours: the terminal keeps one dark ground in both modes, because its 16 ANSI colours
-  (`theme.rs`) are tuned to 4.5:1 on that ground. A test holds each one to that. The palette was
-  the pre-Collapse dark theme's and is the terminal's own since the Collapse theme, which has no
-  ANSI roles. Indexed colours 16 to 255 are xterm's cube and grey ramp. Dim text with the default
-  foreground draws in the muted foreground, the contrast theme's when high contrast is on (the
-  `HighContrast` global).
+- Colours: `Palette::new(tokens, mode)` builds the ground, text and dim text from the token
+  palette, so dark, light and both high contrast modes each get their own; the 16 ANSI colours
+  (`theme.rs`) have a dark and a light set, each held to 4.5:1 on its grounds by a test. Indexed
+  colours 16 to 255 are xterm's cube and grey ramp.
 - Painting copies the visible cells out of the `Term` (`render::frame`), drops the lock, then
   shapes and paints (`render::paint`), so the PTY thread never waits on text shaping.
 - Lifetime: as in "Lifetime" above. The hangup or the job's kill is a hard stop, so a close or
@@ -309,8 +308,8 @@ API client yet, and players online needs one.
 
 - `ServerPage` is one entity for the app, owned by the shell, so the server keeps running while
   another page or install is shown. The Server tab appears for installs in the Local server mode
-  (`runs_local_server`) and stays on the install whose server runs; while it runs, a title bar
-  chip opens its Server page from anywhere.
+  (`runs_local_server`) and stays on the install whose server runs; while it runs, the Server item
+  in the rail carries an accent dot on every install.
 - Phases: `Idle`, `Starting`, `Ready`, `Stopping { sent_at, line }`, `Exited(Exit)`,
   `Failed(reason)`. `Exit::from_code` maps 0, 1, 2 and 130 to clean, failed, bad config and
   forced, a signal to killed, anything else to its code. `stop_offers(plan, elapsed, line)`,
@@ -432,8 +431,9 @@ Game Repair and App Settings, with no Kit-styled widget left on it. Behaviour st
   text colours over it, so dark, light and both high contrast palettes follow the tokens.
   The ANSI table has a dark set and a light set; the `HighContrast` global goes, since the
   token palette already carries it.
-- Kit's input sends no `Blur` for these boxes, so the page saves the box that lost focus by
-  comparing the focused box between renders.
+- Kit's input sends no `Blur` for these boxes, so `TextBox::on_commit` saves a box once focus has
+  left it, by comparing its focus between renders; Enter saves through the page's own
+  subscription.
 
 Unit tests: every ANSI colour but black on the dark ground holds 4.5:1 on each of the
 four grounds, as do the text and dim text; the ground follows the token palette; parsing a port

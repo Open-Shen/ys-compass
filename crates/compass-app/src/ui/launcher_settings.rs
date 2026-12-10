@@ -17,7 +17,9 @@ use gpui_kit::{
 };
 
 use super::backdrop::{self, FfmpegStatus};
-use super::components::{ComboBox, Glyph, PillButton, RadioGroup, ToggleSwitch};
+use super::components::{
+    ComboBox, Glyph, PillButton, RadioGroup, ToggleSwitch, heading, labelled, section,
+};
 use super::shell::Quit;
 use super::tokens::{self, WindowProfile};
 use crate::games::runners_dir;
@@ -502,18 +504,6 @@ impl Render for LauncherSettings {
     }
 }
 
-/// Collapse's 20 px section header, read out as a level 2 heading.
-fn heading(id: &'static str, title: String) -> impl IntoElement {
-    div()
-        .id(id)
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(title.clone())
-        .text_size(tokens::TEXT_SUBTITLE)
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(Text::new_inaccessible(title.into()))
-}
-
 /// Collapse's 16 px subsection title inside a section.
 fn subheading(id: &'static str, title: String) -> impl IntoElement {
     div()
@@ -524,25 +514,6 @@ fn subheading(id: &'static str, title: String) -> impl IntoElement {
         .text_size(tokens::TEXT_DIALOG_TITLE)
         .font_weight(FontWeight::SEMIBOLD)
         .child(Text::new_inaccessible(title.into()))
-}
-
-fn section(id: &'static str, title: String) -> Div {
-    v_flex()
-        .items_start()
-        .gap(tokens::SECTION_GAP)
-        .child(heading(id, title))
-}
-
-/// A control with its name above it.
-fn labelled(label: String, control: impl IntoElement) -> Div {
-    v_flex()
-        .gap(tokens::LABEL_GAP)
-        .child(
-            div()
-                .text_size(tokens::TEXT_BODY)
-                .child(Text::new_inaccessible(label.into())),
-        )
-        .child(control)
 }
 
 fn note(text: String, cx: &App) -> Div {

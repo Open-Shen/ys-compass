@@ -17,7 +17,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
     MouseButton, ObjectFit, Role, SharedString, Stateful, Subscription, Task, Text, Window,
-    WindowControlArea, div, img, transparent_black,
+    WindowControlArea, div, img, text, transparent_black,
 };
 use tokio::sync::mpsc;
 use tracing::info;
@@ -25,8 +25,8 @@ use tracing::info;
 use super::accent::{self, ArtColour};
 use super::backdrop::{self, Backdrop, FfmpegStatus, Layer};
 use super::components::{
-    Fills, Glyph, NavHeader, NavItem, NavRail, Press, Segment, SelectorPill, Severity, action_item,
-    blocked_item, side_sheet, tooltip,
+    DialogTheme, Fills, Glyph, NavHeader, NavItem, NavRail, PillButton, Press, Segment,
+    SelectorPill, Severity, action_item, blocked_item, dialog_shell, side_sheet, tooltip,
 };
 use super::errors::{
     job_failure_text, launch_error_text, leftover_text, remove_error_text, restore_error_text,
@@ -633,15 +633,12 @@ impl Shell {
         } else {
             t("quit.description")
         };
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let (games, server) = (games.clone(), server.clone());
-            alert
-                .title(t("quit.title"))
-                .description(description.clone())
-                .ok_text(t("quit.confirm"))
-                .cancel_text(t("quit.keep"))
-                .show_cancel(true)
-                .on_ok(move |_, _, cx| {
+            let quit = PillButton::accent("quit-confirm", t("quit.confirm"))
+                .compact()
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
                     // The server's exit quits, so a slow save isn't cut short by the job wait.
                     if server.read(cx).running_install().is_some() {
                         games.read(cx).cancel_all();
@@ -649,8 +646,18 @@ impl Shell {
                     } else {
                         quit_after_jobs(games.clone(), cx);
                     }
-                    true
-                })
+                });
+            let keep = PillButton::standard("quit-keep", t("quit.keep"))
+                .on_click(|_, window, cx| window.close_dialog(cx));
+
+            dialog_shell(
+                dialog,
+                DialogTheme::Informational,
+                t("quit.title"),
+                text!(description.clone()),
+                h_flex().gap(tokens::BUTTON_GAP).child(quit).child(keep),
+                cx,
+            )
         });
     }
 
@@ -933,10 +940,14 @@ impl Shell {
 
     fn render_rail(&self, cx: &mut Context<'_, Self>) -> NavRail {
         let open = self.nav_open;
+        let running = self.server_install.is_some();
         let item = |page: Page, cx: &mut Context<'_, Self>| {
             NavItem::new(("nav", page as usize), page.glyph(), page.label())
                 .when(self.page == page, NavItem::selected)
                 .when(open, NavItem::expanded)
+                .when(page == Page::Server && running, |item| {
+                    item.dot(t("nav.server_running"))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
         };
 

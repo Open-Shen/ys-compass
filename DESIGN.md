@@ -66,7 +66,9 @@ overlays and popup menu.
   hover strip and its pane run the window's full height behind the band, items starting below it;
   each glyph sits on a soft halo (black 30% blur 15, light white 50% blur 20). Hovering slides in a
   glass strip rounded on its right; the menu button opens a 300px pane with labels over the page,
-  its left edge shaded, closed by picking an item, pressing outside it or Escape.
+  its left edge shaded, closed by picking an item, pressing outside it or Escape. While the Local
+  server runs, the Server item carries WinUI's dot info badge in the accent: 6px, top right of the
+  glyph box when collapsed, at the row's end when open.
 - Art host: the launcher art fills the whole window behind every layer. Leaving Home zooms it 64px
   over 500ms (expo out) and fades a smoke layer in over 300ms. Under reduced motion both jump.
   A new background is decoded first, then fades in over 250ms while the old one waits 125ms and
@@ -294,8 +296,9 @@ Add Mod… (a plain button), then each mod: its name in SemiBold, how it loads a
 its switch with Enabled or Disabled and a round Remove button. A refused switch gets an Error
 bar under its row. Turning a mod on for the official servers, and removing one, open Collapse's
 Error dialog with Cancel as the accent default. Add a Mod is an Informational dialog: the preset
-radios, Other's name field (Kit's themed input), kind and start radios, Choose file… beside the
-path, and "Copy its whole folder" as a switch. The Warning bar takes WinUI's caution fill
+combo, as Collapse's download settings dialog picks from a list, Other's Fluent text boxes for the
+name and the file the game loads, kind and start radios, Choose file… beside the path, and "Copy
+its whole folder" as a switch. The Warning bar takes WinUI's caution fill
 (`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
 
 ## Network

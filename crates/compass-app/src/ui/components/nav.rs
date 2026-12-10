@@ -261,6 +261,8 @@ pub(crate) struct NavItem {
     label: SharedString,
     selected: bool,
     expanded: bool,
+    /// What the dot beside the glyph means, read out after the label.
+    dot: Option<SharedString>,
     on_click: Option<OnClick>,
 }
 
@@ -276,8 +278,15 @@ impl NavItem {
             label: label.into(),
             selected: false,
             expanded: false,
+            dot: None,
             on_click: None,
         }
+    }
+
+    /// An accent dot on the item, saying `meaning` to a screen reader.
+    pub(crate) fn dot(mut self, meaning: impl Into<SharedString>) -> Self {
+        self.dot = Some(meaning.into());
+        self
     }
 
     pub(crate) fn selected(mut self) -> Self {
@@ -368,6 +377,20 @@ impl RenderOnce for NavItem {
                     .rounded(tokens::pill(tokens::NAV_INDICATOR.width))
                     .bg(tokens::accent(cx)),
             )
+        })
+        .when_some(self.dot, |el, meaning| {
+            let dot = div()
+                .absolute()
+                .size(tokens::NAV_DOT)
+                .rounded(tokens::pill(tokens::NAV_DOT))
+                .bg(tokens::accent(cx));
+            let dot = if self.expanded {
+                dot.right(tokens::CONTROL_PAD_X)
+                    .top((tokens::NAV_ITEM_HEIGHT - tokens::NAV_DOT) / 2.)
+            } else {
+                dot.right(tokens::NAV_DOT_INSET).top(tokens::NAV_DOT_INSET)
+            };
+            el.aria_description(meaning).child(dot)
         })
         .when_some(self.on_click, |el, handler| {
             el.on_click(move |event, window, cx| handler(event, window, cx))

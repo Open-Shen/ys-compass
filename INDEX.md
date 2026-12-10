@@ -17,8 +17,9 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 - `DESIGN.md`: The visual design: Collapse Launcher's system, shell, copied values, accent
   from the art, exceptions to gpui-taste, states, lexicon.
 - `PLAN.md`: Entry point to the plan files in `docs/agents/`.
-- `THIRD-PARTY-NOTICES.md`: Licence notices for Selawik (OFL), Fluent UI System Icons (MIT) and
-  Font Awesome Free (CC BY 4.0).
+- `THIRD-PARTY-NOTICES.md`: Licence notices for `gpui_xterm` (MIT), `alacritty_terminal`
+  (Apache-2.0), Selawik and Space Mono (OFL), Fluent UI System Icons (MIT) and Font Awesome Free
+  (CC BY 4.0).
 - `assets/fonts/`: Selawik and Space Mono, with their OFL licences, for embedding.
 - `assets/icons/`: The Fluent and Font Awesome SVG glyphs the UI uses, with their licences, and
   `caption/`, the minimize and close glyphs drawn for Compass.

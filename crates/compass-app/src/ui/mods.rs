@@ -17,7 +17,7 @@ use tracing::warn;
 use super::add_install::DIALOG_REM;
 use super::add_mod;
 use super::components::{
-    DialogTheme, Glyph, InfoBar, PillButton, Severity, ToggleSwitch, dialog_shell,
+    DialogTheme, Glyph, InfoBar, PillButton, Severity, ToggleSwitch, dialog_shell, section,
 };
 use super::home::server_mode_name;
 use super::tokens;
@@ -389,7 +389,7 @@ fn change_mods(
     });
 }
 
-/// A risky action, then Cancel as the accent default, as Collapse's uninstall dialog has them.
+/// A risky action, then Cancel as the accent default.
 fn dialog_buttons(action: PillButton, cancel_id: &'static str) -> Div {
     h_flex().gap(tokens::BUTTON_GAP).child(action).child(
         PillButton::accent(cancel_id, t("mods.cancel"))
@@ -665,23 +665,6 @@ fn page_title() -> impl IntoElement {
         .child(t("nav.mods"))
 }
 
-/// Collapse's 20 px section header over its bare controls, as on App Settings.
-fn section(id: &'static str, title: String) -> Div {
-    let heading = div()
-        .id(id)
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(title.clone())
-        .text_size(tokens::TEXT_SUBTITLE)
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(Text::new_inaccessible(title.into()));
-
-    v_flex()
-        .items_start()
-        .gap(tokens::SECTION_GAP)
-        .child(heading)
-}
-
 fn caption(body: String, cx: &App) -> impl IntoElement {
     div()
         .text_size(tokens::TEXT_CAPTION)
@@ -760,7 +743,7 @@ fn gm_row(cx: &App) -> AnyElement {
     )
 }
 
-/// Collapse's faded empty text, as the notifications drawer has it.
+/// The empty list's title and hint, faded.
 fn render_empty(cx: &App) -> AnyElement {
     let palette = tokens::palette(cx);
 

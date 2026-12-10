@@ -1,5 +1,7 @@
 //! Fluent's text box: its header above, a control fill and an accent bottom edge while focused.
 
+use std::rc::Rc;
+
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -7,6 +9,8 @@ use gpui_kit::{App, Entity, Pixels, SharedString, Text, Window, div};
 
 use super::{Glyph, PillButton};
 use crate::ui::tokens;
+
+type OnCommit = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub(crate) struct TextBox {
@@ -16,6 +20,7 @@ pub(crate) struct TextBox {
     width: Option<Pixels>,
     /// The reveal button's names while the value is hidden, then while it shows.
     reveal: Option<(SharedString, SharedString)>,
+    on_commit: Option<OnCommit>,
 }
 
 impl TextBox {
@@ -27,6 +32,7 @@ impl TextBox {
             disabled: false,
             width: None,
             reveal: None,
+            on_commit: None,
         }
     }
 
@@ -49,14 +55,42 @@ impl TextBox {
         self.reveal = Some((show.into(), hide.into()));
         self
     }
+
+    /// Called once focus leaves the box, by Tab or a click on another control.
+    pub(crate) fn on_commit(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_commit = Some(Rc::new(handler));
+        self
+    }
+
+    /// Whether the box has focus now, running `on_commit` if it lost it since the last render.
+    fn track_focus(&self, window: &mut Window, cx: &mut App) -> bool {
+        let focused = self
+            .state
+            .read(cx)
+            .presentation()
+            .focus_handle()
+            .is_focused(window);
+        let Some(on_commit) = self.on_commit.clone() else {
+            return focused;
+        };
+
+        // Kit's input never emits `Blur` here, so leaving the box is caught by comparing renders.
+        let key = ("text-box-focus", self.state.entity_id().as_u64());
+        let held = window.use_keyed_state(key, cx, |_, _| false);
+        let was_focused = held.update(cx, |held, _| std::mem::replace(held, focused));
+        if was_focused && !focused {
+            window.defer(cx, move |window, cx| on_commit(window, cx));
+        }
+        focused
+    }
 }
 
 impl RenderOnce for TextBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = tokens::palette(cx);
-        let presentation = self.state.read(cx).presentation();
-        let focused = !self.disabled && presentation.focus_handle().is_focused(window);
-        let masked = presentation.is_masked();
+        let has_focus = self.track_focus(window, cx);
+        let masked = self.state.read(cx).presentation().is_masked();
+        let focused = !self.disabled && has_focus;
         let (fill, edge, text) = match (self.disabled, focused) {
             (true, _) => (
                 palette.control_disabled,
@@ -100,7 +134,7 @@ impl RenderOnce for TextBox {
             .text_color(text);
 
         v_flex()
-            .gap(tokens::BUTTON_GAP)
+            .gap(tokens::LABEL_GAP)
             .when_some(self.width, Styled::w)
             .child(
                 div()

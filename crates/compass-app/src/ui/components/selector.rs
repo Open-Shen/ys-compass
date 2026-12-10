@@ -107,7 +107,7 @@ impl Segment {
             .into_any_element()
     }
 
-    /// The value as plain text, as Collapse shows its one game.
+    /// The value as plain text, for a first half with nothing else to pick.
     fn label(self, fills: Fills, radius: Pixels, cx: &App) -> AnyElement {
         div()
             .h(tokens::SELECTOR_HEIGHT)
