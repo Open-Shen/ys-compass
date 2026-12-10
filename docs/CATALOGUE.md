@@ -27,11 +27,13 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** start with an install listed; the window opens at the saved Window Size
     (1280 by 720 by default) with no system title bar, the art covering it behind the band, the rail
     and Home, cropped rather than stretched.
-  - [x] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
-    version, "Genshin Impact" joined to the region combo, the bell, and the minimize and close
-    pill, in dark and light.
+  - [ ] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
+    version, the install combo joined to the server mode combo, the bell, and the minimize and
+    close pill, in dark and light.
   - [x] **In-app (Linux):** in dark mode, open App Settings, Game Repair and Game Settings; the
     band's pills, selector, bell and caption pill stay visible over the smoke.
+  - [x] **In-app (Linux):** on a Local server install, Mods, Server and Network each open their
+    page from the rail; Ctrl+1 to an Official install from Network returns to the Launcher.
   - [ ] **In-app (Linux):** hover and press minimize, then close; the fill follows the pill's
     rounded outer corners (minimize rounded on the left, close on the right), with no square edge.
   - [ ] **In-app (Windows):** same.
@@ -95,6 +97,8 @@ lists every check nobody has run yet.
     opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
     dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
+  - [ ] **In-app (Linux):** press Ctrl+Q while the Open Shen server runs; the dialog names the
+    server, and Quit stops it before exiting.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
   - [ ] **In-app (Linux):** with Compass running, start it again; the second process exits and
     the first window is raised or marked urgent.
@@ -147,24 +151,36 @@ lists every check nobody has run yet.
     show no English and no text clipped out of its button or label.
   - [ ] **In-app (Windows):** on Windows 11, English draws in Segoe UI Variable; on a system
     without it, in Selawik.
-- [ ] **APP-6** Region selector: Global, Mainland China or Bilibili, each with at most one install;
-  the region's install is the one Home shows, and the pick is saved as `launcher.region`.
-  - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; Home shows Install
-    Game, and `compass.toml` reads `region = "cn"`. Pick Global again; Home returns with Start Game.
+- [ ] **APP-6** Install selector: the band's first combo picks the install Home shows, saved as
+  `launcher.install`; the second picks its server mode, or the region while an install is added.
+  - [x] **In-app (Linux):** with two Global installs listed, open the install combo; both are
+    listed, the one on show checked, with "Add an Install…" under a separator. Picking the other
+    shows it, and `compass.toml` reads its id under `install`.
+  - [x] **In-app (Linux):** two installs with the same name are told apart by their folder names.
+  - [x] **In-app (Linux):** Ctrl+1 and Ctrl+2 show the first and second install; Ctrl+3 with two
+    listed does nothing.
+  - [x] **In-app (Linux):** "Add an Install…" shows Install Game with the region combo in the
+    second half; pick Mainland China and `compass.toml` reads `region = "cn"`. The install combo
+    then picks a listed install again, back on its own region.
+  - [ ] **In-app (Linux):** after "Add an Install…", cancel the install flow; Install Game stays on
+    show.
+  - [x] **In-app (Linux):** open the server mode combo; Official, Hosted and Local server are
+    listed, the install's own checked, and Offline is disabled with the reason under it. Picking
+    Local server writes `server_mode = "local_server"` for that install only.
   - [ ] **In-app (Linux):** with a Global install, Change Game Location on a second Global game
     folder re-points that install; `compass.toml` still lists one Global install.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
     and after a setting changes both are still in the file.
-  - [ ] **In-app (Linux):** switch the language; the combo's region names follow it.
-  - [x] **In-app (Linux):** open the region combo; the menu opens under it at its width, left
+  - [ ] **In-app (Linux):** switch the language; the server mode and region names follow it.
+  - [ ] **In-app (Linux):** open the region combo; the menu opens under it at its width, left
     aligned, the picked region filled with an accent pill at its left, in dark and light.
   - [ ] **In-app (Linux):** with Orca, the open region menu reads the picked region as checked.
   - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
     no `region` under `[launcher]`; Home shows that install, not Install Game.
-  - [ ] **In-app (Linux):** with a Global install showing, switch to Mainland China and pick a
-    scratch CN game folder in Change Game Location; Home shows it under Mainland China.
-  - [ ] **In-app (Linux):** switch to a region whose art differs; the old art and accent stay until
-    the new art loads, with no flash of the fallback accent.
+  - [ ] **In-app (Linux):** with a Global install listed, pick "Add an Install…", then Mainland
+    China, and locate a scratch CN game folder; Home shows it and both installs are listed.
+  - [ ] **In-app (Linux):** switch to an install of a region whose art differs; the old art and
+    accent stay until the new art loads, with no flash of the fallback accent.
   - [ ] **In-app (Windows):** same as the first.
 - [x] **APP-7** Accent: taken from the background art's dominant colour, lifted for dark and
   darkened for light, with a fallback until the art is read.
@@ -245,6 +261,8 @@ lists every check nobody has run yet.
     says "That folder is already in the install list" and adds nothing.
   - [ ] **In-app (Windows):** adopt an existing HoYoPlay install through the flow; Home shows its
     version.
+  - [ ] **In-app (Linux):** with a Global install in `games/os`, add a second Global install; the
+    default directory is `games/os-2`, and both installs are listed after it's added.
   - [ ] **In-app (Linux):** remove the newest install, add another; `compass.toml` gives it a new
     id, not the removed one's.
 - [ ] **GAME-9** Detect installs: the install flow first looks for the installs other launchers
@@ -430,8 +448,8 @@ lists every check nobody has run yet.
     stays on "Reachable" with the same address.
 - [ ] **NET-6** Network page: the methods in the plan's order, the running method's state, the
   public port as the key figure and the address to share with Copy.
-  - [ ] **In-app (Linux):** on a Local server install the Network tab shows beside Server; on an
-    Official install it doesn't.
+  - [ ] **In-app (Linux):** on a Local server install, Server and Network show in the rail under
+    Open Shen; on an Official install they don't, unless another install's server runs.
   - [ ] **In-app (Linux):** with the server stopped the page says it isn't running; Start on the
     Server page, and once Ready the state turns to "Only this machine can join" for This machine
     only, with `127.0.0.1:8080` and Copy putting exactly that on the clipboard.
