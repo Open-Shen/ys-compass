@@ -1,5 +1,7 @@
 //! Launcher art cached under `cache/art/`, each file named by a hash of its URL.
 
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,6 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context as _, Result, bail};
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncWriteExt as _;
+use tracing::debug;
+
+use crate::video;
 
 const HASH_BYTES: usize = 8;
 
@@ -151,6 +156,36 @@ async fn write_body(
     Ok(())
 }
 
+/// Deletes other runs' `.part` files, and each video not named in `keep` with its accent.
+pub(crate) fn prune(dir: &Path, keep: &HashSet<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+
+    let own_partial = format!(".{}-", std::process::id());
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+            continue;
+        };
+
+        let partial = path.extension() == Some(OsStr::new("part"));
+        let stale_partial = partial && !name.contains(&own_partial);
+        let unused_video = video::is_video(&path) && !keep.contains(name);
+        if !stale_partial && !unused_video {
+            continue;
+        }
+
+        if unused_video {
+            fs::remove_file(accent_path(dir, &path)).ok();
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => debug!("pruned {}", path.display()),
+            Err(error) => debug!("can't prune {}: {error}", path.display()),
+        }
+    }
+}
+
 /// A black copy of a white icon beside it, for light mode, made once.
 pub(crate) fn dark_twin(icon: &Path) -> Result<PathBuf> {
     let Some(stem) = icon.file_stem() else {
@@ -229,6 +264,36 @@ mod tests {
 
         assert!(!dropped.exists(), "dropped");
         assert!(kept.exists(), "kept");
+    }
+
+    #[test]
+    fn pruning_keeps_named_videos_images_and_this_runs_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name);
+        let pid = std::process::id();
+        let names = [
+            "kept.webm".to_owned(),
+            "rotated.webm".to_owned(),
+            "poster.webp".to_owned(),
+            format!("video.{}-0.part", pid.wrapping_add(1)),
+            format!("video.{pid}-1.part"),
+        ];
+        for name in &names {
+            fs::write(file(name), b"").unwrap();
+        }
+        fs::write(accent_path(dir.path(), &file("rotated.webm")), b"010203").unwrap();
+
+        prune(dir.path(), &HashSet::from(["kept.webm".to_owned()]));
+
+        assert!(file("kept.webm").exists(), "named video");
+        assert!(!file("rotated.webm").exists(), "rotated video");
+        assert!(
+            !accent_path(dir.path(), &file("rotated.webm")).exists(),
+            "its accent"
+        );
+        assert!(file("poster.webp").exists(), "image");
+        assert!(!file(&names[3]).exists(), "another run's download");
+        assert!(file(&names[4]).exists(), "this run's download");
     }
 
     #[test]

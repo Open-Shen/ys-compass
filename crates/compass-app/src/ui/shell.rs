@@ -36,7 +36,7 @@ use super::{theme, tokens};
 use crate::art;
 use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
 use crate::i18n::{t, tf, tp};
-use crate::news::BackgroundArt;
+use crate::news::{self, BackgroundArt};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::{SaveFailed, SettingsStore};
 use crate::video::{self, FrameSize};
@@ -143,6 +143,7 @@ pub(crate) struct Shell {
     _home: Vec<Subscription>,
     _show: Task<()>,
     _listener: RuntimeTask<()>,
+    _prune: RuntimeTask<()>,
 }
 
 impl Shell {
@@ -156,7 +157,7 @@ impl Shell {
         focus.focus(window, cx);
 
         let art_dir = art::art_dir(store.read(cx).data_dir());
-        let backdrop = cx.new(|_| Backdrop::new(art_dir));
+        let backdrop = cx.new(|_| Backdrop::new(art_dir.clone()));
         let mut subscriptions = vec![
             cx.observe_in(&store, window, |this, store, window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
@@ -219,6 +220,9 @@ impl Shell {
         });
 
         let applied = store.read(cx).settings().launcher.clone();
+        let client = games.read(cx).client().clone();
+        let language = applied.language.parse().unwrap_or_default();
+        let prune = runtime::spawn(cx, news::prune_art(client, art_dir, language));
         let mut shell = Self {
             store,
             games,
@@ -244,6 +248,7 @@ impl Shell {
             _home: Vec::new(),
             _show: show,
             _listener: listener,
+            _prune: prune,
         };
         shell.sync_home(window, cx);
 

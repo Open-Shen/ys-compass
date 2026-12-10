@@ -1,5 +1,6 @@
 //! Home's news, social links and backgrounds, fetched with every image they show.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use compass_core::hyp::{
@@ -58,6 +59,31 @@ pub(crate) async fn fetch_backgrounds(
         art::remember_background(dir, region_code(region), language.code(), &first.image);
     }
     backgrounds
+}
+
+/// Prunes the art cache to the videos every region's current backgrounds name.
+///
+/// Skipped when any region's list can't be read, or its videos would all look unused.
+pub(crate) async fn prune_art(client: HypClient, dir: PathBuf, language: Language) {
+    let mut keep = HashSet::new();
+    for region in Region::ALL {
+        match client.basic_info(region, language).await {
+            Ok(info) => keep.extend(
+                info.backgrounds
+                    .iter()
+                    .filter(|entry| !entry.video.url.is_empty())
+                    .map(|entry| art::cache_name(&entry.video.url)),
+            ),
+            Err(error) => {
+                tracing::debug!("not pruning the art cache: {error}");
+                return;
+            }
+        }
+    }
+
+    tokio::task::spawn_blocking(move || art::prune(&dir, &keep))
+        .await
+        .ok();
 }
 
 /// The poster, then the video and overlay when the entry has them; only the poster must arrive.
