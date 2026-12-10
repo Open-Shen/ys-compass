@@ -231,3 +231,83 @@ after an Open Shen launch finds the original DLL back; the GM panel opens in gam
 The swap trusts that nothing else rewrites `Astrolabe.dll` while the game runs. A HoYoPlay update
 started in parallel would; Compass can't prevent that, but the swap state lets it notice on the
 next start and repair the install instead of guessing.
+
+## Server page and terminal build
+
+[12-09-2026] (23:00:00) Design for the `feat/app-server` branch, beyond what the sections above say.
+
+`compass-core`:
+
+- `settings::Install` gains `server: ServerSettings` and `settings::Launcher` gains
+  `server_config_sha256: Option<String>`, both with serde defaults, so older files load and
+  `extra` still keeps unknown keys. The sha is the launcher's because every install shares the one
+  server folder and its one `open-shen.toml`.
+- `settings::is_portable(data_dir)` says whether `data_dir` is the portable folder.
+- `openshen::local::ServerPaths { binary, resources, working_dir }`: `locate(data_dir)`
+  reads the installer's `Locations` (or its defaults) unless portable, where all three sit in the
+  data folder. `config()` is `working_dir/open-shen.toml`; `missing()` lists the `ServerFile`s
+  (`Binary`, `Resources`) not on disk. `local::download(file, paths, progress)` fetches the
+  manifest and the latest release of one file, and marks the binary executable on Unix, since
+  autopatch serves a bare file.
+- The network method is `Method::LocalOnly` until the network settings land in `compass.toml`.
+
+`compass-app::terminal` (`mod.rs`, `input.rs`, `render.rs`, `theme.rs`):
+
+- `Terminal` is an entity over alacritty's `tty::new`, `EventLoop` and a `Term` with 10,000
+  lines of history. `Terminal::spawn(command, window, cx)` takes the program, arguments, working
+  folder and extra environment. It emits `TerminalEvent::Output` on every wakeup and
+  `TerminalEvent::Exited(Option<i32>)` once. `write(bytes)` sends to the PTY, `kill()` shuts the
+  event loop down, whose drop hangs up the PTY (SIGHUP on Unix, closing the pseudoconsole on
+  Windows), and dropping the entity does the same. `recent_lines_contain(f)` scans the last lines
+  of the grid, which is how the page finds `shutdown requested` without seeing raw bytes.
+- Width: the grid and the PTY are both `max(visible columns, MIN_PTY_COLUMNS)` wide on every OS,
+  so ConPTY's repaints line up with the grid; the view shows the visible columns and scrolls
+  sideways with a horizontal wheel or Shift+wheel. Rows follow the element's height.
+- Input: a keystroke interceptor sends every key to the PTY while the terminal has focus, before
+  any binding sees it, except Ctrl+Shift chords and Ctrl+Tab. `input::key_bytes(keystroke,
+  app_cursor)` is the pure table (tested). Ctrl+Shift+C copies, Ctrl+Shift+V pastes (bracketed
+  when the mode asks), Ctrl+Tab moves focus on. A mouse drag selects and copies on release.
+  No IME: typed text arrives as each key's `key_char`.
+- Drawing: a `canvas` paints cell backgrounds, then one shaped run per style change per row,
+  positioned by column, so a wide glyph never shifts the cells after it; then the selection and
+  a block cursor (outlined when unfocused).
+- Colours: the terminal keeps the dark theme's ground in both modes, because its 16 ANSI colours
+  (`theme.rs`, from the dark theme's `base.*` roles) are tuned to 4.5:1 on that ground. A test
+  holds each one to that, and pins the ground and foreground to `themes/theme.json`. Indexed
+  colours 16 to 255 are xterm's cube and grey ramp. Dim text with the default foreground draws in
+  the muted foreground.
+- Linux lifetime: no `PR_SET_PDEATHSIG`, since `tty::new` has no pre-exec hook. None is needed:
+  the server is the session leader of its PTY, so when Compass exits or crashes and the master
+  closes, the kernel hangs the session up and the server gets SIGHUP. That is a hard stop, so a
+  close or Ctrl+Q while the server runs asks first (below).
+
+`compass-app::ui::server`:
+
+- `ServerPage` is one entity for the app, owned by the shell, so the server keeps running while
+  another page or install is shown. The Server tab appears for installs whose mode is `local`.
+- Phases: `Idle`, `Starting`, `Ready`, `Stopping { sent_at, line }`, `Exited(Exit)`,
+  `Failed(reason)`. `Exit::from_code` maps 0, 1, 2 and 130 to clean, failed, bad config and
+  forced, a signal to killed, anything else to its code. `stop_offers(plan, elapsed, line)`,
+  with `line` a `ShutdownLine` (`Missing` or `Seen`), says when to offer another Ctrl+C (no
+  `shutdown requested` after `confirm_wait`) and Force stop (after `wait`). Both are pure and
+  tested.
+- Start: write `open-shen.toml` with `write_guarded` and store the sha at once, or read the
+  hand-edited file and take its ports from `bound_ports`; build the `StopPlan` from the file
+  that will run; spawn with `--config`, the server folder as working folder, `TERM`, `COLORTERM`
+  and `OPEN_SHEN_ADMIN_TOKEN`; then `wait_until_healthy` on the tokio runtime with a 5-minute
+  timeout, cut short by the exit. Exit 2 shows its meaning at once, with the log still on screen.
+- Stop sends the plan's bytes once. "Send Ctrl+C again" and "Force stop" are buttons that appear
+  when `stop_offers` says so, each labelled as possibly losing unsaved progress; Force stop asks
+  in a dialog, sends Ctrl+C, and kills after `force_wait`. Restart is Stop, then Start on exit.
+- Download: when the binary or resources are missing, the page's empty state offers Download,
+  which runs `local::download` for each missing file in turn with a progress bar and Cancel
+  (an `AtomicBool` the progress callback turns into `ControlFlow::Break`).
+- Quitting: the window's close button and `Quit` ask "Stop the local server and quit?" while the
+  server runs; yes stops it as Stop does and quits once it exits.
+- Key figure: uptime while the server runs. Players online needs an admin API client, which
+  this branch doesn't build.
+
+Unit tests: `key_bytes`, the colour table's contrast and its pin to the theme file, indexed
+colours, `Exit::from_code`, `stop_offers`, `ServerPaths` for portable and installer layouts, and
+the settings round trip with the new fields. In-app checks go under OS-1, OS-2 and a new OS-5 for
+the terminal.
