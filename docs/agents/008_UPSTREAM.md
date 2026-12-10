@@ -26,11 +26,12 @@ files cite them.
 | 11 | Open Shen installer | Expose the region of a given game folder, telling CN from Bilibili (`detect::region` is private and only knows Global vs China) | Compass dropping its own `config.ini` read (phase 1) | Done 12-10-2026 in installer main (92a863f, not pushed): public `detect::region`; Compass uses it |
 | 12 | Open Shen installer | Harden its release workflow like Compass's: `contents: read` at the top and `contents: write` only on the job that publishes, `persist-credentials: false` on every checkout, a numbered `appimagetool` release checked against its sha256 instead of `continuous`, and every action pinned by commit | Nothing in Compass; a build script or a moved tag reaching the installer's release token | Not sent |
 | 13 | Open Shen installer | Make the `user.reg` value editing public in `open-shen-install` (read one value, set one value under any key, Wine's escaping and line wrapping); `edit_user_reg` and `reg_escape` in `locations.rs` are private and only handle the Open Shen key | Compass dropping its own `game::user_reg` (phase 7) | Not sent |
+| 14 | openshen.net (autopatch API) | Serve the client patch stream: `/manifest/client?edition=patch` answered 404 on 12-10-2026, so Compass can't fetch the patch and an Open Shen launch only works with one already kept in `<data>/client/<edition>/` | Hosted and Local server launches (phase 4) | Not sent |
 
 ## Notes on the items
 
 Items 1 to 3 are done (table). Item 1 gives the Windows terminal colour and completion; item 2
 lines the installer's swap up with the patch; item 3 is the crate Compass now builds on.
 
-Items 4 to 7, 9, 10, 12 and 13 are written down so whoever plans each phase can raise them with the
+Items 4 to 7, 9, 10 and 12 to 14 are written down so whoever plans each phase can raise them with the
 right owner; none has been sent, since the human scoped this session's messages to items 1 to 3.

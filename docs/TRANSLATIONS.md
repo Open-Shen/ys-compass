@@ -231,3 +231,10 @@ Source issues:
 - installs.add, installs.picker: ours in every locale. The picker label names the band's install combo to screen readers; "Add an Install…" starts the install flow for a new install, not a download on its own.
 - nav.mods, nav.server, nav.network: taken from the old `page.*` strings, title-cased in English to match Collapse's rail. nav.open_shen is the project's name and stays untranslated.
 - server_mode.label, server_mode.offline_unavailable: ours in every locale. The reason sits under the disabled Offline item; it should read as "this client patch can't do it yet", not as an error.
+
+## Every locale: launching in the Open Shen modes
+
+- game_settings.hosted_address, game_settings.hosted_help, game_settings.hosted_invalid, game_settings.section_server, launch.*, launch_gate.accept: ours in every locale. `host[:port]`, `http://` and the example address stay as written; the help and the error must say the scheme is left out and the port is optional.
+- launch_gate.title, launch_gate.body, launch_gate.cancel: copied from mods.ban_title, mods.ban_description and add.cancel, so the notice reads the same before a launch as on the Mods page.
+- launch.patch_failed: `{error}` is the installer library's English reason (a second original found, a folder that links out); only the sentence around it is translated.
+- launch.restore_failed: says the game's own files will be put back later; it must not read as the game being broken.

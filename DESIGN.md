@@ -164,6 +164,8 @@ Each one matches Collapse Launcher, the user's direction.
   Compass has one game and many installs. The region moves into the install's name.
 - The rail's Open Shen header with Server and Network, and Mods under Utilities beside Game Repair,
   since it changes the game's files as Repair does: Collapse has no such pages.
+- Game Settings' Server section and the Error dialog before an Official launch with mods: Collapse
+  has no server modes or mods, so both use its section and dialog idioms.
 - A second gradient: the notifications drawer's dim, black (light white) from half to full alpha
   over 60% of its width, at 30% opacity, as Collapse's.
 
@@ -257,8 +259,10 @@ Cancel. After a repair, a File and Issue table lists what couldn't be fetched.
 ## Game Settings
 
 One scrolling page of Collapse sections: Game Resolution (Fullscreen switch, resolution combo),
-Language Settings (text and voice combos), Custom Start-up Arguments (Advanced) (a field that saves
-on Enter or blur, straight double quotes group a value with spaces) and, on Linux, Launch Options
+Language Settings (text and voice combos), Server (the Hosted address, checked and saved on Enter
+or blur, a red line under it when it isn't `host[:port]`), Custom Start-up Arguments (Advanced) (a
+field that saves on Enter or blur, straight double quotes group a value with spaces) and, on
+Linux, Launch Options
 (runner combo, Download Latest GE-Proton, Wine Prefix, gamemode, gamescope and MangoHud). The
 GE-Proton download belongs to the shell, so it carries on through page rebuilds; one runs at a time.
 

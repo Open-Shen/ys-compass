@@ -343,3 +343,62 @@ Unit tests: `key_bytes`, `paste_text`, `LineWatch`, run and rect merging around 
 port check, the admin port and Local only config, the stop plan's key gap, the settings file's
 owner-only mode, and the settings round trip with the new fields. In-app checks go under OS-1, OS-2 and a new OS-5 for
 the terminal.
+
+## Launch build
+
+[12-10-2026] (12:00:00) Design for branch `feat/open-shen-launch`: the server modes, the patch swap
+and the mods reach the play button. It covers the swap above, Hosted, and `006`'s placement.
+
+`open-shen-install` already holds the swap (`astrolabe::patch_game` and `restore_game`, item 3), so
+Compass calls it instead of writing its own. Its backup folder is
+`<data>/astrolabe/<install id>/<game version>/`, holding `AstrolabeOrig.dll`: per install, since
+Global and CN ship different DLLs, and per version, since the first original seen stays the
+backup. What Compass adds around it:
+
+- `openshen::swap::PatchSwap { client_sha256, game_version, chainload }` is the record `settings::
+  Install` keeps as `patch_swap`, written before a file moves. `chainload` lists the entries this
+  launch added to the patch's `config.toml`, so cleanup removes only those.
+- `openshen::swap::fetch_client(data_dir, edition)` keeps the patch at
+  `<data>/client/<edition>/Astrolabe.dll`: it fetches the manifest and downloads the latest release
+  when the file's sha256 differs; with no manifest it uses the file it has, and fails without one.
+- `game::launch_plan(install, mods, local_http_port)` is pure: the arguments (the install's, then
+  `--server` for Hosted and Local server), the patch edition and the mods `Plan` for the mode's
+  target, or a `LaunchRefusal`: a mode this version can't read, Offline (no patch release supports
+  it, item 9), Hosted with no or a bad address, an Official launch with any mod enabled while
+  `ban_risk_accepted` is unset (`needs_ban_risk_notice`), or a proxy conflict. Official with no
+  mods gives the install's arguments, no edition and an empty plan, so the command and environment
+  are the ones Compass built before Open Shen existed. Companion mods are planned but not started
+  yet.
+- `game::stage(game, plan, patch, files, persist)` and `game::settle(game, backup_root, files,
+  persist)` move the files. `LaunchFiles { placement, swap }` is the persisted record and `persist`
+  saves it, returning whether the save landed; nothing moves after a failed save. `stage` refuses
+  while the game runs, settles whatever a crash left, places the mods (record, persist, place,
+  persist), then records the swap, persists, swaps the patch in and adds the chainload entries.
+  A failure undoes what was done. `settle` with nothing recorded touches nothing and doesn't
+  check processes, so the Official launch without mods stays as it was; otherwise it refuses while
+  the game runs, removes the chainload entries, restores the original, cleans the placement, and
+  keeps in the record only what it couldn't undo.
+- Local server's port comes from `open-shen.toml`'s `bound_ports` when the file exists, else the
+  install's `server.http_port`.
+
+`compass-app`:
+
+- `Games::play` lists the library and plans on the runtime, fetches the patch, stages, launches
+  with the plan's arguments (and on Linux its `WINEDLLOVERRIDES` entries), then settles when the
+  game exits or the launch fails. `persist` hops to the UI thread through a channel, writes the
+  record into the install and waits for the save.
+- `Games::settle_leftovers` runs once at start-up for every install with a record, and every job
+  settles its install before it claims the folder.
+- `ui::launch_gate::play` opens Collapse's Error dialog before an Official launch that
+  `needs_ban_risk_notice`; accepting sets `ban_risk_accepted` and plays. The other refusals reach
+  the user as the launch-failed notification.
+- Game Settings gains a Server section: the Hosted address, checked with `ServerAddress::parse`
+  when the field loses focus, saved in the form the launch sends. The recent-address list is left
+  for later.
+
+Unit tests: the plan per mode (arguments, edition, refusals, ban risk), the Official command and
+environment matching the old build on Linux, the mods' `WINEDLLOVERRIDES` reaching the command,
+and `stage` and `settle` in temp folders: a full cycle, each crash state (record only, original
+copied but patch not placed, fully swapped, mods half placed), a failed save moving nothing and a
+failed swap rolled back. The client download, the swap on a real game and launching are in-app
+checks (OS-6).

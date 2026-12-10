@@ -30,6 +30,7 @@ use super::components::{
     UnderlineTabs, glass_card, glass_pill, tooltip,
 };
 use super::errors::job_failure_text;
+use super::launch_gate;
 use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
     offers_retry, percent, phase_text, play_state, remaining_text,
@@ -423,12 +424,12 @@ impl Home {
             .update(cx, |games, cx| games.start_job(&install, kind, cx));
     }
 
-    fn play(&mut self, cx: &mut Context<'_, Self>) {
+    fn play(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(install) = self.install(cx) else {
             return;
         };
 
-        self.games.update(cx, |games, cx| games.play(&install, cx));
+        launch_gate::play(install, self.games.clone(), self.store.clone(), window, cx);
     }
 
     fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -897,7 +898,7 @@ impl Home {
             PlayState::Resume => button(t("home.resume"), Glyph::Play)
                 .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
             PlayState::Play { .. } => button(t("home.start_game"), Glyph::ChevronDoubleRight)
-                .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
+                .on_click(cx.listener(|this, _, window, cx| this.play(window, cx))),
             PlayState::NeedsRunner => button(t("home.choose_runner"), Glyph::ChevronDoubleRight)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(HomeEvent::OpenGameSettings))),
             PlayState::Running if launching => {

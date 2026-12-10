@@ -8,6 +8,7 @@ mod components;
 mod errors;
 mod game_settings;
 mod home;
+mod launch_gate;
 mod launch_options;
 mod launcher_settings;
 mod mods;
@@ -58,7 +59,9 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
             });
             let games = cx.new(|cx| {
                 cx.on_app_quit(Games::save_sessions).detach();
-                Games::new(store.clone())
+                let games = Games::new(store.clone());
+                games.settle_leftovers(cx);
+                games
             });
             open_window(window_options(&store, cx), cx, |window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();

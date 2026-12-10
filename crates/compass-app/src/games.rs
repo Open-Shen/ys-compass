@@ -9,13 +9,21 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use compass_core::compat::{CompatError, ProtonFamily, RunnerId, download_runner, latest_release};
-use compass_core::game::{self, GameError, GameState, VoicePack, watch_game};
+use compass_core::game::{
+    self, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal,
+    VoicePack, launch_plan, watch_game,
+};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
+use compass_core::mods::{ModLibrary, ModsError};
+use compass_core::openshen::autopatch::AutopatchError;
+use compass_core::openshen::local::ServerPaths;
+use compass_core::openshen::swap::{self, fetch_client};
+use compass_core::openshen::{ServerMode, config};
 use compass_core::settings::{Install, InstallId, Launcher, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use tokio::sync::oneshot::error::RecvError;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinError;
 use tracing::{info, warn};
 
@@ -129,6 +137,16 @@ pub(crate) enum LaunchError {
     Io(#[from] io::Error),
     #[error("background task: {0}")]
     Task(#[from] JoinError),
+    #[error(transparent)]
+    Refused(#[from] LaunchRefusal),
+    #[error("mod library: {0}")]
+    Mods(#[from] ModsError),
+    #[error("client patch download: {0}")]
+    Client(#[from] AutopatchError),
+    #[error(transparent)]
+    Files(#[from] LaunchFilesError),
+    #[error("putting the game's files back: {0}")]
+    Restore(LaunchFilesError),
 }
 
 #[derive(Debug)]
@@ -430,6 +448,8 @@ impl Games {
         let run = {
             let (client, jobs, cancel) =
                 (self.client.clone(), self.jobs.clone(), Arc::clone(&cancel));
+            let (files, persist) = (launch_files(install), self.persister(&install.id, cx));
+            let backup_root = swap::backup_root(self.data_dir(cx), &install.id.0);
             let folder = install.folder.clone();
             let fresh = install
                 .region
@@ -446,6 +466,9 @@ impl Games {
             runtime::spawn(cx, async move {
                 let result = async {
                     let game = open_or_prepare(folder, fresh).await?;
+                    settle_files(game.clone(), backup_root, files, persist)
+                        .await
+                        .map_err(job_error)?;
                     let slot = jobs.claim(&game)?;
                     let job = match kind {
                         JobKind::Install => Job::Install { voice_packs },
@@ -519,6 +542,7 @@ impl Games {
         }
 
         let data_dir = self.store.read(cx).data_dir().to_owned();
+        let persist = self.persister(&install.id, cx);
         let (state_sender, mut state) = watch::channel(GameState::Starting);
         let (runtime_sender, mut runtime_progress) = watch::channel(None);
         let download = RuntimeDownload {
@@ -528,15 +552,27 @@ impl Games {
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
         let run = runtime::spawn(cx, async move {
+            let game = match open_or_prepare(launched.folder.clone(), None).await {
+                Ok(game) => game,
+                Err(error) => {
+                    done_sender.send((Err(error.into()), None)).ok();
+                    return;
+                }
+            };
+
+            let backup_root = swap::backup_root(&data_dir, &launched.id.0);
+            let mut files = launch_files(&launched);
             let result = async {
-                let game = open_or_prepare(launched.folder.clone(), None).await?;
-                launch(&launched, &game, &data_dir, download).await?;
+                let plan = stage_launch(&launched, &game, &data_dir, &mut files, &persist).await?;
+                launch(&launched, &game, &data_dir, &plan, download).await?;
                 info!("started the game from {}", game.folder().display());
 
                 Ok::<_, LaunchError>(watch_game(&game, &state_sender).await)
             }
             .await;
-            done_sender.send(result).ok();
+
+            let restored = settle_files(game, backup_root, files, persist).await.err();
+            done_sender.send((result, restored)).ok();
         });
 
         let session = Session { started: None, runtime: None, _run: run };
@@ -576,23 +612,32 @@ impl Games {
                 }
             }
 
-            let ended = done.await;
+            let Ok((ended, restored)) = done.await else {
+                this.update(cx, |games, cx| {
+                    games.sessions.remove(&id);
+                    cx.notify();
+                })
+                .ok();
+                return;
+            };
+
             this.update(cx, |games, cx| {
                 games.sessions.remove(&id);
                 cx.notify();
 
                 let error = match ended {
-                    Ok(Ok(GameState::Exited { session })) => {
+                    Ok(GameState::Exited { session }) => {
                         games.add_play_time(&id, session.as_secs(), cx);
-                        return;
+                        restored.map(LaunchError::Restore)
                     }
-                    Ok(Ok(_)) => LaunchError::NeverStarted,
-                    Ok(Err(error)) => error,
-                    Err(_) => return,
+                    Ok(_) => Some(LaunchError::NeverStarted),
+                    Err(error) => Some(error),
                 };
 
-                warn!("launching {name} failed: {error}");
-                cx.emit(GamesEvent::LaunchFailed { name, error });
+                if let Some(error) = error {
+                    warn!("launching {name} failed: {error}");
+                    cx.emit(GamesEvent::LaunchFailed { name, error });
+                }
             })
             .ok();
         })
@@ -610,6 +655,61 @@ impl Games {
                 cx,
             );
         });
+    }
+
+    /// Puts back what an earlier session left in each game folder, as after a crash.
+    pub(crate) fn settle_leftovers(&self, cx: &mut Context<'_, Self>) {
+        let data_dir = self.data_dir(cx).to_owned();
+        let installs = self.store.read(cx).settings().installs.clone();
+        for install in installs {
+            let files = launch_files(&install);
+            if files.is_clean() {
+                continue;
+            }
+
+            let persist = self.persister(&install.id, cx);
+            let backup_root = swap::backup_root(&data_dir, &install.id.0);
+            // A bare tokio handle, since dropping a `RuntimeTask` would abort the settle.
+            cx.global::<runtime::Runtime>().0.spawn(async move {
+                let settled = async {
+                    let game = open_or_prepare(install.folder.clone(), None).await?;
+                    settle_files(game, backup_root, files, persist).await?;
+                    Ok::<_, LaunchError>(())
+                }
+                .await;
+                if let Err(error) = settled {
+                    warn!(
+                        "can't put back what the last launch of {} left: {error}",
+                        install.name
+                    );
+                }
+            });
+        }
+    }
+
+    /// A `persist` for `stage` and `settle` that saves the record into `id`'s entry.
+    fn persister(&self, id: &InstallId, cx: &mut Context<'_, Self>) -> Persister {
+        let (sender, mut requests) = mpsc::unbounded_channel::<SaveRequest>();
+        let (store, id) = (self.store.clone(), id.clone());
+        cx.spawn(async move |_, cx| {
+            while let Some((files, landed)) = requests.recv().await {
+                let saved = store.update(cx, |store, cx| {
+                    store.update_installs(
+                        |installs| {
+                            if let Some(install) = installs.iter_mut().find(|i| i.id == id) {
+                                write_launch_files(install, &files);
+                            }
+                        },
+                        cx,
+                    );
+                    store.saved(cx)
+                });
+                landed.send(saved.await).ok();
+            }
+        })
+        .detach();
+
+        Persister(sender)
     }
 
     /// Lists the installs other launchers left in other empty regions, and hands back `region`'s.
@@ -743,6 +843,140 @@ impl Games {
         self.store.update(cx, |store, cx| {
             store.update_installs(|installs| installs.retain(|install| install.id != *id), cx);
         });
+    }
+}
+
+/// A launch record and the answer to send once its save lands or fails.
+type SaveRequest = (LaunchFiles, oneshot::Sender<bool>);
+
+/// Saves launch records from a blocking thread through the settings store.
+#[derive(Clone)]
+struct Persister(mpsc::UnboundedSender<SaveRequest>);
+
+impl Persister {
+    /// Blocks until the save lands, so only call it off the async threads.
+    fn save(&self, files: &LaunchFiles) -> bool {
+        let (landed, saved) = oneshot::channel();
+        self.0.send((files.clone(), landed)).is_ok() && saved.blocking_recv().unwrap_or(false)
+    }
+}
+
+fn launch_files(install: &Install) -> LaunchFiles {
+    LaunchFiles {
+        placement: install.mods.known().and_then(|mods| mods.placement.clone()),
+        swap: install.patch_swap.clone(),
+    }
+}
+
+fn write_launch_files(install: &mut Install, files: &LaunchFiles) {
+    install.patch_swap.clone_from(&files.swap);
+    // A table a newer version wrote never held a placement of ours.
+    if let Lenient::Known(mods) = &mut install.mods {
+        mods.placement.clone_from(&files.placement);
+    }
+}
+
+/// Plans the launch and puts its patch and mods in the game folder.
+async fn stage_launch(
+    install: &Install,
+    game: &game::Install,
+    data_dir: &Path,
+    files: &mut LaunchFiles,
+    persist: &Persister,
+) -> Result<LaunchPlan, LaunchError> {
+    let plan = {
+        let (install, data_dir) = (install.clone(), data_dir.to_owned());
+        tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
+    };
+    if !plan.mods.companions.is_empty() {
+        warn!(
+            "not starting {} companion programs, Compass doesn't run them yet",
+            plan.mods.companions.len()
+        );
+    }
+
+    let client = match plan.edition {
+        Some(edition) => Some(fetch_client(data_dir, edition).await?),
+        None => None,
+    };
+
+    let (game, mods) = (game.clone(), plan.mods.clone());
+    let backup_root = swap::backup_root(data_dir, &install.id.0);
+    let (mut staged, persist) = (files.clone(), persist.clone());
+    let (staged, result) = tokio::task::spawn_blocking(move || {
+        let result = game::stage(
+            &game,
+            &mods,
+            client.as_deref(),
+            &backup_root,
+            &mut staged,
+            &mut |record| persist.save(record),
+        );
+        (staged, result)
+    })
+    .await?;
+    *files = staged;
+    result?;
+
+    Ok(plan)
+}
+
+/// Reads the mod library only when a mod is on, so a vanilla launch never depends on it.
+fn plan_launch(install: &Install, data_dir: &Path) -> Result<LaunchPlan, LaunchError> {
+    let any_enabled = install
+        .mods
+        .known()
+        .is_some_and(|mods| !mods.enabled.is_empty());
+    let library = if any_enabled {
+        ModLibrary::new(data_dir).list()?
+    } else {
+        Vec::new()
+    };
+
+    let local = install.server_mode == Lenient::Known(ServerMode::LocalServer);
+    let http_port = if local {
+        local_http_port(install, data_dir)
+    } else {
+        install.server.http_port
+    };
+
+    Ok(launch_plan(install, &library, http_port)?)
+}
+
+/// The port the server's config file binds, hand-edited or not, else the install's setting.
+fn local_http_port(install: &Install, data_dir: &Path) -> u16 {
+    let config = ServerPaths::locate(data_dir).config();
+    std::fs::read_to_string(config)
+        .ok()
+        .and_then(|text| config::bound_ports(&text))
+        .map_or(install.server.http_port, |ports| ports.http)
+}
+
+/// Undoes what `files` records in the game folder.
+async fn settle_files(
+    game: game::Install,
+    backup_root: PathBuf,
+    mut files: LaunchFiles,
+    persist: Persister,
+) -> Result<(), LaunchFilesError> {
+    if files.is_clean() {
+        return Ok(());
+    }
+
+    tokio::task::spawn_blocking(move || {
+        game::settle(&game, &backup_root, &mut files, &mut |record| {
+            persist.save(record)
+        })
+    })
+    .await
+    .map_err(|error| LaunchFilesError::Io(io::Error::other(error)))?
+}
+
+/// A job refuses to start on a folder the last launch didn't fully put back.
+fn job_error(error: LaunchFilesError) -> JobError {
+    match error {
+        LaunchFilesError::Game(error) => JobError::Game(error),
+        error => JobError::Game(GameError::Io(io::Error::other(error))),
     }
 }
 
@@ -1005,9 +1239,10 @@ async fn launch(
     install: &Install,
     game: &game::Install,
     _data_dir: &Path,
+    plan: &LaunchPlan,
     _download: RuntimeDownload,
 ) -> Result<(), LaunchError> {
-    let spec = game.launch_spec(install.launch_args.clone());
+    let spec = game.launch_spec(plan.args.clone());
     if !install.env.is_empty() {
         warn!(
             "ignoring {} environment variables: an elevated launch can't carry them",
@@ -1026,6 +1261,7 @@ async fn launch(
     install: &Install,
     game: &game::Install,
     data_dir: &Path,
+    plan: &LaunchPlan,
     download: RuntimeDownload,
 ) -> Result<(), LaunchError> {
     use compass_core::compat::{
@@ -1063,12 +1299,12 @@ async fn launch(
     let input = LaunchInput {
         install_dir: game.folder(),
         exe: game.region().executable(),
-        args: &install.launch_args,
+        args: &plan.args,
         runner: &runner,
         prefix: &prefix,
         steamrt_root: &steamrt_root,
         wrappers: &linux.wrappers,
-        dll_overrides: &[],
+        dll_overrides: &plan.mods.dll_overrides,
         companion: Companion::Off,
         env: &install.env,
     };

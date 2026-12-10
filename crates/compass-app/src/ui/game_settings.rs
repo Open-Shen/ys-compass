@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use compass_core::game::{self, GameError, GameSettings, Resolution, WindowMode};
 use compass_core::hyp::Language;
+use compass_core::openshen::{AddressError, ServerAddress};
 use compass_core::settings::{Install, InstallId};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -60,6 +61,8 @@ pub(crate) struct GameSettingsPage {
     resolution: Option<usize>,
     resolutions: Vec<Resolution>,
     launch_args: Entity<InputState>,
+    hosted_address: Entity<InputState>,
+    address_error: Option<String>,
     /// The Linux runner section; `None` on Windows.
     runner: Option<Entity<LaunchOptions>>,
     reading: Option<Task<()>>,
@@ -81,6 +84,11 @@ impl GameSettingsPage {
                 .placeholder(t("game_settings.args_placeholder"))
                 .default_value(typed_args)
         });
+        let hosted_address = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("game_settings.hosted_placeholder"))
+                .default_value(install.hosted_address.clone().unwrap_or_default())
+        });
         let runner = (!cfg!(windows)).then(|| {
             let games = games.clone();
             cx.new(|cx| LaunchOptions::new(install.id.clone(), store.clone(), games, window, cx))
@@ -91,6 +99,12 @@ impl GameSettingsPage {
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     let args = split_args(&input.read(cx).value());
                     this.save_launch_args(args, cx);
+                }
+            }),
+            cx.subscribe(&hosted_address, |this, input, event, cx| {
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    let typed = input.read(cx).value();
+                    this.save_hosted_address(&typed, cx);
                 }
             }),
             cx.observe_in(&games, window, |this, games, window, cx| {
@@ -119,6 +133,8 @@ impl GameSettingsPage {
             resolution: None,
             resolutions: Vec::new(),
             launch_args,
+            hosted_address,
+            address_error: None,
             runner,
             reading: None,
             writing: None,
@@ -236,6 +252,29 @@ impl GameSettingsPage {
                 |installs| {
                     if let Some(install) = installs.iter_mut().find(|install| install.id == id) {
                         install.launch_args = args;
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
+    /// Saves the address as the launch sends it, or shows why it can't be one.
+    fn save_hosted_address(&mut self, typed: &str, cx: &mut Context<'_, Self>) {
+        let Ok(address) = hosted_address(typed) else {
+            self.address_error = Some(t("game_settings.hosted_invalid"));
+            cx.notify();
+            return;
+        };
+
+        self.address_error = None;
+        cx.notify();
+        let id = self.id.clone();
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(install) = installs.iter_mut().find(|install| install.id == id) {
+                        install.hosted_address = address;
                     }
                 },
                 cx,
@@ -415,6 +454,36 @@ impl GameSettingsPage {
             .into_any_element()
     }
 
+    fn render_server(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let note = match self.address_error.clone() {
+            Some(error) => div()
+                .id("game-hosted-error")
+                .role(Role::Alert)
+                .text_size(tokens::TEXT_CAPTION)
+                .text_color(tokens::palette(cx).critical)
+                .child(text!(error))
+                .into_any_element(),
+            None => help(t("game_settings.hosted_help"), cx).into_any_element(),
+        };
+
+        section(
+            "game-server",
+            t("game_settings.section_server"),
+            v_flex()
+                .gap(tokens::BUTTON_GAP)
+                .child(
+                    div()
+                        .text_size(tokens::TEXT_BODY)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t("game_settings.hosted_address")),
+                )
+                .child(div().max_w(tokens::DIALOG_MAX).child(
+                    Input::new(&self.hosted_address).aria_label(t("game_settings.hosted_address")),
+                ))
+                .child(note),
+        )
+    }
+
     fn render_advanced(&self, cx: &Context<'_, Self>) -> AnyElement {
         section(
             "game-advanced",
@@ -486,6 +555,7 @@ impl Render for GameSettingsPage {
                         .child(text!(message)),
                 )
             })
+            .child(self.render_server(cx))
             .child(self.render_advanced(cx))
             .when_some(self.runner.clone(), |el, runner| {
                 el.child(section("game-runner", t("launch_options.title"), runner))
@@ -520,6 +590,15 @@ fn help(message: String, cx: &App) -> impl IntoElement {
 
 fn resolution_name(resolution: Resolution) -> SharedString {
     format!("{}x{}", resolution.width, resolution.height).into()
+}
+
+/// The Hosted address as the launch sends it, `host:port`; an empty field clears it.
+fn hosted_address(typed: &str) -> Result<Option<String>, AddressError> {
+    if typed.trim().is_empty() {
+        return Ok(None);
+    }
+
+    ServerAddress::parse(typed).map(|address| Some(address.to_string()))
 }
 
 /// The arguments the game starts with, typed as one line split at whitespace outside `"`s.
@@ -577,6 +656,21 @@ fn resolution_choices(current: Option<Resolution>) -> Vec<Resolution> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hosted_address_is_saved_with_its_port_and_a_blank_one_clears_it() {
+        assert_eq!(
+            hosted_address(" play.example.org "),
+            Ok(Some("play.example.org:8080".to_owned())),
+            "port written out"
+        );
+        assert_eq!(hosted_address("  "), Ok(None), "blank");
+        assert_eq!(
+            hosted_address("http://play.example.org"),
+            Err(AddressError::Scheme),
+            "scheme"
+        );
+    }
 
     #[test]
     fn quoted_arguments_keep_their_spaces_and_round_trip() {
