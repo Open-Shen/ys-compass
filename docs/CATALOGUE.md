@@ -24,16 +24,16 @@ lists every check nobody has run yet.
 
 - [x] **APP-1** Window: Kit title bar with the page tabs, the install switcher and the focus pane.
   - [x] **In-app (Linux):** start with no `compass.toml`; the window opens at 80 by 45 rem in dark
-    mode, showing "Add an install" with Detect installs and Download disabled.
+    mode, showing "Add an install" with Detect installs and Download… enabled.
   - [x] **In-app (Linux):** shrink the window to its 60 by 36 rem minimum; the switcher folds to a
     3.5 rem icon rail and nothing is clipped.
-  - [x] **In-app (Linux):** with an install added to `compass.toml` by hand, the page tabs appear,
+  - [ ] **In-app (Linux):** with an install added to `compass.toml` by hand, the page tabs appear,
     Home shows the news and play panels, and Ctrl+1 selects the install.
   - [x] **In-app (Linux):** with no installs, the switcher shows "Add an install…" and "Detect
-    installs", both disabled.
+    installs", both enabled.
   - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 80 by 45 rem in
     dark mode with Kit's caption buttons, showing "Add an install" with Detect installs and
-    Download disabled.
+    Download… enabled.
   - [ ] **In-app (Windows):** shrink the window to its 60 by 36 rem minimum; the switcher folds to
     a 3.5 rem icon rail and nothing is clipped.
   - [ ] **In-app (Windows):** with an install added to `compass.toml` by hand, the page tabs
@@ -110,9 +110,30 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** with the game open, start a repair; it refuses with "the game is
     running" and touches nothing.
   - [ ] **In-app (Linux):** same, with the game running under its runner.
+  - [x] **In-app (Linux):** with any `GenshinImpact.exe` running, start an install into an empty
+    scratch folder; it fails with "The game is running. Close it, then try again." and the folder
+    stays empty.
 - [ ] **GAME-7** Jobs start on a vanilla folder: the patch and placed mods are removed first.
   - [ ] **In-app (Linux):** with the client patch and a mod applied, start a repair; it starts
     only after the original `Astrolabe.dll` is back and the mod files are gone.
+- [ ] **GAME-8** Add an install: download a new one into a folder, or adopt an existing folder.
+  - [x] **In-app (Linux):** "Use an existing folder" on a game folder adds it with its region and
+    Home shows its installed version; nothing in the folder changes.
+  - [ ] **In-app (Linux):** "Download a new install" into a non-empty folder that isn't a game
+    folder shows the reason under the folder field and adds nothing.
+  - [ ] **In-app (Windows):** adopt an existing install; Home shows its version.
+- [ ] **GAME-9** Detect installs: finds the installs other launchers know about and lists the new ones.
+  - [x] **In-app (Linux):** with no installs, Detect installs adds the install another launcher
+    knows about as "Genshin Impact (Global)" and selects it.
+  - [ ] **In-app (Windows):** same, with HoYoPlay installed.
+- [ ] **GAME-10** Remove install: forgets it, and deletes the folder only when asked.
+  - [x] **In-app (Linux):** Remove install… with the box unticked drops it from `compass.toml`
+    and the folder stays.
+  - [x] **In-app (Linux):** tick "Also delete the game folder" on a folder that isn't a game
+    folder; the description turns into the red warning, and Remove refuses with "Couldn't delete
+    the folder" and keeps the install.
+  - [ ] **In-app (Linux):** tick the box on a scratch game install; the folder is gone after
+    Remove.
 
 ### LINUX: runners and launching
 
@@ -193,6 +214,13 @@ lists every check nobody has run yet.
     and a TCP one to 8080 appear as the shared address; a restart reconnects without a new claim.
   - [ ] **In-app (Linux):** a TCP-only tunnel to 22102 is not offered as the game address.
   - [ ] **In-app (Windows):** same claim and reconnect.
+- [ ] **LINUX-4** Launch options sheet: runner, prefix and wrappers per install.
+  - [x] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
+    saves it to `compass.toml` and Home's "Choose a runner…" turns into Play.
+  - [x] **In-app (Linux):** Download latest GE-Proton shows its percentage, then the new runner
+    is listed as "(downloaded)", selected and saved.
+  - [x] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
+    "<binary> isn't installed".
 
 ### MOD: mods
 
@@ -212,3 +240,20 @@ lists every check nobody has run yet.
     placed files are removed.
 
 ### UI: Home and the other screens
+
+- [ ] **UI-1** Home: the region's background, banner carousel, posts tabs and social links.
+  - [x] **In-app (Linux):** with an install selected, the background, banners (one slide at a
+    time, advancing every 6 s), Events posts and the social bar load, in dark and light mode.
+  - [x] **In-app (Linux):** at the 60 by 36 rem minimum, the news, social and play panels fit
+    without overlapping the title bar.
+  - [ ] **In-app (Linux):** offline, the news panel shows "Couldn't load news" with Retry, and
+    the last background still shows.
+  - [ ] **In-app (Windows):** same as the first check.
+- [ ] **UI-2** Play cluster: the key figure and the one primary action for the install's state.
+  - [x] **In-app (Linux):** a 7.2.0 install with no runner shows "7.2.0" and "Choose a runner…";
+    with a runner, Play; an empty folder shows "Not installed" and Install.
+  - [ ] **In-app (Linux):** start an install into a scratch folder; the figure counts the percent,
+    the detail shows size and speed, and Cancel stops it, keeping the partial download.
+  - [ ] **In-app (Linux):** press Play on a scratch copy with its own prefix; Running shows until
+    the game exits and the play time grows.
+  - [ ] **In-app (Windows):** same as the last two.

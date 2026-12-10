@@ -45,7 +45,7 @@ What collapses at the minimum window size (60 by 36 rem): below 64 rem of width 
 
 - Background: the HoYoverse art for the install's region and the launcher's language, edge to edge behind everything. Its `theme` layer is drawn over a video background when one exists. Pips at the bottom centre switch between backgrounds. Videos play without sound, so there's no mute control.
 - News panel, bottom-left: Kit `Carousel` of the banners above `Tabs` for Events, Notices and Info, each a post list.
-- Social bar, right edge, vertically centred: one icon button per social link; hovering opens a popover with the QR image and the links.
+- Social bar, a row right above the play cluster (a column on the right edge clipped the title bar at the minimum size): one icon button per social link; clicking opens a popover with the QR image and the links. The icons arrive white, so in light mode the bar's ground is `foreground` instead of `secondary`.
 - Play cluster, bottom-right: the key figure (see "Signature"), then the server mode `Select`, the primary button and the install menu.
 - Text never sits on the art. The play cluster, the key figure, the pips and the social icons sit on solid `secondary` surfaces, never directly on the art. Every panel is a solid `secondary` surface with a `border` hairline and the sharp radius. No blur, glass, acrylic or gradient scrim: that is the Fluent look the brief rules out.
 
@@ -121,14 +121,14 @@ Run on: Linux (Hyprland), with `design.py check` and `lint` passing. Not verifie
 ## Squint test
 
 Shots: `.gpui-taste/shots/`, light and dark at the default and minimum size, with and without an install. Missing shots and why: Windows, not run.
-1. Eye lands first on: the empty state, or the play panel once an install exists
-2. Accent fills on screen: none at rest (Play and Detect installs are disabled); the accent shows only on the tab underline and the focus ring
+1. Eye lands first on: the background art, then the key figure in the play panel
+2. Accent fills on screen: one, the primary button (Play, Install or Choose a runner…), plus the tab underline and the active banner pip
 3. Distinct greys: about five
-4. Signature visible at: not present yet; phase 0 has no installed version to show
-5. Layout recognisable without colour: yes, the board's switcher column and focus pane
-6. Could it be the previous deal or an admin template: the navy and yellow keep it off the admin-template look, but the empty screen feels a bit generic
-7. Dark keeps the hierarchy: yes
-8. At minimum size: the rail and the play cluster stay usable
+4. Signature visible at: the play panel's mono key figure, `7.2.0` or `Not installed`
+5. Layout recognisable without colour: yes, the board's switcher column and focus pane, with panels pinned to the bottom corners
+6. Could it be the previous deal or an admin template: no, the full-bleed art carries it
+7. Dark keeps the hierarchy: yes; light too, with the social bar on a dark ground
+8. At minimum size: the rail, news, social bar and play panel all fit; the art's own title sits behind the news panel
 
 ## Kept warnings
 
