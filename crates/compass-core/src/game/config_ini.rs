@@ -126,6 +126,22 @@ mod tests {
     }
 
     #[test]
+    fn a_general_section_at_the_end_without_a_newline_gains_the_key() {
+        assert_eq!(
+            with_value("channel=1\n[General]", "game_version", "7.2.0"),
+            "channel=1\n[General]\ngame_version=7.2.0\n"
+        );
+    }
+
+    #[test]
+    fn a_file_without_a_general_section_gains_one_at_the_end() {
+        assert_eq!(
+            with_value("[Other]\nkey=1", "game_version", "7.2.0"),
+            "[Other]\nkey=1\n[General]\ngame_version=7.2.0\n"
+        );
+    }
+
+    #[test]
     fn keys_in_other_sections_are_not_read() {
         assert_eq!(
             value("[Other]\ngame_version=1.0.0\n", "game_version"),

@@ -84,7 +84,7 @@ pub fn launch_elevated(spec: &LaunchSpec) -> Result<(), GameError> {
 }
 
 /// Turns a canonical `\\?\C:\games` or `\\?\UNC\host\share` back into the form the shell takes.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
     use std::ffi::OsString;
 
@@ -205,6 +205,19 @@ mod tests {
             r#""C:\a b\\""#,
             "trailing backslash"
         );
+    }
+
+    #[test]
+    fn the_verbatim_prefix_comes_off_drive_and_share_paths_only() {
+        let strip = |text: &str| without_verbatim_prefix(std::path::Path::new(text));
+        assert_eq!(strip(r"\\?\C:\games"), r"C:\games", "drive");
+        assert_eq!(strip(r"\\?\UNC\host\share"), r"\\host\share", "share");
+        assert_eq!(
+            strip(r"\\?\Volume{1}\games"),
+            r"\\?\Volume{1}\games",
+            "volume guid kept"
+        );
+        assert_eq!(strip(r"C:\games"), r"C:\games", "plain");
     }
 
     #[tokio::test(start_paused = true)]
