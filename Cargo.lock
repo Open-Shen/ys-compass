@@ -1019,6 +1019,7 @@ dependencies = [
  "anyhow",
  "compass-core",
  "gpui-kit",
+ "image",
  "interprocess",
  "open-shen-install",
  "reqwest",

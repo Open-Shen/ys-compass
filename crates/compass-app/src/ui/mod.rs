@@ -19,8 +19,8 @@ use compass_core::settings::Launcher;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, KeyBinding, QuitMode, Role, Text, Window, WindowBounds, WindowOptions,
-    div, open_window, size,
+    AnyElement, App, Bounds, KeyBinding, QuitMode, Role, Text, Window, WindowBounds,
+    WindowDecorations, WindowOptions, div, open_window,
 };
 
 use self::shell::{OpenLauncherSettings, Quit, Shell};
@@ -29,13 +29,11 @@ use crate::i18n::{self, Locale};
 use crate::runtime::Runtime;
 use crate::store::SettingsStore;
 
-const MIN_SIZE_REM: (f32, f32) = (60., 36.);
-const DEFAULT_SIZE_REM: (f32, f32) = (80., 45.);
 const APP_ID: &str = "ys-compass";
 
 pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(components::AppAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui_kit::init(cx);
@@ -107,13 +105,14 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
+/// Fixed at the Normal profile; the top band is the title bar, so there's no system one.
 fn window_options(cx: &App) -> WindowOptions {
-    let rem = gpui_kit::component::ActiveTheme::theme(cx).font_size;
-    let default = size(rem * DEFAULT_SIZE_REM.0, rem * DEFAULT_SIZE_REM.1);
+    let size = tokens::WindowProfile::Normal.size();
 
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, default, cx))),
-        window_min_size: Some(size(rem * MIN_SIZE_REM.0, rem * MIN_SIZE_REM.1)),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
+        is_resizable: false,
+        window_decorations: Some(WindowDecorations::Client),
         app_id: Some(APP_ID.to_owned()),
         ..TitleBar::window_options()
     }

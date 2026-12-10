@@ -13,6 +13,7 @@ path = "src/main.rs"
 anyhow = { workspace = true }
 compass-core = { workspace = true }
 gpui-kit = { workspace = true }
+image = { workspace = true }
 interprocess = { workspace = true }
 open-shen-install = { workspace = true }
 reqwest = { workspace = true }

@@ -1,42 +1,40 @@
-//! The window's one view: title bar with page tabs, the region select and the focus pane.
+//! The window's one view: the art, the top band, the navigation rail and the current page.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use compass_core::hyp::Region;
 use compass_core::settings::{Appearance, CloseBehaviour, Launcher, Lenient};
+use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, IndexPath, Sizable as _, TitleBar, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString,
-    Subscription, Task, Text, Window, div, rems, text,
+    AnyElement, App, Div, Entity, FocusHandle, Focusable, FontWeight, MouseButton, ObjectFit, Role,
+    SharedString, Stateful, Subscription, Task, Text, Window, WindowControlArea, div, img, text,
+    transparent_black,
 };
 use tokio::sync::mpsc;
 use tracing::info;
 
+use super::accent::{self, ArtColour};
+use super::components::{
+    Fills, Glyph, NavHeader, NavItem, NavRail, PillButton, Press, SelectorPill, side_sheet, tooltip,
+};
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::game_settings::GameSettingsPage;
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::notifications::{Inbox, age_text};
-use super::{add_install, theme};
+use super::{add_install, theme, tokens};
 use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
 use crate::i18n::{t, tf, tp};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::{SaveFailed, SettingsStore};
-
-const REGION_PANE_REM: f32 = 12.;
-const NOTIFICATIONS_PANEL_REM: f32 = 16.;
-const NOTIFICATIONS_LIST_REM: f32 = 20.;
-const FOCUS_PANE_MIN_REM: f32 = 40.;
-const SETTINGS_DIALOG_REM: f32 = 36.;
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
@@ -60,17 +58,28 @@ fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
-    Home,
+    Launcher,
+    GameRepair,
     GameSettings,
+    AppSettings,
 }
 
 impl Page {
-    const ALL: [Self; 2] = [Self::Home, Self::GameSettings];
-
     fn label(self) -> String {
         match self {
-            Self::Home => t("page.home"),
-            Self::GameSettings => t("page.game_settings"),
+            Self::Launcher => t("nav.launcher"),
+            Self::GameRepair => t("nav.game_repair"),
+            Self::GameSettings => t("nav.game_settings"),
+            Self::AppSettings => t("nav.app_settings"),
+        }
+    }
+
+    fn glyph(self) -> Glyph {
+        match self {
+            Self::Launcher => Glyph::Home,
+            Self::GameRepair => Glyph::Repair,
+            Self::GameSettings => Glyph::GameSettings,
+            Self::AppSettings => Glyph::AppSettings,
         }
     }
 }
@@ -81,14 +90,20 @@ pub(crate) struct Shell {
     inbox: Entity<Inbox>,
     home: Option<Entity<Home>>,
     game_settings: Option<Entity<GameSettingsPage>>,
-    /// The region the select shows, so other saves leave an open select alone.
-    region: Region,
-    region_select: Entity<SelectState<Vec<SharedString>>>,
+    launcher_settings: Option<Entity<LauncherSettings>>,
     page: Page,
+    /// The pages Back returns to, most recent last.
+    history: Vec<Page>,
+    nav_open: bool,
+    /// Notifications since the sheet was last opened, for the bell's badge.
+    unread: usize,
+    /// The art drawn behind the pages, which the accent was last taken from.
+    art: Option<PathBuf>,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
     _subscriptions: Vec<Subscription>,
+    _home: Option<Subscription>,
     _show: Task<()>,
     _listener: RuntimeTask<()>,
 }
@@ -110,13 +125,7 @@ impl Shell {
                     super::apply_launcher(&launcher, window, cx);
                 }
 
-                let relabel = this.applied.language != launcher.language;
                 this.applied = launcher;
-                if relabel {
-                    this.relabel_region_select(window, cx);
-                }
-
-                this.sync_region_select(window, cx);
                 this.sync_home(window, cx);
                 cx.notify();
             }),
@@ -124,6 +133,7 @@ impl Shell {
                 window.push_notification(notification(event), cx);
                 if let Some(name) = inbox_name(event) {
                     let text = event_text(event);
+                    this.unread += 1;
                     this.inbox.update(cx, |inbox, cx| {
                         inbox.push(Instant::now(), name.to_owned(), text);
                         cx.notify();
@@ -159,39 +169,22 @@ impl Shell {
         });
 
         let applied = store.read(cx).settings().launcher.clone();
-        let region = selected_region(&applied);
-        let region_select =
-            cx.new(|cx| SelectState::new(region_names(), region_index(region), window, cx));
-        let mut subscriptions = subscriptions;
-        subscriptions.push(cx.subscribe(&region_select, |this, _, event, cx| {
-            let SelectEvent::Confirm(Some(name)) = event else {
-                return;
-            };
-
-            let Some(region) = Region::ALL
-                .into_iter()
-                .find(|region| region_name(*region) == name.as_ref())
-            else {
-                return;
-            };
-
-            this.store.update(cx, |store, cx| {
-                store.update_launcher(|launcher| launcher.region = Lenient::Known(region), cx);
-            });
-        }));
-
         let mut shell = Self {
             store,
             games,
             inbox: cx.new(|_| Inbox::default()),
             home: None,
             game_settings: None,
-            region,
-            region_select,
-            page: Page::Home,
+            launcher_settings: None,
+            page: Page::Launcher,
+            history: Vec::new(),
+            nav_open: false,
+            unread: 0,
+            art: None,
             focus,
             applied,
             _subscriptions: subscriptions,
+            _home: None,
             _show: show,
             _listener: listener,
         };
@@ -200,34 +193,19 @@ impl Shell {
         shell
     }
 
-    fn relabel_region_select(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let region = self.region;
-        self.region_select.update(cx, |select, cx| {
-            select.set_items(region_names(), window, cx);
-            select.set_selected_index(region_index(region), window, cx);
-        });
-    }
-
-    /// Points the select at the saved region when it changed.
-    fn sync_region_select(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let region = selected_region(&self.store.read(cx).settings().launcher);
-        if region == self.region {
-            return;
-        }
-
-        self.region = region;
-        self.region_select.update(cx, |select, cx| {
-            select.set_selected_index(region_index(region), window, cx);
-        });
-    }
-
     /// Rebuilds Home and Game settings when the region's install or the language changed.
+    #[expect(
+        clippy::used_underscore_binding,
+        reason = "`_home` is held, never read"
+    )]
     fn sync_home(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
         let region = selected_region(&settings.launcher);
         let Some(install) = region_install(&settings.installs, region).cloned() else {
             self.home = None;
             self.game_settings = None;
+            self._home = None;
+            self.sync_art(window, cx);
             return;
         };
 
@@ -243,11 +221,76 @@ impl Shell {
         let (store, games) = (self.store.clone(), self.games.clone());
         let page = cx.new(|cx| GameSettingsPage::new(&install, &store, games.clone(), window, cx));
         self.game_settings = Some(page);
-        self.home = Some(cx.new(|cx| Home::new(&install, store, games, window, cx)));
+        let home = cx.new(|cx| Home::new(&install, store, games, window, cx));
+        self._home = Some(cx.observe_in(&home, window, |this, _, window, cx| {
+            this.sync_art(window, cx);
+        }));
+        self.home = Some(home);
+        self.sync_art(window, cx);
+    }
+
+    /// Follows Home's art, then reads the new art's colour off the UI thread for the accent.
+    fn sync_art(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let art = self
+            .home
+            .as_ref()
+            .and_then(|home| home.read(cx).background().map(PathBuf::from));
+        if art == self.art {
+            return;
+        }
+
+        self.art.clone_from(&art);
+        let path = art.clone();
+        let read =
+            cx.background_spawn(async move { path.as_deref().and_then(accent::art_colour_of) });
+        cx.spawn_in(window, async move |this, cx| {
+            let colour = read.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // A slow read of art that has since changed mustn't overwrite the newer accent.
+                if this.art != art {
+                    return;
+                }
+                cx.set_global(ArtColour(colour));
+                let launcher = this.store.read(cx).settings().launcher.clone();
+                theme::apply(&launcher, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.nav_open = false;
+        if page != self.page {
+            self.history.push(self.page);
+            self.page = page;
+        }
+        if page == Page::AppSettings && self.launcher_settings.is_none() {
+            let store = self.store.clone();
+            self.launcher_settings = Some(cx.new(|cx| LauncherSettings::new(store, window, cx)));
+        }
+        cx.notify();
+    }
+
+    fn back(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(page) = self.history.pop() {
+            self.page = page;
+            cx.notify();
+        }
     }
 
     fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         add_install::open(self.store.clone(), self.games.clone(), window, cx);
+    }
+
+    fn open_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.unread = 0;
+        cx.notify();
+        let inbox = self.inbox.clone();
+        window.open_sheet(cx, move |sheet, _, cx| {
+            side_sheet(sheet, cx)
+                .title(SharedString::from(t("titlebar.notifications")))
+                .child(notifications_panel(&inbox, cx))
+        });
     }
 
     /// Answers the close button, minimizing instead when the launcher is set to.
@@ -298,125 +341,240 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if window.has_active_dialog(cx) {
-            return;
+        if !window.has_active_dialog(cx) {
+            self.navigate(Page::AppSettings, window, cx);
         }
-
-        let store = self.store.clone();
-        let panel = cx.new(|cx| LauncherSettings::new(store, window, cx));
-        let width = window.rem_size() * SETTINGS_DIALOG_REM;
-        window.open_dialog(cx, move |dialog, _, _| {
-            let quit = Button::new("quit")
-                .label(t("settings.quit"))
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx));
-
-            dialog
-                .title(t("settings.title"))
-                .w(width)
-                .child(panel.clone())
-                .footer(h_flex().w_full().justify_end().child(quit))
-        });
     }
 
-    fn render_title_bar(&self, window: &Window, cx: &mut Context<'_, Self>) -> TitleBar {
-        let theme = cx.theme();
-        let title_color = if window.is_window_active() {
-            theme.foreground
-        } else {
-            theme.muted_foreground
+    fn render_top_band(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Stateful<Div> {
+        let palette = tokens::palette(cx);
+        let first = self.history.is_empty();
+        let label = t("nav.back");
+        let press = Press {
+            disabled: first,
+            ..band_press(label.clone().into(), palette)
         };
+        let back = band_button("back", press, Glyph::Back, window, cx)
+            .tooltip(tooltip(label))
+            .when(!first, |el| {
+                el.on_click(cx.listener(|this, _, _, cx| this.back(cx)))
+            })
+            .a11y_disabled(first);
 
-        let page_index = Page::ALL
-            .iter()
-            .position(|page| *page == self.page)
-            .unwrap_or(0);
-
-        TitleBar::new()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .items_center()
-                    .child(
-                        div()
-                            .w(rems(REGION_PANE_REM))
-                            .flex_shrink_0()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(title_color)
-                            .child(text!(t("app.title"))),
-                    )
-                    .when(self.home.is_some(), |el| {
-                        el.child(
-                            TabBar::new("pages")
-                                .underline()
-                                .selected_index(page_index)
-                                .children(Page::ALL.map(|page| Tab::new().label(page.label())))
-                                .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                    this.page = Page::ALL[*index];
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .pr_2()
-                    .child(
-                        Popover::new("notifications")
-                            .trigger(
-                                Button::new("notifications-button")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Bell)
-                                    .accessibility_label(t("titlebar.notifications"))
-                                    .tooltip(t("titlebar.notifications")),
-                            )
-                            .content({
-                                let inbox = self.inbox.clone();
-                                move |_, _, cx| notifications_panel(&inbox, cx)
-                            }),
-                    )
-                    .child(
-                        Button::new("launcher-settings-button")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Settings)
-                            .accessibility_label(t("titlebar.launcher_settings"))
-                            .tooltip(t("titlebar.launcher_settings"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_launcher_settings(&OpenLauncherSettings, window, cx);
-                            })),
-                    ),
-            )
-    }
-
-    fn render_region_pane(&self, cx: &Context<'_, Self>) -> Div {
-        let theme = cx.theme();
-
-        v_flex()
+        div()
+            .id("top-band")
+            .tab_index(0)
+            .tab_group()
+            .relative()
             .flex_shrink_0()
-            .h_full()
-            .w(rems(REGION_PANE_REM))
-            .p_2()
-            .bg(theme.sidebar)
-            .border_r_1()
-            .border_color(theme.sidebar_border)
-            .child(Select::new(&self.region_select).accessibility_label(t("add.region")))
+            .h(tokens::TOP_BAND)
+            .window_control_area(WindowControlArea::Drag)
+            // Every control prevents the default on press, so only bare band starts a move.
+            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                if !window.default_prevented() {
+                    window.start_window_move();
+                }
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left(tokens::BAND_INSET)
+                    .top(tokens::BAND_INSET)
+                    .child(back),
+            )
+            .child(logo_pill(cx))
+            .child(
+                h_flex()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .justify_center()
+                    .child(self.render_selector(cx)),
+            )
+            .child(
+                h_flex()
+                    .absolute()
+                    .top(tokens::BAND_INSET)
+                    .right(tokens::BAND_INSET)
+                    .gap(tokens::BELL_GAP)
+                    .child(self.render_bell(window, cx))
+                    .child(caption_pill(palette, window, cx)),
+            )
     }
 
-    fn render_focus_pane(&self, cx: &mut Context<'_, Self>) -> Div {
-        let pane = v_flex().flex_1().min_w(rems(FOCUS_PANE_MIN_REM)).h_full();
-        let Some(home) = self.home.clone() else {
-            return pane.p_4().child(no_installs(cx, &self.games));
+    fn render_selector(&self, cx: &mut Context<'_, Self>) -> SelectorPill {
+        let region = selected_region(&self.store.read(cx).settings().launcher);
+        let selected = Region::ALL
+            .iter()
+            .position(|known| *known == region)
+            .unwrap_or(0);
+        let options = Region::ALL
+            .map(|region| region_name(region).into())
+            .to_vec();
+        let store = self.store.clone();
+
+        SelectorPill::new(
+            "region",
+            t("add.region"),
+            t("game.genshin"),
+            options,
+            selected,
+            {
+                move |index, _, cx| {
+                    store.update(cx, |store, cx| {
+                        store.update_launcher(
+                            |launcher| launcher.region = Lenient::Known(Region::ALL[index]),
+                            cx,
+                        );
+                    });
+                }
+            },
+        )
+    }
+
+    fn render_bell(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let palette = tokens::palette(cx);
+        let label = t("titlebar.notifications");
+
+        band_button(
+            "bell",
+            band_press(label.clone().into(), palette),
+            Glyph::Bell,
+            window,
+            cx,
+        )
+        .relative()
+        .when(self.unread > 0, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(tokens::BADGE_OFFSET)
+                    .right(tokens::BADGE_OFFSET)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(tokens::BADGE)
+                    .rounded(tokens::pill(tokens::BADGE))
+                    .bg(tokens::accent(cx))
+                    .text_color(palette.on_accent)
+                    .text_size(tokens::TEXT_BADGE)
+                    .font_weight(FontWeight::BOLD)
+                    .child(self.unread.min(99).to_string()),
+            )
+        })
+        .tooltip(tooltip(label))
+        .on_click(cx.listener(|this, _, window, cx| this.open_notifications(window, cx)))
+    }
+
+    fn render_rail(&self, cx: &mut Context<'_, Self>) -> NavRail {
+        let open = self.nav_open;
+        let item = |page: Page, cx: &mut Context<'_, Self>| {
+            NavItem::new(("nav", page as usize), page.glyph(), page.label())
+                .when(self.page == page, NavItem::selected)
+                .when(open, NavItem::expanded)
+                .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
         };
 
-        match self.page {
-            Page::Home => pane.child(home),
-            Page::GameSettings => pane.p_4().children(self.game_settings.clone()),
+        NavRail::new("nav-rail", t("nav.label"))
+            .when(open, NavRail::open)
+            .on_toggle(
+                t("nav.menu"),
+                cx.listener(|this, _, _, cx| {
+                    this.nav_open = !this.nav_open;
+                    cx.notify();
+                }),
+            )
+            .on_dismiss({
+                let shell = cx.entity().downgrade();
+                move |_, cx| {
+                    let _ = shell.update(cx, |this, cx| {
+                        this.nav_open = false;
+                        cx.notify();
+                    });
+                }
+            })
+            .child(item(Page::Launcher, cx))
+            .child(NavHeader::new(t("nav.utilities")).when(open, NavHeader::expanded))
+            .child(item(Page::GameRepair, cx))
+            .child(item(Page::GameSettings, cx))
+            .footer(item(Page::AppSettings, cx))
+    }
+
+    fn render_page(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        match (self.page, &self.home, &self.game_settings) {
+            (Page::Launcher, Some(home), _) => home.clone().into_any_element(),
+            (Page::Launcher | Page::GameSettings, None, _) | (Page::GameSettings, _, None) => div()
+                .size_full()
+                .p(tokens::PAGE_MARGIN_X)
+                .child(no_installs(cx, &self.games))
+                .into_any_element(),
+            // The page draws its own title.
+            (Page::GameSettings, _, Some(page)) => div()
+                .size_full()
+                .pt(tokens::PAGE_MARGIN_TOP)
+                .px(tokens::PAGE_MARGIN_X)
+                .child(page.clone())
+                .into_any_element(),
+            (Page::GameRepair, ..) => sub_page(Page::GameRepair, placeholder(cx)),
+            (Page::AppSettings, ..) => {
+                let quit = PillButton::standard("quit", t("settings.quit"))
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx));
+                sub_page(
+                    Page::AppSettings,
+                    v_flex()
+                        .gap(tokens::PAGE_TITLE_GAP)
+                        .children(self.launcher_settings.clone())
+                        .child(h_flex().child(quit)),
+                )
+            }
         }
+    }
+
+    fn render_art(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let palette = tokens::palette(cx);
+        let away = if self.page == Page::Launcher {
+            0_f32
+        } else {
+            1.
+        };
+        let zoom = transition(
+            "art-zoom",
+            away,
+            Transition::new(tokens::ART_ZOOM_TIME).ease(tokens::expo_out),
+            window,
+            cx,
+        );
+        let smoke = transition(
+            "art-smoke",
+            away,
+            Transition::new(tokens::SMOKE),
+            window,
+            cx,
+        );
+        let bleed = -tokens::ART_ZOOM * zoom;
+
+        div()
+            .absolute()
+            .size_full()
+            .when_some(self.art.clone(), |el, art| {
+                el.child(
+                    img(art)
+                        .absolute()
+                        .top(bleed)
+                        .left(bleed)
+                        .right(bleed)
+                        .bottom(bleed)
+                        .object_fit(ObjectFit::Cover),
+                )
+            })
+            .child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .bg(palette.smoke)
+                    .opacity(smoke),
+            )
     }
 }
 
@@ -428,25 +586,240 @@ impl Focusable for Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let mut root = v_flex()
+        let palette = tokens::palette(cx);
+        let mut root = div()
             .id("shell")
             .key_context("Shell")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::open_launcher_settings))
+            .relative()
             .size_full()
-            .bg(cx.theme().background)
-            .child(self.render_title_bar(window, cx))
+            .overflow_hidden()
+            .bg(palette.window)
+            .text_color(palette.text)
+            .child(self.render_art(window, cx))
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.render_region_pane(cx))
-                    .child(self.render_focus_pane(cx)),
+                v_flex()
+                    .relative()
+                    .size_full()
+                    .child(self.render_top_band(window, cx))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            // The page comes first so the open pane draws over it.
+                            .child(
+                                div()
+                                    .tab_index(2)
+                                    .tab_group()
+                                    .size_full()
+                                    .pl(tokens::NAV_RAIL)
+                                    .child(self.render_page(cx)),
+                            )
+                            .child(
+                                div()
+                                    .tab_index(1)
+                                    .tab_group()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .h_full()
+                                    .child(self.render_rail(cx)),
+                            ),
+                    ),
             );
         root.text_style().font_fallbacks = Some(theme::font_fallbacks());
 
         root
     }
+}
+
+/// A round glyph button that only shows a fill under the pointer, like Collapse's band buttons.
+fn band_press(label: SharedString, palette: &tokens::Palette) -> Press {
+    let clear = transparent_black();
+    Press {
+        role: Role::Button,
+        label,
+        fills: Fills {
+            rest: clear,
+            hover: palette.glass_button_hover,
+            pressed: palette.glass_button_pressed,
+            disabled: clear,
+        },
+        text: Fills::text(palette),
+        disabled: false,
+        focus: None,
+    }
+}
+
+fn band_button(
+    id: &'static str,
+    press: Press,
+    glyph: Glyph,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    press
+        .build(id, window, cx)
+        .justify_center()
+        .size(tokens::BELL)
+        .rounded(tokens::pill(tokens::BELL))
+        .child(Icon::new(glyph).with_size(tokens::ICON))
+}
+
+/// A sub-page: its title over a scrolling body.
+fn sub_page(page: Page, body: impl IntoElement) -> AnyElement {
+    v_flex()
+        .size_full()
+        .pt(tokens::PAGE_MARGIN_TOP)
+        .gap(tokens::PAGE_TITLE_GAP)
+        .child(
+            div()
+                .id("page-title")
+                .role(Role::Heading)
+                .aria_level(1)
+                .px(tokens::PAGE_MARGIN_X)
+                .text_size(tokens::TEXT_TITLE_LARGE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(page.label()),
+        )
+        .child(
+            div()
+                .id("page-body")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(tokens::PAGE_MARGIN_X)
+                .pb(tokens::PAGE_MARGIN_X)
+                .child(body),
+        )
+        .into_any_element()
+}
+
+fn placeholder(cx: &App) -> impl IntoElement {
+    div()
+        .id("placeholder")
+        .role(Role::Status)
+        .text_size(tokens::TEXT_BODY)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text!(t("page.placeholder")))
+}
+
+/// The wordmark and version; a plain label, not a button.
+fn logo_pill(cx: &App) -> impl IntoElement {
+    let palette = tokens::palette(cx);
+
+    h_flex()
+        .absolute()
+        .left(tokens::LOGO_LEFT)
+        .top((tokens::TOP_BAND - tokens::LOGO_HEIGHT) / 2.)
+        .h(tokens::LOGO_HEIGHT)
+        .px(tokens::CONTROL_PAD_X)
+        .gap(tokens::BUTTON_GAP)
+        .rounded(tokens::RADIUS_CONTROL)
+        .bg(palette.glass_button)
+        .shadow(tokens::shadow_z8())
+        .child(
+            div()
+                .text_size(tokens::TEXT_BODY)
+                .font_weight(FontWeight::BOLD)
+                .child(t("app.title")),
+        )
+        .child(
+            div()
+                .text_size(tokens::TEXT_CAPTION)
+                .text_color(palette.text_secondary)
+                .child(env!("CARGO_PKG_VERSION")),
+        )
+}
+
+/// Minimize and close, joined in one pill like Collapse's caption buttons.
+fn caption_pill(
+    palette: &tokens::Palette,
+    window: &mut Window,
+    cx: &mut Context<'_, Shell>,
+) -> impl IntoElement {
+    let clear = transparent_black();
+    let minimize = Fills {
+        rest: clear,
+        hover: palette.caption_hover,
+        pressed: palette.caption_pressed,
+        disabled: clear,
+    };
+    let close = Fills {
+        hover: palette.close_hover,
+        pressed: palette.close_pressed,
+        ..minimize
+    };
+    let close_text = Fills {
+        hover: palette.close_glyph,
+        pressed: palette.close_glyph,
+        ..Fills::text(palette)
+    };
+    let button = |id: &'static str,
+                  glyph: Glyph,
+                  label: String,
+                  fills,
+                  text,
+                  area,
+                  window: &mut Window,
+                  cx: &mut App| {
+        Press {
+            role: Role::Button,
+            label: label.clone().into(),
+            fills,
+            text,
+            disabled: false,
+            focus: None,
+        }
+        .build(id, window, cx)
+        .justify_center()
+        .w(tokens::CAPTION_BUTTON.width)
+        .h(tokens::CAPTION_BUTTON.height)
+        .child(Icon::new(glyph).with_size(tokens::CAPTION_GLYPH))
+        .tooltip(tooltip(label))
+        .when(cfg!(windows), |el| el.window_control_area(area))
+    };
+
+    h_flex()
+        .rounded(tokens::RADIUS_OVERLAY)
+        .overflow_hidden()
+        .bg(palette.caption)
+        .child(
+            button(
+                "minimize",
+                Glyph::Minimize,
+                t("titlebar.minimize"),
+                minimize,
+                Fills::text(palette),
+                WindowControlArea::Min,
+                window,
+                cx,
+            )
+            .when(!cfg!(windows), |el| {
+                el.on_click(|_, window, _| window.minimize_window())
+            }),
+        )
+        .child(
+            button(
+                "close",
+                Glyph::Close,
+                t("titlebar.close"),
+                close,
+                close_text,
+                WindowControlArea::Close,
+                window,
+                cx,
+            )
+            .when(!cfg!(windows), |el| {
+                el.on_click(cx.listener(|this, _, window, cx| {
+                    if this.should_close(window, cx) {
+                        window.remove_window();
+                    }
+                }))
+            }),
+        )
 }
 
 fn no_installs(cx: &mut Context<'_, Shell>, games: &Entity<Games>) -> impl IntoElement {
@@ -546,7 +919,7 @@ fn inbox_name(event: &GamesEvent) -> Option<&str> {
 
 fn notifications_panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let panel = v_flex().w(rems(NOTIFICATIONS_PANEL_REM)).gap_2();
+    let panel = v_flex().size_full().gap_2();
     if inbox.read(cx).is_empty() {
         return panel
             .child(
@@ -617,24 +990,11 @@ fn notifications_panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
                 .id("notification-list")
                 .role(Role::List)
                 .aria_label(t("notifications.list"))
-                .max_h(rems(NOTIFICATIONS_LIST_REM))
+                .flex_1()
                 .overflow_y_scroll()
                 .gap_3()
                 .children(rows),
         )
         .child(h_flex().justify_end().child(clear))
         .into_any_element()
-}
-
-fn region_names() -> Vec<SharedString> {
-    Region::ALL
-        .map(|region| region_name(region).into())
-        .to_vec()
-}
-
-fn region_index(region: Region) -> Option<IndexPath> {
-    Region::ALL
-        .iter()
-        .position(|known| *known == region)
-        .map(IndexPath::new)
 }

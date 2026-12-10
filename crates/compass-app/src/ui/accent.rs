@@ -1,6 +1,12 @@
 //! The accent colour taken from the background art.
 
+use std::path::Path;
+
 use gpui_kit::{App, Global};
+use tracing::warn;
+
+/// Plenty for a histogram, and decoding stays quick on a 4K banner.
+const THUMBNAIL: u32 = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Rgb(pub(crate) u8, pub(crate) u8, pub(crate) u8);
@@ -21,12 +27,23 @@ pub(crate) fn art_colour(cx: &App) -> Option<Rgb> {
     cx.try_global::<ArtColour>().and_then(|colour| colour.0)
 }
 
+/// The dominant colour of the image at `path`, read from a thumbnail of it.
+pub(crate) fn art_colour_of(path: &Path) -> Option<Rgb> {
+    match image::open(path) {
+        Ok(image) => dominant(image.thumbnail(THUMBNAIL, THUMBNAIL).to_rgba8().as_raw()),
+        Err(error) => {
+            warn!(path = %path.display(), %error, "couldn't read the art for an accent");
+            None
+        }
+    }
+}
+
 /// The dominant colour of RGBA pixels, ignoring the nearly transparent ones.
 ///
 /// Median cut over a 5-bit histogram, then the most populous box's average.
 pub(crate) fn dominant(rgba: &[u8]) -> Option<Rgb> {
     let mut histogram = vec![0_u32; 1 << (3 * SIGNIFICANT_BITS)];
-    for pixel in rgba.chunks_exact(4) {
+    for pixel in rgba.as_chunks::<4>().0 {
         if pixel[3] >= OPAQUE_ENOUGH {
             histogram[bucket(pixel[0] >> SHIFT, pixel[1] >> SHIFT, pixel[2] >> SHIFT)] += 1;
         }
@@ -51,7 +68,7 @@ pub(crate) fn dominant(rgba: &[u8]) -> Option<Rgb> {
 
 /// Saturation x1.2, then lifted halfway to white for dark mode or darkened for light.
 ///
-/// Integer HLS on a 0-240 scale, the maths of WinForms' `ControlPaint.Light` and `Dark`.
+/// Integer HLS on a 0-240 scale, the maths of Windows Forms' `ControlPaint.Light` and `Dark`.
 pub(crate) fn accent(dominant: Rgb, mode: Mode) -> Rgb {
     let mut hls = Hls::from(dominant);
     hls.saturation = (hls.saturation * 6 / 5).min(HLS_MAX);
@@ -75,7 +92,7 @@ const SIDE: u8 = 1 << SIGNIFICANT_BITS;
 const OPAQUE_ENOUGH: u8 = 125;
 const BOXES: usize = 4;
 const HLS_MAX: i32 = 240;
-/// One past the top of the scale, which WinForms' `NewLuma` blends towards.
+/// One past the top of the scale, which Windows Forms' `NewLuma` blends towards.
 const LIGHTEST: i32 = 241;
 
 fn bucket(red: u8, green: u8, blue: u8) -> usize {

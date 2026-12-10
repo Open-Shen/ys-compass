@@ -178,6 +178,11 @@ impl Home {
         self.language
     }
 
+    /// The launcher art, which the shell draws behind every page.
+    pub(crate) fn background(&self) -> Option<&Path> {
+        self.background.as_deref()
+    }
+
     fn install(&self, cx: &App) -> Option<Install> {
         let settings = self.store.read(cx).settings();
         settings
@@ -407,17 +412,6 @@ impl Render for Home {
             .id("home")
             .relative()
             .size_full()
-            .bg(cx.theme().background)
-            .when_some(self.background.clone(), |el, background| {
-                el.child(
-                    img(background)
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .object_fit(ObjectFit::Cover),
-                )
-            })
             .child(
                 v_flex()
                     .relative()
