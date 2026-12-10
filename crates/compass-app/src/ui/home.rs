@@ -658,6 +658,19 @@ impl Home {
             );
         }
 
+        if matches!(self.branches, Remote::Failed) {
+            cluster = cluster.child(
+                Button::new("branches-retry")
+                    .small()
+                    .label(t("home.retry"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.branches = Remote::Loading;
+                        this.fetch_branches(cx);
+                        cx.notify();
+                    })),
+            );
+        }
+
         cluster
             .child(
                 h_flex()

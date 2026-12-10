@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use compass_core::game::{self, GameState, VoicePack, watch_game};
@@ -19,6 +20,10 @@ use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 use crate::ui::play::job_error_text;
+
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Between reads, so a large download isn't cut off but a stalled one is.
+const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JobKind {
@@ -101,7 +106,14 @@ impl EventEmitter<GamesEvent> for Games {}
 
 impl Games {
     pub(crate) fn new(store: Entity<SettingsStore>) -> Self {
-        let http = reqwest::Client::new();
+        let http = reqwest::Client::builder()
+            .connect_timeout(HTTP_CONNECT_TIMEOUT)
+            .read_timeout(HTTP_READ_TIMEOUT)
+            .build()
+            .unwrap_or_else(|error| {
+                warn!("can't set up the HTTP client, using one without timeouts: {error}");
+                reqwest::Client::new()
+            });
 
         Self {
             client: HypClient::new(http.clone()),
