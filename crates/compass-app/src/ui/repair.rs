@@ -219,7 +219,7 @@ fn progress_column(
         ))
 }
 
-/// The centred title and line a page shows instead of its controls.
+/// The centred ring, title and line a page shows instead of its controls.
 pub(super) fn page_overlay(
     id: &'static str,
     title: String,
@@ -235,7 +235,15 @@ pub(super) fn page_overlay(
         .size_full()
         .items_center()
         .justify_center()
-        .gap(tokens::BUTTON_GAP)
+        // A full ring, not a spinner: nothing here is loading.
+        .child(
+            div()
+                .m(tokens::OVERLAY_RING_MARGIN)
+                .size(tokens::OVERLAY_RING)
+                .rounded(tokens::pill(tokens::OVERLAY_RING))
+                .border(tokens::OVERLAY_RING_STROKE)
+                .border_color(tokens::accent(cx)),
+        )
         .child(
             div()
                 .text_size(tokens::TEXT_SUBTITLE)
@@ -244,8 +252,10 @@ pub(super) fn page_overlay(
         )
         .child(
             div()
+                .mt(tokens::BUTTON_GAP)
                 .text_size(tokens::TEXT_BODY)
-                .text_color(palette.text_secondary)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(palette.text)
                 .child(message),
         )
         .into_any_element()

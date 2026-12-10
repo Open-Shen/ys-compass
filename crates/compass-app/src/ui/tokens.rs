@@ -514,6 +514,10 @@ pub(crate) const REPAIR_BAND: Pixels = px(124.);
 pub(crate) const REPAIR_STEP_COLUMN: Pixels = px(230.);
 pub(crate) const REPAIR_TITLE_ROW: Pixels = px(80.);
 pub(crate) const REPAIR_ROW: Pixels = px(40.);
+/// The "isn't installed" and "running" overlays' static ring.
+pub(crate) const OVERLAY_RING: Pixels = px(48.);
+pub(crate) const OVERLAY_RING_MARGIN: Pixels = px(32.);
+pub(crate) const OVERLAY_RING_STROKE: Pixels = px(4.);
 /// How far the art grows on each side when a page leaves Home.
 pub(crate) const ART_ZOOM: Pixels = px(64.);
 /// How far the accent pill rises under the pointer.
