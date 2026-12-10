@@ -1,22 +1,25 @@
 //! The Add an install dialog: download a new install, or use a folder that already holds one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use compass_core::game::{self, VoicePack};
+use compass_core::game::{self, GameError, VoicePack};
 use compass_core::hyp::Region;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, SharedString, Window, div, text};
 
-use crate::games::{Games, JobKind, new_install, region_name};
+use crate::games::{Games, JobKind, is_listed, new_install, region_name};
 use crate::i18n::t;
 use crate::store::SettingsStore;
+use crate::ui::play::game_error_text;
 
 const DIALOG_REM: f32 = 32.;
 
@@ -38,6 +41,8 @@ pub(crate) struct AddInstall {
     voice_packs: Vec<VoicePack>,
     folder: Entity<InputState>,
     error: Option<String>,
+    /// The folder holds an install: offer to use it instead of downloading.
+    offer_existing: bool,
     checking: bool,
 }
 
@@ -57,6 +62,7 @@ impl AddInstall {
             folder: cx
                 .new(|cx| InputState::new(window, cx).placeholder(t("add.folder_placeholder"))),
             error: None,
+            offer_existing: false,
             checking: false,
         }
     }
@@ -99,23 +105,20 @@ impl AddInstall {
         }
 
         let folder = PathBuf::from(typed);
-        if self
+        let listed: Vec<_> = self
             .store
             .read(cx)
             .settings()
             .installs
             .iter()
-            .any(|install| install.folder == folder)
-        {
-            self.error = Some(t("add.already_listed"));
-            cx.notify();
-            return;
-        }
-
+            .map(|install| install.folder.clone())
+            .collect();
         let (mode, region) = (self.mode, self.region);
-        let checked = cx.background_spawn(async move { check_folder(mode, &folder, region) });
+        let checked =
+            cx.background_spawn(async move { check_folder(mode, &folder, region, &listed) });
         self.checking = true;
         self.error = None;
+        self.offer_existing = false;
         cx.notify();
 
         cx.spawn_in(window, async move |this, cx| {
@@ -127,8 +130,9 @@ impl AddInstall {
                         this.add(folder, region, cx);
                         window.close_dialog(cx);
                     }
-                    Err(error) => {
-                        this.error = Some(format!("{error:#}"));
+                    Err(refusal) => {
+                        this.offer_existing = matches!(refusal, Refusal::HoldsInstall);
+                        this.error = Some(refusal_text(&refusal));
                         cx.notify();
                     }
                 }
@@ -159,18 +163,50 @@ impl AddInstall {
     }
 }
 
-/// Runs the folder guard: a writable target for a download, an install for an existing folder.
-fn check_folder(mode: Mode, folder: &std::path::Path, region: Region) -> Result<(PathBuf, Region)> {
+/// Why the folder can't be added.
+#[derive(Debug)]
+enum Refusal {
+    Listed,
+    /// A download into a folder that already holds an install, which can be used as it is.
+    HoldsInstall,
+    Game(GameError),
+}
+
+fn refusal_text(refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Listed => t("add.already_listed"),
+        Refusal::HoldsInstall => t("add.holds_install"),
+        Refusal::Game(error) => game_error_text(error),
+    }
+}
+
+/// Runs the folder guard off the UI thread and returns the canonical folder to save.
+///
+/// A download needs an empty or half-downloaded folder, an existing one a game folder.
+fn check_folder(
+    mode: Mode,
+    folder: &Path,
+    region: Region,
+    listed: &[PathBuf],
+) -> Result<(PathBuf, Region), Refusal> {
     let install = match mode {
         Mode::Download => {
-            let install = game::Install::prepare(folder, region)?;
-            install.check_target()?;
+            if game::Install::open(folder).is_ok() {
+                return Err(Refusal::HoldsInstall);
+            }
+
+            let install = game::Install::prepare(folder, region).map_err(Refusal::Game)?;
+            install.check_fresh().map_err(Refusal::Game)?;
             install
         }
-        Mode::Existing => game::Install::open(folder)?,
+        Mode::Existing => game::Install::open(folder).map_err(Refusal::Game)?,
     };
 
-    Ok((folder.to_owned(), install.region()))
+    if is_listed(listed, install.folder()) {
+        return Err(Refusal::Listed);
+    }
+
+    Ok((install.folder().to_owned(), install.region()))
 }
 
 impl Render for AddInstall {
@@ -197,6 +233,7 @@ impl Render for AddInstall {
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
                         this.mode = Mode::ALL[*index];
                         this.error = None;
+                        this.offer_existing = false;
                         cx.notify();
                     })),
             )
@@ -310,6 +347,17 @@ impl AddInstall {
                         .child(text!(error)),
                 )
             })
+            .when(self.offer_existing, |el| {
+                el.child(
+                    Button::new("add-use-existing")
+                        .small()
+                        .label(t("add.use_existing"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.mode = Mode::Existing;
+                            this.confirm(window, cx);
+                        })),
+                )
+            })
             .into_any_element()
     }
 }
@@ -354,4 +402,65 @@ pub(crate) fn open(
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(t("add.title")).w(width).child(panel.clone())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    fn game_folder(parent: &Path) -> PathBuf {
+        let folder = parent.join("game");
+        fs::create_dir_all(folder.join("GenshinImpact_Data")).expect("data");
+        fs::write(folder.join("GenshinImpact.exe"), b"").expect("exe");
+        folder
+    }
+
+    #[test]
+    fn a_download_refuses_a_folder_holding_an_install() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        let refused = check_folder(Mode::Download, &folder, Region::Global, &[]);
+        assert!(matches!(refused, Err(Refusal::HoldsInstall)), "{refused:?}");
+    }
+
+    #[test]
+    fn a_download_refuses_a_folder_holding_other_files() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(dir.path().join("thesis.docx"), b"").expect("file");
+        let refused = check_folder(Mode::Download, dir.path(), Region::Global, &[]);
+        assert!(
+            matches!(refused, Err(Refusal::Game(GameError::NotEmpty(_)))),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_folder_listed_under_another_spelling_is_refused() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        fs::create_dir(dir.path().join("other")).expect("other");
+        let spelled = dir.path().join("other").join("..").join("game");
+
+        let refused = check_folder(Mode::Existing, &spelled, Region::Global, &[folder]);
+        assert!(matches!(refused, Err(Refusal::Listed)), "{refused:?}");
+    }
+
+    #[test]
+    fn the_canonical_folder_is_what_gets_saved() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        fs::create_dir(dir.path().join("other")).expect("other");
+        let spelled = dir.path().join("other").join("..").join("game");
+
+        let (saved, region) =
+            check_folder(Mode::Existing, &spelled, Region::Cn, &[]).expect("adopts");
+        assert_eq!(saved, folder.canonicalize().expect("canonical"), "folder");
+        assert_eq!(region, Region::Global, "region read from the folder");
+
+        let fresh = dir.path().join("fresh");
+        let (saved, _) = check_folder(Mode::Download, &fresh, Region::Global, &[]).expect("ok");
+        assert_eq!(saved, fresh.canonicalize().expect("created"), "download");
+    }
 }

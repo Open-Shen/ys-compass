@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 
 use compass_core::game::{self, GameError};
-use compass_core::jobs::JobError;
 use compass_core::settings::Install;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
@@ -12,7 +11,7 @@ use gpui_kit::{AnyElement, Entity, Role, Window, div, text};
 
 use crate::games::{Games, Removal};
 use crate::i18n::{t, tf};
-use crate::ui::play::job_error_text;
+use crate::ui::play::game_error_text;
 
 /// Entries named in the dialog before the rest are counted.
 const KEPT_SHOWN: usize = 6;
@@ -120,7 +119,7 @@ fn scan(folder: &Path) -> Scan {
     let refuse = |error: GameError| Scan {
         canonical: canonical.clone(),
         kept: Vec::new(),
-        refusal: Some(job_error_text(&JobError::Game(error))),
+        refusal: Some(game_error_text(&error)),
     };
 
     if let Err(error) = game::refuse_linked_folder(folder) {

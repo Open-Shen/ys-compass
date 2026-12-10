@@ -345,38 +345,31 @@ impl Games {
             return;
         }
 
-        let found = cx.background_spawn(async {
-            open_shen_install::detect::find_games()
-                .into_iter()
-                .filter_map(|found| match game::Install::open(&found.game_dir) {
-                    Ok(install) => Some((found.game_dir, install.region())),
-                    Err(error) => {
-                        warn!("skipping {}: {error}", found.game_dir.display());
-                        None
-                    }
-                })
-                .collect::<Vec<_>>()
-        });
+        let listed: Vec<_> = self
+            .store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .map(|install| install.folder.clone())
+            .collect();
+        let found = cx.background_spawn(async move { unlisted_games(&listed) });
 
         self.detecting = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
             this.update(cx, |games, cx| {
                 games.detecting = None;
-                let added = games.store.update(cx, |store, cx| {
-                    let mut added = 0;
+                let added = found.len();
+                games.store.update(cx, |store, cx| {
                     store.update_installs(
                         |installs| {
                             for (folder, region) in found {
-                                if !is_listed(installs, &folder) {
-                                    let install = new_install(installs, folder, region, Vec::new());
-                                    installs.push(install);
-                                    added += 1;
-                                }
+                                let install = new_install(installs, folder, region, Vec::new());
+                                installs.push(install);
                             }
                         },
                         cx,
                     );
-                    added
                 });
                 cx.emit(GamesEvent::Detected { added });
                 cx.notify();
@@ -464,13 +457,32 @@ async fn open_or_prepare(
     Ok(opened?)
 }
 
-fn is_listed(installs: &[Install], folder: &Path) -> bool {
-    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    let folder = canonical(folder);
+/// The games `find_games` sees that aren't listed yet, by canonical folder.
+fn unlisted_games(listed: &[PathBuf]) -> Vec<(PathBuf, Region)> {
+    let mut found: Vec<(PathBuf, Region)> = Vec::new();
+    for candidate in open_shen_install::detect::find_games() {
+        let install = match game::Install::open(&candidate.game_dir) {
+            Ok(install) => install,
+            Err(error) => {
+                warn!("skipping {}: {error}", candidate.game_dir.display());
+                continue;
+            }
+        };
 
-    installs
+        let folder = install.folder();
+        if !is_listed(listed, folder) && !found.iter().any(|(seen, _)| seen == folder) {
+            found.push((folder.to_owned(), install.region()));
+        }
+    }
+
+    found
+}
+
+/// Is `canonical` already listed, under any spelling of its path?
+pub(crate) fn is_listed(listed: &[PathBuf], canonical: &Path) -> bool {
+    listed
         .iter()
-        .any(|install| canonical(&install.folder) == folder)
+        .any(|folder| folder.canonicalize().as_deref().unwrap_or(folder) == canonical)
 }
 
 /// `<region>-<n>`, the lowest `n` no install has, since the prefix folder takes the id's name.
@@ -600,6 +612,21 @@ mod tests {
 
     fn listed(id: &str) -> Install {
         Install { id: InstallId(id.to_owned()), ..Install::default() }
+    }
+
+    #[test]
+    fn a_folder_listed_under_another_spelling_counts_as_listed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir_all(dir.path().join("game")).expect("game");
+        std::fs::create_dir_all(dir.path().join("other")).expect("other");
+        let canonical = dir.path().join("game").canonicalize().expect("canonical");
+        let spelled = dir.path().join("other").join("..").join("game");
+
+        assert!(is_listed(&[spelled], &canonical), "same folder");
+        assert!(
+            !is_listed(&[dir.path().join("other")], &canonical),
+            "other folder"
+        );
     }
 
     #[test]

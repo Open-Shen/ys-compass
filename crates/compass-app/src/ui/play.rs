@@ -207,24 +207,30 @@ pub(crate) fn job_error_text(error: &JobError) -> String {
         JobError::NoPreload => t("job.error_no_preload"),
         JobError::UpdateFirst { live } => tf("job.error_update_first", &[("version", live)]),
         JobError::Cancelled => t("job.cancelled"),
-        JobError::Game(GameError::NotWritable(folder)) => {
+        JobError::Game(error) => game_error_text(error),
+        other => tf("job.error_other", &[("error", other)]),
+    }
+}
+
+/// A refused or failed folder operation as a sentence that says what to do next.
+pub(crate) fn game_error_text(error: &GameError) -> String {
+    match error {
+        GameError::NotWritable(folder) => {
             tf("job.error_not_writable", &[("folder", &folder.display())])
         }
-        JobError::Game(GameError::NoSpace { needed, available }) => tf(
+        GameError::NoSpace { needed, available } => tf(
             "job.error_no_space",
             &[
                 ("needed", &gigabytes(*needed)),
                 ("available", &gigabytes(*available)),
             ],
         ),
-        JobError::Game(GameError::Link(path)) => tf("job.error_link", &[("path", &path.display())]),
-        JobError::Game(GameError::LinkedFolder(path)) => {
+        GameError::Link(path) => tf("job.error_link", &[("path", &path.display())]),
+        GameError::LinkedFolder(path) => {
             tf("job.error_linked_folder", &[("path", &path.display())])
         }
-        JobError::Game(GameError::NotEmpty(folder)) => {
-            tf("job.error_not_empty", &[("folder", &folder.display())])
-        }
-        JobError::Game(GameError::NotAGameFolder(folder)) => {
+        GameError::NotEmpty(folder) => tf("job.error_not_empty", &[("folder", &folder.display())]),
+        GameError::NotAGameFolder(folder) => {
             tf("job.error_not_a_game", &[("folder", &folder.display())])
         }
         other => tf("job.error_other", &[("error", other)]),
