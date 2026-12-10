@@ -1,22 +1,21 @@
-//! The window's one view: title bar with page tabs, the install switcher and the focus pane.
+//! The window's one view: title bar with page tabs, the region select and the focus pane.
 
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use compass_core::settings::{Appearance, CloseBehaviour, Install, InstallId, Launcher};
-use gpui_kit::component::badge::Badge;
+use compass_core::hyp::Region;
+use compass_core::settings::{Appearance, CloseBehaviour, Launcher, Lenient};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, Selectable as _, Sizable as _, TitleBar, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, IconName, IndexPath, Sizable as _, TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Action, AnyElement, App, Div, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString,
+    AnyElement, App, Div, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString,
     Subscription, Task, Text, Window, div, rems, text,
 };
 use tokio::sync::mpsc;
@@ -28,17 +27,12 @@ use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::notifications::{Inbox, age_text};
 use super::{add_install, theme};
-use crate::games::{Games, GamesEvent, Outcome};
+use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
 use crate::i18n::{t, tf, tp};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::{SaveFailed, SettingsStore};
 
-/// Below this window width, in rem, the switcher folds to an icon rail.
-const RAIL_BELOW_REM: f32 = 64.;
-const SWITCHER_REM: f32 = 12.;
-const SWITCHER_MIN_REM: f32 = 10.;
-const SWITCHER_MAX_REM: f32 = 14.;
-const RAIL_REM: f32 = 3.5;
+const REGION_PANE_REM: f32 = 12.;
 const NOTIFICATIONS_PANEL_REM: f32 = 16.;
 const NOTIFICATIONS_LIST_REM: f32 = 20.;
 const FOCUS_PANE_MIN_REM: f32 = 40.;
@@ -64,27 +58,6 @@ fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
     .detach();
 }
 
-/// Picks the install at this position in the switcher, where `Ctrl+1` is 0.
-#[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = compass, no_json)]
-pub(crate) struct SelectInstall(pub(crate) usize);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SwitcherWidth {
-    Column,
-    Rail,
-}
-
-impl SwitcherWidth {
-    fn for_window(window: &Window) -> Self {
-        if window.viewport_size().width < window.rem_size() * RAIL_BELOW_REM {
-            Self::Rail
-        } else {
-            Self::Column
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Home,
@@ -108,15 +81,13 @@ pub(crate) struct Shell {
     inbox: Entity<Inbox>,
     home: Option<Entity<Home>>,
     game_settings: Option<Entity<GameSettingsPage>>,
-    selected: Option<usize>,
+    /// The region the select shows, so other saves leave an open select alone.
+    region: Region,
+    region_select: Entity<SelectState<Vec<SharedString>>>,
     page: Page,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
-    install_count: usize,
-    /// Installs whose folder was gone at the last look.
-    missing: HashSet<InstallId>,
-    folder_check: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
     _show: Task<()>,
     _listener: RuntimeTask<()>,
@@ -139,9 +110,10 @@ impl Shell {
                     super::apply_launcher(&launcher, window, cx);
                 }
 
+                let relabel = this.applied.language != launcher.language;
                 this.applied = launcher;
-                this.follow_installs(store.read(cx).settings().installs.len(), window, cx);
-                this.check_folders(cx);
+                this.sync_region_select(relabel, window, cx);
+                this.sync_home(window, cx);
                 cx.notify();
             }),
             cx.subscribe_in(&games, window, |this, _, event: &GamesEvent, window, cx| {
@@ -165,9 +137,8 @@ impl Shell {
                     theme::apply(&launcher, window, cx);
                 }
             }),
-            cx.observe_window_activation(window, |this, _, cx| {
+            cx.observe_window_activation(window, |_, _, cx| {
                 gpui_kit::base::apply_system_reduce_motion(cx);
-                this.check_folders(cx);
                 cx.notify();
             }),
         ];
@@ -183,10 +154,27 @@ impl Shell {
             }
         });
 
-        let settings = store.read(cx).settings();
-        let selected = (!settings.installs.is_empty()).then_some(0);
-        let applied = settings.launcher.clone();
-        let install_count = settings.installs.len();
+        let applied = store.read(cx).settings().launcher.clone();
+        let region = selected_region(&applied);
+        let region_select =
+            cx.new(|cx| SelectState::new(region_names(), region_index(region), window, cx));
+        let mut subscriptions = subscriptions;
+        subscriptions.push(cx.subscribe(&region_select, |this, _, event, cx| {
+            let SelectEvent::Confirm(Some(name)) = event else {
+                return;
+            };
+
+            let Some(region) = Region::ALL
+                .into_iter()
+                .find(|region| region_name(*region) == name.as_ref())
+            else {
+                return;
+            };
+
+            this.store.update(cx, |store, cx| {
+                store.update_launcher(|launcher| launcher.region = Lenient::Known(region), cx);
+            });
+        }));
 
         let mut shell = Self {
             store,
@@ -194,38 +182,46 @@ impl Shell {
             inbox: cx.new(|_| Inbox::default()),
             home: None,
             game_settings: None,
-            selected,
+            region,
+            region_select,
             page: Page::Home,
             focus,
             applied,
-            missing: HashSet::new(),
-            folder_check: None,
             _subscriptions: subscriptions,
             _show: show,
             _listener: listener,
-            install_count,
         };
         shell.sync_home(window, cx);
-        shell.check_folders(cx);
 
         shell
     }
 
-    /// Selects a newly added install, keeps the selection in range after a removal.
-    fn follow_installs(&mut self, count: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.selected = follow_selection(self.selected, self.install_count, count);
-        self.install_count = count;
-        self.sync_home(window, cx);
+    /// Points the select at the saved region, renaming its items after a language change.
+    fn sync_region_select(
+        &mut self,
+        relabel: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let region = selected_region(&self.store.read(cx).settings().launcher);
+        if region == self.region && !relabel {
+            return;
+        }
+
+        self.region = region;
+        self.region_select.update(cx, |select, cx| {
+            if relabel {
+                select.set_items(region_names(), window, cx);
+            }
+            select.set_selected_index(region_index(region), window, cx);
+        });
     }
 
-    /// Rebuilds Home and Game settings when the selected install or the language changed.
+    /// Rebuilds Home and Game settings when the region's install or the language changed.
     fn sync_home(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
-        let Some(install) = self
-            .selected
-            .and_then(|index| settings.installs.get(index))
-            .cloned()
-        else {
+        let region = selected_region(&settings.launcher);
+        let Some(install) = region_install(&settings.installs, region).cloned() else {
             self.home = None;
             self.game_settings = None;
             return;
@@ -244,36 +240,6 @@ impl Shell {
         let page = cx.new(|cx| GameSettingsPage::new(&install, &store, games.clone(), window, cx));
         self.game_settings = Some(page);
         self.home = Some(cx.new(|cx| Home::new(&install, store, games, window, cx)));
-    }
-
-    /// Looks for the installs whose folder is gone, off the UI thread.
-    fn check_folders(&mut self, cx: &mut Context<'_, Self>) {
-        let folders: Vec<_> = self
-            .store
-            .read(cx)
-            .settings()
-            .installs
-            .iter()
-            .map(|install| (install.id.clone(), install.folder.clone()))
-            .collect();
-        let gone = cx.background_spawn(async move {
-            folders
-                .into_iter()
-                .filter(|(_, folder)| matches!(folder.try_exists(), Ok(false)))
-                .map(|(id, _)| id)
-                .collect::<HashSet<_>>()
-        });
-
-        self.folder_check = Some(cx.spawn(async move |this, cx| {
-            let gone = gone.await;
-            this.update(cx, |shell, cx| {
-                if shell.missing != gone {
-                    shell.missing = gone;
-                    cx.notify();
-                }
-            })
-            .ok();
-        }));
     }
 
     fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -322,22 +288,6 @@ impl Shell {
         });
     }
 
-    fn select_install(
-        &mut self,
-        action: &SelectInstall,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let installs = &self.store.read(cx).settings().installs;
-        if installs.get(action.0).is_none() {
-            return;
-        }
-
-        self.selected = Some(action.0);
-        self.sync_home(window, cx);
-        cx.notify();
-    }
-
     fn open_launcher_settings(
         &mut self,
         _: &OpenLauncherSettings,
@@ -364,12 +314,7 @@ impl Shell {
         });
     }
 
-    fn render_title_bar(
-        &self,
-        width: SwitcherWidth,
-        window: &Window,
-        cx: &mut Context<'_, Self>,
-    ) -> TitleBar {
+    fn render_title_bar(&self, window: &Window, cx: &mut Context<'_, Self>) -> TitleBar {
         let theme = cx.theme();
         let title_color = if window.is_window_active() {
             theme.foreground
@@ -377,9 +322,6 @@ impl Shell {
             theme.muted_foreground
         };
 
-        let has_installs = self.selected.is_some();
-        let rail = width == SwitcherWidth::Rail;
-        let leading = if rail { RAIL_REM } else { SWITCHER_REM };
         let page_index = Page::ALL
             .iter()
             .position(|page| *page == self.page)
@@ -394,14 +336,14 @@ impl Shell {
                     .items_center()
                     .child(
                         div()
-                            .w(rems(leading))
+                            .w(rems(REGION_PANE_REM))
                             .flex_shrink_0()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(title_color)
-                            .when(!rail, |el| el.child(text!(t("app.title")))),
+                            .child(text!(t("app.title"))),
                     )
-                    .when(has_installs, |el| {
+                    .when(self.home.is_some(), |el| {
                         el.child(
                             TabBar::new("pages")
                                 .underline()
@@ -447,95 +389,18 @@ impl Shell {
             )
     }
 
-    fn render_switcher(
-        &self,
-        installs: &[Install],
-        width: SwitcherWidth,
-        cx: &mut Context<'_, Self>,
-    ) -> Div {
-        let rail = width == SwitcherWidth::Rail;
+    fn render_region_pane(&self, cx: &Context<'_, Self>) -> Div {
         let theme = cx.theme();
-        let column = v_flex()
+
+        v_flex()
             .flex_shrink_0()
             .h_full()
-            .gap_1()
+            .w(rems(REGION_PANE_REM))
             .p_2()
             .bg(theme.sidebar)
             .border_r_1()
             .border_color(theme.sidebar_border)
-            .map(|el| {
-                if rail {
-                    el.w(rems(RAIL_REM)).items_center()
-                } else {
-                    el.w(rems(SWITCHER_REM))
-                        .min_w(rems(SWITCHER_MIN_REM))
-                        .max_w(rems(SWITCHER_MAX_REM))
-                }
-            });
-
-        let detecting = self.games.read(cx).is_detecting();
-        let action = |id: &'static str, icon: IconName, label: String| {
-            let button = Button::new(id).ghost().icon(icon).tooltip(label.clone());
-            if rail {
-                button.accessibility_label(label)
-            } else {
-                button.label(label).w_full()
-            }
-        };
-        let add = action("switcher-add-install", IconName::Plus, t("installs.add"))
-            .on_click(cx.listener(|this, _, window, cx| this.open_add_install(window, cx)));
-
-        if installs.is_empty() {
-            let detect = action(
-                "switcher-detect-installs",
-                IconName::Search,
-                t("installs.detect"),
-            )
-            .loading(detecting)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.games.update(cx, Games::detect);
-            }));
-
-            return column.child(add).child(detect);
-        }
-
-        column
-            .children(installs.iter().enumerate().map(|(index, install)| {
-                let selected = self.selected == Some(index);
-                let initial: String = install.name.chars().take(1).collect();
-                let missing = self.missing.contains(&install.id);
-                let name = if missing {
-                    tf("installs.folder_gone", &[("name", &install.name)])
-                } else {
-                    install.name.clone()
-                };
-                let tile = Button::new(SharedString::from(format!("install-{}", install.id.0)))
-                    .ghost()
-                    .selected(selected)
-                    .toggled(selected)
-                    .tooltip(name.clone())
-                    .accessibility_label(name)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.select_install(&SelectInstall(index), window, cx);
-                    }));
-                let tile = if rail {
-                    tile.label(initial)
-                } else {
-                    tile.label(install.name.clone()).w_full()
-                };
-
-                if missing {
-                    Badge::new()
-                        .icon(IconName::TriangleAlert)
-                        .color(theme.warning)
-                        .child(tile)
-                        .into_any_element()
-                } else {
-                    tile.into_any_element()
-                }
-            }))
-            .child(div().flex_1())
-            .child(add)
+            .child(Select::new(&self.region_select).accessibility_label(t("add.region")))
     }
 
     fn render_focus_pane(&self, cx: &mut Context<'_, Self>) -> Div {
@@ -559,23 +424,19 @@ impl Focusable for Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let width = SwitcherWidth::for_window(window);
-        let installs = self.store.read(cx).settings().installs.clone();
-
         let mut root = v_flex()
             .id("shell")
             .key_context("Shell")
             .track_focus(&self.focus)
-            .on_action(cx.listener(Self::select_install))
             .on_action(cx.listener(Self::open_launcher_settings))
             .size_full()
             .bg(cx.theme().background)
-            .child(self.render_title_bar(width, window, cx))
+            .child(self.render_title_bar(window, cx))
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.render_switcher(&installs, width, cx))
+                    .child(self.render_region_pane(cx))
                     .child(self.render_focus_pane(cx)),
             );
         root.text_style().font_fallbacks = Some(theme::font_fallbacks());
@@ -761,27 +622,15 @@ fn notifications_panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The selection once the switcher goes from `before` installs to `count`.
-fn follow_selection(selected: Option<usize>, before: usize, count: usize) -> Option<usize> {
-    let last = count.checked_sub(1)?;
-    if count > before || selected.is_none_or(|index| index > last) {
-        return Some(last);
-    }
-
-    selected
+fn region_names() -> Vec<SharedString> {
+    Region::ALL
+        .map(|region| region_name(region).into())
+        .to_vec()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_selection_follows_a_new_install_and_stays_in_range_after_a_removal() {
-        assert_eq!(follow_selection(None, 0, 1), Some(0), "first install");
-        assert_eq!(follow_selection(Some(0), 2, 3), Some(2), "added");
-        assert_eq!(follow_selection(Some(1), 2, 2), Some(1), "renamed");
-        assert_eq!(follow_selection(Some(0), 3, 2), Some(0), "another removed");
-        assert_eq!(follow_selection(Some(2), 3, 2), Some(1), "selected removed");
-        assert_eq!(follow_selection(Some(0), 1, 0), None, "none left");
-    }
+fn region_index(region: Region) -> Option<IndexPath> {
+    Region::ALL
+        .iter()
+        .position(|known| *known == region)
+        .map(IndexPath::new)
 }

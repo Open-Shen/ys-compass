@@ -20,7 +20,7 @@ use gpui_kit::{
     div, open_window, size,
 };
 
-use self::shell::{OpenLauncherSettings, Quit, SelectInstall, Shell};
+use self::shell::{OpenLauncherSettings, Quit, Shell};
 use crate::games::Games;
 use crate::i18n::{self, Locale};
 use crate::runtime::Runtime;
@@ -29,9 +29,6 @@ use crate::store::SettingsStore;
 const MIN_SIZE_REM: (f32, f32) = (60., 36.);
 const DEFAULT_SIZE_REM: (f32, f32) = (80., 45.);
 const APP_ID: &str = "ys-compass";
-const INSTALL_KEYS: [&str; 9] = [
-    "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
-];
 
 pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
     gpui_kit::application()
@@ -101,11 +98,6 @@ fn look_changed(old: &Launcher, new: &Launcher) -> bool {
 }
 
 fn bind_keys(cx: &mut App) {
-    let installs = INSTALL_KEYS
-        .iter()
-        .enumerate()
-        .map(|(index, keys)| KeyBinding::new(keys, SelectInstall(index), Some("Shell")));
-    cx.bind_keys(installs);
     cx.bind_keys([
         KeyBinding::new("ctrl-,", OpenLauncherSettings, None),
         KeyBinding::new("ctrl-q", Quit, None),
