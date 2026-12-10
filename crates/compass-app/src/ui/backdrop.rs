@@ -428,6 +428,7 @@ impl Backdrop {
                     })
                 })
                 .await;
+
             let layer = Layer { image: first, theme, still: None };
             if this
                 .update(cx, |this, cx| this.land(layer, dominant, cx))
@@ -501,6 +502,7 @@ impl Backdrop {
             })
             .ok();
         }));
+
         cx.notify();
     }
 

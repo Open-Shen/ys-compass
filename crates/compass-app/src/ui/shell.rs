@@ -369,6 +369,7 @@ impl Shell {
             reduce_motion: cx.reduce_motion(),
             size,
         };
+
         self.backdrop.update(cx, |backdrop, cx| {
             backdrop.set_window(window, &key.settings, cx);
         });
