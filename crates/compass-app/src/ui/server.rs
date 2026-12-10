@@ -327,6 +327,8 @@ impl ServerPage {
         let Some((install, server)) = install
             .and_then(|install| Some((install.clone(), self.server_settings(&install, cx)?)))
         else {
+            self.phase = Phase::Failed(t("server.error_no_install"));
+            cx.notify();
             return;
         };
 

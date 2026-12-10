@@ -36,6 +36,7 @@
   "server.error_advertise_host": "Players can't reach {host}. Use a host name or an IP address that isn't 0.0.0.0.",
   "server.error_advertise_port": "The advertised port can't be 0.",
   "server.error_files": "Compass couldn't write the server's files. The log has the details.",
+  "server.error_no_install": "Pick an install in the Local server mode, then start again.",
   "server.error_region": "Open Shen won't take the region name {region}. Use up to 32 lowercase letters, digits or _, starting with a letter.",
   "server.error_spawn": "The server program didn't start. The log has the details.",
   "server.exit_bad_config": "The server refused its config (exit 2). The reason is in the log below.",
