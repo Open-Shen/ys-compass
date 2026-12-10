@@ -20,7 +20,7 @@ use tracing::{info, warn};
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
-use crate::ui::play::{Activity, job_error_text};
+use crate::ui::play::job_error_text;
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Between reads, so a large download isn't cut off but a stalled one is.
@@ -56,6 +56,17 @@ pub(crate) enum Removal {
 pub(crate) enum PrefixRemoval {
     Keep,
     Delete,
+}
+
+/// What the install is busy with, the one that wins when several are true.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Activity {
+    Idle,
+    /// The game is starting or running.
+    Playing,
+    Job,
+    /// The folder is being deleted.
+    Removing,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

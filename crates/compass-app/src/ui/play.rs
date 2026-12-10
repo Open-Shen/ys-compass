@@ -6,6 +6,7 @@ use compass_core::game::{GameError, Hold, UpdatePlan, Version, update_plan};
 use compass_core::hyp::GameBranches;
 use compass_core::jobs::{JobError, JobPhase, JobProgress};
 
+use crate::games::Activity;
 use crate::i18n::{t, tf};
 
 const BYTES_PER_TENTH_GB: u64 = 100_000_000;
@@ -41,17 +42,6 @@ pub(crate) struct PlayInput<'a> {
     pub(crate) hold: Hold,
     /// Linux only: Play needs a runner first.
     pub(crate) runner_missing: bool,
-}
-
-/// What the install is busy with, the one that wins when several are true.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Activity {
-    Idle,
-    /// The game is starting or running.
-    Playing,
-    Job,
-    /// The folder is being deleted.
-    Removing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
