@@ -1,8 +1,10 @@
 //! The window's one view: title bar with page tabs, the install switcher and the focus pane.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use compass_core::settings::{Appearance, CloseBehaviour, Install, Launcher};
+use compass_core::settings::{Appearance, CloseBehaviour, Install, InstallId, Launcher};
+use gpui_kit::component::badge::Badge;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
@@ -112,6 +114,9 @@ pub(crate) struct Shell {
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
     install_count: usize,
+    /// Installs whose folder was gone at the last look.
+    missing: HashSet<InstallId>,
+    folder_check: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
     _show: Task<()>,
     _listener: RuntimeTask<()>,
@@ -136,6 +141,7 @@ impl Shell {
 
                 this.applied = launcher;
                 this.follow_installs(store.read(cx).settings().installs.len(), window, cx);
+                this.check_folders(cx);
                 cx.notify();
             }),
             cx.subscribe_in(&games, window, |this, _, event: &GamesEvent, window, cx| {
@@ -159,8 +165,9 @@ impl Shell {
                     theme::apply(&launcher, window, cx);
                 }
             }),
-            cx.observe_window_activation(window, |_, _, cx| {
+            cx.observe_window_activation(window, |this, _, cx| {
                 gpui_kit::base::apply_system_reduce_motion(cx);
+                this.check_folders(cx);
                 cx.notify();
             }),
         ];
@@ -190,12 +197,15 @@ impl Shell {
             page: Page::Home,
             focus,
             applied,
+            missing: HashSet::new(),
+            folder_check: None,
             _subscriptions: subscriptions,
             _show: show,
             _listener: listener,
             install_count,
         };
         shell.sync_home(window, cx);
+        shell.check_folders(cx);
 
         shell
     }
@@ -230,6 +240,36 @@ impl Shell {
 
         let (store, games) = (self.store.clone(), self.games.clone());
         self.home = Some(cx.new(|cx| Home::new(&install, store, games, window, cx)));
+    }
+
+    /// Looks for the installs whose folder is gone, off the UI thread.
+    fn check_folders(&mut self, cx: &mut Context<'_, Self>) {
+        let folders: Vec<_> = self
+            .store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .map(|install| (install.id.clone(), install.folder.clone()))
+            .collect();
+        let gone = cx.background_spawn(async move {
+            folders
+                .into_iter()
+                .filter(|(_, folder)| matches!(folder.try_exists(), Ok(false)))
+                .map(|(id, _)| id)
+                .collect::<HashSet<_>>()
+        });
+
+        self.folder_check = Some(cx.spawn(async move |this, cx| {
+            let gone = gone.await;
+            this.update(cx, |shell, cx| {
+                if shell.missing != gone {
+                    shell.missing = gone;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
     }
 
     fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -456,20 +496,35 @@ impl Shell {
             .children(installs.iter().enumerate().map(|(index, install)| {
                 let selected = self.selected == Some(index);
                 let initial: String = install.name.chars().take(1).collect();
+                let missing = self.missing.contains(&install.id);
+                let name = if missing {
+                    tf("installs.folder_gone", &[("name", &install.name)])
+                } else {
+                    install.name.clone()
+                };
                 let tile = Button::new(SharedString::from(format!("install-{}", install.id.0)))
                     .ghost()
                     .selected(selected)
                     .toggled(selected)
-                    .tooltip(install.name.clone())
+                    .tooltip(name.clone())
+                    .accessibility_label(name)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.select_install(&SelectInstall(index), window, cx);
                     }));
-
-                if rail {
+                let tile = if rail {
                     tile.label(initial)
-                        .accessibility_label(install.name.clone())
                 } else {
                     tile.label(install.name.clone()).w_full()
+                };
+
+                if missing {
+                    Badge::new()
+                        .icon(IconName::TriangleAlert)
+                        .color(theme.warning)
+                        .child(tile)
+                        .into_any_element()
+                } else {
+                    tile.into_any_element()
                 }
             }))
             .child(div().flex_1())

@@ -63,6 +63,7 @@
   "installs.default_name": "Genshin Impact ({region})",
   "installs.detect": "Detect installs",
   "installs.download": "Download…",
+  "installs.folder_gone": "{name}, folder missing",
   "installs.empty_description": "Your Genshin Impact installs appear here. Detect one already on this computer, or download a new one.",
   "installs.empty_title": "Add an install",
   "job.cancelled": "Cancelled",
