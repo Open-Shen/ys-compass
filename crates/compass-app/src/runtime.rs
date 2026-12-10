@@ -1,12 +1,8 @@
 //! The tokio runtime beside GPUI's executor, for work fischl and the network code need.
 
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll};
-
 use gpui_kit::{App, Global};
 use tokio::runtime::Handle;
-use tokio::task::{JoinError, JoinHandle};
+use tokio::task::JoinHandle;
 
 pub(crate) struct Runtime(pub(crate) Handle);
 
@@ -19,14 +15,6 @@ pub(crate) struct RuntimeTask<T>(JoinHandle<T>);
 impl<T> Drop for RuntimeTask<T> {
     fn drop(&mut self) {
         self.0.abort();
-    }
-}
-
-impl<T> Future for RuntimeTask<T> {
-    type Output = Result<T, JoinError>;
-
-    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
-        Pin::new(&mut self.0).poll(context)
     }
 }
 

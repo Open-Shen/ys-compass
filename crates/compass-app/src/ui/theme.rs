@@ -125,7 +125,7 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
 }
 
 /// Swaps in the system face for scripts DM Sans lacks; rerun after mode changes reload it.
-pub(crate) fn apply_ui_font(launcher: &Launcher, cx: &mut App) {
+fn apply_ui_font(launcher: &Launcher, cx: &mut App) {
     let locale = Locale::from_code(&launcher.language).unwrap_or_default();
     if !locale.needs_system_font() {
         return;

@@ -1,12 +1,12 @@
 //! UI strings, one flat JSON map per language in `locales/`, English filling the gaps.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::sync::{LazyLock, PoisonError, RwLock};
 
 const EN_US: &str = include_str!("../../../locales/en-us.json");
 
-static ENGLISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| parse(EN_US));
+static ENGLISH: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| parse(EN_US));
 static CHOSEN: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
 
 /// The game's 15 text languages; their codes are the launcher API's `language` values too.
@@ -160,14 +160,14 @@ impl Locale {
     }
 }
 
-fn parse(text: &str) -> HashMap<String, String> {
+fn parse(text: &str) -> BTreeMap<String, String> {
     serde_json::from_str(text).expect("locale files are flat string maps")
 }
 
 /// Switches every later `t` and `tf` call, and Kit's own strings, to `locale`.
 pub(crate) fn set_locale(locale: Locale) {
-    let chosen = locale.source().map_or_else(HashMap::new, parse);
-    *CHOSEN.write().unwrap_or_else(PoisonError::into_inner) = chosen.into_iter().collect();
+    let chosen = locale.source().map_or_else(BTreeMap::new, parse);
+    *CHOSEN.write().unwrap_or_else(PoisonError::into_inner) = chosen;
     gpui_kit::component::set_locale(locale.kit_locale());
 }
 
