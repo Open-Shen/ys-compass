@@ -547,26 +547,7 @@ impl Games {
                 games.detecting = None;
                 let mut added = 0;
                 games.store.update(cx, |store, cx| {
-                    store.update_settings(
-                        |settings| {
-                            for (folder, region, prefix) in found {
-                                if add_install(settings, folder, region, Vec::new()).is_none() {
-                                    continue;
-                                }
-
-                                added += 1;
-                                let last = settings.installs.last_mut();
-                                if let (Some(install), Some(prefix)) = (last, prefix) {
-                                    let linux = LinuxOptions {
-                                        prefix: Some(prefix),
-                                        ..LinuxOptions::default()
-                                    };
-                                    install.linux = Lenient::Known(linux);
-                                }
-                            }
-                        },
-                        cx,
-                    );
+                    store.update_settings(|settings| added = add_found(settings, found), cx);
                 });
 
                 cx.emit(GamesEvent::Detected { added });
@@ -699,6 +680,33 @@ async fn open_or_prepare(
     Ok(opened?)
 }
 
+/// Lists the games detection found and returns how many it added.
+///
+/// The region on show keeps showing if it has an install, else the first one found shows.
+fn add_found(settings: &mut Settings, found: Vec<(PathBuf, Region, Option<PathBuf>)>) -> usize {
+    let before = settings.installs.len();
+    let shown = selected_region(&settings.launcher);
+    let keep = region_install(&settings.installs, shown).map(|_| shown);
+    let mut first = None;
+    for (folder, region, prefix) in found {
+        if add_install(settings, folder, region, Vec::new()).is_none() {
+            continue;
+        }
+
+        first.get_or_insert(region);
+        let last = settings.installs.last_mut();
+        if let (Some(install), Some(prefix)) = (last, prefix) {
+            let linux = LinuxOptions { prefix: Some(prefix), ..LinuxOptions::default() };
+            install.linux = Lenient::Known(linux);
+        }
+    }
+
+    if let Some(region) = keep.or(first) {
+        settings.launcher.region = Lenient::Known(region);
+    }
+    settings.installs.len() - before
+}
+
 /// The games `find_games` sees that aren't listed yet, by canonical folder.
 ///
 /// Each comes with the Wine prefix the launcher that installed it used, when it says.
@@ -775,9 +783,7 @@ pub(crate) fn region_install(installs: &[Install], region: Region) -> Option<&In
         .find(|install| install.region.known() == Some(&region))
 }
 
-/// Lists a new install of `region` in `folder`, or `None` when the region already has one.
-///
-/// Its region goes on show when the one on show has no install.
+/// Lists a new install of `region` in `folder` and shows it, or `None` when the region has one.
 pub(crate) fn add_install(
     settings: &mut Settings,
     folder: PathBuf,
@@ -788,9 +794,7 @@ pub(crate) fn add_install(
         return None;
     }
 
-    if region_install(&settings.installs, selected_region(&settings.launcher)).is_none() {
-        settings.launcher.region = Lenient::Known(region);
-    }
+    settings.launcher.region = Lenient::Known(region);
 
     let install = Install {
         id: next_install_id(settings, region),
@@ -1058,28 +1062,33 @@ mod tests {
         assert_eq!(settings.installs.len(), 3, "one more");
         assert_eq!(
             selected_region(&settings.launcher),
-            Region::Global,
-            "Global still shows its install"
+            Region::Cn,
+            "the new install shows"
         );
     }
 
     #[test]
-    fn a_new_install_is_shown_when_the_shown_region_has_none() {
+    fn detected_installs_show_only_when_the_shown_region_has_none() {
+        let found = |regions: &[Region]| {
+            regions
+                .iter()
+                .map(|region| (PathBuf::from(region_code(*region)), *region, None))
+                .collect::<Vec<_>>()
+        };
         let mut settings = Settings::default();
 
-        add_install(&mut settings, PathBuf::from("/cn"), Region::Cn, Vec::new());
-        add_install(
-            &mut settings,
-            PathBuf::from("/b"),
-            Region::Bilibili,
-            Vec::new(),
-        );
+        let added = add_found(&mut settings, found(&[Region::Cn, Region::Bilibili]));
 
+        assert_eq!(added, 2, "both listed");
         assert_eq!(
             selected_region(&settings.launcher),
             Region::Cn,
-            "first one shown"
+            "first found"
         );
+
+        add_found(&mut settings, found(&[Region::Global]));
+
+        assert_eq!(selected_region(&settings.launcher), Region::Cn, "kept");
     }
 
     #[test]
