@@ -627,7 +627,6 @@ impl Home {
             .min_w(rems(PLAY_CLUSTER_REM))
             .child(
                 div()
-                    // taste: allow display-type
                     .text_3xl()
                     .font_family(theme.mono_font_family.clone())
                     .child(text!(figure)),

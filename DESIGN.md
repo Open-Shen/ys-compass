@@ -133,3 +133,5 @@ Shots: `.gpui-taste/shots/`, light and dark at the default and minimum size, wit
 ## Kept warnings
 
 The runtime UI font override for the seven non-Latin locales ("Type") is a deviation `design.py check` can't see, because it reads the theme file and not the loader.
+
+`design.py lint` warns `display-type` on the play panel's `text_3xl` figure (`ui/home.rs`). It's the screen's one display line, the `numeral-display` key figure, so the warning stays.
