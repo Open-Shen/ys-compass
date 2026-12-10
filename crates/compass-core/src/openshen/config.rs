@@ -13,7 +13,6 @@ use crate::network::{Method, Ports};
 
 /// Read by `[[admin.tokens]] token_env`, and the server won't start while it's unset.
 pub const ADMIN_TOKEN_ENV: &str = "OPEN_SHEN_ADMIN_TOKEN";
-const ADMIN_LISTEN: &str = "127.0.0.1:22400";
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 90_000;
 
 /// The client version every dispatch region accepts, the one Open Shen targets.
@@ -97,7 +96,8 @@ pub fn open_shen_toml(
     let resources = quote(&resources.to_string_lossy());
     let gate_address = quote(&settings.gate_address());
     let region_quoted = quote(region);
-    let (http_port, game_port) = (settings.http_port, settings.game_port);
+    let (http_port, game_port, admin_port) =
+        (settings.http_port, settings.game_port, settings.admin_port);
     // Open Shen's docs: never let untrusted players create accounts by logging in.
     let local_only = method == Method::LocalOnly;
     let auto_create = local_only || settings.allow_new_accounts;
@@ -148,7 +148,7 @@ listen = "{bind}:{game_port}"
 services = [{services}]
 
 [admin]
-listen = "{ADMIN_LISTEN}"
+listen = "127.0.0.1:{admin_port}"
 
 [[admin.tokens]]
 name = "compass"
@@ -476,6 +476,13 @@ mod tests {
         assert_eq!(fs::read_to_string(&old).expect("readable"), "a = 1\n");
         let names = fs::read_dir(dir.path()).expect("listable").count();
         assert_eq!(names, 2, "a temp file was left behind");
+    }
+
+    #[test]
+    fn the_admin_api_listens_on_loopback_at_the_configured_port() {
+        let settings = ServerSettings { admin_port: 22401, ..settings() };
+        let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+        assert_eq!(table["admin"]["listen"].as_str(), Some("127.0.0.1:22401"));
     }
 
     #[test]
