@@ -31,8 +31,8 @@ use tokio::sync::oneshot;
 
 use super::launch_options::LaunchOptions;
 use super::play::{
-    Disk, Figures, Live, PlayInput, PlayState, gigabytes, megabytes_per_second, phase_text,
-    play_state, remaining_text,
+    Disk, Figures, Live, PlayInput, PlayState, gigabytes, megabytes_per_second, percent,
+    phase_text, play_state, remaining_text,
 };
 use super::remove_install::RemoveInstall;
 use crate::art;
@@ -640,6 +640,10 @@ impl Home {
             cluster = cluster.child(job_detail(progress, cx));
         }
 
+        if let Some((current, total)) = self.games.read(cx).runtime_download(&self.id) {
+            cluster = cluster.child(runtime_detail(current, total, cx));
+        }
+
         if let Some(reason) = state_reason(state, install).or(failure) {
             cluster = cluster.child(
                 div()
@@ -722,6 +726,16 @@ impl Home {
             PlayState::NeedsRunner => button
                 .label(t("home.choose_runner"))
                 .on_click(cx.listener(|this, _, window, cx| this.open_launch_options(window, cx))),
+            PlayState::Running if self.games.read(cx).runtime_download(&self.id).is_some() => {
+                Button::new("cancel-launch")
+                    .large()
+                    .label(t("home.cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let id = this.id.clone();
+                        this.games
+                            .update(cx, |games, cx| games.stop_launch(&id, cx));
+                    }))
+            }
             PlayState::Running => {
                 let running = self.games.read(cx).is_running(&self.id);
                 let label = if running {
@@ -846,6 +860,30 @@ fn job_detail(progress: compass_core::jobs::JobProgress, cx: &App) -> AnyElement
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .child(text!(detail.join(", "))),
+        )
+        .into_any_element()
+}
+
+/// The runtime a Linux launch downloads first, with the bar that carries the accent.
+fn runtime_detail(current: u64, total: u64, cx: &App) -> AnyElement {
+    let percent = percent(current, total);
+
+    v_flex()
+        .w(rems(16.))
+        .gap_1()
+        .child(
+            Progress::new("runtime-progress")
+                .value(percent)
+                .accessibility_label(t("home.runtime_downloading")),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(text!(tf(
+                    "home.runtime_progress",
+                    &[("done", &gigabytes(current)), ("total", &gigabytes(total))]
+                ))),
         )
         .into_any_element()
 }

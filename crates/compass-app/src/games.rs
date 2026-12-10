@@ -86,7 +86,17 @@ pub(crate) struct ActiveJob {
 struct Session {
     /// When the watch first saw the game, for the play time of a session cut short by quitting.
     started: Option<Instant>,
+    /// Bytes done and total while the runner's runtime downloads.
+    runtime: Option<(u64, u64)>,
     _run: RuntimeTask<()>,
+}
+
+/// What a Linux launch reports its runtime download through.
+#[cfg_attr(windows, expect(dead_code, reason = "Windows launches need no runtime"))]
+struct RuntimeDownload {
+    /// One runtime download at a time, so two launches never extract into one folder.
+    lock: Arc<tokio::sync::Mutex<()>>,
+    progress: watch::Sender<Option<(u64, u64)>>,
 }
 
 pub(crate) struct Games {
@@ -100,6 +110,7 @@ pub(crate) struct Games {
     failures: HashMap<InstallId, String>,
     /// Installs whose folder is being deleted.
     removing: HashSet<InstallId>,
+    steamrt_lock: Arc<tokio::sync::Mutex<()>>,
     detecting: Option<Task<()>>,
 }
 
@@ -125,6 +136,7 @@ impl Games {
             sessions: HashMap::new(),
             failures: HashMap::new(),
             removing: HashSet::new(),
+            steamrt_lock: Arc::default(),
             detecting: None,
         }
     }
@@ -154,6 +166,23 @@ impl Games {
         self.sessions
             .get(id)
             .is_some_and(|session| session.started.is_some())
+    }
+
+    /// Bytes done and total of the runtime a launch is downloading, if any.
+    pub(crate) fn runtime_download(&self, id: &InstallId) -> Option<(u64, u64)> {
+        self.sessions.get(id).and_then(|session| session.runtime)
+    }
+
+    /// Stops a launch that hasn't started the game yet.
+    pub(crate) fn stop_launch(&mut self, id: &InstallId, cx: &mut Context<'_, Self>) {
+        if self
+            .sessions
+            .get(id)
+            .is_some_and(|session| session.started.is_none())
+        {
+            self.sessions.remove(id);
+            cx.notify();
+        }
     }
 
     pub(crate) fn has_jobs(&self) -> bool {
@@ -324,12 +353,17 @@ impl Games {
 
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let (state_sender, mut state) = watch::channel(GameState::Starting);
+        let (runtime_sender, mut runtime_progress) = watch::channel(None);
+        let download = RuntimeDownload {
+            lock: Arc::clone(&self.steamrt_lock),
+            progress: runtime_sender,
+        };
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
         let run = runtime::spawn(cx, async move {
             let result = async {
                 let game = open_or_prepare(launched.folder.clone(), None).await?;
-                launch(&launched, &game, &data_dir).await?;
+                launch(&launched, &game, &data_dir, download).await?;
                 info!("started the game from {}", game.folder().display());
 
                 anyhow::Ok(watch_game(&game, &state_sender).await)
@@ -338,9 +372,26 @@ impl Games {
             done_sender.send(result).ok();
         });
 
-        self.sessions
-            .insert(install.id.clone(), Session { started: None, _run: run });
+        let session = Session { started: None, runtime: None, _run: run };
+        self.sessions.insert(install.id.clone(), session);
         cx.notify();
+
+        let id = install.id.clone();
+        cx.spawn(async move |this, cx| {
+            while runtime_progress.changed().await.is_ok() {
+                let latest = *runtime_progress.borrow_and_update();
+                let updated = this.update(cx, |games, cx| {
+                    if let Some(session) = games.sessions.get_mut(&id) {
+                        session.runtime = latest;
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
 
         let (id, name) = (install.id.clone(), install.name.clone());
         cx.spawn(async move |this, cx| {
@@ -605,7 +656,12 @@ pub(crate) fn prefixes_dir(data_dir: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
-async fn launch(install: &Install, game: &game::Install, _data_dir: &Path) -> Result<()> {
+async fn launch(
+    install: &Install,
+    game: &game::Install,
+    _data_dir: &Path,
+    _download: RuntimeDownload,
+) -> Result<()> {
     let spec = game.launch_spec(install.launch_args.clone());
     if !install.env.is_empty() {
         warn!(
@@ -621,7 +677,12 @@ async fn launch(install: &Install, game: &game::Install, _data_dir: &Path) -> Re
 
 /// Starts the game through the install's runner, setting up its runtime and prefix first.
 #[cfg(not(windows))]
-async fn launch(install: &Install, game: &game::Install, data_dir: &Path) -> Result<()> {
+async fn launch(
+    install: &Install,
+    game: &game::Install,
+    data_dir: &Path,
+    download: RuntimeDownload,
+) -> Result<()> {
     use anyhow::Context as _;
     use compass_core::compat::{
         Companion, LaunchInput, download_steamrt, first_run_command, launch_command, list_runners,
@@ -642,9 +703,14 @@ async fn launch(install: &Install, game: &game::Install, data_dir: &Path) -> Res
 
     let steamrt_root = data_dir.join("steamrt");
     if let Some(runtime) = runner.runtime {
-        download_steamrt(runtime, &steamrt_root, |_, _, _, _| {}, |_, _| {})
-            .await
-            .context(t("launch.runtime_failed"))?;
+        let _one_at_a_time = download.lock.lock().await;
+        let progress = download.progress.clone();
+        let report = move |current, total, _, _| {
+            progress.send_replace(Some((current, total)));
+        };
+        let downloaded = download_steamrt(runtime, &steamrt_root, report, |_, _| {}).await;
+        download.progress.send_replace(None);
+        downloaded.context(t("launch.runtime_failed"))?;
     }
 
     let prefix = linux.prefix_dir(&prefixes_dir(data_dir), &install.id.0);

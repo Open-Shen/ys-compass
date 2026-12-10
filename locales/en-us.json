@@ -48,6 +48,8 @@
   "home.retry": "Retry",
   "home.running": "Running",
   "home.running_reason": "The game is running. Jobs wait until it closes.",
+  "home.runtime_downloading": "Downloading the Steam Linux Runtime",
+  "home.runtime_progress": "Steam Linux Runtime {done} of {total} GB",
   "home.social": "Community links",
   "home.starting": "Starting",
   "home.update": "Update",
