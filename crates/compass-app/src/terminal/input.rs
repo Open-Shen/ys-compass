@@ -161,6 +161,12 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_space_sends_nul_and_ctrl_backspace_deletes_a_word() {
+        assert_eq!(bytes("ctrl-space"), Some(vec![0x00]), "ctrl space");
+        assert_eq!(bytes("ctrl-backspace"), Some(vec![0x08]), "ctrl backspace");
+    }
+
+    #[test]
     fn typed_text_sends_the_character_the_layout_produced() {
         assert_eq!(
             key_bytes(&typed("a", "a"), CursorKeys::Normal),

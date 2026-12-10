@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ground_and_foreground_match_the_dark_theme() {
+    fn the_palette_matches_the_dark_theme() {
         let themes: serde_json::Value =
             serde_json::from_str(include_str!("../../../../themes/theme.json")).unwrap();
         let dark = themes["themes"]
@@ -153,7 +153,12 @@ mod tests {
         assert_eq!(colour("foreground"), FOREGROUND, "foreground");
         assert_eq!(colour("muted.foreground"), DIM, "dim");
         assert_eq!(colour("base.red"), ANSI[1], "red");
+        assert_eq!(colour("base.green"), ANSI[2], "green");
+        assert_eq!(colour("base.yellow"), ANSI[3], "yellow");
+        assert_eq!(colour("base.blue"), ANSI[4], "blue");
+        assert_eq!(colour("base.magenta"), ANSI[5], "magenta");
         assert_eq!(colour("base.cyan"), ANSI[6], "cyan");
+        assert_eq!(colour("border") << 8 | 0xCC, SELECTION, "selection");
     }
 
     #[test]

@@ -373,3 +373,76 @@ fn push_rect(rects: &mut Vec<Rect>, rect: Rect) {
 
     rects.push(rect);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn glyph(column: usize, text: &str) -> TextRunAt {
+        TextRunAt {
+            row: 0,
+            column,
+            text: text.to_owned(),
+            color: theme::foreground(),
+            flags: Flags::empty(),
+        }
+    }
+
+    fn rect(column: usize, width: usize, color: Hsla) -> Rect {
+        Rect { row: 0, column, width, color }
+    }
+
+    fn placed(runs: &[TextRunAt]) -> Vec<(usize, &str)> {
+        runs.iter()
+            .map(|run| (run.column, run.text.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn narrow_glyphs_join_one_run_and_a_wide_one_ends_it() {
+        let mut runs = Vec::new();
+        push_glyph(&mut runs, glyph(0, "a"), 1);
+        push_glyph(&mut runs, glyph(1, "b"), 1);
+        push_glyph(&mut runs, glyph(2, "\u{3042}"), 2);
+        push_glyph(&mut runs, glyph(4, "c"), 1);
+        push_glyph(&mut runs, glyph(5, "d"), 1);
+
+        assert_eq!(placed(&runs), [(0, "ab"), (2, "\u{3042}"), (4, "cd")]);
+    }
+
+    #[test]
+    fn wide_cell_rects_join_the_next_cells_of_their_colour() {
+        let mut rects = Vec::new();
+        push_rect(&mut rects, rect(0, 2, theme::foreground()));
+        push_rect(&mut rects, rect(2, 2, theme::foreground()));
+        push_rect(&mut rects, rect(4, 1, theme::ground()));
+
+        let spans: Vec<_> = rects.iter().map(|rect| (rect.column, rect.width)).collect();
+        assert_eq!(spans, [(0, 4), (4, 1)]);
+    }
+
+    #[test]
+    fn a_click_maps_to_the_cell_under_it_in_the_scrolled_grid() {
+        let layout = Layout {
+            origin: point(px(10.), px(20.)),
+            cell: size(px(8.), px(16.)),
+            columns: 80,
+            rows: 24,
+            first_column: 5,
+        };
+
+        let inside = layout.cell_at(point(px(10. + 8. * 3. + 1.), px(20. + 16. * 2. + 1.)), 10);
+        let past_the_edge = layout.cell_at(point(px(5000.), px(5000.)), 0);
+
+        assert_eq!(
+            inside,
+            GridPoint::new(Line(-8), Column(8)),
+            "scrolled back 10 lines"
+        );
+        assert_eq!(
+            past_the_edge,
+            GridPoint::new(Line(23), Column(84)),
+            "clamped to the grid"
+        );
+    }
+}
