@@ -50,14 +50,14 @@ fn zerotier_from(listed: Result<String, ToolError>) -> ZeroTier {
     }
 }
 
-pub fn parse_tailscale_ip(stdout: &str) -> Option<Ipv4Addr> {
+fn parse_tailscale_ip(stdout: &str) -> Option<Ipv4Addr> {
     stdout.lines().find_map(|line| line.trim().parse().ok())
 }
 
 /// The IPv4 addresses of networks in state `OK` from `zerotier-cli listnetworks`.
 ///
 /// `200 listnetworks <nwid> <name> <mac> <status> <type> <dev> <ip/bits,...>`
-pub fn parse_zerotier_networks(stdout: &str) -> Vec<Ipv4Addr> {
+fn parse_zerotier_networks(stdout: &str) -> Vec<Ipv4Addr> {
     let mut addresses = Vec::new();
     for line in stdout.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();

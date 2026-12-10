@@ -13,7 +13,7 @@ use tokio::task::JoinError;
 use crate::openshen::autopatch::{blocking, is_version};
 
 /// frp's checksum asset, `<sha256>  <asset name>` per line.
-pub const FRP_CHECKSUMS: &str = "frp_sha256_checksums.txt";
+const FRP_CHECKSUMS: &str = "frp_sha256_checksums.txt";
 /// playit 2.x prints its tunnels only in its TUI, so Compass runs the last 0.15 release.
 pub const PLAYIT_VERSION: &str = "0.15.26";
 /// GitHub's API refuses requests without one.
@@ -85,15 +85,15 @@ impl Tool {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct GithubRelease {
-    pub tag_name: String,
-    pub assets: Vec<GithubAsset>,
+    tag_name: String,
+    assets: Vec<GithubAsset>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct GithubAsset {
-    pub name: String,
-    pub size: u64,
-    pub browser_download_url: String,
+struct GithubAsset {
+    name: String,
+    size: u64,
+    browser_download_url: String,
 }
 
 impl GithubRelease {
@@ -107,7 +107,7 @@ impl GithubRelease {
     }
 }
 
-pub fn asset_name(tool: Tool, version: &str, platform: Platform) -> String {
+fn asset_name(tool: Tool, version: &str, platform: Platform) -> String {
     match (tool, platform) {
         (Tool::Frpc, Platform::WindowsX86) => format!("frp_{version}_windows_amd64.zip"),
         (Tool::Frpc, Platform::LinuxX86) => format!("frp_{version}_linux_amd64.tar.gz"),
@@ -119,7 +119,7 @@ pub fn asset_name(tool: Tool, version: &str, platform: Platform) -> String {
 }
 
 /// Where the runnable binary sits inside `<data>/bin/<tool>/<version>/`.
-pub fn binary_path(version_dir: &Path, tool: Tool, version: &str, platform: Platform) -> PathBuf {
+fn binary_path(version_dir: &Path, tool: Tool, version: &str, platform: Platform) -> PathBuf {
     let exe = if platform == Platform::WindowsX86 {
         ".exe"
     } else {
@@ -153,7 +153,7 @@ const fn playit_build(platform: Platform) -> (&'static str, u64) {
     }
 }
 
-pub fn frp_checksum<'a>(checksums: &'a str, asset: &str) -> Option<&'a str> {
+fn frp_checksum<'a>(checksums: &'a str, asset: &str) -> Option<&'a str> {
     checksums.lines().find_map(
         |line| match line.split_whitespace().collect::<Vec<_>>()[..] {
             [sha256, name] if name == asset => Some(sha256),

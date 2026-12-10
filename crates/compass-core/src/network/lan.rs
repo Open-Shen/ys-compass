@@ -43,7 +43,7 @@ fn is_shared(ip: Ipv4Addr) -> bool {
 }
 
 /// The local address the OS routes toward `peer`. Connecting a UDP socket sends nothing.
-pub fn local_ip_toward(peer: SocketAddr) -> io::Result<IpAddr> {
+pub(super) fn local_ip_toward(peer: SocketAddr) -> io::Result<IpAddr> {
     let unspecified: SocketAddr = match peer {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
         SocketAddr::V6(_) => (std::net::Ipv6Addr::UNSPECIFIED, 0).into(),
