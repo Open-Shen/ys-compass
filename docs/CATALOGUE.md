@@ -105,17 +105,27 @@ lists every check nobody has run yet.
   stops the server so every player is saved.
   - [ ] **In-app (Linux):** start the Local server; Play unlocks only after `/healthz` answers, and
     a hand-edited `open-shen.toml` survives the next start unchanged.
-  - [ ] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
+  - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
     `shutdown requested` and the server exits 0.
   - [ ] **In-app (Windows):** with text typed at the prompt, press Stop; the typed line clears,
     and after 2 s with no `shutdown requested` the page offers another Ctrl+C, which stops the
     server with exit 0. Compass never sends that second Ctrl+C itself.
   - [ ] **In-app (Linux):** start the Local server with a config it refuses; the exit-2 error
     shows at once instead of after the `/healthz` timeout.
+  - [x] **In-app (Linux):** on the Server page press Start; the state reads Starting, then Ready
+    with the bound ports and an uptime figure once `/healthz` answers.
+  - [ ] **In-app (Linux):** with the server running, press Stop and then Force stop…; the dialog
+    warns about unsaved progress, and confirming ends the server within `force_wait`.
+  - [x] **In-app (Linux):** with the server running, quit Compass; it asks first, and "Stop and
+    quit" stops the server gracefully before the window closes.
+  - [ ] **In-app (Windows):** with the server running, quit Compass and confirm; the server
+    stops with exit 0 and no console window is left behind.
 - [ ] **OS-2** Autopatch downloads: the server binary, resources and client patch are fetched and
   checked against the manifest's size and sha256.
   - [ ] **In-app (Linux):** download the latest server binary; a corrupted `.part` is deleted and
     the error names the hash mismatch.
+  - [ ] **In-app (Linux):** with no server binary, the Server page shows Download; pressing it
+    shows a progress bar with the size, and Cancel stops it and leaves no `.part` behind.
 - [ ] **OS-3** Server exposure follows the network method: Local only binds `127.0.0.1` and creates
   accounts on login, every other method binds `0.0.0.0` with account creation off unless allowed.
   - [ ] **In-app (Linux):** on Local only, a second machine can't reach port 8080; switched to LAN,
@@ -124,6 +134,15 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
+- [x] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
+  colours, prompt, completion and history.
+  - [x] **In-app (Linux):** the log shows its ANSI colours on the dark ground in both themes;
+    Tab completes a command, Up recalls the last one, Ctrl+U clears the line.
+  - [x] **In-app (Linux):** drag across log text; on release it's on the clipboard, and
+    Ctrl+Shift+V pastes into the prompt. The wheel scrolls back through the log.
+  - [x] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped and
+    Shift+wheel scrolls sideways. Ctrl+Tab moves focus out of the console.
+  - [ ] **In-app (Windows):** same three checks under ConPTY.
 
 ### NET: network
 
