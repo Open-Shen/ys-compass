@@ -113,6 +113,22 @@ impl Phase {
     }
 }
 
+/// What happens once the running server exits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum AfterStop {
+    #[default]
+    Nothing,
+    Restart,
+    Quit,
+}
+
+impl AfterStop {
+    /// Quitting wins over a restart, whichever was asked first.
+    fn and_then(self, wanted: Self) -> Self {
+        if self == Self::Quit { self } else { wanted }
+    }
+}
+
 /// Has the log shown `shutdown requested` yet?
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShutdownLine {
@@ -192,8 +208,7 @@ pub(crate) struct ServerPage {
     download_error: Option<String>,
     phase: Phase,
     session: Option<Session>,
-    quit_after_stop: bool,
-    restart_after_stop: bool,
+    after_stop: AfterStop,
     ticker: Option<Task<()>>,
 }
 
@@ -213,8 +228,7 @@ impl ServerPage {
             download_error: None,
             phase: Phase::Idle,
             session: None,
-            quit_after_stop: false,
-            restart_after_stop: false,
+            after_stop: AfterStop::Nothing,
             ticker: None,
         };
         page.check_files();
@@ -257,7 +271,7 @@ impl ServerPage {
                 .show_cancel(true)
                 .on_ok(move |_, _, cx| {
                     page.update(cx, |page, cx| {
-                        page.quit_after_stop = true;
+                        page.after_stop = page.after_stop.and_then(AfterStop::Quit);
                         page.stop(cx);
                     })
                     .ok();
@@ -438,11 +452,13 @@ impl ServerPage {
             session.exited.send_replace(true);
         }
 
-        if self.quit_after_stop {
-            cx.quit();
-        }
-        if std::mem::take(&mut self.restart_after_stop) {
-            self.start(cx);
+        match std::mem::take(&mut self.after_stop) {
+            AfterStop::Quit => {
+                cx.quit();
+                return;
+            }
+            AfterStop::Restart => self.start(cx),
+            AfterStop::Nothing => {}
         }
 
         cx.notify();
@@ -518,7 +534,7 @@ impl ServerPage {
     }
 
     fn restart(&mut self, cx: &mut Context<'_, Self>) {
-        self.restart_after_stop = true;
+        self.after_stop = self.after_stop.and_then(AfterStop::Restart);
         self.stop(cx);
     }
 
@@ -1055,6 +1071,22 @@ mod tests {
             "no second signal"
         );
         assert_eq!(Phase::Idle.shutdown_line(now), Phase::Idle, "not running");
+    }
+
+    #[test]
+    fn quitting_overrides_a_pending_restart_either_way_round() {
+        assert_eq!(
+            AfterStop::Restart.and_then(AfterStop::Quit),
+            AfterStop::Quit
+        );
+        assert_eq!(
+            AfterStop::Quit.and_then(AfterStop::Restart),
+            AfterStop::Quit
+        );
+        assert_eq!(
+            AfterStop::Nothing.and_then(AfterStop::Restart),
+            AfterStop::Restart
+        );
     }
 
     #[test]
