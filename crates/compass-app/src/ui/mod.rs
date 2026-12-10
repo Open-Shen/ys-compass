@@ -11,10 +11,11 @@ mod shell;
 mod theme;
 
 use compass_core::settings::Launcher;
-use gpui_kit::component::TitleBar;
+use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
+use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, AppContext as _, Bounds, KeyBinding, QuitMode, Window, WindowBounds, WindowOptions,
-    open_window, size,
+    AnyElement, App, Bounds, KeyBinding, QuitMode, Role, Text, Window, WindowBounds, WindowOptions,
+    div, open_window, size,
 };
 
 use self::shell::{OpenLauncherSettings, Quit, SelectInstall, Shell};
@@ -115,4 +116,32 @@ fn window_options(cx: &App) -> WindowOptions {
         app_id: Some(APP_ID.to_owned()),
         ..TitleBar::window_options()
     }
+}
+
+/// A labelled control stacked over its description.
+fn field(
+    id: &'static str,
+    label: String,
+    description: Option<String>,
+    control: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+
+    v_flex()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(label.clone())
+        .gap_1()
+        .child(div().text_sm().child(Text::new_inaccessible(label.into())))
+        .child(control)
+        .when_some(description, |el, description| {
+            el.child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(Text::new_inaccessible(description.into())),
+            )
+        })
+        .into_any_element()
 }

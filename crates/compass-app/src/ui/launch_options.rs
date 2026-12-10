@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 use tokio::sync::{oneshot, watch};
 
+use super::field;
 use super::play::percent;
 use crate::games::{prefixes_dir, runners_dir};
 use crate::i18n::{t, tf};
@@ -441,38 +442,6 @@ impl LaunchOptions {
             })
             .into_any_element()
     }
-}
-
-/// A labelled control stacked over its description.
-fn field(
-    id: &'static str,
-    label: String,
-    description: Option<String>,
-    control: AnyElement,
-    cx: &App,
-) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-
-    v_flex()
-        .id(id)
-        .role(Role::Group)
-        .aria_label(label.clone())
-        .gap_1()
-        .child(
-            div()
-                .text_sm()
-                .child(gpui_kit::Text::new_inaccessible(label.into())),
-        )
-        .child(control)
-        .when_some(description, |el, description| {
-            el.child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(gpui_kit::Text::new_inaccessible(description.into())),
-            )
-        })
-        .into_any_element()
 }
 
 #[cfg(test)]

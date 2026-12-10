@@ -17,6 +17,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, SharedString, Window, div, text};
 
 use super::errors::game_error_text;
+use super::field;
 use crate::games::{Games, JobKind, add_install, is_listed, region_name};
 use crate::i18n::t;
 use crate::store::SettingsStore;
@@ -293,15 +294,19 @@ impl AddInstall {
 
         v_flex()
             .gap_4()
-            .child(labelled(
+            .child(field(
                 "add-region-group",
                 t("add.region"),
+                None,
                 regions.into_any_element(),
+                cx,
             ))
-            .child(labelled(
+            .child(field(
                 "add-voice-group",
                 t("add.voice_packs"),
+                None,
                 packs.into_any_element(),
+                cx,
             ))
             .into_any_element()
     }
@@ -328,10 +333,12 @@ impl AddInstall {
 
         v_flex()
             .gap_1()
-            .child(labelled(
+            .child(field(
                 "add-folder-group",
                 t("add.folder"),
+                None,
                 row.into_any_element(),
+                cx,
             ))
             .child(
                 div()
@@ -362,21 +369,6 @@ impl AddInstall {
             })
             .into_any_element()
     }
-}
-
-fn labelled(id: &'static str, label: String, control: AnyElement) -> AnyElement {
-    v_flex()
-        .id(id)
-        .role(Role::Group)
-        .aria_label(label.clone())
-        .gap_2()
-        .child(
-            div()
-                .text_sm()
-                .child(gpui_kit::Text::new_inaccessible(label.into())),
-        )
-        .child(control)
-        .into_any_element()
 }
 
 fn voice_pack_name(pack: VoicePack) -> String {
