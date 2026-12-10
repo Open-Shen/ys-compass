@@ -1,0 +1,390 @@
+//! Every colour, radius, shadow, size and duration of the Collapse look, named by role.
+
+use std::time::Duration;
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{App, BoxShadow, Hsla, Pixels, Rems, Size, hsla, point, px, rems, size};
+
+/// `0xRRGGBBAA` as an [`Hsla`], at compile time.
+#[expect(
+    clippy::float_cmp,
+    reason = "max is one of the three channels, so equality is exact"
+)]
+const fn rgba(hex: u32) -> Hsla {
+    let red = ((hex >> 24) & 0xFF) as u8 as f32 / 255.;
+    let green = ((hex >> 16) & 0xFF) as u8 as f32 / 255.;
+    let blue = ((hex >> 8) & 0xFF) as u8 as f32 / 255.;
+    let alpha = (hex & 0xFF) as u8 as f32 / 255.;
+    let max = red.max(green).max(blue);
+    let min = red.min(green).min(blue);
+    let lightness = f32::midpoint(max, min);
+    if max == min {
+        return hsla(0., 0., lightness, alpha);
+    }
+
+    let delta = max - min;
+    let saturation = if lightness > 0.5 {
+        delta / (2. - max - min)
+    } else {
+        delta / (max + min)
+    };
+    let hue = if max == red {
+        (green - blue) / delta + if green < blue { 6. } else { 0. }
+    } else if max == green {
+        (blue - red) / delta + 2.
+    } else {
+        (red - green) / delta + 4.
+    };
+
+    hsla(hue / 6., saturation, lightness, alpha)
+}
+
+/// The "acrylic off" fills, text and state colours of one mode.
+#[derive(Debug)]
+#[expect(
+    dead_code,
+    reason = "the Home and settings bodies read the rest once restyled"
+)]
+pub(crate) struct Palette {
+    /// Under the art, and everywhere the art hasn't loaded.
+    pub(crate) window: Hsla,
+    pub(crate) text: Hsla,
+    pub(crate) text_secondary: Hsla,
+    pub(crate) text_tertiary: Hsla,
+    pub(crate) text_disabled: Hsla,
+    /// Text and icons on an accent fill.
+    pub(crate) on_accent: Hsla,
+    pub(crate) on_accent_hover: Hsla,
+    pub(crate) on_accent_pressed: Hsla,
+    pub(crate) on_accent_disabled: Hsla,
+    pub(crate) accent_disabled: Hsla,
+    /// The news card on Home.
+    pub(crate) card: Hsla,
+    pub(crate) social_rail: Hsla,
+    /// Quick Settings, Playtime and the other bottom pills.
+    pub(crate) pill: Hsla,
+    pub(crate) pill_hover: Hsla,
+    pub(crate) pill_pressed: Hsla,
+    /// The game and region selector.
+    pub(crate) combo: Hsla,
+    pub(crate) combo_hover: Hsla,
+    pub(crate) combo_pressed: Hsla,
+    pub(crate) combo_disabled: Hsla,
+    pub(crate) control: Hsla,
+    pub(crate) control_hover: Hsla,
+    pub(crate) control_pressed: Hsla,
+    pub(crate) control_disabled: Hsla,
+    pub(crate) settings_card: Hsla,
+    /// The logo and other small glass buttons.
+    pub(crate) glass_button: Hsla,
+    pub(crate) glass_button_hover: Hsla,
+    pub(crate) glass_button_pressed: Hsla,
+    pub(crate) glass_button_disabled: Hsla,
+    /// The notifications bell, which stays filled while its sheet is open.
+    pub(crate) toggle: Hsla,
+    pub(crate) toggle_active: Hsla,
+    /// The nav rail's hover strip and its open pane.
+    pub(crate) nav_pane: Hsla,
+    pub(crate) nav_hover: Hsla,
+    pub(crate) nav_pressed: Hsla,
+    pub(crate) nav_selected: Hsla,
+    pub(crate) nav_selected_hover: Hsla,
+    pub(crate) nav_selected_pressed: Hsla,
+    pub(crate) nav_disabled: Hsla,
+    pub(crate) notification_panel: Hsla,
+    pub(crate) info_bar: Hsla,
+    pub(crate) carousel: Hsla,
+    pub(crate) carousel_pips: Hsla,
+    pub(crate) progress_disc: Hsla,
+    pub(crate) dialog: Hsla,
+    pub(crate) dialog_smoke: Hsla,
+    /// The minimize and close pill.
+    pub(crate) caption: Hsla,
+    pub(crate) caption_hover: Hsla,
+    pub(crate) caption_pressed: Hsla,
+    pub(crate) close_hover: Hsla,
+    pub(crate) close_pressed: Hsla,
+    /// The close glyph over the red hover and pressed fills.
+    pub(crate) close_glyph: Hsla,
+    /// What covers the zoomed art on every page but Home.
+    pub(crate) smoke: Hsla,
+    /// The side of the dimming behind the notifications sheet nearest the page.
+    pub(crate) sheet_dim_start: Hsla,
+    pub(crate) sheet_dim_end: Hsla,
+    pub(crate) stroke: Hsla,
+    pub(crate) stroke_strong: Hsla,
+    pub(crate) divider: Hsla,
+    pub(crate) caution: Hsla,
+    pub(crate) critical: Hsla,
+    pub(crate) success: Hsla,
+    /// The accent until the art's own colour is known.
+    pub(crate) accent_fallback: Hsla,
+}
+
+pub(crate) const DARK: Palette = Palette {
+    window: rgba(0x2424_24FF),
+    text: rgba(0xFFFF_FFFF),
+    text_secondary: rgba(0xFFFF_FFC5),
+    text_tertiary: rgba(0xFFFF_FF87),
+    text_disabled: rgba(0xFFFF_FF5D),
+    on_accent: rgba(0x1111_11FF),
+    on_accent_hover: rgba(0x0000_00EE),
+    on_accent_pressed: rgba(0x0000_00CC),
+    on_accent_disabled: rgba(0xFFFF_FFA6),
+    accent_disabled: rgba(0x2222_2277),
+    card: rgba(0x3030_30EE),
+    social_rail: rgba(0x2222_22E1),
+    pill: rgba(0x2222_22EE),
+    pill_hover: rgba(0x3030_30EE),
+    pill_pressed: rgba(0x1A1A_1AEE),
+    combo: rgba(0x2222_2288),
+    combo_hover: rgba(0x2222_22BB),
+    combo_pressed: rgba(0x2222_22DD),
+    combo_disabled: rgba(0x2222_22DD),
+    control: rgba(0xFFFF_FF0F),
+    control_hover: rgba(0xFFFF_FF15),
+    control_pressed: rgba(0xFFFF_FF08),
+    control_disabled: rgba(0xFFFF_FF0B),
+    settings_card: rgba(0xFFFF_FF0D),
+    glass_button: rgba(0x2222_2288),
+    glass_button_hover: rgba(0x2222_22BB),
+    glass_button_pressed: rgba(0x2222_22DD),
+    glass_button_disabled: rgba(0x2222_22DD),
+    toggle: rgba(0x2222_22AA),
+    toggle_active: rgba(0x2222_22DD),
+    nav_pane: rgba(0x2222_22AA),
+    nav_hover: rgba(0x0000_0022),
+    nav_pressed: rgba(0x0000_0011),
+    nav_selected: rgba(0x0000_0044),
+    nav_selected_hover: rgba(0x0000_0055),
+    nav_selected_pressed: rgba(0x0000_0033),
+    nav_disabled: rgba(0x0000_000A),
+    notification_panel: rgba(0x2222_22DD),
+    info_bar: rgba(0x3333_33FF),
+    carousel: rgba(0x1111_11FF),
+    carousel_pips: rgba(0x3333_33EE),
+    progress_disc: rgba(0x2222_22AA),
+    dialog: rgba(0x2222_22FF),
+    dialog_smoke: rgba(0x0000_007F),
+    caption: rgba(0x2222_22C0),
+    caption_hover: rgba(0x0000_0060),
+    caption_pressed: rgba(0x2222_2222),
+    close_hover: rgba(0xE000_00FF),
+    close_pressed: rgba(0xB000_00A0),
+    close_glyph: rgba(0xFFFF_FFFF),
+    smoke: rgba(0x2222_22EE),
+    sheet_dim_start: rgba(0x0000_007F),
+    sheet_dim_end: rgba(0x0000_00FF),
+    stroke: rgba(0xFFFF_FF18),
+    stroke_strong: rgba(0xFFFF_FF8B),
+    divider: rgba(0x0000_0019),
+    caution: rgba(0xFCE1_00FF),
+    critical: rgba(0xFF99_A4FF),
+    success: rgba(0x6CCB_5FFF),
+    accent_fallback: rgba(0xFFD5_2AFF),
+};
+
+pub(crate) const LIGHT: Palette = Palette {
+    window: rgba(0xECEC_ECFF),
+    text: rgba(0x0000_00E4),
+    text_secondary: rgba(0x0000_009E),
+    text_tertiary: rgba(0x0000_0072),
+    text_disabled: rgba(0x0000_005C),
+    on_accent: rgba(0xFFFF_FFFF),
+    on_accent_hover: rgba(0xFFFF_FFDD),
+    on_accent_pressed: rgba(0xFFFF_FFCC),
+    on_accent_disabled: rgba(0x0000_0088),
+    accent_disabled: rgba(0xFFFF_FF88),
+    card: rgba(0xFFFF_FFCC),
+    social_rail: rgba(0xEEEE_EECC),
+    pill: rgba(0xFFFF_FFAA),
+    pill_hover: rgba(0xFFFF_FFCC),
+    pill_pressed: rgba(0xFFFF_FF88),
+    combo: rgba(0xFFFF_FFE0),
+    combo_hover: rgba(0xFFFF_FFD0),
+    combo_pressed: rgba(0xFFFF_FFC0),
+    combo_disabled: rgba(0xFFFF_FFFF),
+    control: rgba(0xFFFF_FFB3),
+    control_hover: rgba(0xF9F9_F980),
+    control_pressed: rgba(0xF9F9_F94D),
+    control_disabled: rgba(0xF9F9_F94D),
+    settings_card: rgba(0xFFFF_FFB3),
+    glass_button: rgba(0xEEEE_EED0),
+    glass_button_hover: rgba(0xEEEE_EEFF),
+    glass_button_pressed: rgba(0xFFFF_FFFF),
+    glass_button_disabled: rgba(0xEEEE_EE88),
+    toggle: rgba(0xFFFF_FFA0),
+    toggle_active: rgba(0xFFFF_FFE0),
+    nav_pane: rgba(0xEEEE_EED0),
+    nav_hover: rgba(0xFFFF_FF66),
+    nav_pressed: rgba(0xFFFF_FF44),
+    nav_selected: rgba(0xFFFF_FF88),
+    nav_selected_hover: rgba(0xFFFF_FF55),
+    nav_selected_pressed: rgba(0xFFFF_FF44),
+    nav_disabled: rgba(0xFFFF_FF22),
+    notification_panel: rgba(0xFFFF_FFE0),
+    info_bar: rgba(0xFFFF_FFCC),
+    carousel: rgba(0xEEEE_EEFF),
+    carousel_pips: rgba(0xFFFF_FFDD),
+    progress_disc: rgba(0xFFFF_FFCC),
+    dialog: rgba(0xEAEA_EAFF),
+    dialog_smoke: rgba(0x0000_007F),
+    caption: rgba(0xFFFF_FF88),
+    caption_hover: rgba(0xFFFF_FFA0),
+    caption_pressed: rgba(0xFFFF_FF40),
+    close_hover: rgba(0xFF00_00FF),
+    close_pressed: rgba(0xFF22_2290),
+    close_glyph: rgba(0xFFFF_FFFF),
+    smoke: rgba(0xEEEE_EEE0),
+    sheet_dim_start: rgba(0xFFFF_FF7F),
+    sheet_dim_end: rgba(0xFFFF_FFFF),
+    stroke: rgba(0x0000_000F),
+    stroke_strong: rgba(0x0000_0072),
+    divider: rgba(0x0000_000F),
+    caution: rgba(0x9D5D_00FF),
+    critical: rgba(0xC42B_1CFF),
+    success: rgba(0x0F7B_0FFF),
+    accent_fallback: rgba(0x6937_58FF),
+};
+
+pub(crate) fn palette(cx: &App) -> &'static Palette {
+    if cx.theme().is_dark() { &DARK } else { &LIGHT }
+}
+
+/// The art's accent once it has loaded, else the fallback; Kit's `primary` carries it.
+pub(crate) fn accent(cx: &App) -> Hsla {
+    cx.theme().primary
+}
+
+/// Corner radii. A one-line control is a pill: [`pill`] of its height.
+pub(crate) const RADIUS_CARD: Pixels = px(20.);
+pub(crate) const RADIUS_TILE: Pixels = px(12.);
+pub(crate) const RADIUS_OVERLAY: Pixels = px(8.);
+pub(crate) const RADIUS_CONTROL: Pixels = px(4.);
+
+pub(crate) fn pill(height: Pixels) -> Pixels {
+    height / 2.
+}
+
+/// Text sizes in rems of a 16 px root, so Kit's font size setting scales them.
+pub(crate) const TEXT_BADGE: Rems = rems(0.625);
+pub(crate) const TEXT_CAPTION: Rems = rems(0.75);
+pub(crate) const TEXT_BODY: Rems = rems(0.875);
+pub(crate) const TEXT_DIALOG_TITLE: Rems = rems(1.);
+pub(crate) const TEXT_TITLE_LARGE: Rems = rems(2.5);
+
+/// Window sizes: Normal by default, Small for App Settings to offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowProfile {
+    Normal,
+    #[expect(dead_code, reason = "App Settings offers it once that page lands")]
+    Small,
+}
+
+impl WindowProfile {
+    pub(crate) fn size(self) -> Size<Pixels> {
+        match self {
+            Self::Normal => size(px(1280.), px(720.)),
+            Self::Small => size(px(1024.), px(576.)),
+        }
+    }
+}
+
+/// The shell's fixed geometry, in window pixels.
+pub(crate) const TOP_BAND: Pixels = px(48.);
+pub(crate) const NAV_RAIL: Pixels = px(48.);
+pub(crate) const NAV_PANE_OPEN: Pixels = px(300.);
+pub(crate) const NAV_ITEM_HEIGHT: Pixels = px(36.);
+pub(crate) const NAV_ITEM_INSET: Pixels = px(4.);
+pub(crate) const NAV_ITEM_GAP: Pixels = px(2.);
+pub(crate) const NAV_ICON_BOX: Pixels = px(40.);
+pub(crate) const NAV_INDICATOR: Size<Pixels> = size(px(3.), px(16.));
+pub(crate) const ICON: Pixels = px(16.);
+pub(crate) const ICON_SMALL: Pixels = px(12.);
+pub(crate) const ICON_LARGE: Pixels = px(18.);
+pub(crate) const CAPTION_BUTTON: Size<Pixels> = size(px(40.), px(32.));
+pub(crate) const CAPTION_GLYPH: Pixels = px(12.);
+pub(crate) const BAND_INSET: Pixels = px(8.);
+pub(crate) const LOGO_HEIGHT: Pixels = px(33.);
+pub(crate) const LOGO_LEFT: Pixels = px(58.);
+pub(crate) const SELECTOR_HEIGHT: Pixels = px(32.);
+pub(crate) const GAME_COMBO_MIN: Pixels = px(167.);
+pub(crate) const REGION_COMBO_MIN: Pixels = px(148.);
+pub(crate) const BELL: Pixels = px(32.);
+pub(crate) const BELL_GAP: Pixels = px(18.);
+pub(crate) const BADGE_OFFSET: Pixels = px(-4.);
+pub(crate) const BADGE: Pixels = px(16.);
+pub(crate) const SHEET_WIDTH: Pixels = px(420.);
+pub(crate) const PAGE_MARGIN_X: Pixels = px(32.);
+pub(crate) const PAGE_MARGIN_TOP: Pixels = px(40.);
+pub(crate) const PAGE_TITLE_GAP: Pixels = px(16.);
+/// Start, Quick Settings and the other bottom pills.
+pub(crate) const BUTTON_HEIGHT: Pixels = px(41.);
+pub(crate) const BUTTON_PAD_X: Pixels = px(16.);
+pub(crate) const BUTTON_GAP: Pixels = px(8.);
+pub(crate) const CONTROL_HEIGHT: Pixels = px(32.);
+pub(crate) const CONTROL_PAD_X: Pixels = px(12.);
+pub(crate) const SWITCH: Size<Pixels> = size(px(40.), px(20.));
+pub(crate) const SWITCH_KNOB: Pixels = px(12.);
+pub(crate) const SWITCH_KNOB_HOVER: Pixels = px(14.);
+pub(crate) const TAB_UNDERLINE: Size<Pixels> = size(px(16.), px(3.));
+pub(crate) const PROGRESS_TRACK: Pixels = px(1.);
+pub(crate) const PROGRESS_BAR: Pixels = px(3.);
+pub(crate) const DIALOG_MIN: Pixels = px(320.);
+pub(crate) const DIALOG_MAX: Pixels = px(640.);
+pub(crate) const DIALOG_PAD_X: Pixels = px(24.);
+pub(crate) const DIALOG_TITLE_PAD_Y: Pixels = px(12.);
+pub(crate) const DIALOG_PAD_Y: Pixels = px(20.);
+pub(crate) const CARD_PAD: Pixels = px(16.);
+pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
+/// How far the art grows on each side when a page leaves Home.
+pub(crate) const ART_ZOOM: Pixels = px(64.);
+
+/// Motion durations.
+pub(crate) const NAV_STRIP: Duration = Duration::from_millis(150);
+pub(crate) const FADE: Duration = Duration::from_millis(200);
+pub(crate) const SMOKE: Duration = Duration::from_millis(300);
+pub(crate) const ART_ZOOM_TIME: Duration = Duration::from_millis(500);
+
+/// cubic-bezier(0.19, 1, 0.22, 1), sampled as the exponential it approximates.
+pub(crate) fn expo_out(progress: f32) -> f32 {
+    if progress >= 1. {
+        1.
+    } else {
+        1. - 2_f32.powf(-10. * progress)
+    }
+}
+
+/// Fluent's fast-out-slow-in, cubic-bezier(0, 0, 0, 1).
+pub(crate) fn fast_out_slow_in(progress: f32) -> f32 {
+    1. - (1. - progress).powi(4)
+}
+
+const SHADOW_INK: f32 = 0.;
+
+fn drop(y: f32, blur: f32, alpha: f32) -> BoxShadow {
+    BoxShadow {
+        color: hsla(0., 0., SHADOW_INK, alpha),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    }
+}
+
+/// `ThemeShadow` at Translation Z 8, 12, 16 and 32, as Fluent's elevation recipes draw them.
+pub(crate) fn shadow_z8() -> Vec<BoxShadow> {
+    vec![drop(4., 8., 0.14), drop(0., 2., 0.12)]
+}
+
+pub(crate) fn shadow_z12() -> Vec<BoxShadow> {
+    vec![drop(6., 12., 0.14), drop(0., 2., 0.12)]
+}
+
+pub(crate) fn shadow_z16() -> Vec<BoxShadow> {
+    vec![drop(8., 16., 0.14), drop(0., 2., 0.12)]
+}
+
+pub(crate) fn shadow_z32() -> Vec<BoxShadow> {
+    vec![drop(14., 28., 0.24), drop(0., 2., 0.12)]
+}

@@ -40,7 +40,7 @@
       "radius.lg": 4,
       "window.radius": 4,
       "shadow": false,
-      "font.family": "DM Sans",
+      "font.family": "Selawik",
       "mono_font.family": "Space Mono",
       "colors": {
         "background": "#D5E1F2",
@@ -148,7 +148,7 @@
       "radius.lg": 4,
       "window.radius": 4,
       "shadow": false,
-      "font.family": "DM Sans",
+      "font.family": "Selawik",
       "mono_font.family": "Space Mono",
       "colors": {
         "background": "#10233F",

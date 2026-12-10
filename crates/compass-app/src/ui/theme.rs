@@ -1,12 +1,15 @@
 //! Fonts, the Kit theme sets, and applying the launcher's look settings to them.
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use compass_core::settings::{Appearance, Launcher};
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
-use gpui_kit::component::{Theme, ThemeMode, ThemeRegistry};
+use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, FontFallbacks, SharedString, Window};
 
+use super::accent::{self, Mode, Rgb};
+use super::tokens;
 use crate::i18n::Locale;
 
 const THEME_SET: &str = include_str!("../../../../themes/theme.json");
@@ -16,8 +19,11 @@ const DARK: &str = "YS Compass Dark";
 const CONTRAST_LIGHT: &str = "YS Compass Contrast Light";
 const CONTRAST_DARK: &str = "YS Compass Contrast Dark";
 const SYSTEM_UI_FONT: &str = ".SystemUIFont";
+/// Windows 11's own UI face, which Selawik stands in for everywhere else.
+#[cfg(windows)]
+const SEGOE_UI_VARIABLE: [&str; 2] = ["Segoe UI Variable Text", "Segoe UI Variable"];
 
-/// Platform faces for scripts DM Sans lacks, so a Chinese name still draws in English.
+/// Platform faces for scripts Selawik lacks, so a Chinese name still draws in English.
 const FALLBACK_FACES: [&str; 14] = [
     "Segoe UI",
     "Microsoft YaHei UI",
@@ -42,25 +48,13 @@ pub(crate) fn install_fonts(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
             Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/dm-sans/DMSans-Regular.ttf"
+                "../../../../assets/fonts/selawik/selawk.ttf"
             )),
             Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/dm-sans/DMSans-Medium.ttf"
+                "../../../../assets/fonts/selawik/selawksb.ttf"
             )),
             Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/dm-sans/DMSans-SemiBold.ttf"
-            )),
-            Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/dm-sans/DMSans-Bold.ttf"
-            )),
-            Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/space-grotesk/SpaceGrotesk-Regular.ttf"
-            )),
-            Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/space-grotesk/SpaceGrotesk-Medium.ttf"
-            )),
-            Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/space-grotesk/SpaceGrotesk-Bold.ttf"
+                "../../../../assets/fonts/selawik/selawkb.ttf"
             )),
             Cow::Borrowed(include_bytes!(
                 "../../../../assets/fonts/space-mono/SpaceMono-Regular.ttf"
@@ -104,9 +98,19 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
         .get(dark)
         .cloned()
         .expect("dark theme is registered");
+    let (light, dark) = if launcher.high_contrast {
+        (light, dark)
+    } else {
+        (
+            with_art_accent(light, Mode::Light, cx),
+            with_art_accent(dark, Mode::Dark, cx),
+        )
+    };
+
     Theme::update(cx, |theme| {
         theme.light_theme = light;
         theme.dark_theme = dark;
+        theme.sheet.margin_top = tokens::TOP_BAND;
     });
 
     match launcher.appearance {
@@ -127,14 +131,66 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     set_reduce_motion_preference(motion, cx);
 }
 
-/// Swaps in the system face for scripts DM Sans lacks.
+/// Points the accent roles at the art's colour, once there is one.
+fn with_art_accent(config: Rc<ThemeConfig>, mode: Mode, cx: &App) -> Rc<ThemeConfig> {
+    let Some(colour) = accent::art_colour(cx) else {
+        return config;
+    };
+
+    let Rgb(red, green, blue) = accent::accent(colour, mode);
+    let hex = |alpha: &str| {
+        Some(SharedString::from(format!(
+            "#{red:02X}{green:02X}{blue:02X}{alpha}"
+        )))
+    };
+    let pressed = match mode {
+        Mode::Dark => "BF",
+        Mode::Light => "CC",
+    };
+
+    let mut config = (*config).clone();
+    let colors = &mut config.colors;
+    colors.primary = hex("");
+    colors.primary_hover = hex("E6");
+    colors.primary_active = hex(pressed);
+    colors.link = hex("");
+    colors.link_hover = hex("E6");
+    colors.link_active = hex(pressed);
+    colors.progress_bar = hex("");
+    colors.slider_bar = hex("");
+    colors.list_active_border = hex("");
+    colors.drag_border = hex("");
+    colors.selection = hex("4D");
+
+    Rc::new(config)
+}
+
+/// Swaps in the system face for scripts Selawik lacks, and Segoe UI Variable where Windows has it.
 fn apply_ui_font(launcher: &Launcher, cx: &mut App) {
     let locale = Locale::from_code(&launcher.language).unwrap_or_default();
-    if !locale.needs_system_font() {
+    let face = if locale.needs_system_font() {
+        Some(SYSTEM_UI_FONT)
+    } else {
+        segoe_ui_variable(cx)
+    };
+    let Some(face) = face else {
         return;
-    }
+    };
 
     Theme::update(cx, |theme| {
-        theme.font_family = SharedString::from(SYSTEM_UI_FONT);
+        theme.font_family = SharedString::from(face);
     });
+}
+
+#[cfg(windows)]
+fn segoe_ui_variable(cx: &App) -> Option<&'static str> {
+    let installed = cx.text_system().all_font_names();
+    SEGOE_UI_VARIABLE
+        .into_iter()
+        .find(|face| installed.iter().any(|name| name == face))
+}
+
+#[cfg(not(windows))]
+fn segoe_ui_variable(_: &App) -> Option<&'static str> {
+    None
 }

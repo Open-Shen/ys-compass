@@ -12,6 +12,7 @@ mod play;
 mod remove_install;
 mod shell;
 mod theme;
+mod tokens;
 
 use compass_core::settings::Launcher;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
