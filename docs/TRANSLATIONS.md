@@ -255,3 +255,7 @@ Source issues:
 - server.download_failed, server.error_port, server.keys_title, server.open_config, server.port_admin, server.port_game, server.port_http, server.region_name, server.section_config, server.section_ports, server.section_region, server.settings_locked, server.start_failed, server.tab_console, server.tab_settings, server.views: ours in every locale. Region is Open Shen's server region name, not the game's server region (Global, Mainland China); in zh-tw it must not collide with 伺服器. server.views names the Console and Settings tabs to screen readers.
 - server.keys_title: "stock keys" are the encryption keys the stock client patch expects; not a licence or product key.
 - server.another_ctrl_c, server.force_stop_ellipsis, server.missing_title, server.idle_title, server.force_title, server.quit_title, terminal.paste_title: re-cased to Title Case in English only, as Collapse's page buttons and headers are; the translations keep their own casing.
+
+## Every locale: Open Shen fixes
+
+- nav.server_running: read out after "Server" for the rail item's running dot; taken from main's titlebar.server_running, which said the same on the old title bar chip.

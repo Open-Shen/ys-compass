@@ -66,7 +66,9 @@ overlays and popup menu.
   hover strip and its pane run the window's full height behind the band, items starting below it;
   each glyph sits on a soft halo (black 30% blur 15, light white 50% blur 20). Hovering slides in a
   glass strip rounded on its right; the menu button opens a 300px pane with labels over the page,
-  its left edge shaded, closed by picking an item, pressing outside it or Escape.
+  its left edge shaded, closed by picking an item, pressing outside it or Escape. While the Local
+  server runs, the Server item carries WinUI's dot info badge in the accent: 6px, top right of the
+  glyph box when collapsed, at the row's end when open.
 - Art host: the launcher art fills the whole window behind every layer. Leaving Home zooms it 64px
   over 500ms (expo out) and fades a smoke layer in over 300ms. Under reduced motion both jump.
   A new background is decoded first, then fades in over 250ms while the old one waits 125ms and

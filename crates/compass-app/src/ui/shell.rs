@@ -916,10 +916,14 @@ impl Shell {
 
     fn render_rail(&self, cx: &mut Context<'_, Self>) -> NavRail {
         let open = self.nav_open;
+        let running = self.server_install.is_some();
         let item = |page: Page, cx: &mut Context<'_, Self>| {
             NavItem::new(("nav", page as usize), page.glyph(), page.label())
                 .when(self.page == page, NavItem::selected)
                 .when(open, NavItem::expanded)
+                .when(page == Page::Server && running, |item| {
+                    item.dot(t("nav.server_running"))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
         };
 

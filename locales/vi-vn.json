@@ -282,6 +282,7 @@
   "nav.network": "Mạng",
   "nav.open_shen": "Open Shen",
   "nav.server": "Máy chủ",
+  "nav.server_running": "Máy chủ đang chạy",
   "nav.utilities": "Tiện ích",
   "network.allow_new_accounts": "Cho phép người chơi mới tạo tài khoản",
   "network.copied": "Đã sao chép",

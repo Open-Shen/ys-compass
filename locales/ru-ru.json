@@ -282,6 +282,7 @@
   "nav.network": "Сеть",
   "nav.open_shen": "Open Shen",
   "nav.server": "Сервер",
+  "nav.server_running": "Сервер запущен",
   "nav.utilities": "Утилиты",
   "network.allow_new_accounts": "Разрешить новым игрокам создавать учётную запись",
   "network.copied": "Скопировано",

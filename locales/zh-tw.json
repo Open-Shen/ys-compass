@@ -282,6 +282,7 @@
   "nav.network": "網路",
   "nav.open_shen": "Open Shen",
   "nav.server": "伺服器",
+  "nav.server_running": "伺服器執行中",
   "nav.utilities": "實用工具",
   "network.allow_new_accounts": "允許新玩家建立帳號",
   "network.copied": "已複製",

@@ -282,6 +282,7 @@
   "nav.network": "Jaringan",
   "nav.open_shen": "Open Shen",
   "nav.server": "Server",
+  "nav.server_running": "Server berjalan",
   "nav.utilities": "Utilitas",
   "network.allow_new_accounts": "Izinkan pemain baru membuat akun",
   "network.copied": "Disalin",

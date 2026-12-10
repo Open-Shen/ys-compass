@@ -282,6 +282,7 @@
   "nav.network": "ネットワーク",
   "nav.open_shen": "Open Shen",
   "nav.server": "サーバー",
+  "nav.server_running": "サーバー実行中",
   "nav.utilities": "ユーティリティ",
   "network.allow_new_accounts": "新しいプレイヤーのアカウント作成を許可する",
   "network.copied": "コピーしました",

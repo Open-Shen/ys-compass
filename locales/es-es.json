@@ -282,6 +282,7 @@
   "nav.network": "Red",
   "nav.open_shen": "Open Shen",
   "nav.server": "Servidor",
+  "nav.server_running": "Servidor en ejecución",
   "nav.utilities": "Utilidades",
   "network.allow_new_accounts": "Permitir que los jugadores nuevos creen una cuenta",
   "network.copied": "Copiado",

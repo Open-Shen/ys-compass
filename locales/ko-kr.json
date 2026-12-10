@@ -282,6 +282,7 @@
   "nav.network": "네트워크",
   "nav.open_shen": "Open Shen",
   "nav.server": "서버",
+  "nav.server_running": "서버 실행 중",
   "nav.utilities": "유틸리티",
   "network.allow_new_accounts": "새 플레이어의 계정 생성 허용",
   "network.copied": "복사됨",

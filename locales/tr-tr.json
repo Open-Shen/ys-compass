@@ -282,6 +282,7 @@
   "nav.network": "Ağ",
   "nav.open_shen": "Open Shen",
   "nav.server": "Sunucu",
+  "nav.server_running": "Sunucu çalışıyor",
   "nav.utilities": "Araçlar",
   "network.allow_new_accounts": "Yeni oyuncuların hesap oluşturmasına izin ver",
   "network.copied": "Kopyalandı",

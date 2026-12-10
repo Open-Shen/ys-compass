@@ -282,6 +282,7 @@
   "nav.network": "Network",
   "nav.open_shen": "Open Shen",
   "nav.server": "Server",
+  "nav.server_running": "Server running",
   "nav.utilities": "Utilities",
   "network.allow_new_accounts": "Let New Players Create an Account",
   "network.copied": "Copied",

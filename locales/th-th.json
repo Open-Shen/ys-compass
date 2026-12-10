@@ -282,6 +282,7 @@
   "nav.network": "เครือข่าย",
   "nav.open_shen": "Open Shen",
   "nav.server": "เซิร์ฟเวอร์",
+  "nav.server_running": "เซิร์ฟเวอร์กำลังทำงาน",
   "nav.utilities": "เครื่องมือ",
   "network.allow_new_accounts": "อนุญาตให้ผู้เล่นใหม่สร้างบัญชี",
   "network.copied": "คัดลอกแล้ว",
