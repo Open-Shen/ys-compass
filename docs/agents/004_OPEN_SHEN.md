@@ -109,11 +109,13 @@ Exit codes are 0 (clean), 1 (failed), 2 (bad config, shown with the config error
 (forced).
 
 **Lifetime.** The server's lifetime is tied to Compass's: closing the window while it runs asks
-whether to stop it. On Windows a kill-on-close job object covers a Compass crash (a hard stop). On
-Linux, `PR_SET_PDEATHSIG` fires when the thread that spawned the child exits, not the process, so
-Compass spawns the PTY from a dedicated thread that lives as long as the server. alacritty's
-`tty::new` may give no pre-exec hook to set it from; phase 4 checks that first, and if it can't be
-set, Compass kills the server's process group itself on exit.
+whether to stop it. On Windows the server goes into a job object with
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so a Compass crash closes the job and kills it (a hard stop).
+On Linux there is no `PR_SET_PDEATHSIG`, since alacritty's `tty::new` has no pre-exec hook to set
+it from. The server leads its PTY's session instead, so when Compass dies the master closes and the
+kernel sends the session SIGHUP. On a clean quit, Compass kills the server's process group itself
+if it's still alive after the quit prompt. Known limit: Open Shen handles only SIGINT and SIGTERM,
+so the crash hangup ends it without saving (`008`).
 
 **Windows.** Open Shen's line editor is Unix-only today: on Windows it reads plain lines, so the
 terminal shows colour but no completion, hints or history. Enabling it under ConPTY is with the
@@ -280,10 +282,8 @@ API client yet, and players online needs one.
   holds each one to that, and pins the ground and foreground to `themes/theme.json`. Indexed
   colours 16 to 255 are xterm's cube and grey ramp. Dim text with the default foreground draws in
   the muted foreground.
-- Linux lifetime: no `PR_SET_PDEATHSIG`, since `tty::new` has no pre-exec hook. None is needed:
-  the server is the session leader of its PTY, so when Compass exits or crashes and the master
-  closes, the kernel hangs the session up and the server gets SIGHUP. That is a hard stop, so a
-  close or Ctrl+Q while the server runs asks first (below).
+- Lifetime: as in "Lifetime" above. The hangup or the job's kill is a hard stop, so a close or
+  Ctrl+Q while the server runs asks first (below).
 
 `compass-app::ui::server`:
 
