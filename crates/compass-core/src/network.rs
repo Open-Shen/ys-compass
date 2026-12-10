@@ -37,7 +37,7 @@ pub enum Method {
 }
 
 /// The Network page's settings, embedded in the app settings.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NetworkSettings {
     pub method: Method,
@@ -45,6 +45,8 @@ pub struct NetworkSettings {
     pub frps_address: String,
     pub frps_token: String,
     pub playit_secret_path: Option<PathBuf>,
+    #[serde(flatten)]
+    pub extra: toml::Table,
 }
 
 impl fmt::Debug for NetworkSettings {
@@ -54,6 +56,7 @@ impl fmt::Debug for NetworkSettings {
             .field("frps_address", &self.frps_address)
             .field("frps_token", &"<redacted>")
             .field("playit_secret_path", &self.playit_secret_path)
+            .field("extra", &self.extra)
             .finish()
     }
 }
