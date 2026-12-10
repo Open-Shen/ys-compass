@@ -43,7 +43,8 @@ overlays and popup menu.
 - Window: fixed size, client-drawn, no system title bar, at the profile App Settings saves:
   Normal (1280x720, the default) or Small (1024x576). Picking one resizes the window at once. When
   the display's work area can't hold the saved profile, the window opens at Small, shrunk to the
-  work area if even that won't fit.
+  work area if even that won't fit, and the radio shows the size drawn. A live resize keeps the
+  window's corner where it was: GPUI 0.3.15 can't move a window, so it isn't re-centred.
 - Top band, 48px, is the title bar: a press on bare band moves the window, there's no double-click
   maximise. Back (disabled until a page has been left), the logo pill (text wordmark and version,
   a plain label), the centred selector pill (the fixed game name joined to the region combo), the

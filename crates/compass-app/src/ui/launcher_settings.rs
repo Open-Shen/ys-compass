@@ -8,8 +8,8 @@ use compass_core::settings::{Appearance, CloseBehaviour, Launcher, WindowSize};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, Role, SharedString, Subscription, Task, Text, Window,
-    div, text,
+    AnyElement, App, Div, Entity, FontWeight, Pixels, Role, SharedString, Size, Subscription, Task,
+    Text, Window, div, text,
 };
 
 use super::components::{ComboBox, PillButton, RadioGroup, ToggleSwitch};
@@ -183,7 +183,7 @@ impl LauncherSettings {
         labelled(label, toggle)
     }
 
-    fn window_size(&self, launcher: &Launcher) -> Div {
+    fn window_size(&self, window: &Window) -> Div {
         let store = self.store.clone();
         let sizes = RadioGroup::new(
             "window-size",
@@ -194,11 +194,17 @@ impl LauncherSettings {
             ],
             WINDOW_SIZES
                 .iter()
-                .position(|size| *size == launcher.window_size),
+                .position(|size| *size == shown_size(window.viewport_size())),
             move |index, window, cx| {
                 let size = WINDOW_SIZES[index];
                 save(&store, |launcher| launcher.window_size = size, cx);
-                window.resize(WindowProfile::from(size).size());
+                let wanted = WindowProfile::from(size);
+                let work_area = window
+                    .display(cx)
+                    .map(|display| display.visible_bounds().size);
+                window.resize(
+                    work_area.map_or(wanted.size(), |area| super::startup_size(wanted, area)),
+                );
             },
         )
         .horizontal();
@@ -292,7 +298,7 @@ impl LauncherSettings {
 }
 
 impl Render for LauncherSettings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let launcher = self.store.read(cx).settings().launcher.clone();
         let title = div()
             .id("page-title")
@@ -310,7 +316,7 @@ impl Render for LauncherSettings {
             .child(self.language(cx))
             .child(self.behaviour(&launcher))
             .child(self.themes(&launcher, cx))
-            .child(self.window_size(&launcher))
+            .child(self.window_size(window))
             .child(self.app_files(cx))
             .when(cfg!(target_os = "linux"), |el| el.child(self.runners(cx)));
 
@@ -377,4 +383,40 @@ fn path_text(path: &Path, cx: &App) -> Div {
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(tokens::palette(cx).text_secondary)
         .child(text!(path.display().to_string()))
+}
+
+/// The profile the window is drawn at, Small when a small display turned a saved Normal down.
+fn shown_size(viewport: Size<Pixels>) -> WindowSize {
+    let normal = WindowProfile::Normal.size();
+    if viewport.width >= normal.width && viewport.height >= normal.height {
+        WindowSize::Normal
+    } else {
+        WindowSize::Small
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{px, size};
+
+    use super::*;
+
+    #[test]
+    fn the_radio_shows_the_size_the_window_opened_at() {
+        assert_eq!(
+            shown_size(size(px(1280.), px(720.))),
+            WindowSize::Normal,
+            "Normal"
+        );
+        assert_eq!(
+            shown_size(size(px(1024.), px(576.))),
+            WindowSize::Small,
+            "Small"
+        );
+        assert_eq!(
+            shown_size(size(px(960.), px(500.))),
+            WindowSize::Small,
+            "clamped below Small"
+        );
+    }
 }

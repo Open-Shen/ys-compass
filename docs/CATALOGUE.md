@@ -98,6 +98,8 @@ lists every check nobody has run yet.
     once, `compass.toml` reads `window_size = "small"`, and the next start opens at that size.
     Normal returns it to 1280 by 720.
   - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** at a display scale where the work area is under 1280 by 720, the
+    Window Size radio reads Small; picking Normal keeps the window inside the work area.
   - [ ] **In-app (Linux):** the language and close combos open their menus under the field, the
     picked item ticked; the language menu scrolls.
   - [ ] **In-app (Linux):** Tab reaches every combo, radio, switch and button on the page, Enter
