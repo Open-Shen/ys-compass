@@ -328,7 +328,7 @@ lists every check nobody has run yet.
     game reaches the unlocked frame rate.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
     placed files are removed.
-- [ ] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
+- [x] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
   install, the ban-risk notice, Add mod… and Remove.
   - [ ] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
     client patch row and "No mods yet" with Add mod….
