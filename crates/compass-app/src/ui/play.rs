@@ -109,6 +109,18 @@ pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
     }
 }
 
+/// Can a failed job run again from this state?
+pub(crate) fn offers_retry(state: PlayState) -> bool {
+    matches!(
+        state,
+        PlayState::Install { available: true }
+            | PlayState::Update
+            | PlayState::Resume
+            | PlayState::Play { .. }
+            | PlayState::NeedsRunner
+    )
+}
+
 fn playable(input: &PlayInput<'_>, preload: Option<Version>) -> PlayState {
     if input.runner_missing {
         return PlayState::NeedsRunner;
@@ -437,6 +449,32 @@ mod tests {
             PlayState::Checking,
             "checking"
         );
+    }
+
+    #[test]
+    fn retry_is_offered_only_where_a_job_could_start() {
+        let offered = [
+            PlayState::Install { available: true },
+            PlayState::Update,
+            PlayState::Resume,
+            PlayState::Play { preload: None },
+            PlayState::NeedsRunner,
+        ];
+        let refused = [
+            PlayState::Checking,
+            PlayState::Missing,
+            PlayState::Install { available: false },
+            PlayState::Running,
+            PlayState::Job,
+            PlayState::Removing,
+        ];
+
+        for state in offered {
+            assert!(offers_retry(state), "{state:?}");
+        }
+        for state in refused {
+            assert!(!offers_retry(state), "{state:?}");
+        }
     }
 
     #[test]

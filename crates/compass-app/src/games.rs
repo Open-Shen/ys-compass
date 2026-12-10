@@ -77,6 +77,13 @@ pub(crate) enum Outcome {
     Failed(JobFailure),
 }
 
+/// The last job that failed on an install, kept until the next one starts.
+#[derive(Clone, Debug)]
+pub(crate) struct FailedJob {
+    pub(crate) kind: JobKind,
+    pub(crate) failure: JobFailure,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum JobFailure {
     Error(Arc<JobError>),
@@ -175,8 +182,7 @@ pub(crate) struct Games {
     store: Entity<SettingsStore>,
     active: HashMap<InstallId, ActiveJob>,
     sessions: HashMap<InstallId, Session>,
-    /// The last failed job's reason, until the next job starts.
-    failures: HashMap<InstallId, JobFailure>,
+    failures: HashMap<InstallId, FailedJob>,
     /// Installs whose folder is being deleted.
     removing: HashSet<InstallId>,
     steamrt_lock: Arc<tokio::sync::Mutex<()>>,
@@ -222,7 +228,7 @@ impl Games {
         &self.client
     }
 
-    pub(crate) fn failure(&self, id: &InstallId) -> Option<&JobFailure> {
+    pub(crate) fn failure(&self, id: &InstallId) -> Option<&FailedJob> {
         self.failures.get(id)
     }
 
@@ -407,7 +413,8 @@ impl Games {
             this.update(cx, |games, cx| {
                 games.active.remove(&id);
                 if let Outcome::Failed(failure) = &outcome {
-                    games.failures.insert(id, failure.clone());
+                    let failure = failure.clone();
+                    games.failures.insert(id, FailedJob { kind, failure });
                 }
 
                 cx.emit(GamesEvent::JobEnded { name, kind, outcome });

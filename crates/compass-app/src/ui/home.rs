@@ -31,8 +31,8 @@ use tokio::sync::oneshot;
 use super::errors::job_failure_text;
 use super::launch_options::LaunchOptions;
 use super::play::{
-    Disk, Figures, Live, PlayInput, PlayState, gigabytes, megabytes_per_second, percent,
-    phase_text, play_state, remaining_text,
+    Disk, Figures, Live, PlayInput, PlayState, gigabytes, megabytes_per_second, offers_retry,
+    percent, phase_text, play_state, remaining_text,
 };
 use super::remove_install::RemoveInstall;
 use crate::art;
@@ -369,7 +369,9 @@ impl Render for Home {
 
         let games = self.games.read(cx);
         let job = games.job(&self.id).map(|job| (job.kind, job.progress));
-        let failure = games.failure(&self.id).map(job_failure_text);
+        let failure = games
+            .failure(&self.id)
+            .map(|failed| (failed.kind, job_failure_text(&failed.failure)));
         let activity = games.activity(&self.id);
         let runner_missing = cfg!(not(windows)) && install.linux.get_or_default().runner.is_none();
         let live = match &self.branches {
@@ -612,7 +614,7 @@ impl Home {
         install: &Install,
         state: PlayState,
         job: Option<(JobKind, JobProgress)>,
-        failure: Option<String>,
+        failure: Option<(JobKind, String)>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let theme = cx.theme();
@@ -659,7 +661,8 @@ impl Home {
 
         let reason = state_reason(state, install);
         let failed = reason.is_none() && failure.is_some();
-        if let Some(reason) = reason.or(failure) {
+        let retry = failure.as_ref().map(|(kind, _)| *kind).filter(|_| failed);
+        if let Some(reason) = reason.or(failure.map(|(_, text)| text)) {
             cluster = cluster.child(
                 div()
                     .id("play-reason")
@@ -672,6 +675,15 @@ impl Home {
                         theme.muted_foreground
                     })
                     .child(text!(reason)),
+            );
+        }
+
+        if let Some(kind) = retry.filter(|_| offers_retry(state)) {
+            cluster = cluster.child(
+                Button::new("job-retry")
+                    .small()
+                    .label(t("home.retry"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.start_job(kind, cx))),
             );
         }
 
