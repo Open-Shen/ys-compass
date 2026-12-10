@@ -114,3 +114,39 @@ in both modes; an fps unlocker as a companion on Linux; the notice shows once pe
 Whether HoYoverse's anti-cheat accepts a given proxy DLL changes with game versions, and Compass
 can't test it on the user's behalf. Under Proton, a `dxgi.dll` or `d3d11.dll` proxy collides with
 DXVK's own DLLs, so ReShade on Linux may need vkBasalt instead; the preset says so.
+
+## Mods page
+
+[10-12-2026] Design for branch `feat/app-mods`, beyond the sections above and `DESIGN.md`.
+
+`ui::mods::ModsPage`, one entity owned by the shell like the Server page, pointed at the selected
+install. It lists `ModLibrary::list()` off the UI thread when it's created and after every add or
+remove. Every library call runs on the background executor.
+
+- Rows, top to bottom: the client patch, the GM panel, then the library. The patch row is no
+  toggle: it says whether the install's server mode loads it. It can't link to the mode picker
+  yet, since Home only labels the mode. The GM panel row shows only for Global installs in an
+  Open Shen mode (`004`), with its toggle disabled until autopatch serves it (`008`, item 7).
+- A library row: the name, a tag per way it loads, a `Switch` for this install and a remove
+  button. A mod with nothing that loads on the install's target (`plan` skips it) isn't shown, as
+  `DESIGN.md` asks; adding one on such an install says where it shows instead.
+- The target is Official for the Official mode and for a mode this version can't read, Open Shen
+  for the rest, so an unknown mode still gets the ban-risk notice.
+- Enabling runs `plan` on the would-be enabled set; a `ProxyConflict` leaves the mod off and
+  shows the holder under its row. On an Official target with `ban_risk_accepted` unset, an alert
+  asks first; accepting sets it and enables. The `warning` caption shows on an Official target
+  while any shown mod is enabled.
+- An install whose `mods` table a newer version wrote is shown read only, as launch options do.
+- Add mod…: a dialog with the preset (the four, or Other), the file, and "Copy the whole folder",
+  which copies the file's folder and keeps the file as the main one. Other asks for a name and
+  how it loads: a proxy DLL (with the name the game loads, the file's name by default), a
+  chainload DLL, or a companion (with when it starts; no arguments). On Linux the ReShade preset
+  carries the DXVK caveat. Errors show in the dialog, which stays open until the copy ends.
+- Remove: an alert, then the id is dropped from every install's `enabled` and saved before the
+  folder goes, so a quit halfway never leaves an enabled mod half-deleted.
+
+The page never places files: placement belongs to the launch (`002`), which isn't wired yet, so
+a game launched from Compass today runs unmodified whatever is enabled.
+
+Tests: the target per server mode, the conflict check on the would-be set, whether a mod shows on
+a target, and the manifest Other builds. The rest is in-app (MOD-3).
