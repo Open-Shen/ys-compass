@@ -378,7 +378,6 @@ pub(crate) fn accent(cx: &App) -> Hsla {
 /// Corner radii. A one-line control is a pill: [`pill`] of its height.
 pub(crate) const RADIUS_CARD: Pixels = px(20.);
 /// The social rail and the carousel.
-#[expect(dead_code, reason = "the restyled Home body uses it")]
 pub(crate) const RADIUS_PANEL: Pixels = px(16.);
 /// Settings combos and dialog buttons.
 pub(crate) const RADIUS_FIELD: Pixels = px(14.);
@@ -394,7 +393,9 @@ pub(crate) fn pill(height: Pixels) -> Pixels {
 
 /// Text sizes in rems of a 16 px root, so Kit's font size setting scales them.
 pub(crate) const TEXT_VERSION: Rems = rems(0.5);
+pub(crate) const TEXT_MICRO: Rems = rems(0.5625);
 pub(crate) const TEXT_BADGE: Rems = rems(0.625);
+pub(crate) const TEXT_CHIP: Rems = rems(0.6875);
 pub(crate) const TEXT_CAPTION: Rems = rems(0.75);
 pub(crate) const TEXT_BODY: Rems = rems(0.875);
 pub(crate) const TEXT_DIALOG_TITLE: Rems = rems(1.);
@@ -494,6 +495,35 @@ pub(crate) const REPAIR_ROW: Pixels = px(40.);
 pub(crate) const ART_ZOOM: Pixels = px(64.);
 /// How far the accent pill rises under the pointer.
 pub(crate) const ACCENT_LIFT: Pixels = px(4.);
+
+/// Home's geometry: the side panel, its carousel and news, the social rail, the pagers.
+pub(crate) const HOME_MARGIN_TOP: Pixels = px(8.);
+pub(crate) const SIDE_PANEL_WIDTH: Pixels = px(340.);
+pub(crate) const SIDE_PANEL_GAP: Pixels = px(20.);
+pub(crate) const CAROUSEL_INSET: Pixels = px(4.);
+/// The banners are 690x320, so 332 wide is 154 high; Collapse floors it at 158.
+pub(crate) const CAROUSEL_HEIGHT: Pixels = px(158.);
+pub(crate) const NEWS_HEIGHT: Pixels = px(100.);
+pub(crate) const NEWS_INSET: Pixels = px(12.);
+pub(crate) const NEWS_ROW_GAP: Pixels = px(4.);
+pub(crate) const PIP_MINI: Pixels = px(15.);
+pub(crate) const PIP_MEDIUM: Pixels = px(22.);
+pub(crate) const PIP_DOT: Pixels = px(4.);
+pub(crate) const PIP_DOT_SELECTED: Pixels = px(6.);
+pub(crate) const PAGER_HOVER: Size<Pixels> = size(px(250.), px(50.));
+pub(crate) const PAGER_TOP: Pixels = px(18.);
+pub(crate) const PAGER_PAD: Size<Pixels> = size(px(10.), px(8.));
+pub(crate) const SOCIAL_TILE: Pixels = px(48.);
+pub(crate) const SOCIAL_ICON: Pixels = px(32.);
+pub(crate) const SOCIAL_PAD: Pixels = px(4.);
+/// The rail overhangs the page margin to sit this far from the window's edge.
+pub(crate) const SOCIAL_EDGE: Pixels = px(8.);
+pub(crate) const SOCIAL_BOTTOM: Pixels = px(16.);
+pub(crate) const RADIUS_QR: Pixels = px(5.);
+pub(crate) const QR: Pixels = px(128.);
+pub(crate) const FLYOUT_WIDTH: Pixels = px(240.);
+pub(crate) const PRELOAD_TOP: Pixels = px(16.);
+pub(crate) const PRELOAD_RIGHT: Pixels = px(48.);
 
 /// Motion durations.
 pub(crate) const NAV_STRIP: Duration = Duration::from_millis(150);

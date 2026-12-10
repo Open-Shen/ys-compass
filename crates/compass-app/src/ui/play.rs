@@ -9,6 +9,8 @@ use compass_core::jobs::{JobPhase, JobProgress, resumable};
 use crate::games::Activity;
 use crate::i18n::{self, t, tf};
 
+const SECS_PER_MINUTE: u64 = 60;
+const MINUTES_PER_HOUR: u64 = 60;
 const BYTES_PER_TENTH_GB: u64 = 100_000_000;
 const BYTES_PER_TENTH_MB: u64 = 100_000;
 
@@ -202,6 +204,12 @@ pub(crate) fn remaining_text(remaining: Duration) -> String {
         (0, minutes) => tf("job.eta_minutes", &[("minutes", &minutes)]),
         (hours, minutes) => tf("job.eta_hours", &[("hours", &hours), ("minutes", &minutes)]),
     }
+}
+
+/// Whole hours and the minutes past them, as the playtime pill shows `{hours}h {minutes}m`.
+pub(crate) fn hours_and_minutes(secs: u64) -> (u64, u64) {
+    let minutes = secs / SECS_PER_MINUTE;
+    (minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR)
 }
 
 pub(crate) fn phase_text(phase: JobPhase) -> String {
@@ -506,6 +514,14 @@ mod tests {
             0.,
             "no total yet"
         );
+    }
+
+    #[test]
+    fn playtime_rounds_down_to_whole_minutes() {
+        assert_eq!(hours_and_minutes(0), (0, 0), "never played");
+        assert_eq!(hours_and_minutes(59), (0, 0), "under a minute");
+        assert_eq!(hours_and_minutes(4_920), (1, 22), "1h 22m");
+        assert_eq!(hours_and_minutes(360_000), (100, 0), "past a hundred hours");
     }
 
     #[test]

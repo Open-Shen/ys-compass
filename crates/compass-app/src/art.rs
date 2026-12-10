@@ -82,6 +82,29 @@ pub(crate) async fn fetch(http: &reqwest::Client, dir: &Path, url: &str) -> Resu
     Ok(path)
 }
 
+/// A black copy of a white icon beside it, for light mode, made once.
+pub(crate) fn dark_twin(icon: &Path) -> Result<PathBuf> {
+    let Some(stem) = icon.file_stem() else {
+        bail!("{} has no file name", icon.display());
+    };
+
+    let twin = icon.with_file_name(format!("{}-dark.png", stem.to_string_lossy()));
+    if twin.is_file() {
+        return Ok(twin);
+    }
+
+    let mut image = image::open(icon)?.into_rgba8();
+    for pixel in image.pixels_mut() {
+        pixel.0[..3].fill(0);
+    }
+
+    let partial = partial_path(&twin);
+    image.save_with_format(&partial, image::ImageFormat::Png)?;
+    fs::rename(&partial, &twin)?;
+
+    Ok(twin)
+}
+
 fn background_pointer(dir: &Path, region: &str, language: &str) -> PathBuf {
     dir.join(format!("background-{region}-{language}"))
 }
@@ -153,6 +176,28 @@ mod tests {
             extension(&cache_name("https://x/a.../b")) == Some("img"),
             "dots in a folder"
         );
+    }
+
+    #[test]
+    fn a_dark_twin_keeps_the_shape_and_blackens_the_ink() {
+        let dir = tempfile::tempdir().unwrap();
+        let icon = dir.path().join("0123456789abcdef.png");
+        let white = image::RgbaImage::from_fn(2, 1, |x, _| {
+            image::Rgba([255, 255, 255, if x == 0 { 0 } else { 200 }])
+        });
+        white.save(&icon).unwrap();
+
+        let twin = dark_twin(&icon).unwrap();
+        let read = image::open(&twin).unwrap().into_rgba8();
+
+        assert_eq!(
+            twin,
+            dir.path().join("0123456789abcdef-dark.png"),
+            "beside it"
+        );
+        assert_eq!(read.get_pixel(0, 0).0[3], 0, "clear stays clear");
+        assert_eq!(read.get_pixel(1, 0).0, [0, 0, 0, 200], "ink turns black");
+        assert_eq!(dark_twin(&icon).unwrap(), twin, "made once");
     }
 
     #[test]

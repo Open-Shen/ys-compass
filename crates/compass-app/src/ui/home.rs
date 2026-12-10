@@ -1,60 +1,48 @@
-//! Home: the install's art, news and social links, and the play cluster that starts or fixes it.
+//! Home: the region's art, banners, news and social links, and the Start button that runs the game.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use compass_core::game::{self, GameError, Hold};
-use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialMedia};
+use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLink, SocialMedia};
 use compass_core::jobs::JobProgress;
 use compass_core::settings::{Install, InstallId};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::carousel::{
-    Carousel, CarouselContent, CarouselItem, CarouselPagination, CarouselPaginationItem,
-    CarouselState,
-};
+use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::progress::Progress;
-use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FocusHandle, Hsla, ObjectFit, Role, SharedString, Subscription,
-    Task, Text, Window, div, img, rems, text,
+    Anchor, AnyElement, App, Div, Entity, EventEmitter, FocusHandle, FontWeight, ObjectFit, Rems,
+    Role, SharedString, Stateful, Subscription, Task, Text, WeakEntity, Window, div, img,
+    transparent_black,
 };
 use reqwest::Url;
 use tokio::sync::oneshot;
 
+use super::add_install;
+use super::components::{
+    Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, UnderlineTabs,
+    glass_card, tooltip,
+};
 use super::errors::job_failure_text;
 use super::launch_options::LaunchOptions;
 use super::play::{
-    Disk, Figures, Live, PlayInput, PlayState, gigabytes, megabytes_per_second, offers_retry,
-    percent, phase_text, play_state, remaining_text,
+    Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
+    offers_retry, percent, phase_text, play_state, remaining_text,
 };
 use super::remove_install;
+use super::tokens;
 use crate::art;
-use crate::games::{Games, JobKind, region_code, region_name};
+use crate::games::{Games, JobKind, region_code};
 use crate::i18n::{self, t, tf};
 use crate::news::{News, Social, fetch_news};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
-const NEWS_PANEL_REM: f32 = 24.;
-/// The official launcher's banners are 690 by 320.
-const BANNER_HEIGHT_REM: f32 = NEWS_PANEL_REM * 320. / 690.;
-const POST_LIST_REM: f32 = 9.;
-const SOCIAL_ICON_REM: f32 = 1.5;
-const QR_REM: f32 = 8.;
-const SHEET_REM: f32 = 28.;
 const POST_KINDS: [PostKind; 3] = [PostKind::Activity, PostKind::Announce, PostKind::Info];
-const PLAY_CLUSTER_REM: f32 = 16.;
-const PLAY_REASON_REM: f32 = 20.;
-const CAROUSEL_INTERVAL: Duration = Duration::from_secs(6);
-const SECS_PER_HOUR: u64 = 3600;
+const CAROUSEL_INTERVAL: Duration = Duration::from_secs(10);
 
 enum Remote<T> {
     Loading,
@@ -62,23 +50,39 @@ enum Remote<T> {
     Ready(T),
 }
 
+/// Pages Home sends the shell to.
+pub(crate) enum HomeEvent {
+    OpenRepair,
+    OpenGameSettings,
+}
+
 pub(crate) struct Home {
-    id: InstallId,
+    /// The region picked in the top band, which the shell keys Home by.
+    selected: Region,
+    /// The region the news comes from: the folder's own once it's read.
+    region: Region,
+    /// The region's install, if one is listed.
+    id: Option<InstallId>,
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     language: Language,
-    region: Option<Region>,
     disk: Disk,
     branches: Remote<GameBranches>,
     news: Remote<News>,
-    background: Option<PathBuf>,
+    backgrounds: Vec<PathBuf>,
+    background: usize,
+    /// The art last shown for this region, until the fetched backgrounds arrive.
+    cached_background: Option<PathBuf>,
     post_tab: usize,
-    /// Shared by every button the primary slot shows, so focus survives a state change.
+    /// Shared by every button the Start slot shows, so focus survives a state change.
     play_focus: FocusHandle,
     carousel: Entity<CarouselState>,
     /// Tracked around the carousel only to tell when a banner inside it has focus.
     banners_focus: FocusHandle,
     banners_hovered: bool,
+    pager_hovered: bool,
+    /// The preload whose info bar was closed, so it stays closed for that version.
+    dismissed_preload: Option<game::Version>,
     job_was_running: bool,
     /// One task per kind of read, so a refresh replaces the one before it.
     disk_read: Option<Task<()>>,
@@ -94,9 +98,27 @@ struct Fetch {
     _apply: Task<()>,
 }
 
+/// The message the info bar over the art carries, most urgent first.
+enum Notice {
+    Failed {
+        kind: JobKind,
+        text: String,
+        retry: bool,
+    },
+    Blocked {
+        title: String,
+        text: String,
+    },
+    UpdateCheckFailed,
+    Preload(game::Version),
+}
+
+impl EventEmitter<HomeEvent> for Home {}
+
 impl Home {
     pub(crate) fn new(
-        install: &Install,
+        selected: Region,
+        install: Option<&Install>,
         store: Entity<SettingsStore>,
         games: Entity<Games>,
         window: &mut Window,
@@ -109,16 +131,19 @@ impl Home {
             .language
             .parse()
             .unwrap_or_default();
-        let region = install.region.known().copied();
-        let background = region.and_then(|region| {
-            let dir = art::art_dir(store.read(cx).data_dir());
-            art::last_background(&dir, region_code(region), language.code())
-        });
+        let region = install
+            .and_then(|install| install.region.known().copied())
+            .unwrap_or(selected);
+        let dir = art::art_dir(store.read(cx).data_dir());
+        let cached_background = art::last_background(&dir, region_code(region), language.code());
 
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe(&games, |this, games, cx| {
-                let running = games.read(cx).job(&this.id).is_some();
+                let running = this
+                    .id
+                    .as_ref()
+                    .is_some_and(|id| games.read(cx).job(id).is_some());
                 if this.job_was_running && !running {
                     this.read_disk(cx);
                     this.fetch_branches(cx);
@@ -139,20 +164,29 @@ impl Home {
         });
 
         let mut home = Self {
-            id: install.id.clone(),
+            selected,
+            region,
+            id: install.map(|install| install.id.clone()),
             store,
             games,
             language,
-            region,
-            disk: Disk::Checking,
+            disk: if install.is_some() {
+                Disk::Checking
+            } else {
+                Disk::Empty
+            },
             branches: Remote::Loading,
             news: Remote::Loading,
-            background,
+            backgrounds: Vec::new(),
+            background: 0,
+            cached_background,
             post_tab: 0,
             play_focus,
             carousel: cx.new(|_| CarouselState::new(0).with_looping(true)),
             banners_focus: cx.focus_handle(),
             banners_hovered: false,
+            pager_hovered: false,
+            dismissed_preload: None,
             job_was_running: false,
             disk_read: None,
             branches_fetch: None,
@@ -169,8 +203,12 @@ impl Home {
         home
     }
 
-    pub(crate) fn install_id(&self) -> &InstallId {
-        &self.id
+    pub(crate) fn selected_region(&self) -> Region {
+        self.selected
+    }
+
+    pub(crate) fn install_id(&self) -> Option<&InstallId> {
+        self.id.as_ref()
     }
 
     pub(crate) fn language(&self) -> Language {
@@ -179,15 +217,19 @@ impl Home {
 
     /// The launcher art, which the shell draws behind every page.
     pub(crate) fn background(&self) -> Option<&Path> {
-        self.background.as_deref()
+        self.backgrounds
+            .get(self.background)
+            .or(self.cached_background.as_ref())
+            .map(PathBuf::as_path)
     }
 
     fn install(&self, cx: &App) -> Option<Install> {
+        let id = self.id.as_ref()?;
         let settings = self.store.read(cx).settings();
         settings
             .installs
             .iter()
-            .find(|install| install.id == self.id)
+            .find(|install| install.id == *id)
             .cloned()
     }
 
@@ -203,8 +245,8 @@ impl Home {
             let (disk, region) = read.await;
             this.update(cx, |home, cx| {
                 home.disk = disk;
-                if let Some(region) = region.filter(|region| home.region != Some(*region)) {
-                    home.region = Some(region);
+                if let Some(region) = region.filter(|region| home.region != *region) {
+                    home.region = region;
                     home.fetch_branches(cx);
                     home.fetch_news(cx);
                 }
@@ -216,11 +258,7 @@ impl Home {
     }
 
     fn fetch_branches(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(region) = self.region else {
-            self.branches = Remote::Failed;
-            return;
-        };
-
+        let region = self.region;
         let client = self.games.read(cx).client().clone();
         self.branches_fetch = Some(Self::fetch_on_runtime(
             cx,
@@ -238,22 +276,21 @@ impl Home {
     }
 
     fn fetch_news(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(region) = self.region else {
-            self.news = Remote::Failed;
-            return;
-        };
-
         self.news = Remote::Loading;
         let games = self.games.read(cx);
         let (client, http) = (games.client().clone(), games.http().clone());
         let dir = art::art_dir(self.store.read(cx).data_dir());
-        let language = self.language;
+        let (region, language) = (self.region, self.language);
         self.news_fetch = Some(Self::fetch_on_runtime(
             cx,
             async move { fetch_news(&client, &http, &dir, region, language).await },
             |home, fetched, cx| match fetched {
-                Ok((news, background)) => {
-                    home.background = background.or(home.background.take());
+                Ok((news, backgrounds)) => {
+                    if !backgrounds.is_empty() {
+                        home.backgrounds = backgrounds;
+                        home.background = 0;
+                    }
+
                     let banners = news.banners.len();
                     home.carousel
                         .update(cx, |carousel, cx| carousel.set_item_count(banners, cx));
@@ -267,7 +304,7 @@ impl Home {
         ));
     }
 
-    /// Moves the banners on every few seconds, unless motion is reduced or the user is on them.
+    /// Moves the banners on every 10 s, unless motion is reduced or the user is on them.
     fn advance_carousel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.carousel_timer = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -329,14 +366,27 @@ impl Home {
         self.games.update(cx, |games, cx| games.play(&install, cx));
     }
 
+    fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        add_install::open(self.store.clone(), self.games.clone(), window, cx);
+    }
+
+    fn select_background(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        if index < self.backgrounds.len() {
+            self.background = index;
+            cx.notify();
+        }
+    }
+
     fn open_launch_options(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let options =
-            cx.new(|cx| LaunchOptions::new(self.id.clone(), self.store.clone(), window, cx));
-        let width = window.rem_size() * SHEET_REM;
+        let Some(id) = self.id.clone() else {
+            return;
+        };
+
+        let options = cx.new(|cx| LaunchOptions::new(id, self.store.clone(), window, cx));
         window.open_sheet(cx, move |sheet, _, _| {
             sheet
                 .title(t("launch_options.title"))
-                .size(width)
+                .size(tokens::SHEET_WIDTH)
                 .child(options.clone())
         });
     }
@@ -348,27 +398,22 @@ impl Home {
 
         remove_install::open(install, self.games.clone(), window, cx);
     }
-}
 
-impl Render for Home {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let Some(install) = self.install(cx) else {
-            return div().into_any_element();
+    /// The Start slot's state, plus whether the game is running and a Linux runtime downloading.
+    fn state(&self, install: Option<&Install>, cx: &App) -> PlayState {
+        let Some(install) = install else {
+            return PlayState::Install { available: true };
         };
 
-        let games = self.games.read(cx);
-        let job = games.job(&self.id).map(|job| (job.kind, job.progress));
-        let failure = games
-            .failure(&self.id)
-            .map(|failed| (failed.kind, job_failure_text(&failed.failure)));
-        let activity = games.activity(&self.id);
+        let activity = self.games.read(cx).activity(&install.id);
         let runner_missing = cfg!(not(windows)) && install.linux.get_or_default().runner.is_none();
         let live = match &self.branches {
             Remote::Loading => Live::Loading,
             Remote::Failed => Live::Failed,
             Remote::Ready(branches) => Live::Known(branches),
         };
-        let state = play_state(&PlayInput {
+
+        play_state(&PlayInput {
             disk: &self.disk,
             live,
             activity,
@@ -378,7 +423,60 @@ impl Render for Home {
                 Hold::Off
             },
             runner_missing,
-        });
+        })
+    }
+
+    fn notice(&self, install: Option<&Install>, state: PlayState, cx: &App) -> Option<Notice> {
+        let install = install?;
+        let failure = self.games.read(cx).failure(&install.id);
+        if let Some(failed) = failure.filter(|_| state_reason(state, install).is_none()) {
+            return Some(Notice::Failed {
+                kind: failed.kind,
+                text: job_failure_text(&failed.failure),
+                retry: offers_retry(state),
+            });
+        }
+
+        if let Some((title, text)) = state_reason(state, install) {
+            return Some(Notice::Blocked { title, text });
+        }
+
+        if matches!(self.branches, Remote::Failed) {
+            return Some(Notice::UpdateCheckFailed);
+        }
+
+        match state {
+            PlayState::Play { preload: Some(version) }
+                if self.dismissed_preload != Some(version) =>
+            {
+                Some(Notice::Preload(version))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Render for Home {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let install = self.install(cx);
+        let state = self.state(install.as_ref(), cx);
+        let job = self
+            .id
+            .as_ref()
+            .and_then(|id| self.games.read(cx).job(id))
+            .map(|job| (job.kind, job.progress));
+        let runtime = self
+            .id
+            .as_ref()
+            .and_then(|id| self.games.read(cx).runtime_download(id));
+        let panel = match (job, runtime) {
+            (Some((kind, progress)), _) => job_card(kind, progress, cx),
+            (None, Some((current, total))) => runtime_card(current, total, cx),
+            (None, None) => self.render_news(window, cx),
+        };
+        let notice = self
+            .notice(install.as_ref(), state, cx)
+            .map(|notice| Self::render_notice(notice, cx));
 
         div()
             .id("home")
@@ -386,166 +484,214 @@ impl Render for Home {
             .size_full()
             .child(
                 v_flex()
-                    .relative()
                     .size_full()
-                    .p_4()
-                    .gap_4()
-                    .when_some(preload_of(state), |el, version| {
-                        el.child(Self::render_preload_bar(version, cx))
-                    })
-                    .child(div().flex_1())
+                    .pt(tokens::HOME_MARGIN_TOP)
+                    .px(tokens::PAGE_MARGIN_X)
+                    .pb(tokens::PAGE_MARGIN_X)
+                    .child(div().flex_1().min_h_0())
+                    .child(div().mb(tokens::SIDE_PANEL_GAP).child(panel))
                     .child(
                         h_flex()
-                            .items_end()
+                            .h(tokens::BUTTON_HEIGHT)
                             .justify_between()
-                            .gap_4()
-                            .child(self.render_news(cx))
+                            .child(self.render_start(install.as_ref(), state, window, cx))
                             .child(
-                                v_flex()
-                                    .items_end()
-                                    .gap_4()
-                                    .child(self.render_social(cx))
-                                    .child(
-                                        self.render_play_cluster(&install, state, job, failure, cx),
-                                    ),
+                                h_flex()
+                                    .gap(tokens::BUTTON_GAP)
+                                    .child(Self::render_playtime(install.as_ref(), window, cx))
+                                    .child(Self::render_quick_settings(
+                                        install.as_ref(),
+                                        state,
+                                        window,
+                                        cx,
+                                    )),
                             ),
                     ),
             )
-            .into_any_element()
+            .when_some(notice, |el, notice| {
+                el.child(
+                    h_flex()
+                        .absolute()
+                        .top(tokens::PRELOAD_TOP)
+                        .left(tokens::PAGE_MARGIN_X)
+                        .right(tokens::PAGE_MARGIN_X + tokens::PRELOAD_RIGHT)
+                        .justify_center()
+                        .child(notice),
+                )
+            })
+            .children(self.render_social(window, cx))
+            .when(self.backgrounds.len() > 1, |el| {
+                el.child(self.render_pager(window, cx))
+            })
     }
 }
 
 impl Home {
-    fn render_preload_bar(version: game::Version, cx: &Context<'_, Self>) -> AnyElement {
-        panel(cx)
-            .border_color(cx.theme().warning)
-            .id("preload-bar")
-            .role(Role::Status)
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_sm()
-                    .child(text!(tf("home.preload_offered", &[("version", &version)]))),
+    fn render_notice(notice: Notice, cx: &mut Context<'_, Self>) -> AnyElement {
+        let bar = match notice {
+            Notice::Failed { kind, text, retry } => {
+                let title = tf("home.job_failed_title", &[("job", &kind.label())]);
+                InfoBar::new("home-notice", title, text).when(retry, |bar| {
+                    bar.action(
+                        PillButton::standard("job-retry", t("home.retry"))
+                            .on_click(cx.listener(move |this, _, _, cx| this.start_job(kind, cx))),
+                    )
+                })
+            }
+            Notice::Blocked { title, text } => InfoBar::new("home-notice", title, text),
+            Notice::UpdateCheckFailed => InfoBar::new(
+                "home-notice",
+                t("home.update_check_failed"),
+                t("home.update_check_failed_detail"),
             )
-            .child(
-                Button::new("preload")
-                    .outline()
-                    .label(t("home.preload"))
+            .action(
+                PillButton::standard("branches-retry", t("home.retry")).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.branches = Remote::Loading;
+                        this.fetch_branches(cx);
+                        cx.notify();
+                    },
+                )),
+            ),
+            Notice::Preload(version) => InfoBar::new(
+                "home-notice",
+                t("home.preload_title"),
+                tf("home.preload_offered", &[("version", &version)]),
+            )
+            .action(
+                PillButton::accent("preload", t("home.preload"))
+                    .compact()
                     .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Preload, cx))),
             )
+            .on_close(
+                t("home.dismiss"),
+                cx.listener(move |this, _, _, cx| {
+                    this.dismissed_preload = Some(version);
+                    cx.notify();
+                }),
+            ),
+        };
+
+        div()
+            .w_full()
+            .max_w(tokens::INFO_BAR_MAX)
+            .shadow(tokens::shadow_z16())
+            .rounded(tokens::RADIUS_TILE)
+            .child(bar)
             .into_any_element()
     }
 
-    fn render_social(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let Remote::Ready(news) = &self.news else {
-            return div().into_any_element();
+    /// The carousel over the Events, Notices and Info tabs, in one glass card.
+    fn render_news(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let palette = tokens::palette(cx);
+        let banners = match &self.news {
+            Remote::Ready(news) if !news.banners.is_empty() => {
+                Some(self.render_banners(news, window, cx))
+            }
+            _ => None,
         };
+        let home = cx.entity().downgrade();
+        let tabs = UnderlineTabs::new(
+            "post-tabs",
+            t("home.news"),
+            vec![
+                (t("home.posts_events").into(), None),
+                (t("home.posts_notices").into(), None),
+                (t("home.posts_info").into(), None),
+            ],
+            self.post_tab,
+            move |index, _, cx| {
+                let _ = home.update(cx, |home, cx| {
+                    home.post_tab = index;
+                    cx.notify();
+                });
+            },
+        );
 
-        if news.social.is_empty() {
-            return div().into_any_element();
-        }
-
-        // HoYoverse ships the icons white, so light mode needs a dark ground.
-        let theme = cx.theme();
-        panel(cx)
-            .when(!theme.is_dark(), |bar| bar.bg(theme.foreground))
-            .id("social-bar")
-            .role(Role::Group)
-            .aria_label(t("home.social"))
-            .flex_row()
-            .p_1()
-            .gap_1()
-            .children(news.social.iter().map(social_button))
-            .into_any_element()
-    }
-
-    fn render_news(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let body = match &self.news {
-            Remote::Loading => v_flex()
-                .gap_2()
-                .child(Skeleton::new().h(rems(BANNER_HEIGHT_REM)).w_full())
-                .child(Skeleton::new().h(rems(1.)).w_full())
-                .child(Skeleton::new().h(rems(1.)).w_3_4())
-                .into_any_element(),
-            Remote::Failed => v_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(text!(t("home.news_failed"))),
-                )
-                .child(
-                    Button::new("news-retry")
-                        .small()
-                        .label(t("home.retry"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.fetch_news(cx);
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-            Remote::Ready(news) => self.render_news_ready(news, cx),
-        };
-
-        panel(cx)
+        glass_card(cx)
             .id("news")
             .role(Role::Region)
             .aria_label(t("home.news"))
-            .w(rems(NEWS_PANEL_REM))
-            .child(body)
+            .w(tokens::SIDE_PANEL_WIDTH)
+            .p(tokens::CAROUSEL_INSET)
+            .child(
+                div()
+                    .relative()
+                    .h(tokens::CAROUSEL_HEIGHT)
+                    .rounded(tokens::RADIUS_PANEL)
+                    .overflow_hidden()
+                    .bg(palette.carousel)
+                    .children(banners),
+            )
+            .child(
+                v_flex()
+                    .h(tokens::NEWS_HEIGHT)
+                    .pt(tokens::BUTTON_GAP)
+                    .px(tokens::NEWS_INSET)
+                    .gap(tokens::BUTTON_GAP)
+                    .child(tabs)
+                    .child(self.render_posts(window, cx)),
+            )
             .into_any_element()
     }
 
-    fn render_news_ready(&self, news: &News, cx: &Context<'_, Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let kind = POST_KINDS[self.post_tab];
-        let posts: Vec<&Post> = news.posts.iter().filter(|post| post.kind == kind).collect();
-        let list = if posts.is_empty() {
+    fn render_posts(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let palette = tokens::palette(cx);
+        let status = |text: String| {
             div()
-                .text_sm()
-                .text_color(muted)
-                .child(text!(t("home.news_empty")))
-                .into_any_element()
-        } else {
-            v_flex()
-                .id("posts")
-                .max_h(rems(POST_LIST_REM))
-                .overflow_y_scroll()
-                .children(posts.into_iter().map(|post| post_row(post, muted)))
-                .into_any_element()
+                .text_size(tokens::TEXT_CAPTION)
+                .text_color(palette.text_secondary)
+                .child(Text::new_inaccessible(text.into()))
+        };
+        let news = match &self.news {
+            Remote::Loading => return div().into_any_element(),
+            Remote::Failed => {
+                return h_flex()
+                    .id("news-failed")
+                    .role(Role::Status)
+                    .aria_label(t("home.news_failed"))
+                    .gap(tokens::BUTTON_GAP)
+                    .child(status(t("home.news_failed")).flex_1())
+                    .child(
+                        PillButton::standard("news-retry", t("home.retry")).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.fetch_news(cx);
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .into_any_element();
+            }
+            Remote::Ready(news) => news,
         };
 
+        let kind = POST_KINDS[self.post_tab];
+        let posts: Vec<&Post> = news.posts.iter().filter(|post| post.kind == kind).collect();
+        if posts.is_empty() {
+            return status(t("home.news_empty")).into_any_element();
+        }
+
         v_flex()
-            .gap_2()
-            .when(!news.banners.is_empty(), |el| {
-                el.child(self.render_banners(news, cx))
-            })
-            .child(
-                TabBar::new("post-tabs")
-                    .underline()
-                    .selected_index(self.post_tab)
-                    .children([
-                        Tab::new().label(t("home.posts_events")),
-                        Tab::new().label(t("home.posts_notices")),
-                        Tab::new().label(t("home.posts_info")),
-                    ])
-                    .on_click(cx.listener(|this, index: &usize, _, cx| {
-                        this.post_tab = *index;
-                        cx.notify();
-                    })),
-            )
-            .child(list)
+            .id("posts")
+            .role(Role::List)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap(tokens::NEWS_ROW_GAP)
+            .children(posts.into_iter().map(|post| post_row(post, window, cx)))
             .into_any_element()
     }
 
-    fn render_banners(&self, news: &News, cx: &Context<'_, Self>) -> AnyElement {
+    fn render_banners(
+        &self,
+        news: &News,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let palette = tokens::palette(cx);
         let state = &self.carousel;
         let count = news.banners.len();
+        let clear = transparent_black();
         let items = news
             .banners
             .iter()
@@ -562,26 +708,51 @@ impl Home {
                     return item.child(picture);
                 }
 
+                let press = Press {
+                    role: Role::Link,
+                    label: banner_name(index, count).into(),
+                    fills: Fills {
+                        rest: clear,
+                        hover: clear,
+                        pressed: clear,
+                        disabled: clear,
+                    },
+                    text: Fills::text(palette),
+                    disabled: false,
+                    focus: None,
+                };
+
                 item.child(
-                    Button::new(SharedString::from(format!("banner-link-{}", banner.id)))
-                        .text()
-                        .role(Role::Link)
+                    press
+                        .build(("banner-link", index), window, cx)
                         .size_full()
-                        .accessibility_label(banner_name(index, count))
                         .child(picture)
                         .on_click(move |_, _, cx| cx.open_url(&link)),
                 )
-            });
-        let pips = news.banners.iter().enumerate().map(|(index, (banner, _))| {
-            CarouselPaginationItem::new(
-                SharedString::from(format!("pip-{}", banner.id)),
-                index,
-                state,
-            )
-        });
+            })
+            .collect::<Vec<_>>();
+        let selected = state.read(cx).selected_index().unwrap_or(0);
+        let names = (0..count)
+            .map(|index| banner_name(index, count).into())
+            .collect();
+        let carousel = state.clone();
+        let pips = PipsPager::new(
+            "banner-pips",
+            t("home.banners"),
+            names,
+            selected,
+            tokens::PIP_MINI,
+            move |index, _, cx| {
+                carousel.update(cx, |carousel, cx| {
+                    carousel.select_index(index, cx);
+                });
+            },
+        );
 
         div()
             .id("banner-area")
+            .relative()
+            .size_full()
             .track_focus(&self.banners_focus)
             .on_hover(cx.listener(|this, hovered: &bool, _, _| {
                 this.banners_hovered = *hovered;
@@ -589,396 +760,757 @@ impl Home {
             .child(
                 Carousel::new("banners", state)
                     .accessibility_label(t("home.banners"))
-                    .h(rems(BANNER_HEIGHT_REM))
-                    .w_full()
-                    .child(CarouselContent::new(state).children(items))
-                    .child(CarouselPagination::new().children(pips)),
+                    .size_full()
+                    .child(CarouselContent::new(state).size_full().children(items)),
             )
-            .into_any_element()
-    }
-
-    fn render_play_cluster(
-        &self,
-        install: &Install,
-        state: PlayState,
-        job: Option<(JobKind, JobProgress)>,
-        failure: Option<(JobKind, String)>,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let (figure, label) = match job {
-            Some((_, progress)) => {
-                let figures = Figures::of(&progress);
-                let sizes = tf(
-                    "job.sizes",
-                    &[
-                        ("phase", &phase_text(progress.phase)),
-                        ("done", &gigabytes(figures.current)),
-                        ("total", &gigabytes(figures.total)),
-                    ],
-                );
-                (i18n::percent(figures.percent()), sizes)
-            }
-            None => (self.version_figure(), self.install_label(install)),
-        };
-
-        let mut cluster = panel(cx)
-            .id("play-cluster")
-            .items_end()
-            .min_w(rems(PLAY_CLUSTER_REM))
-            .child(
-                div()
-                    .text_3xl()
-                    .font_family(theme.mono_font_family.clone())
-                    .child(text!(figure)),
-            )
-            .child(if job.is_some() {
-                LiveRegion::new("job-status", label)
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .into_any_element()
-            } else {
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(text!(label))
-                    .into_any_element()
-            });
-
-        if let Some((_, progress)) = job {
-            cluster = cluster.child(job_detail(progress, cx));
-        }
-
-        if let Some((current, total)) = self.games.read(cx).runtime_download(&self.id) {
-            cluster = cluster.child(runtime_detail(current, total, cx));
-        }
-
-        let reason = state_reason(state, install);
-        let failed = reason.is_none() && failure.is_some();
-        let retry = failure.as_ref().map(|(kind, _)| *kind).filter(|_| failed);
-        if let Some(reason) = reason.or(failure.map(|(_, text)| text)) {
-            cluster = cluster.child(
-                div()
-                    .id("play-reason")
-                    .role(Role::Status)
-                    .aria_label(reason.clone())
-                    .max_w(rems(PLAY_REASON_REM))
-                    .text_xs()
-                    .text_color(if failed || matches!(state, PlayState::Missing) {
-                        theme.danger
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child(Text::new_inaccessible(reason.into())),
-            );
-        }
-
-        if let Some(kind) = retry.filter(|_| offers_retry(state)) {
-            cluster = cluster.child(
-                Button::new("job-retry")
-                    .small()
-                    .label(t("home.retry"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.start_job(kind, cx))),
-            );
-        }
-
-        if matches!(self.branches, Remote::Failed) {
-            cluster = cluster.child(
-                Button::new("branches-retry")
-                    .small()
-                    .label(t("home.retry"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.branches = Remote::Loading;
-                        this.fetch_branches(cx);
-                        cx.notify();
-                    })),
-            );
-        }
-
-        cluster
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(self.primary_button(state, cx))
-                    .child(self.install_menu(state, cx)),
-            )
-            .into_any_element()
-    }
-
-    fn version_figure(&self) -> String {
-        match &self.disk {
-            Disk::Installed { version: Some(version), .. } => version.to_string(),
-            Disk::Installed { version: None, .. } => t("home.version_unknown"),
-            Disk::Checking | Disk::Missing | Disk::Empty => t("home.not_installed"),
-        }
-    }
-
-    fn install_label(&self, install: &Install) -> String {
-        let region = self.region.map_or_else(|| t("region.unknown"), region_name);
-        let hours = install.play_time_secs / SECS_PER_HOUR;
-        if hours == 0 {
-            return region;
-        }
-
-        tf(
-            "home.install_label_played",
-            &[("region", &region), ("hours", &hours)],
-        )
-    }
-
-    fn primary_button(&self, state: PlayState, cx: &Context<'_, Self>) -> AnyElement {
-        let button = Button::new("play").primary().large();
-        let button = match state {
-            PlayState::Checking => button.label(t("home.play")).loading(true).disabled(true),
-            PlayState::Missing => button.label(t("home.play")).disabled(true),
-            PlayState::Install { available } => button
-                .label(t("home.install"))
-                .disabled(!available)
-                .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Install, cx))),
-            PlayState::Update => button
-                .label(t("home.update"))
-                .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
-            PlayState::Resume => button
-                .label(t("home.resume"))
-                .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
-            PlayState::Play { .. } => button
-                .label(t("home.play"))
-                .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
-            PlayState::NeedsRunner => button
-                .label(t("home.choose_runner"))
-                .on_click(cx.listener(|this, _, window, cx| this.open_launch_options(window, cx))),
-            PlayState::Running if self.games.read(cx).runtime_download(&self.id).is_some() => {
-                Button::new("cancel-launch")
-                    .large()
-                    .label(t("home.cancel"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let id = this.id.clone();
-                        this.games
-                            .update(cx, |games, cx| games.stop_launch(&id, cx));
-                    }))
-            }
-            PlayState::Running => {
-                let running = self.games.read(cx).is_running(&self.id);
-                let label = if running {
-                    t("home.running")
-                } else {
-                    t("home.starting")
-                };
-                button.label(label).loading(!running).disabled(true)
-            }
-            PlayState::Removing => button
-                .label(t("home.removing"))
-                .loading(true)
-                .disabled(true),
-            PlayState::Job => Button::new("cancel-job")
-                .large()
-                .label(t("home.cancel"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.games.read(cx).cancel(&this.id);
-                })),
-        };
-
-        button.track_focus(&self.play_focus).into_any_element()
-    }
-
-    fn install_menu(&self, state: PlayState, cx: &Context<'_, Self>) -> AnyElement {
-        let home = cx.entity().downgrade();
-        let can_repair = matches!(
-            state,
-            PlayState::Play { .. } | PlayState::Update | PlayState::Resume | PlayState::NeedsRunner
-        );
-        let can_remove = !matches!(
-            state,
-            PlayState::Job | PlayState::Running | PlayState::Removing
-        );
-        let install = self.install(cx);
-        let env_ignored = cfg!(windows)
-            && install
-                .as_ref()
-                .is_some_and(|install| !install.env.is_empty());
-        let folder = install.map_or_else(PathBuf::new, |install| install.folder);
-
-        Button::new("install-options")
-            .large()
-            .icon(IconName::EllipsisVertical)
-            .accessibility_label(t("home.install_options"))
-            .tooltip(t("home.install_options"))
-            .dropdown_menu(move |menu, _, _| {
-                let (repair, launch, remove) = (home.clone(), home.clone(), home.clone());
-                let folder = folder.clone();
-                let menu = menu
-                    .item(
-                        PopupMenuItem::new(t("home.repair"))
-                            .disabled(!can_repair)
-                            .on_click(move |_, _, cx| {
-                                repair
-                                    .update(cx, |home, cx| home.start_job(JobKind::Repair, cx))
-                                    .ok();
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new(t("home.open_folder"))
-                            .on_click(move |_, _, cx| cx.open_with_system(&folder)),
-                    );
-                let menu = if env_ignored {
-                    menu.separator()
-                        .item(PopupMenuItem::label(t("home.env_ignored")))
-                } else if cfg!(windows) {
-                    menu
-                } else {
-                    menu.item(PopupMenuItem::new(t("home.launch_options")).on_click(
-                        move |_, window, cx| {
-                            launch
-                                .update(cx, |home, cx| home.open_launch_options(window, cx))
-                                .ok();
-                        },
-                    ))
-                };
-
-                menu.separator().item(
-                    PopupMenuItem::new(t("home.remove"))
-                        .danger()
-                        .disabled(!can_remove)
-                        .on_click(move |_, window, cx| {
-                            remove
-                                .update(cx, |home, cx| home.open_remove(window, cx))
-                                .ok();
-                        }),
+            .when(count > 1, |el| {
+                el.child(
+                    h_flex()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .right_0()
+                        .justify_center()
+                        .child(
+                            div()
+                                .px(tokens::CAROUSEL_INSET)
+                                .rounded_t(tokens::RADIUS_OVERLAY)
+                                .bg(palette.carousel_pips)
+                                .child(pips),
+                        ),
                 )
             })
             .into_any_element()
     }
+
+    /// The accent Start pill, or on a region without the game, Install with Locate beside it.
+    fn render_start(
+        &self,
+        install: Option<&Install>,
+        state: PlayState,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let listed = install.is_some();
+        let running = self
+            .id
+            .as_ref()
+            .is_some_and(|id| self.games.read(cx).is_running(id));
+        let launching = self
+            .id
+            .as_ref()
+            .is_some_and(|id| self.games.read(cx).runtime_download(id).is_some());
+        let button = |label: String, glyph: Glyph| {
+            PillButton::accent("start", label)
+                .glyph(glyph)
+                .width(tokens::SIDE_PANEL_WIDTH)
+                .track_focus(&self.play_focus)
+        };
+
+        let start = match state {
+            PlayState::Install { available } => {
+                let install = button(t("home.install_game"), Glyph::Download)
+                    .width(tokens::SIDE_PANEL_WIDTH - tokens::BUTTON_HEIGHT - tokens::BUTTON_GAP)
+                    .when(listed && !available, PillButton::disabled)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if listed {
+                            this.start_job(JobKind::Install, cx);
+                        } else {
+                            this.open_add_install(window, cx);
+                        }
+                    }));
+                return h_flex()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(install)
+                    .child(Self::render_locate(window, cx))
+                    .into_any_element();
+            }
+            PlayState::Checking | PlayState::Missing => {
+                button(t("home.start_game"), Glyph::ChevronDoubleRight).disabled()
+            }
+            PlayState::Update => button(t("home.update_game"), Glyph::Sync)
+                .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
+            PlayState::Resume => button(t("home.resume"), Glyph::Play)
+                .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
+            PlayState::Play { .. } => button(t("home.start_game"), Glyph::ChevronDoubleRight)
+                .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
+            PlayState::NeedsRunner => button(t("home.choose_runner"), Glyph::ChevronDoubleRight)
+                .on_click(cx.listener(|this, _, window, cx| this.open_launch_options(window, cx))),
+            PlayState::Running if launching => {
+                button(t("home.cancel"), Glyph::Close).on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(id) = this.id.clone() {
+                        this.games
+                            .update(cx, |games, cx| games.stop_launch(&id, cx));
+                    }
+                }))
+            }
+            PlayState::Running if running => {
+                button(t("home.game_running"), Glyph::ChevronDoubleRight).disabled()
+            }
+            PlayState::Running => button(t("home.starting"), Glyph::ChevronDoubleRight).disabled(),
+            PlayState::Removing => button(t("home.removing"), Glyph::Delete).disabled(),
+            PlayState::Job => button(t("home.pause_cancel"), Glyph::Pause).on_click(cx.listener(
+                |this, _, _, cx| {
+                    if let Some(id) = &this.id {
+                        this.games.read(cx).cancel(id);
+                    }
+                },
+            )),
+        };
+
+        let tip = match (state, &self.disk) {
+            (PlayState::Running, _) => Some(t("home.running_reason")),
+            (_, Disk::Installed { version: Some(version), .. }) => {
+                Some(tf("home.version_tooltip", &[("version", version)]))
+            }
+            _ => None,
+        };
+
+        div()
+            .id("start-slot")
+            .when_some(tip, |el, tip| el.tooltip(tooltip(tip)))
+            .child(start)
+            .into_any_element()
+    }
+
+    /// The split chevron beside Install, whose flyout offers to locate an existing install.
+    fn render_locate(window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let palette = tokens::palette(cx);
+        let accent = tokens::accent(cx);
+        let label = t("home.install_options");
+        let chevron = Press {
+            role: Role::Button,
+            label: label.clone().into(),
+            fills: Fills {
+                rest: accent,
+                hover: accent.opacity(0.9),
+                pressed: accent.opacity(0.75),
+                disabled: palette.accent_disabled,
+            },
+            text: Fills {
+                rest: palette.on_accent,
+                hover: palette.on_accent_hover,
+                pressed: palette.on_accent_pressed,
+                disabled: palette.on_accent_disabled,
+            },
+            disabled: false,
+            focus: None,
+        }
+        .build("start-options", window, cx)
+        .justify_center()
+        .size(tokens::BUTTON_HEIGHT)
+        .rounded(tokens::pill(tokens::BUTTON_HEIGHT))
+        .shadow(tokens::shadow_z32())
+        .tooltip(tooltip(label))
+        .child(Icon::new(Glyph::ChevronDown).with_size(tokens::ICON));
+        let home = cx.entity().downgrade();
+
+        MenuTrigger::new(chevron)
+            .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+                let home = home.clone();
+                menu.item(PopupMenuItem::new(t("home.locate_game")).on_click(
+                    move |_, window, cx| {
+                        let _ = home.update(cx, |home, cx| home.open_add_install(window, cx));
+                    },
+                ))
+            })
+            .into_any_element()
+    }
+
+    /// The glass pill with the total playtime; its flyout holds the statistics Compass keeps.
+    fn render_playtime(
+        install: Option<&Install>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let secs = install.map_or(0, |install| install.play_time_secs);
+        let (hours, minutes) = hours_and_minutes(secs);
+        let figure = tf("home.playtime", &[("hours", &hours), ("minutes", &minutes)]);
+        let label = tf("home.playtime_label", &[("time", &figure)]);
+        let pill = glass_pill("playtime", Glyph::Clock, figure.clone(), window, cx)
+            .aria_label(label)
+            .child(
+                Icon::new(Glyph::Info)
+                    .with_size(tokens::ICON_SMALL)
+                    .text_color(tokens::palette(cx).text_tertiary),
+            );
+
+        Popover::new("playtime-stats")
+            .anchor(Anchor::BottomRight)
+            .trigger(MenuTrigger::new(pill))
+            .content(move |_, _, cx| {
+                let palette = tokens::palette(cx);
+                let total = if secs == 0 {
+                    t("home.never_played")
+                } else {
+                    figure.clone()
+                };
+
+                v_flex()
+                    .w(tokens::FLYOUT_WIDTH)
+                    .gap(tokens::BUTTON_GAP)
+                    .child(
+                        div()
+                            .text_size(tokens::TEXT_BODY)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t("home.playtime_stats")),
+                    )
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .text_size(tokens::TEXT_CAPTION)
+                            .child(
+                                div()
+                                    .text_color(palette.text_secondary)
+                                    .child(t("home.playtime_total")),
+                            )
+                            .child(div().font_weight(FontWeight::BOLD).child(total)),
+                    )
+            })
+            .into_any_element()
+    }
+
+    fn render_quick_settings(
+        install: Option<&Install>,
+        state: PlayState,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let home = cx.entity().downgrade();
+        let actions = QuickActions {
+            folder: install.map(|install| install.folder.clone()),
+            can_repair: matches!(
+                state,
+                PlayState::Play { .. } | PlayState::NeedsRunner | PlayState::Missing
+            ),
+            can_remove: install.is_some()
+                && !matches!(
+                    state,
+                    PlayState::Job | PlayState::Running | PlayState::Removing
+                ),
+            env_ignored: cfg!(windows) && install.is_some_and(|install| !install.env.is_empty()),
+        };
+        let pill = glass_pill(
+            "quick-settings",
+            Glyph::AppSettings,
+            t("home.quick_settings"),
+            window,
+            cx,
+        );
+
+        MenuTrigger::new(pill)
+            .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+                quick_settings_menu(menu, &actions, &home)
+            })
+            .into_any_element()
+    }
+
+    /// Collapse's social rail: the region's community icons, centred on the right edge.
+    fn render_social(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let Remote::Ready(news) = &self.news else {
+            return None;
+        };
+        if news.social.is_empty() {
+            return None;
+        }
+
+        let palette = tokens::palette(cx);
+        let tiles: Vec<AnyElement> = news
+            .social
+            .iter()
+            .map(|social| social_tile(social, window, cx))
+            .collect();
+
+        Some(
+            v_flex()
+                .absolute()
+                .top(tokens::HOME_MARGIN_TOP)
+                .bottom(tokens::PAGE_MARGIN_X + tokens::BUTTON_HEIGHT + tokens::SOCIAL_BOTTOM)
+                .right(tokens::SOCIAL_EDGE)
+                .justify_center()
+                .child(
+                    v_flex()
+                        .id("social-rail")
+                        .role(Role::Group)
+                        .aria_label(t("home.social"))
+                        .p(tokens::SOCIAL_PAD * 2.)
+                        .gap(tokens::SOCIAL_PAD * 2.)
+                        .rounded(tokens::RADIUS_PANEL)
+                        .bg(palette.social_rail)
+                        .shadow(tokens::shadow_z32())
+                        .children(tiles),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The background pager, shown on hover over the top of the art or after keyboard input.
+    fn render_pager(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Div {
+        let shown = self.pager_hovered || window.last_input_was_keyboard();
+        let palette = tokens::palette(cx);
+        let count = self.backgrounds.len();
+        let current = self.background;
+        let names = (0..count)
+            .map(|index| background_name(index, count).into())
+            .collect();
+        let home = cx.entity().downgrade();
+        let pips = PipsPager::new(
+            "background-pips",
+            t("home.backgrounds"),
+            names,
+            current,
+            tokens::PIP_MEDIUM,
+            move |index, _, cx| {
+                let _ = home.update(cx, |home, cx| home.select_background(index, cx));
+            },
+        );
+        let previous = (current + count - 1) % count;
+        let next = (current + 1) % count;
+
+        let pill = shown.then(|| {
+            h_flex()
+                .max_w(tokens::INFO_BAR_MAX)
+                .px(tokens::PAGER_PAD.width)
+                .py(tokens::PAGER_PAD.height)
+                .gap(tokens::BUTTON_GAP)
+                .rounded(tokens::RADIUS_CARD)
+                .bg(palette.combo)
+                .child(
+                    div()
+                        .pl(tokens::BUTTON_GAP)
+                        .text_size(tokens::TEXT_CAPTION)
+                        .font_weight(FontWeight::BOLD)
+                        .child(format!("{} / {count}", current + 1)),
+                )
+                .child(
+                    round_button(
+                        "background-previous",
+                        Glyph::ChevronLeft,
+                        t("home.previous"),
+                        window,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_background(previous, cx);
+                    })),
+                )
+                .child(pips)
+                .child(
+                    round_button(
+                        "background-next",
+                        Glyph::ChevronRight,
+                        t("home.next"),
+                        window,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_background(next, cx);
+                    })),
+                )
+        });
+
+        h_flex()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right(tokens::PRELOAD_RIGHT)
+            .justify_center()
+            .child(
+                h_flex()
+                    .id("background-pager")
+                    .min_w(tokens::PAGER_HOVER.width)
+                    .min_h(tokens::PAGER_HOVER.height)
+                    .pt(tokens::PAGER_TOP)
+                    .justify_center()
+                    .items_start()
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        this.pager_hovered = *hovered;
+                        cx.notify();
+                    }))
+                    .children(pill),
+            )
+    }
 }
 
-/// Speed and time left under the figure, with the bar that carries the accent.
-fn job_detail(progress: JobProgress, cx: &App) -> AnyElement {
+/// What the Quick Settings flyout can offer for the install as it stands.
+struct QuickActions {
+    folder: Option<PathBuf>,
+    can_repair: bool,
+    can_remove: bool,
+    env_ignored: bool,
+}
+
+/// Collapse's Quick Settings groups, minus what Compass doesn't do.
+fn quick_settings_menu(
+    menu: PopupMenu,
+    actions: &QuickActions,
+    home: &WeakEntity<Home>,
+) -> PopupMenu {
+    let installed = actions.folder.is_some();
+    let folder = actions.folder.clone().unwrap_or_default();
+    let screenshots = folder.clone();
+    let (repair, remove, settings, launch) =
+        (home.clone(), home.clone(), home.clone(), home.clone());
+
+    let menu = menu
+        .label(t("home.quick_settings"))
+        .item(
+            PopupMenuItem::new(t("home.open_game_folder"))
+                .icon(Icon::new(Glyph::Folder))
+                .disabled(!installed)
+                .on_click(move |_, _, cx| cx.open_with_system(&folder)),
+        )
+        .item(
+            PopupMenuItem::new(t("home.open_screenshots"))
+                .icon(Icon::new(Glyph::Image))
+                .disabled(!installed)
+                .on_click(move |_, _, cx| cx.open_with_system(&screenshots_folder(&screenshots))),
+        )
+        .separator()
+        .label(t("home.game_installation"))
+        .item(
+            PopupMenuItem::new(t("home.repair_game"))
+                .icon(Icon::new(Glyph::Repair))
+                .disabled(!actions.can_repair)
+                .on_click(move |_, _, cx| {
+                    let _ = repair.update(cx, |_, cx| cx.emit(HomeEvent::OpenRepair));
+                }),
+        )
+        .item(
+            PopupMenuItem::new(t("home.uninstall_game"))
+                .icon(Icon::new(Glyph::Delete))
+                .disabled(!actions.can_remove)
+                .on_click(move |_, window, cx| {
+                    let _ = remove.update(cx, |home, cx| home.open_remove(window, cx));
+                }),
+        )
+        .separator()
+        .label(t("home.startup_args_group"))
+        .item(
+            PopupMenuItem::new(t("home.startup_args"))
+                .icon(Icon::new(Glyph::Code))
+                .disabled(!installed)
+                .on_click(move |_, _, cx| {
+                    let _ = settings.update(cx, |_, cx| cx.emit(HomeEvent::OpenGameSettings));
+                }),
+        );
+
+    if actions.env_ignored {
+        menu.item(PopupMenuItem::label(t("home.env_ignored")))
+    } else if cfg!(windows) {
+        menu
+    } else {
+        menu.item(
+            PopupMenuItem::new(t("home.launch_options"))
+                .disabled(!installed)
+                .on_click(move |_, window, cx| {
+                    let _ = launch.update(cx, |home, cx| home.open_launch_options(window, cx));
+                }),
+        )
+    }
+}
+
+/// `ScreenShot` inside the game folder, or the folder itself before the first screenshot.
+fn screenshots_folder(folder: &Path) -> PathBuf {
+    let screenshots = folder.join("ScreenShot");
+    if screenshots.is_dir() {
+        screenshots
+    } else {
+        folder.to_owned()
+    }
+}
+
+/// A glass pill with a glyph before its label, built bare so a flyout can open from it.
+fn glass_pill(
+    id: &'static str,
+    glyph: Glyph,
+    label: String,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let palette = tokens::palette(cx);
+    let radius = tokens::pill(tokens::BUTTON_HEIGHT);
+
+    Press {
+        role: Role::Button,
+        label: label.clone().into(),
+        fills: Fills {
+            rest: palette.glass_button,
+            hover: palette.glass_button_hover,
+            pressed: palette.glass_button_pressed,
+            disabled: palette.glass_button_disabled,
+        },
+        text: Fills::text(palette),
+        disabled: false,
+        focus: None,
+    }
+    .build(id, window, cx)
+    .relative()
+    .h(tokens::BUTTON_HEIGHT)
+    .px(tokens::BUTTON_PAD_X)
+    .gap(tokens::BUTTON_GAP)
+    .rounded(radius)
+    .shadow(tokens::shadow_z32())
+    .text_size(tokens::TEXT_BODY)
+    .font_weight(FontWeight::SEMIBOLD)
+    .child(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .rounded(radius)
+            .bg(palette.pill),
+    )
+    .child(Icon::new(glyph).with_size(tokens::ICON_LARGE))
+    .child(Text::new_inaccessible(label.into()))
+}
+
+/// A small round button that only fills under the pointer, for the pager's steps.
+fn round_button(
+    id: &'static str,
+    glyph: Glyph,
+    label: String,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let palette = tokens::palette(cx);
+    let clear = transparent_black();
+
+    Press {
+        role: Role::Button,
+        label: label.clone().into(),
+        fills: Fills {
+            rest: clear,
+            hover: palette.nav_hover,
+            pressed: palette.nav_pressed,
+            disabled: clear,
+        },
+        text: Fills::text(palette),
+        disabled: false,
+        focus: None,
+    }
+    .build(id, window, cx)
+    .justify_center()
+    .size(tokens::PIP_MEDIUM)
+    .rounded(tokens::pill(tokens::PIP_MEDIUM))
+    .tooltip(tooltip(label))
+    .child(Icon::new(glyph).with_size(tokens::ICON_SMALL))
+}
+
+/// The progress card that stands in for the news while a job runs.
+fn job_card(kind: JobKind, progress: JobProgress, cx: &App) -> AnyElement {
     let figures = Figures::of(&progress);
-    let mut detail = vec![tf(
+    let title = tf(
+        "home.job_phase",
+        &[
+            ("job", &kind.label()),
+            ("phase", &phase_text(progress.phase)),
+        ],
+    );
+    let sizes = tf(
+        "home.sizes",
+        &[
+            ("done", &gigabytes(figures.current)),
+            ("total", &gigabytes(figures.total)),
+        ],
+    );
+    let speed = tf(
         "job.speed",
         &[("speed", &megabytes_per_second(figures.bytes_per_second))],
-    )];
-    if let Some(remaining) = figures.remaining() {
-        detail.push(remaining_text(remaining));
-    }
-
-    if progress.manifests > 1 {
-        detail.push(tf(
+    );
+    let part = (progress.manifests > 1).then(|| {
+        tf(
             "job.part",
             &[("part", &progress.manifest), ("parts", &progress.manifests)],
-        ));
-    }
+        )
+    });
+    let remaining = figures.remaining().map(remaining_text);
 
-    v_flex()
-        .w(rems(PLAY_CLUSTER_REM))
-        .gap_1()
+    progress_card(
+        title,
+        figures.percent(),
+        sizes,
+        part,
+        Some(speed),
+        remaining,
+        cx,
+    )
+}
+
+/// The runtime a Linux launch downloads first, in the same card a job uses.
+fn runtime_card(current: u64, total: u64, cx: &App) -> AnyElement {
+    let sizes = tf(
+        "home.sizes",
+        &[("done", &gigabytes(current)), ("total", &gigabytes(total))],
+    );
+
+    progress_card(
+        t("home.runtime_downloading"),
+        percent(current, total),
+        sizes,
+        None,
+        None,
+        None,
+        cx,
+    )
+}
+
+fn progress_card(
+    title: String,
+    percent: f32,
+    sizes: String,
+    part: Option<String>,
+    speed: Option<String>,
+    remaining: Option<String>,
+    cx: &App,
+) -> AnyElement {
+    let palette = tokens::palette(cx);
+    let figure = i18n::percent(percent);
+
+    glass_card(cx)
+        .id("job-card")
+        .w(tokens::SIDE_PANEL_WIDTH)
+        .p(tokens::CARD_PAD)
+        .flex()
+        .flex_col()
+        .gap(tokens::BUTTON_GAP)
         .child(
-            Progress::new("job-progress")
-                .value(figures.percent())
-                .accessibility_label(t("job.progress")),
+            h_flex()
+                .justify_between()
+                .gap(tokens::BUTTON_GAP)
+                .child(accent_chip(
+                    Some(Glyph::Download),
+                    title,
+                    tokens::TEXT_CHIP,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .text_size(tokens::TEXT_BODY)
+                        .font_weight(FontWeight::BOLD)
+                        .child(Text::new_inaccessible(figure.into())),
+                ),
         )
+        .child(ProgressBar::new(
+            "job-progress",
+            t("job.progress"),
+            percent / 100.,
+        ))
         .child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(text!(detail.join(", "))),
+            h_flex()
+                .justify_between()
+                .text_size(tokens::TEXT_CAPTION)
+                .font_weight(FontWeight::BOLD)
+                .child(LiveRegion::new("job-status", sizes))
+                .children(part.map(|part| {
+                    div()
+                        .text_color(palette.text_secondary)
+                        .child(Text::new_inaccessible(part.into()))
+                })),
         )
+        .when(speed.is_some() || remaining.is_some(), |el| {
+            el.child(
+                h_flex()
+                    .justify_between()
+                    .children(speed.map(|speed| accent_chip(None, speed, tokens::TEXT_MICRO, cx)))
+                    .children(remaining.map(|remaining| {
+                        div()
+                            .text_size(tokens::TEXT_BADGE)
+                            .font_weight(FontWeight::BOLD)
+                            .child(Text::new_inaccessible(remaining.into()))
+                    })),
+            )
+        })
         .into_any_element()
 }
 
-/// The runtime a Linux launch downloads first, with the bar that carries the accent.
-fn runtime_detail(current: u64, total: u64, cx: &App) -> AnyElement {
-    let percent = percent(current, total);
-
-    v_flex()
-        .w(rems(PLAY_CLUSTER_REM))
-        .gap_1()
-        .child(
-            Progress::new("runtime-progress")
-                .value(percent)
-                .accessibility_label(t("home.runtime_downloading")),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(text!(tf(
-                    "home.runtime_progress",
-                    &[("done", &gigabytes(current)), ("total", &gigabytes(total))]
-                ))),
-        )
-        .into_any_element()
+/// Collapse's small accent status chip.
+fn accent_chip(glyph: Option<Glyph>, text: String, size: Rems, cx: &App) -> Div {
+    h_flex()
+        .gap(tokens::NAV_ITEM_INSET)
+        .px(tokens::NAV_ITEM_INSET * 1.5)
+        .py(tokens::NAV_ITEM_GAP)
+        .rounded(tokens::RADIUS_CONTROL)
+        .bg(tokens::accent(cx))
+        .text_color(tokens::palette(cx).on_accent)
+        .text_size(size)
+        .font_weight(FontWeight::MEDIUM)
+        .children(glyph.map(|glyph| Icon::new(glyph).with_size(tokens::ICON_SMALL)))
+        .child(Text::new_inaccessible(text.into()))
 }
 
-/// Why the primary button is disabled or what it waits on, if anything.
-fn state_reason(state: PlayState, install: &Install) -> Option<String> {
+/// Why the Start slot is blocked or what it waits on, as a title and a message, if anything.
+fn state_reason(state: PlayState, install: &Install) -> Option<(String, String)> {
     match state {
-        PlayState::Missing => Some(tf(
-            "home.folder_missing",
-            &[("folder", &install.folder.display())],
+        PlayState::Missing => Some((
+            t("home.folder_missing_title"),
+            tf(
+                "home.folder_missing",
+                &[("folder", &install.folder.display())],
+            ),
         )),
-        PlayState::Install { available: false } => Some(t("home.offline")),
+        PlayState::Install { available: false } => {
+            Some((t("home.update_check_failed"), t("home.offline")))
+        }
         PlayState::Install { available: true }
             if install
                 .voice_packs
                 .iter()
                 .any(|pack| pack.known().is_none()) =>
         {
-            Some(t("home.voice_pack_unknown"))
+            Some((t("home.voice_pack_title"), t("home.voice_pack_unknown")))
         }
-        PlayState::Running => Some(t("home.running_reason")),
-        PlayState::NeedsRunner => Some(t("home.needs_runner")),
+        PlayState::NeedsRunner => Some((t("home.runner_title"), t("home.needs_runner"))),
         _ => None,
     }
 }
 
-fn preload_of(state: PlayState) -> Option<game::Version> {
-    match state {
-        PlayState::Play { preload } => preload,
-        _ => None,
-    }
-}
-
-fn panel(cx: &App) -> Div {
-    let theme = cx.theme();
-
-    v_flex()
-        .gap_2()
-        .p_4()
-        .bg(theme.secondary)
-        .border_1()
-        .border_color(theme.border)
-        .rounded(theme.radius)
-}
-
-fn post_row(post: &Post, muted: Hsla) -> AnyElement {
+/// A news row: the title, then its date in bold accent; the title turns accent on hover.
+fn post_row(post: &Post, window: &mut Window, cx: &mut App) -> AnyElement {
+    let palette = tokens::palette(cx);
+    let accent = tokens::accent(cx);
+    let clear = transparent_black();
     let link = post.link.clone();
 
-    Button::new(SharedString::from(format!("post-{}", post.id)))
-        .ghost()
-        .w_full()
-        .accessibility_label(post.title.clone())
-        .child(
-            h_flex()
-                .w_full()
-                .gap_2()
-                .justify_between()
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .child(post.title.clone()),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(post.date.clone()),
-                ),
-        )
-        .on_click(move |_, _, cx| cx.open_url(&link))
-        .into_any_element()
+    Press {
+        role: Role::Link,
+        label: post.title.clone().into(),
+        fills: Fills {
+            rest: clear,
+            hover: clear,
+            pressed: clear,
+            disabled: clear,
+        },
+        text: Fills {
+            rest: palette.text,
+            hover: accent,
+            pressed: accent,
+            disabled: palette.text_disabled,
+        },
+        disabled: false,
+        focus: None,
+    }
+    .build(SharedString::from(format!("post-{}", post.id)), window, cx)
+    .w_full()
+    .gap(tokens::BUTTON_GAP)
+    .justify_between()
+    .text_size(tokens::TEXT_CAPTION)
+    .on_click(move |_, _, cx| cx.open_url(&link))
+    .child(
+        div()
+            .min_w_0()
+            .truncate()
+            .child(Text::new_inaccessible(post.title.clone().into())),
+    )
+    .child(
+        div()
+            .flex_shrink_0()
+            .font_weight(FontWeight::BOLD)
+            .text_color(accent)
+            .child(Text::new_inaccessible(post.date.clone().into())),
+    )
+    .into_any_element()
 }
 
 /// The link's title, else the QR caption, else the site it points to.
@@ -1007,44 +1539,126 @@ fn social_name(media: &SocialMedia) -> String {
     }
 }
 
-fn social_button(social: &Social) -> AnyElement {
+/// One rail tile: a link opens on click, a QR code or several links open a flyout instead.
+fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement {
+    let dark = cx.theme().is_dark();
+    let palette = tokens::palette(cx);
+    let clear = transparent_black();
     let media = social.media.clone();
     let name = social_name(&media);
-    let qr = social.qr.clone();
-    let id = SharedString::from(format!("social-{}", media.id));
+    let icon = if dark {
+        social.icon.clone()
+    } else {
+        social
+            .icon_dark
+            .clone()
+            .unwrap_or_else(|| social.icon.clone())
+    };
+    let tile = Press {
+        role: Role::Button,
+        label: name.clone().into(),
+        fills: Fills {
+            rest: clear,
+            hover: palette.nav_selected_hover,
+            pressed: palette.nav_selected,
+            disabled: clear,
+        },
+        text: Fills::text(palette),
+        disabled: false,
+        focus: None,
+    }
+    .build(
+        SharedString::from(format!("social-{}", media.id)),
+        window,
+        cx,
+    )
+    .justify_center()
+    .size(tokens::SOCIAL_TILE)
+    .rounded(tokens::RADIUS_TILE)
+    .tooltip(tooltip(name))
+    .child(img(icon).size(tokens::SOCIAL_ICON));
 
-    Popover::new(id.clone())
-        .trigger(
-            Button::new(id)
-                .ghost()
-                .accessibility_label(name.clone())
-                .tooltip(name)
-                .child(img(social.icon.clone()).size(rems(SOCIAL_ICON_REM))),
-        )
-        .content(move |_, _, cx| {
-            let muted = cx.theme().muted_foreground;
+    let qr = social.qr.clone();
+    if qr.is_none() && media.links.len() < 2 {
+        let link = media.links.first().map(|link| link.link.clone());
+        return tile
+            .when_some(link, |el, link| {
+                el.on_click(move |_, _, cx| cx.open_url(&link))
+            })
+            .into_any_element();
+    }
+
+    Popover::new(SharedString::from(format!("social-flyout-{}", media.id)))
+        .anchor(Anchor::RightCenter)
+        .trigger(MenuTrigger::new(tile))
+        .content(move |_, window, cx| {
+            let palette = tokens::palette(cx);
             v_flex()
-                .gap_2()
+                .w(tokens::QR + tokens::CARD_PAD * 2.)
+                .gap(tokens::BUTTON_GAP)
                 .items_center()
-                .when_some(qr.clone(), |el, qr| el.child(img(qr).size(rems(QR_REM))))
+                .when_some(qr.clone(), |el, qr| {
+                    el.child(img(qr).size(tokens::QR).rounded(tokens::RADIUS_QR))
+                })
                 .when(!media.qr_desc.is_empty(), |el| {
                     el.child(
                         div()
-                            .text_xs()
-                            .text_color(muted)
+                            .text_size(tokens::TEXT_CAPTION)
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(palette.text)
                             .child(media.qr_desc.clone()),
                     )
                 })
-                .children(media.links.iter().map(|link| {
-                    let url = link.link.clone();
-                    Button::new(SharedString::from(format!("social-link-{}", link.link)))
-                        .ghost()
-                        .small()
-                        .label(link.title.clone())
-                        .on_click(move |_, _, cx| cx.open_url(&url))
-                }))
+                .children(
+                    media
+                        .links
+                        .iter()
+                        .enumerate()
+                        .map(|(index, link)| social_link(index, link, window, cx))
+                        .collect::<Vec<_>>(),
+                )
         })
         .into_any_element()
+}
+
+/// A row in a social flyout: the link's title and a chevron, opening the link.
+fn social_link(
+    index: usize,
+    link: &SocialLink,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let palette = tokens::palette(cx);
+    let url = link.link.clone();
+    let link_title = if link.title.is_empty() {
+        t("home.social_link")
+    } else {
+        link.title.clone()
+    };
+
+    Press {
+        role: Role::Link,
+        label: link_title.clone().into(),
+        fills: Fills {
+            rest: palette.control,
+            hover: palette.control_hover,
+            pressed: palette.control_pressed,
+            disabled: palette.control_disabled,
+        },
+        text: Fills::text(palette),
+        disabled: false,
+        focus: None,
+    }
+    .build(("social-link", index), window, cx)
+    .w_full()
+    .justify_between()
+    .px(tokens::CONTROL_PAD_X)
+    .h(tokens::CONTROL_HEIGHT)
+    .rounded(tokens::RADIUS_QR)
+    .text_size(tokens::TEXT_CAPTION)
+    .on_click(move |_, _, cx| cx.open_url(&url))
+    .child(Text::new_inaccessible(link_title.into()))
+    .child(Icon::new(Glyph::ChevronRight).with_size(tokens::ICON_SMALL))
 }
 
 /// The folder as Home shows it, plus the region the folder itself names.
@@ -1076,11 +1690,18 @@ fn banner_name(index: usize, count: usize) -> String {
     )
 }
 
+fn background_name(index: usize, count: usize) -> String {
+    tf(
+        "home.background_name",
+        &[("number", &(index + 1)), ("count", &count)],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
 
-    use compass_core::hyp::{Image, SocialLink};
+    use compass_core::hyp::Image;
 
     use super::*;
 
@@ -1142,5 +1763,18 @@ mod tests {
     fn a_banner_is_named_by_its_place_in_the_carousel() {
         assert_eq!(banner_name(0, 3), "Banner 1 of 3", "first");
         assert_eq!(banner_name(2, 3), "Banner 3 of 3", "last");
+    }
+
+    #[test]
+    fn screenshots_open_their_own_folder_once_the_game_made_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+
+        assert_eq!(screenshots_folder(dir.path()), dir.path(), "none yet");
+        fs::create_dir(dir.path().join("ScreenShot")).expect("screenshots");
+        assert_eq!(
+            screenshots_folder(dir.path()),
+            dir.path().join("ScreenShot"),
+            "made"
+        );
     }
 }

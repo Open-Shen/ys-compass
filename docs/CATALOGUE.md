@@ -45,8 +45,9 @@ lists every check nobody has run yet.
     closes" set to Minimize; close turns red under the pointer.
   - [ ] **In-app (Linux):** Game Repair shows its placeholder; Game Settings shows the game
     settings, or "Add an install" when the region has no install.
-  - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher page shows "Add an install"
-    with Detect installs and Download… enabled.
+  - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
+    with "Install Game", and Install Game and the chevron's "Locate an existing install" both open
+    the Add an install dialog.
   - [ ] **In-app (Linux):** the Add an install dialog's Detect installs tab runs a detection,
     closes the dialog and reports the result as a notification.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's play button has
@@ -389,37 +390,57 @@ lists every check nobody has run yet.
 
 ### UI: Home and the other screens
 
-- [ ] **UI-1** Home: the region's background, banner carousel, posts tabs and social links.
-  - [x] **In-app (Linux):** with an install selected, the background, banners, Events posts and
-    the social bar load in dark mode.
-  - [x] **In-app (Linux):** same in light mode.
-  - [x] **In-app (Linux):** the banners show one slide at a time, advancing every 6 s.
-  - [x] **In-app (Linux):** with reduced motion on, the banners don't advance on their own.
-  - [x] **In-app (Linux):** with the pointer over the carousel the banners stop advancing, and
-    start again once it leaves.
-  - [ ] **In-app (Linux):** Tab to a banner; the banners stop advancing while it has focus.
+- [ ] **UI-1** Home: the region's art, a glass card with the banner carousel over the Events,
+  Notices and Info posts, and the social rail on the right edge.
+  - [ ] **In-app (Linux):** with an install selected, the card sits bottom left above the Start
+    button, 340 wide: banners on top with their pips, then the tabs and posts with dates in bold
+    accent; the social rail is centred on the right edge. Dark mode.
+  - [ ] **In-app (Linux):** same in light mode; the social icons draw black on the light rail.
+  - [ ] **In-app (Linux):** the banners advance every 10 s; a pip jumps to its banner.
+  - [ ] **In-app (Linux):** with reduced motion on, the banners don't advance on their own.
+  - [ ] **In-app (Linux):** with the pointer over the carousel, or a banner focused, the banners
+    stop advancing, and start again after.
+  - [ ] **In-app (Linux):** a post's title turns accent under the pointer and opens its link.
+  - [ ] **In-app (Linux):** a social icon with a QR code opens a flyout with the code and its
+    links; one with a single link opens it in the browser.
+  - [ ] **In-app (Linux):** hover the top centre of the art; the background pager shows "1 / 4"
+    with its pips, and a pip or the chevrons switch the background and the accent follows it.
   - [ ] **In-app (Linux):** with Orca, banners read as "Banner N of M" links and job progress is
     announced as it changes.
-  - [ ] **In-app (Linux):** in 日本語, Home's news, social and play panels draw every label in the
-    system face without clipping.
-  - [ ] **In-app (Linux):** offline, the news panel shows "Couldn't load news" with Retry, and
-    the last background still shows.
+  - [ ] **In-app (Linux):** in 日本語, Home draws every label in the system face without
+    clipping.
+  - [ ] **In-app (Linux):** offline, the card shows "Couldn't load news" with Retry, and the last
+    background still shows.
   - [ ] **In-app (Windows):** same as the first check.
-- [ ] **UI-2** Play cluster: the key figure and the one primary action for the install's state.
-  - [x] **In-app (Linux):** a 7.2.0 install with no runner shows "7.2.0" and "Choose a runner…".
-  - [x] **In-app (Linux):** after a failed install, the reason shows in red with Retry, and Retry
-    runs the install again.
+- [ ] **UI-2** Start button: the accent pill bottom left whose label and action follow the
+  install's state, with the progress card and the info bar over the art.
+  - [ ] **In-app (Linux):** a 7.2.0 install with no runner shows "Choose a runner…" and a "Runner
+    needed" info bar.
+  - [ ] **In-app (Linux):** with a runner picked, the same install shows "Start Game", and its
+    tooltip names the version.
+  - [ ] **In-app (Linux):** an empty folder listed for the region shows "Install Game" with the
+    chevron beside it.
+  - [ ] **In-app (Linux):** after a failed install, an info bar names the failure with Retry, and
+    Retry runs the install again.
   - [ ] **In-app (Linux):** an update interrupted on a scratch copy shows Resume, which finishes
     the patch.
-  - [x] **In-app (Linux):** with a runner picked, the same install shows Play.
-  - [x] **In-app (Linux):** an empty folder shows "Not installed" and Install.
-  - [ ] **In-app (Linux):** while a preload is offered, its note and Preload show; a running
-    preload draws its bar with a warning border.
-  - [ ] **In-app (Linux):** Repair from the install menu on a scratch install runs with progress
-    and ends on Play.
-  - [ ] **In-app (Linux):** Open folder from the install menu opens the game folder.
-  - [ ] **In-app (Linux):** start an install into a scratch folder; the figure counts the percent,
-    the detail shows size and speed, and Cancel stops it, keeping the partial download.
-  - [ ] **In-app (Linux):** press Play on a scratch copy with its own prefix; Running shows until
-    the game exits and the play time grows.
+  - [ ] **In-app (Linux):** while a preload is offered, its info bar shows Preload and closes with
+    its close button.
+  - [ ] **In-app (Linux):** start an install into a scratch folder; the card turns into the
+    progress card with the phase chip, percent, bar, sizes, speed and time left, and Pause/Cancel
+    stops it, keeping the partial download.
+  - [ ] **In-app (Linux):** press Start Game on a scratch copy with its own prefix; "Game is
+    running" shows until the game exits and the playtime grows.
   - [ ] **In-app (Windows):** same as the last two.
+- [ ] **UI-3** Quick Settings and Playtime: the glass pills bottom right.
+  - [ ] **In-app (Linux):** Playtime shows the install's time as "1h 22m"; pressing it opens the
+    statistics flyout with the total.
+  - [ ] **In-app (Linux):** Quick Settings opens above its pill: Open game folder and Open
+    screenshots folder open in the file manager.
+  - [ ] **In-app (Linux):** Repair game opens the Game Repair page; Custom start-up arguments opens
+    Game Settings.
+  - [ ] **In-app (Linux):** Uninstall game on a scratch install opens the remove dialog with the
+    accent title strip; Cancel closes it.
+  - [ ] **In-app (Linux):** with no install for the region, the folder, repair, uninstall and
+    start-up items are disabled.
+  - [ ] **In-app (Windows):** same as the first two.
