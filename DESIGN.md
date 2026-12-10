@@ -64,7 +64,7 @@ overlays and popup menu.
 ## App Settings
 
 One scrolling page with no cards, after Collapse's settings page: a left column of sections, each
-a 20px SemiBold header over bare controls, and a 360px About column on the right. Sections, in
+a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column on the right. Sections, in
 Collapse's order: App Language (combo), App Behaviour (close combo, Quit), App Themes
 (Default/Light/Dark radios, then High contrast and Reduce motion switches), Window Size
 (Normal/Small radios), App Data Folder (path, Open

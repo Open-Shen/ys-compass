@@ -352,14 +352,14 @@ fn heading(id: &'static str, title: String) -> impl IntoElement {
 fn section(id: &'static str, title: String) -> Div {
     v_flex()
         .items_start()
-        .gap(tokens::BUTTON_GAP)
+        .gap(tokens::SECTION_GAP)
         .child(heading(id, title))
 }
 
 /// A control with its name above it.
 fn labelled(label: String, control: impl IntoElement) -> Div {
     v_flex()
-        .gap(tokens::NAV_ITEM_INSET)
+        .gap(tokens::LABEL_GAP)
         .child(
             div()
                 .text_size(tokens::TEXT_BODY)

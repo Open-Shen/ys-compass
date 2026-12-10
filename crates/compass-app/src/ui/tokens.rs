@@ -510,6 +510,7 @@ pub(crate) const PAGE_TITLE_GAP: Pixels = px(16.);
 /// App Settings' right-hand column.
 pub(crate) const ABOUT_COLUMN: Pixels = px(360.);
 pub(crate) const SECTION_GAP: Pixels = px(16.);
+pub(crate) const LABEL_GAP: Pixels = px(10.);
 pub(crate) const COMBO_MIN_WIDTH: Pixels = px(256.);
 pub(crate) const COMBO_MENU_MAX: Pixels = px(400.);
 pub(crate) const RADIO: Pixels = px(20.);
