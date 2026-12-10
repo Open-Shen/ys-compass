@@ -1,6 +1,5 @@
 //! YS Compass's own controls in Collapse's look, on GPUI and Kit's focus and overlays.
 
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod dialog_shell;
 mod glass_card;
 mod icon;
@@ -25,7 +24,6 @@ use gpui_kit::{
     App, Div, ElementId, FocusHandle, Hsla, MouseButton, Role, SharedString, Stateful, Window, div,
 };
 
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::dialog_shell::dialog_shell;
 pub(crate) use self::glass_card::glass_card;
 pub(crate) use self::icon::{AppAssets, Glyph};

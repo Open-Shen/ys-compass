@@ -1,87 +1,140 @@
-//! The Add an install dialog: download a new install, use a folder that holds one, or detect them.
+//! Collapse's install flow: an install already there, the folder, the voice packs, then the space.
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use compass_core::compat::LinuxOptions;
 use compass_core::game::{self, GameError, VoicePack};
-use compass_core::hyp::Region;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use compass_core::hyp::{BuildManifest, Region};
+use compass_core::settings::Lenient;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{
-    ActiveTheme as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, SharedString, Window, div, text};
-
-use super::errors::game_error_text;
-use super::field;
-use crate::games::{
-    Games, JobKind, add_install, is_listed, region_install, region_name, selected_region,
+use gpui_kit::{
+    AnyElement, App, Entity, FontWeight, PathPromptOptions, Role, SharedString, Task, Window, div,
+    text,
 };
-use crate::i18n::t;
+use tokio::sync::oneshot;
+
+use super::components::{PillButton, dialog_shell};
+use super::errors::game_error_text;
+use super::play::gigabytes;
+use super::tokens;
+use crate::games::{
+    Games, JobKind, add_install, is_listed, region_code, region_install, selected_region,
+    unlisted_games,
+};
+use crate::i18n::{t, tf};
+use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
 const DIALOG_REM: f32 = 32.;
 
+/// How a folder is taken on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
+    /// A fresh download into it.
     Download,
+    /// It already holds the game, used as it is.
     Existing,
-    Detect,
 }
 
-impl Mode {
-    const ALL: [Self; 3] = [Self::Download, Self::Existing, Self::Detect];
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Step {
+    /// Looking for an install of the region another launcher left on this computer.
+    Detecting,
+    /// The folder holds the region's game; the prefix is the one another launcher ran it in.
+    Existing {
+        folder: PathBuf,
+        prefix: Option<PathBuf>,
+    },
+    Folder,
+    Voice,
+    Confirm,
+}
+
+/// The download's size and the folder's free space, in bytes, while they're read.
+#[derive(Clone, Copy, Debug, Default)]
+enum Space {
+    #[default]
+    Reading,
+    Unknown,
+    Known {
+        needed: u64,
+        free: Option<u64>,
+    },
 }
 
 pub(crate) struct AddInstall {
     store: Entity<SettingsStore>,
     games: Entity<Games>,
-    mode: Mode,
     region: Region,
+    step: Step,
     voice_packs: Vec<VoicePack>,
-    folder: Entity<InputState>,
+    /// The checked folder a download goes into.
+    folder: Option<PathBuf>,
+    space: Space,
     error: Option<String>,
-    /// The folder holds an install: offer to use it instead of downloading.
-    offer_existing: bool,
     checking: bool,
+    work: Option<Task<()>>,
+    fetch: Option<RuntimeTask<()>>,
 }
 
 impl AddInstall {
-    pub(crate) fn new(
-        store: Entity<SettingsStore>,
-        games: Entity<Games>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
-        let region = selected_region(&store.read(cx).settings().launcher);
+    fn new(store: Entity<SettingsStore>, games: Entity<Games>, cx: &mut Context<'_, Self>) -> Self {
+        let settings = store.read(cx).settings();
+        let region = selected_region(&settings.launcher);
+        let listed: Vec<_> = settings
+            .installs
+            .iter()
+            .map(|install| install.folder.clone())
+            .collect();
+
+        let found = cx.background_spawn(async move {
+            unlisted_games(&listed)
+                .into_iter()
+                .find(|(_, found, _)| *found == region)
+        });
+        let work = cx.spawn(async move |this, cx| {
+            let found = found.await;
+            this.update(cx, |this, cx| {
+                this.step = match found {
+                    Some((folder, _, prefix)) => Step::Existing { folder, prefix },
+                    None => Step::Folder,
+                };
+                cx.notify();
+            })
+            .ok();
+        });
 
         Self {
             store,
             games,
-            mode: Mode::Download,
             region,
+            step: Step::Detecting,
             voice_packs: vec![VoicePack::EnglishUs],
-            folder: cx
-                .new(|cx| InputState::new(window, cx).placeholder(t("add.folder_placeholder"))),
+            folder: None,
+            space: Space::Reading,
             error: None,
-            offer_existing: false,
             checking: false,
+            work: Some(work),
+            fetch: None,
         }
     }
 
-    fn browse(window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn default_folder(&self, cx: &App) -> PathBuf {
+        let data_dir = self.store.read(cx).data_dir();
+        data_dir.join("games").join(region_code(self.region))
+    }
+
+    fn locate(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: None,
+            prompt: Some(t("add.locate_prompt").into()),
         });
 
-        cx.spawn_in(window, async move |this, cx| {
+        self.work = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
@@ -89,106 +142,366 @@ impl AddInstall {
                 return;
             };
 
-            this.update_in(cx, |this, window, cx| {
-                let shown = path.display().to_string();
-                this.folder
-                    .update(cx, |input, cx| input.set_value(shown, window, cx));
-                this.error = None;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+            this.update(cx, |this, cx| this.check(path, cx)).ok();
+        }));
     }
 
-    /// Checks the folder off the UI thread, then adds the install and closes the dialog.
-    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.mode == Mode::Detect {
-            self.games.update(cx, Games::detect);
-            window.close_dialog(cx);
-            return;
-        }
-
-        let typed = self.folder.read(cx).value().trim().to_owned();
-        if typed.is_empty() {
-            self.error = Some(t("add.folder_missing"));
-            cx.notify();
-            return;
-        }
-
-        let installs = &self.store.read(cx).settings().installs;
-        if self.mode == Mode::Download && region_install(installs, self.region).is_some() {
-            self.error = Some(refusal_text(&Refusal::RegionTaken));
-            cx.notify();
-            return;
-        }
-
-        let folder = PathBuf::from(typed);
-        let listed: Vec<_> = installs
+    /// Checks the folder off the UI thread, then moves on to the voice packs or the install in it.
+    fn check(&mut self, folder: PathBuf, cx: &mut Context<'_, Self>) {
+        let listed: Vec<_> = self
+            .store
+            .read(cx)
+            .settings()
+            .installs
             .iter()
             .map(|install| install.folder.clone())
             .collect();
-        let (mode, region) = (self.mode, self.region);
-        let checked =
-            cx.background_spawn(async move { check_folder(mode, &folder, region, &listed) });
+        let region = self.region;
+        let checked = cx.background_spawn(async move {
+            check_folder(Mode::Download, &folder, region, &listed)
+                .map_err(|refusal| (refusal, folder))
+        });
         self.checking = true;
         self.error = None;
-        self.offer_existing = false;
         cx.notify();
 
-        cx.spawn_in(window, async move |this, cx| {
+        self.work = Some(cx.spawn(async move |this, cx| {
             let checked = checked.await;
-            this.update_in(cx, |this, window, cx| {
+            this.update(cx, |this, cx| {
                 this.checking = false;
                 match checked {
-                    Ok((folder, region)) => {
-                        if this.add(folder, region, cx) {
-                            window.close_dialog(cx);
-                        } else {
-                            this.error = Some(refusal_text(&Refusal::RegionTaken));
-                            cx.notify();
-                        }
+                    Ok((folder, _)) => {
+                        this.folder = Some(folder);
+                        this.step = Step::Voice;
                     }
-                    Err(refusal) => {
+                    Err((Refusal::HoldsInstall, folder)) => {
+                        this.step = Step::Existing { folder, prefix: None };
+                    }
+                    Err((refusal, _)) => {
                         tracing::debug!("refused the folder: {refusal:?}");
-                        this.offer_existing = matches!(refusal, Refusal::HoldsInstall);
                         this.error = Some(refusal_text(&refusal));
-                        cx.notify();
                     }
                 }
+                cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
-    /// Lists the install and starts its download, or returns false when its region has one.
-    fn add(&mut self, folder: PathBuf, region: Region, cx: &mut Context<'_, Self>) -> bool {
-        let voice_packs = match self.mode {
-            Mode::Download => self.voice_packs.clone(),
-            Mode::Existing | Mode::Detect => Vec::new(),
+    /// Reads the download size of the picked packs and the folder's free space.
+    fn read_space(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(folder) = self.folder.clone() else {
+            return;
         };
+
+        self.space = Space::Reading;
+        let (client, region, packs) = (
+            self.games.read(cx).client().clone(),
+            self.region,
+            self.voice_packs.clone(),
+        );
+        let (sender, receiver) = oneshot::channel();
+        self.fetch = Some(runtime::spawn(cx, async move {
+            let needed = async {
+                let branches = client.branches(region).await.ok()?;
+                let build = client.build(region, &branches.main, None).await.ok()?;
+                download_size(&build.manifests, &packs)
+            };
+            sender.send(needed.await).ok();
+        }));
+
+        self.work = Some(cx.spawn(async move |this, cx| {
+            let needed = receiver.await.ok().flatten();
+            let free = cx
+                .background_spawn(async move { free_space(&folder) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.space = match needed {
+                    Some(needed) => Space::Known { needed, free },
+                    None => Space::Unknown,
+                };
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Lists the install, starting its download for `Mode::Download`, and closes the dialog.
+    fn finish(
+        &mut self,
+        mode: Mode,
+        folder: PathBuf,
+        prefix: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let voice_packs = match mode {
+            Mode::Download => self.voice_packs.clone(),
+            Mode::Existing => Vec::new(),
+        };
+        let region = self.region;
 
         let added = self.store.update(cx, |store, cx| {
             let mut added = None;
             store.update_settings(
-                |settings| added = add_install(settings, folder, region, voice_packs),
+                |settings| {
+                    added = add_install(settings, folder, region, voice_packs);
+                    let install = settings.installs.last_mut().filter(|_| added.is_some());
+                    if let (Some(install), Some(prefix)) = (install, prefix) {
+                        let linux =
+                            LinuxOptions { prefix: Some(prefix), ..LinuxOptions::default() };
+                        install.linux = Lenient::Known(linux);
+                    }
+                },
                 cx,
             );
 
             added
         });
         let Some(install) = added else {
-            return false;
+            self.error = Some(refusal_text(&Refusal::RegionTaken));
+            cx.notify();
+            return;
         };
 
-        if self.mode == Mode::Download {
+        if mode == Mode::Download {
             self.games.update(cx, |games, cx| {
                 games.start_job(&install, JobKind::Install, cx);
             });
         }
 
-        true
+        window.close_dialog(cx);
+    }
+
+    /// Adopts the folder the Existing step names, checking it off the UI thread first.
+    fn use_existing(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Step::Existing { folder, prefix } = self.step.clone() else {
+            return;
+        };
+        let listed: Vec<_> = self
+            .store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .map(|install| install.folder.clone())
+            .collect();
+        let region = self.region;
+        let checked =
+            cx.background_spawn(
+                async move { check_folder(Mode::Existing, &folder, region, &listed) },
+            );
+        self.checking = true;
+        self.error = None;
+        cx.notify();
+
+        self.work = Some(cx.spawn_in(window, async move |this, cx| {
+            let checked = checked.await;
+            this.update_in(cx, |this, window, cx| {
+                this.checking = false;
+                match checked {
+                    Ok((folder, found)) if found == region => {
+                        this.finish(Mode::Existing, folder, prefix, window, cx);
+                    }
+                    Ok(_) => this.error = Some(t("add.other_region")),
+                    Err(refusal) => this.error = Some(refusal_text(&refusal)),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn title(&self) -> String {
+        match self.step {
+            Step::Detecting | Step::Folder => t("add.folder_title"),
+            Step::Existing { .. } => t("add.existing_title"),
+            Step::Voice => t("add.voice_title"),
+            Step::Confirm => match self.space {
+                Space::Known { needed, free: Some(free) } if free < needed => {
+                    t("add.no_space_title")
+                }
+                _ => t("add.confirm_title"),
+            },
+        }
+    }
+
+    /// The command bar of the current step; `this` is the flow's own entity.
+    fn buttons(&self, this: &Entity<Self>) -> AnyElement {
+        let cancel = PillButton::standard("add-cancel", t("add.cancel"))
+            .on_click(|_, window, cx| window.close_dialog(cx));
+        let on = |action: fn(&mut Self, &mut Window, &mut Context<'_, Self>)| {
+            let this = this.clone();
+            move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                this.update(cx, |flow, cx| action(flow, window, cx));
+            }
+        };
+        let busy = self.checking;
+        let gate = |button: PillButton, enabled: bool, action| {
+            if enabled {
+                button.on_click(on(action))
+            } else {
+                button.disabled()
+            }
+        };
+
+        let actions: Vec<PillButton> = match &self.step {
+            Step::Detecting => Vec::new(),
+            Step::Existing { .. } => vec![
+                gate(
+                    PillButton::standard("add-keep-installing", t("add.keep_installing")),
+                    !busy,
+                    |flow, _, cx| {
+                        flow.step = Step::Folder;
+                        flow.error = None;
+                        cx.notify();
+                    },
+                ),
+                gate(
+                    PillButton::accent("add-use-existing", t("add.use_existing")).compact(),
+                    !busy,
+                    Self::use_existing,
+                ),
+            ],
+            Step::Folder => vec![
+                gate(
+                    PillButton::standard("add-default-folder", t("add.use_default")),
+                    !busy,
+                    |flow, _, cx| {
+                        let folder = flow.default_folder(cx);
+                        flow.check(folder, cx);
+                    },
+                ),
+                gate(
+                    PillButton::accent("add-locate", t("add.locate")).compact(),
+                    !busy,
+                    Self::locate,
+                ),
+            ],
+            Step::Voice => vec![gate(
+                PillButton::accent("add-next", t("add.next")).compact(),
+                !self.voice_packs.is_empty(),
+                |flow, _, cx| {
+                    flow.step = Step::Confirm;
+                    flow.read_space(cx);
+                },
+            )],
+            Step::Confirm => {
+                let fits = match self.space {
+                    Space::Known { needed, free: Some(free) } => free >= needed,
+                    Space::Known { free: None, .. } | Space::Unknown => true,
+                    Space::Reading => false,
+                };
+                vec![
+                    PillButton::standard("add-back", t("add.back")).on_click(on(|flow, _, cx| {
+                        flow.step = Step::Voice;
+                        cx.notify();
+                    })),
+                    gate(
+                        PillButton::accent("add-install", t("add.install")).compact(),
+                        fits,
+                        |flow, window, cx| {
+                            if let Some(folder) = flow.folder.clone() {
+                                flow.finish(Mode::Download, folder, None, window, cx);
+                            }
+                        },
+                    ),
+                ]
+            }
+        };
+
+        h_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(cancel)
+            .children(actions)
+            .into_any_element()
+    }
+
+    fn voice_rows(&self, cx: &Context<'_, Self>) -> AnyElement {
+        v_flex()
+            .id("add-voice-packs")
+            .role(Role::Group)
+            .aria_label(t("add.voice_packs"))
+            .gap(tokens::BUTTON_GAP)
+            .children(VoicePack::ALL.map(|pack| {
+                Checkbox::new(SharedString::from(format!("voice-{}", pack.code())))
+                    .label(voice_pack_name(pack))
+                    .checked(self.voice_packs.contains(&pack))
+                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                        this.voice_packs.retain(|chosen| *chosen != pack);
+                        if *on {
+                            this.voice_packs.push(pack);
+                        }
+
+                        cx.notify();
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    fn summary(&self, cx: &App) -> AnyElement {
+        let palette = tokens::palette(cx);
+        let folder = self
+            .folder
+            .as_ref()
+            .map_or_else(String::new, |folder| folder.display().to_string());
+        let packs = self
+            .voice_packs
+            .iter()
+            .map(|pack| voice_pack_name(*pack))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (needed, free) = match self.space {
+            Space::Reading => (t("add.space_reading"), t("add.space_reading")),
+            Space::Unknown => (t("add.space_unknown"), t("add.space_unknown")),
+            Space::Known { needed, free } => (
+                tf("add.gigabytes", &[("size", &gigabytes(needed))]),
+                free.map_or_else(
+                    || t("add.space_unknown"),
+                    |free| tf("add.gigabytes", &[("size", &gigabytes(free))]),
+                ),
+            ),
+        };
+        let short = match self.space {
+            Space::Known { needed, free: Some(free) } if free < needed => Some(tf(
+                "add.no_space",
+                &[("free", &gigabytes(free)), ("needed", &gigabytes(needed))],
+            )),
+            _ => None,
+        };
+        let row = |id: &'static str, label: String, value: String| {
+            h_flex()
+                .id(id)
+                .role(Role::Group)
+                .aria_label(format!("{label}: {value}"))
+                .gap(tokens::CARD_PAD)
+                .child(
+                    div()
+                        .w_1_3()
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().child(value))
+        };
+
+        v_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(row("add-summary-folder", t("add.folder"), folder))
+            .child(row("add-summary-voice", t("add.voice_packs"), packs))
+            .child(row("add-summary-size", t("add.required_space"), needed))
+            .child(row("add-summary-free", t("add.free_space"), free))
+            .when_some(short, |el, short| {
+                el.child(
+                    div()
+                        .id("add-no-space")
+                        .role(Role::Alert)
+                        .text_color(palette.critical)
+                        .child(text!(short)),
+                )
+            })
+            .into_any_element()
     }
 }
 
@@ -231,7 +544,7 @@ fn check_folder(
             install.check_fresh().map_err(Refusal::Game)?;
             install
         }
-        Mode::Existing | Mode::Detect => game::Install::open(folder).map_err(Refusal::Game)?,
+        Mode::Existing => game::Install::open(folder).map_err(Refusal::Game)?,
     };
 
     if is_listed(listed, install.folder()) {
@@ -241,172 +554,78 @@ fn check_folder(
     Ok((install.folder().to_owned(), install.region()))
 }
 
-impl Render for AddInstall {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let mode_index = Mode::ALL
-            .iter()
-            .position(|mode| *mode == self.mode)
-            .unwrap_or(0);
-        let confirm_label = match self.mode {
-            Mode::Download => t("add.confirm_download"),
-            Mode::Existing => t("add.confirm_existing"),
-            Mode::Detect => t("installs.detect"),
-        };
+/// What the game and `packs` unpack to, or `None` when the build lacks one of them.
+fn download_size(manifests: &[BuildManifest], packs: &[VoicePack]) -> Option<u64> {
+    let manifests = game::select_manifests(manifests, packs).ok()?;
+    let total = manifests
+        .iter()
+        .map(|manifest| manifest.stats.uncompressed_size)
+        .fold(0, u64::saturating_add);
 
-        v_flex()
-            .gap_4()
-            .child(
-                TabBar::new("add-mode")
-                    .segmented()
-                    .selected_index(mode_index)
-                    .children([
-                        Tab::new().label(t("add.mode_download")),
-                        Tab::new().label(t("add.mode_existing")),
-                        Tab::new().label(t("installs.detect")),
-                    ])
-                    .on_click(cx.listener(|this, index: &usize, _, cx| {
-                        this.mode = Mode::ALL[*index];
-                        this.error = None;
-                        this.offer_existing = false;
-                        cx.notify();
-                    })),
-            )
-            .when(self.mode == Mode::Download, |el| {
-                el.child(self.download_fields(cx))
-            })
-            .map(|el| match self.mode {
-                Mode::Detect => el.child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(text!(id = "add-detect-hint", t("add.detect_hint"))),
-                ),
-                Mode::Download | Mode::Existing => el.child(self.folder_field(cx)),
-            })
-            .child(
-                h_flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("add-cancel")
-                            .label(t("add.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("add-confirm")
-                            .primary()
-                            .label(confirm_label)
-                            .loading(self.checking)
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                    ),
-            )
+    Some(total)
+}
+
+/// Free bytes on the folder's volume, or `None` when the volume reports no size.
+fn free_space(folder: &Path) -> Option<u64> {
+    // Asking for every byte there is makes the space check report what's actually free.
+    match game::check_space(folder, u64::MAX) {
+        Err(GameError::NoSpace { available, .. }) => Some(available),
+        _ => None,
     }
 }
 
-impl AddInstall {
-    fn download_fields(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let region_index = Region::ALL.iter().position(|region| *region == self.region);
-        let regions = RadioGroup::horizontal("add-region")
-            .children(Region::ALL.map(region_name))
-            .selected_index(region_index)
-            .on_change(cx.listener(|this, index: &usize, _, cx| {
-                this.region = Region::ALL[*index];
-                cx.notify();
-            }));
-
-        let packs = h_flex()
-            .gap_4()
-            .flex_wrap()
-            .children(VoicePack::ALL.map(|pack| {
-                Checkbox::new(SharedString::from(format!("voice-{}", pack.code())))
-                    .label(voice_pack_name(pack))
-                    .checked(self.voice_packs.contains(&pack))
-                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                        this.voice_packs.retain(|chosen| *chosen != pack);
-                        if *on {
-                            this.voice_packs.push(pack);
-                        }
-
-                        cx.notify();
-                    }))
-            }));
-
-        v_flex()
-            .gap_4()
-            .child(field(
-                "add-region-group",
-                t("add.region"),
-                None,
-                regions.into_any_element(),
-                cx,
-            ))
-            .child(field(
-                "add-voice-group",
-                t("add.voice_packs"),
-                None,
-                packs.into_any_element(),
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    fn folder_field(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let hint = match self.mode {
-            Mode::Download => t("add.folder_hint_download"),
-            Mode::Existing | Mode::Detect => t("add.folder_hint_existing"),
+impl Render for AddInstall {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let palette = tokens::palette(cx);
+        let body = match &self.step {
+            Step::Detecting => text!(t("add.detecting")).into_any_element(),
+            Step::Existing { folder, .. } => {
+                text!(tf("add.existing_message", &[("folder", &folder.display())]))
+                    .into_any_element()
+            }
+            Step::Folder => v_flex()
+                .gap(tokens::BUTTON_GAP)
+                .child(text!(t("add.folder_message")))
+                .child(
+                    div()
+                        .text_size(tokens::TEXT_CAPTION)
+                        .text_color(palette.text_secondary)
+                        .child(text!(tf(
+                            "add.default_folder",
+                            &[("folder", &self.default_folder(cx).display())]
+                        ))),
+                )
+                .into_any_element(),
+            Step::Voice => v_flex()
+                .gap(tokens::CARD_PAD)
+                .child(text!(t("add.voice_message")))
+                .child(self.voice_rows(cx))
+                .into_any_element(),
+            Step::Confirm => self.summary(cx),
         };
 
-        let row = h_flex()
-            .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .child(Input::new(&self.folder).aria_label(t("add.folder"))),
-            )
-            .child(
-                Button::new("add-browse")
-                    .icon(IconName::FolderOpen)
-                    .label(t("add.browse"))
-                    .on_click(cx.listener(|_, _, window, cx| Self::browse(window, cx))),
-            );
-
         v_flex()
-            .gap_1()
-            .child(field(
-                "add-folder-group",
-                t("add.folder"),
-                None,
-                row.into_any_element(),
-                cx,
-            ))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(text!(hint)),
-            )
+            .id("add-install")
+            .gap(tokens::CARD_PAD)
+            .child(body)
+            .when(self.checking, |el| {
+                el.child(
+                    div()
+                        .id("add-checking")
+                        .role(Role::Status)
+                        .text_color(palette.text_secondary)
+                        .child(text!(t("add.checking"))),
+                )
+            })
             .when_some(self.error.clone(), |el, error| {
                 el.child(
                     div()
                         .id("add-error")
                         .role(Role::Alert)
-                        .text_xs()
-                        .text_color(cx.theme().danger)
+                        .text_color(palette.critical)
                         .child(text!(error)),
                 )
             })
-            .when(self.offer_existing, |el| {
-                el.child(
-                    Button::new("add-use-existing")
-                        .small()
-                        .label(t("add.use_existing"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.mode = Mode::Existing;
-                            this.confirm(window, cx);
-                        })),
-                )
-            })
-            .into_any_element()
     }
 }
 
@@ -419,21 +638,25 @@ pub(super) fn voice_pack_name(pack: VoicePack) -> String {
     }
 }
 
-/// Opens the dialog over the window.
+/// Opens the install flow for the region on show, unless it already has an install.
 pub(crate) fn open(
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if window.has_active_dialog(cx) {
+    let settings = store.read(cx).settings();
+    let taken = region_install(&settings.installs, selected_region(&settings.launcher)).is_some();
+    if taken || window.has_active_dialog(cx) {
         return;
     }
 
-    let panel = cx.new(|cx| AddInstall::new(store, games, window, cx));
+    let flow = cx.new(|cx| AddInstall::new(store, games, cx));
     let width = window.rem_size() * DIALOG_REM;
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(t("add.title")).w(width).child(panel.clone())
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let state = flow.read(cx);
+        let (title, buttons) = (state.title(), state.buttons(&flow));
+        dialog_shell(dialog.w(width), title, flow.clone(), buttons, cx)
     });
 }
 
@@ -478,6 +701,39 @@ mod tests {
 
         let refused = check_folder(Mode::Existing, &spelled, Region::Global, &[folder]);
         assert!(matches!(refused, Err(Refusal::Listed)), "{refused:?}");
+    }
+
+    fn manifest(field: &str, size: u64) -> BuildManifest {
+        let json = serde_json::json!({
+            "category_id": "1",
+            "matching_field": field,
+            "manifest": { "id": "m" },
+            "chunk_download": { "url_prefix": "" },
+            "manifest_download": { "url_prefix": "" },
+            "stats": { "compressed_size": "1", "uncompressed_size": size.to_string() },
+        });
+        serde_json::from_value(json).expect("a well formed manifest")
+    }
+
+    #[test]
+    fn the_download_size_counts_the_game_and_only_the_picked_packs() {
+        let manifests = [
+            manifest("game", 70),
+            manifest("ja-jp", 9),
+            manifest("en-us", 8),
+        ];
+
+        assert_eq!(
+            download_size(&manifests, &[VoicePack::Japanese]),
+            Some(79),
+            "one pack"
+        );
+        assert_eq!(download_size(&manifests, &[]), Some(70), "no packs");
+        assert_eq!(
+            download_size(&manifests, &[VoicePack::Korean]),
+            None,
+            "a pack the build lacks"
+        );
     }
 
     #[test]
