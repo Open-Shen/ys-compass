@@ -2,6 +2,7 @@
 
 mod accent;
 mod add_install;
+mod components;
 mod errors;
 mod game_settings;
 mod home;

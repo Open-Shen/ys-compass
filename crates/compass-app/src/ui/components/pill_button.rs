@@ -1,0 +1,230 @@
+//! Collapse's buttons: the accent Start pill, the glass bottom pills, round icon buttons, and
+//! the plain dialog button.
+
+use std::rc::Rc;
+
+use gpui_kit::base::A11yDisabledExt as _;
+use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, Pixels, Role, SharedString, Text,
+    Window, div,
+};
+
+use super::{Fills, Glyph, Press, tooltip};
+use crate::ui::tokens::{self, Palette};
+
+#[expect(dead_code, reason = "Home's restyled body uses the accent and glass pills")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Accent,
+    Glass,
+    Icon,
+    Standard,
+}
+
+type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+pub(crate) struct PillButton {
+    id: ElementId,
+    kind: Kind,
+    label: SharedString,
+    icon: Option<Glyph>,
+    disabled: bool,
+    compact: bool,
+    width: Option<Pixels>,
+    focus: Option<FocusHandle>,
+    on_click: Option<OnClick>,
+}
+
+#[expect(dead_code, reason = "Home's restyled body uses the accent and glass pills")]
+impl PillButton {
+    fn new(id: impl Into<ElementId>, kind: Kind, label: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            kind,
+            label: label.into(),
+            icon: None,
+            disabled: false,
+            compact: false,
+            width: None,
+            focus: None,
+            on_click: None,
+        }
+    }
+
+    /// The one accent action on a screen, with its label on the left and the glyph on the right.
+    pub(crate) fn accent(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self::new(id, Kind::Accent, label)
+    }
+
+    /// A translucent pill that floats over the art, its glyph before the label.
+    pub(crate) fn glass(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self::new(id, Kind::Glass, label)
+    }
+
+    /// A round glass button showing only `glyph`; `label` names it and is its tooltip.
+    pub(crate) fn icon(
+        id: impl Into<ElementId>,
+        glyph: Glyph,
+        label: impl Into<SharedString>,
+    ) -> Self {
+        Self::new(id, Kind::Icon, label).glyph(glyph)
+    }
+
+    /// A dialog's or a settings page's plain button.
+    pub(crate) fn standard(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self::new(id, Kind::Standard, label).compact()
+    }
+
+    pub(crate) fn glyph(mut self, glyph: Glyph) -> Self {
+        self.icon = Some(glyph);
+        self
+    }
+
+    pub(crate) fn disabled(mut self) -> Self {
+        self.disabled = true;
+        self
+    }
+
+    /// Control height instead of the bottom pills' height, for dialogs and settings.
+    pub(crate) fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    pub(crate) fn width(mut self, width: Pixels) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Uses the caller's focus handle, so it can focus the button or keep focus across states.
+    pub(crate) fn track_focus(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
+    pub(crate) fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+fn fills(kind: Kind, accent: Hsla, palette: &Palette) -> (Fills, Fills) {
+    match kind {
+        Kind::Accent => (
+            Fills {
+                rest: accent,
+                hover: accent.opacity(0.9),
+                pressed: accent.opacity(0.75),
+                disabled: palette.accent_disabled,
+            },
+            Fills {
+                rest: palette.on_accent,
+                hover: palette.on_accent_hover,
+                pressed: palette.on_accent_pressed,
+                disabled: palette.on_accent_disabled,
+            },
+        ),
+        Kind::Glass => (
+            Fills {
+                rest: palette.pill,
+                hover: palette.pill_hover,
+                pressed: palette.pill_pressed,
+                disabled: palette.glass_button_disabled,
+            },
+            Fills::text(palette),
+        ),
+        Kind::Icon => (
+            Fills {
+                rest: palette.glass_button,
+                hover: palette.glass_button_hover,
+                pressed: palette.glass_button_pressed,
+                disabled: palette.glass_button_disabled,
+            },
+            Fills::text(palette),
+        ),
+        Kind::Standard => (
+            Fills {
+                rest: palette.control,
+                hover: palette.control_hover,
+                pressed: palette.control_pressed,
+                disabled: palette.control_disabled,
+            },
+            Fills::text(palette),
+        ),
+    }
+}
+
+impl RenderOnce for PillButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = tokens::palette(cx);
+        let (fills, text) = fills(self.kind, tokens::accent(cx), palette);
+        let height = if self.compact || self.kind == Kind::Icon {
+            tokens::CONTROL_HEIGHT
+        } else {
+            tokens::BUTTON_HEIGHT
+        };
+        let shadow = match self.kind {
+            Kind::Accent | Kind::Glass if !self.compact => tokens::shadow_z32(),
+            Kind::Icon => tokens::shadow_z8(),
+            _ => Vec::new(),
+        };
+        let icon = self.icon.map(|glyph| {
+            Icon::new(glyph).with_size(if self.kind == Kind::Icon {
+                tokens::ICON
+            } else {
+                tokens::ICON_LARGE
+            })
+        });
+        let label = (self.kind != Kind::Icon).then(|| {
+            div()
+                .min_w_0()
+                .truncate()
+                .child(Text::new_inaccessible(self.label.clone()))
+        });
+        let disabled = self.disabled;
+
+        Press {
+            role: Role::Button,
+            label: self.label.clone(),
+            fills,
+            text,
+            disabled,
+            focus: self.focus.clone(),
+        }
+        .build(self.id, window, cx)
+        .h(height)
+        .rounded(tokens::pill(height))
+        .shadow(shadow)
+        .text_size(tokens::TEXT_BODY)
+        .font_weight(FontWeight::SEMIBOLD)
+        .map(|el| match self.kind {
+            Kind::Icon => el.w(height).justify_center().children(icon),
+            Kind::Accent => el
+                .px(tokens::BUTTON_PAD_X)
+                .gap(tokens::BUTTON_GAP)
+                .justify_between()
+                .children(label)
+                .children(icon),
+            Kind::Glass | Kind::Standard => el
+                .px(tokens::BUTTON_PAD_X)
+                .gap(tokens::BUTTON_GAP)
+                .justify_center()
+                .children(icon)
+                .children(label),
+        })
+        .when_some(self.width, Styled::w)
+        .when(self.kind == Kind::Icon, |el| {
+            el.tooltip(tooltip(self.label))
+        })
+        .when_some(self.on_click.filter(|_| !disabled), |el, on_click| {
+            el.on_click(move |event, window, cx| on_click(event, window, cx))
+        })
+        .a11y_disabled(disabled)
+    }
+}
