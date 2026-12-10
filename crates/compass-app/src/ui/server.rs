@@ -336,16 +336,12 @@ impl ServerPage {
         };
 
         let paths = self.paths.clone();
-        let last = self
-            .store
-            .read(cx)
-            .settings()
-            .launcher
-            .server_config_sha256
-            .clone();
+        let settings = self.store.read(cx).settings();
+        let last = settings.launcher.server_config_sha256.clone();
+        let method = settings.network.get_or_default().method;
         self.phase = Phase::Idle;
         self.launching = Some(cx.spawn(async move |page, cx| {
-            let launched = launch(&page, cx, paths, server, last).await;
+            let launched = launch(&page, cx, paths, server, method, last).await;
             page.update(cx, |page, cx| page.launched(install, launched, cx))
                 .ok();
         }));
@@ -730,12 +726,13 @@ async fn launch(
     cx: &mut AsyncApp,
     paths: ServerPaths,
     server: ServerSettings,
+    method: Method,
     last_sha256: Option<String>,
 ) -> Result<(Prepared, Spawned), StartFailure> {
     let prepared = cx
         .background_spawn({
             let (paths, server) = (paths.clone(), server.clone());
-            async move { prepare(&paths, &server, last_sha256.as_deref()) }
+            async move { prepare(&paths, &server, method, last_sha256.as_deref()) }
         })
         .await?;
 
@@ -768,11 +765,12 @@ async fn launch(
 fn prepare(
     paths: &ServerPaths,
     server: &ServerSettings,
+    method: Method,
     last_sha256: Option<&str>,
 ) -> Result<Prepared, StartFailure> {
     let config_path = paths.config();
-    let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)
-        .map_err(StartFailure::Config)?;
+    let generated =
+        config::open_shen_toml(server, &paths.resources, method).map_err(StartFailure::Config)?;
     fs::create_dir_all(&paths.working_dir)
         .with_context(|| format!("create {}", paths.working_dir.display()))
         .map_err(StartFailure::Other)?;
