@@ -1,6 +1,6 @@
 //! The window's one view: title bar with page tabs, the install switcher and the focus pane.
 
-use compass_core::settings::{Appearance, CloseBehaviour, Install};
+use compass_core::settings::{Appearance, CloseBehaviour, Install, Launcher};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
@@ -79,6 +79,8 @@ pub(crate) struct Shell {
     selected: Option<usize>,
     page: Page,
     focus: FocusHandle,
+    /// The launcher settings the window was last drawn with.
+    applied: Launcher,
     _subscriptions: Vec<Subscription>,
     _show: Task<()>,
     _listener: RuntimeTask<()>,
@@ -94,9 +96,13 @@ impl Shell {
         focus.focus(window, cx);
 
         let subscriptions = vec![
-            cx.observe_in(&store, window, |_, store, window, cx| {
+            cx.observe_in(&store, window, |this, store, window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
-                super::apply_launcher(&launcher, window, cx);
+                if super::look_changed(&this.applied, &launcher) {
+                    super::apply_launcher(&launcher, window, cx);
+                }
+
+                this.applied = launcher;
                 cx.notify();
             }),
             cx.subscribe_in(&store, window, |_, _, _: &SaveFailed, window, cx| {
@@ -126,12 +132,16 @@ impl Shell {
             }
         });
 
-        let selected = (!store.read(cx).settings().installs.is_empty()).then_some(0);
+        let settings = store.read(cx).settings();
+        let selected = (!settings.installs.is_empty()).then_some(0);
+        let applied = settings.launcher.clone();
+
         Self {
             store,
             selected,
             page: Page::Home,
             focus,
+            applied,
             _subscriptions: subscriptions,
             _show: show,
             _listener: listener,

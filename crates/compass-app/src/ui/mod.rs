@@ -62,6 +62,14 @@ fn apply_launcher(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Does going from `old` to `new` change how the window draws?
+fn look_changed(old: &Launcher, new: &Launcher) -> bool {
+    old.language != new.language
+        || old.appearance != new.appearance
+        || old.high_contrast != new.high_contrast
+        || old.reduced_motion != new.reduced_motion
+}
+
 fn bind_keys(cx: &mut App) {
     let installs = INSTALL_KEYS
         .iter()
