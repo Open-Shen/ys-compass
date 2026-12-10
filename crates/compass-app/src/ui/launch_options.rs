@@ -263,7 +263,9 @@ fn with_help(
     control: impl IntoElement,
     cx: &App,
 ) -> AnyElement {
-    labelled(label, control)
+    v_flex()
+        .gap(tokens::BUTTON_GAP)
+        .child(labelled(label, control))
         .when_some(help, |el, text| el.child(self::help(id, text, cx)))
         .into_any_element()
 }
