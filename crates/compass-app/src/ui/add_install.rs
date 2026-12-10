@@ -16,10 +16,10 @@ use gpui_kit::component::{
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, SharedString, Window, div, text};
 
+use super::errors::game_error_text;
 use crate::games::{Games, JobKind, add_install, is_listed, region_name};
 use crate::i18n::t;
 use crate::store::SettingsStore;
-use crate::ui::play::game_error_text;
 
 const DIALOG_REM: f32 = 32.;
 

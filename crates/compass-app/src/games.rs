@@ -1,26 +1,27 @@
 //! Jobs and game sessions per install, outliving the view that started them.
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use compass_core::compat::LinuxOptions;
-use compass_core::game::{self, GameState, VoicePack, watch_game};
+use compass_core::compat::{CompatError, LinuxOptions};
+use compass_core::game::{self, GameError, GameState, VoicePack, watch_game};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::settings::{Install, InstallId, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use tokio::sync::oneshot::error::RecvError;
 use tokio::sync::{oneshot, watch};
+use tokio::task::JoinError;
 use tracing::{info, warn};
 
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
-use crate::ui::play::job_error_text;
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Between reads, so a large download isn't cut off but a stalled one is.
@@ -69,11 +70,57 @@ pub(crate) enum Activity {
     Removing,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) enum Outcome {
     Done,
     Cancelled,
-    Failed(String),
+    Failed(JobFailure),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum JobFailure {
+    Error(Arc<JobError>),
+    /// The job's task ended without a result.
+    Stopped,
+}
+
+/// Why a launch never reached the game.
+#[cfg_attr(
+    windows,
+    expect(dead_code, reason = "Windows launches need no runner or prefix")
+)]
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum LaunchError {
+    #[error("the game didn't start in time")]
+    NeverStarted,
+    #[error("no runner is picked")]
+    NoRunner,
+    #[error("the picked runner is gone")]
+    RunnerGone,
+    #[error("runtime download: {0}")]
+    Runtime(CompatError),
+    #[error("prefix first run: {0}")]
+    FirstRun(CompatError),
+    #[error("spawning the runner: {0}")]
+    Spawn(io::Error),
+    #[error(transparent)]
+    Compat(#[from] CompatError),
+    #[error(transparent)]
+    Game(#[from] GameError),
+    #[error(transparent)]
+    Job(#[from] JobError),
+    #[error("file access: {0}")]
+    Io(#[from] io::Error),
+    #[error("background task: {0}")]
+    Task(#[from] JoinError),
+}
+
+#[derive(Debug)]
+pub(crate) enum RemoveError {
+    Folder(JobError),
+    /// The delete's task ended before it finished.
+    Interrupted,
+    Prefix,
 }
 
 pub(crate) enum GamesEvent {
@@ -84,14 +131,14 @@ pub(crate) enum GamesEvent {
     },
     LaunchFailed {
         name: String,
-        reason: String,
+        error: LaunchError,
     },
     Detected {
         added: usize,
     },
     RemoveFailed {
         name: String,
-        reason: String,
+        error: RemoveError,
     },
 }
 
@@ -129,7 +176,7 @@ pub(crate) struct Games {
     active: HashMap<InstallId, ActiveJob>,
     sessions: HashMap<InstallId, Session>,
     /// The last failed job's reason, until the next job starts.
-    failures: HashMap<InstallId, String>,
+    failures: HashMap<InstallId, JobFailure>,
     /// Installs whose folder is being deleted.
     removing: HashSet<InstallId>,
     steamrt_lock: Arc<tokio::sync::Mutex<()>>,
@@ -175,8 +222,8 @@ impl Games {
         &self.client
     }
 
-    pub(crate) fn failure(&self, id: &InstallId) -> Option<&str> {
-        self.failures.get(id).map(String::as_str)
+    pub(crate) fn failure(&self, id: &InstallId) -> Option<&JobFailure> {
+        self.failures.get(id)
     }
 
     pub(crate) fn job(&self, id: &InstallId) -> Option<&ActiveJob> {
@@ -359,8 +406,8 @@ impl Games {
 
             this.update(cx, |games, cx| {
                 games.active.remove(&id);
-                if let Outcome::Failed(reason) = &outcome {
-                    games.failures.insert(id, reason.clone());
+                if let Outcome::Failed(failure) = &outcome {
+                    games.failures.insert(id, failure.clone());
                 }
 
                 cx.emit(GamesEvent::JobEnded { name, kind, outcome });
@@ -392,7 +439,7 @@ impl Games {
                 launch(&launched, &game, &data_dir, download).await?;
                 info!("started the game from {}", game.folder().display());
 
-                anyhow::Ok(watch_game(&game, &state_sender).await)
+                Ok::<_, LaunchError>(watch_game(&game, &state_sender).await)
             }
             .await;
             done_sender.send(result).ok();
@@ -440,18 +487,18 @@ impl Games {
                 games.sessions.remove(&id);
                 cx.notify();
 
-                let reason = match ended {
+                let error = match ended {
                     Ok(Ok(GameState::Exited { session })) => {
                         games.add_play_time(&id, session.as_secs(), cx);
                         return;
                     }
-                    Ok(Ok(_)) => t("launch.never_started"),
-                    Ok(Err(error)) => format!("{error:#}"),
+                    Ok(Ok(_)) => LaunchError::NeverStarted,
+                    Ok(Err(error)) => error,
                     Err(_) => return,
                 };
 
-                warn!("launching {name} failed: {reason}");
-                cx.emit(GamesEvent::LaunchFailed { name, reason });
+                warn!("launching {name} failed: {error}");
+                cx.emit(GamesEvent::LaunchFailed { name, error });
             })
             .ok();
         })
@@ -565,13 +612,13 @@ impl Games {
                     }
                     Ok(Err(error)) => {
                         warn!("can't delete the folder of {name}: {error}");
-                        let reason = job_error_text(&error);
-                        cx.emit(GamesEvent::RemoveFailed { name, reason });
+                        let error = RemoveError::Folder(error);
+                        cx.emit(GamesEvent::RemoveFailed { name, error });
                     }
                     Err(_) => {
                         warn!("deleting the folder of {name} stopped before it finished");
-                        let reason = t("remove.interrupted");
-                        cx.emit(GamesEvent::RemoveFailed { name, reason });
+                        let error = RemoveError::Interrupted;
+                        cx.emit(GamesEvent::RemoveFailed { name, error });
                     }
                 }
             })
@@ -598,8 +645,8 @@ impl Games {
 
             warn!("can't delete the Wine prefix of {name}: {error:#}");
             this.update(cx, |_, cx| {
-                let reason = t("remove.prefix_failed");
-                cx.emit(GamesEvent::RemoveFailed { name, reason });
+                let error = RemoveError::Prefix;
+                cx.emit(GamesEvent::RemoveFailed { name, error });
             })
             .ok();
         })
@@ -613,14 +660,16 @@ impl Games {
     }
 }
 
-/// A finished job's outcome; a task that died is a failure unless the user cancelled it.
+/// A finished job's outcome.
+///
+/// A task that died is a failure unless the user cancelled it.
 fn job_outcome(done: Result<Result<(), JobError>, RecvError>, cancel: &AtomicBool) -> Outcome {
     match done {
         Ok(Ok(())) => Outcome::Done,
         Ok(Err(JobError::Cancelled)) => Outcome::Cancelled,
-        Ok(Err(error)) => Outcome::Failed(job_error_text(&error)),
+        Ok(Err(error)) => Outcome::Failed(JobFailure::Error(Arc::new(error))),
         Err(_) if cancel.load(Ordering::Relaxed) => Outcome::Cancelled,
-        Err(_) => Outcome::Failed(t("job.error_stopped")),
+        Err(_) => Outcome::Failed(JobFailure::Stopped),
     }
 }
 
@@ -736,7 +785,7 @@ async fn launch(
     game: &game::Install,
     _data_dir: &Path,
     _download: RuntimeDownload,
-) -> Result<()> {
+) -> Result<(), LaunchError> {
     let spec = game.launch_spec(install.launch_args.clone());
     if !install.env.is_empty() {
         warn!(
@@ -757,8 +806,7 @@ async fn launch(
     game: &game::Install,
     data_dir: &Path,
     download: RuntimeDownload,
-) -> Result<()> {
-    use anyhow::Context as _;
+) -> Result<(), LaunchError> {
     use compass_core::compat::{
         Companion, LaunchInput, download_steamrt, first_run_command, launch_command, list_runners,
         needs_first_run,
@@ -766,7 +814,7 @@ async fn launch(
 
     let linux = install.linux.get_or_default();
     let Some(runner_id) = linux.runner.clone() else {
-        anyhow::bail!(t("launch.no_runner"));
+        return Err(LaunchError::NoRunner);
     };
 
     let runners = runners_dir(data_dir);
@@ -774,7 +822,7 @@ async fn launch(
         .await?
         .into_iter()
         .find(|runner| runner.id() == runner_id)
-        .with_context(|| t("launch.runner_gone"))?;
+        .ok_or(LaunchError::RunnerGone)?;
 
     let steamrt_root = data_dir.join("steamrt");
     if let Some(runtime) = runner.runtime {
@@ -785,7 +833,7 @@ async fn launch(
         };
         let downloaded = download_steamrt(runtime, &steamrt_root, report, |_, _| {}).await;
         download.progress.send_replace(None);
-        downloaded.context(t("launch.runtime_failed"))?;
+        downloaded.map_err(LaunchError::Runtime)?;
     }
 
     let prefix = linux.prefix_dir(&prefixes_dir(data_dir), &install.id.0);
@@ -809,13 +857,13 @@ async fn launch(
         first_run_command(&input)?
             .run()
             .await
-            .context(t("launch.prefix_failed"))?;
+            .map_err(LaunchError::FirstRun)?;
     }
 
     launch_command(&input)?
         .command()
         .spawn()
-        .context(t("launch.spawn_failed"))?;
+        .map_err(LaunchError::Spawn)?;
 
     Ok(())
 }
@@ -853,20 +901,27 @@ mod tests {
 
         let (running, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
         assert!(
-            matches!(job_outcome(dead(), &running), Outcome::Failed(_)),
+            matches!(
+                job_outcome(dead(), &running),
+                Outcome::Failed(JobFailure::Stopped)
+            ),
             "died"
         );
-        assert_eq!(
-            job_outcome(dead(), &cancelled),
-            Outcome::Cancelled,
+        assert!(
+            matches!(job_outcome(dead(), &cancelled), Outcome::Cancelled),
             "cancelled"
         );
-        assert_eq!(
-            job_outcome(Ok(Err(JobError::Cancelled)), &running),
-            Outcome::Cancelled,
+        assert!(
+            matches!(
+                job_outcome(Ok(Err(JobError::Cancelled)), &running),
+                Outcome::Cancelled
+            ),
             "engine cancel"
         );
-        assert_eq!(job_outcome(Ok(Ok(())), &cancelled), Outcome::Done, "done");
+        assert!(
+            matches!(job_outcome(Ok(Ok(())), &cancelled), Outcome::Done),
+            "done"
+        );
     }
 
     #[test]

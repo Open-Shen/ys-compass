@@ -1,10 +1,11 @@
 //! The GPUI side: window, theme, views.
 
 mod add_install;
+mod errors;
 mod home;
 mod launch_options;
 mod launcher_settings;
-pub(crate) mod play;
+mod play;
 mod remove_install;
 mod shell;
 mod theme;

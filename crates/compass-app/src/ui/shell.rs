@@ -20,6 +20,7 @@ use gpui_kit::{
 use tokio::sync::mpsc;
 use tracing::info;
 
+use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::{add_install, theme};
@@ -582,23 +583,27 @@ fn notification(event: &GamesEvent) -> Notification {
                 Outcome::Cancelled => {
                     Notification::info(tf("notify.job_cancelled", &[("job", &job), ("name", name)]))
                 }
-                Outcome::Failed(reason) => Notification::error(tf(
+                Outcome::Failed(failure) => Notification::error(tf(
                     "notify.job_failed",
-                    &[("job", &job), ("name", name), ("reason", reason)],
+                    &[
+                        ("job", &job),
+                        ("name", name),
+                        ("reason", &job_failure_text(failure)),
+                    ],
                 )),
             }
         }
-        GamesEvent::LaunchFailed { name, reason } => Notification::error(tf(
+        GamesEvent::LaunchFailed { name, error } => Notification::error(tf(
             "notify.launch_failed",
-            &[("name", name), ("reason", reason)],
+            &[("name", name), ("reason", &launch_error_text(error))],
         )),
         GamesEvent::Detected { added: 0 } => Notification::info(t("notify.detected_none")),
         GamesEvent::Detected { added } => {
             Notification::success(tf("notify.detected", &[("count", added)]))
         }
-        GamesEvent::RemoveFailed { name, reason } => Notification::error(tf(
+        GamesEvent::RemoveFailed { name, error } => Notification::error(tf(
             "notify.remove_failed",
-            &[("name", name), ("reason", reason)],
+            &[("name", name), ("reason", &remove_error_text(error))],
         )),
     }
 }

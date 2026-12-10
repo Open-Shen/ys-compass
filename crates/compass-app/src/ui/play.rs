@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use compass_core::game::{GameError, Hold, UpdatePlan, Version, update_plan};
+use compass_core::game::{Hold, UpdatePlan, Version, update_plan};
 use compass_core::hyp::GameBranches;
-use compass_core::jobs::{JobError, JobPhase, JobProgress};
+use compass_core::jobs::{JobPhase, JobProgress};
 
 use crate::games::Activity;
 use crate::i18n::{t, tf};
@@ -189,44 +189,6 @@ pub(crate) fn phase_text(phase: JobPhase) -> String {
         JobPhase::Validating => t("job.phase_validating"),
         JobPhase::Moving => t("job.phase_moving"),
         JobPhase::Finishing => t("job.phase_finishing"),
-    }
-}
-
-/// A failed job as a sentence that says what to do next.
-pub(crate) fn job_error_text(error: &JobError) -> String {
-    match error {
-        JobError::Busy => t("job.error_busy"),
-        JobError::GameRunning => t("job.error_game_running"),
-        JobError::NoPreload => t("job.error_no_preload"),
-        JobError::UpdateFirst { live } => tf("job.error_update_first", &[("version", live)]),
-        JobError::Cancelled => t("job.cancelled"),
-        JobError::Game(error) => game_error_text(error),
-        other => tf("job.error_other", &[("error", other)]),
-    }
-}
-
-/// A refused or failed folder operation as a sentence that says what to do next.
-pub(crate) fn game_error_text(error: &GameError) -> String {
-    match error {
-        GameError::NotWritable(folder) => {
-            tf("job.error_not_writable", &[("folder", &folder.display())])
-        }
-        GameError::NoSpace { needed, available } => tf(
-            "job.error_no_space",
-            &[
-                ("needed", &gigabytes(*needed)),
-                ("available", &gigabytes(*available)),
-            ],
-        ),
-        GameError::Link(path) => tf("job.error_link", &[("path", &path.display())]),
-        GameError::LinkedFolder(path) => {
-            tf("job.error_linked_folder", &[("path", &path.display())])
-        }
-        GameError::NotEmpty(folder) => tf("job.error_not_empty", &[("folder", &folder.display())]),
-        GameError::NotAGameFolder(folder) => {
-            tf("job.error_not_a_game", &[("folder", &folder.display())])
-        }
-        other => tf("job.error_other", &[("error", other)]),
     }
 }
 

@@ -9,9 +9,9 @@ use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, Role, Window, div, text};
 
+use super::errors::game_error_text;
 use crate::games::{Games, PrefixRemoval, Removal, prefixes_dir};
 use crate::i18n::{t, tf};
-use crate::ui::play::game_error_text;
 
 /// Entries named in the dialog before the rest are counted.
 const KEPT_SHOWN: usize = 6;

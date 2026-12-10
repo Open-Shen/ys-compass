@@ -29,6 +29,7 @@ use gpui_kit::{
 };
 use tokio::sync::oneshot;
 
+use super::errors::job_failure_text;
 use super::launch_options::LaunchOptions;
 use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, megabytes_per_second, percent,
@@ -368,7 +369,7 @@ impl Render for Home {
 
         let games = self.games.read(cx);
         let job = games.job(&self.id).map(|job| (job.kind, job.progress));
-        let failure = games.failure(&self.id).map(str::to_owned);
+        let failure = games.failure(&self.id).map(job_failure_text);
         let activity = games.activity(&self.id);
         let runner_missing = cfg!(not(windows)) && install.linux.get_or_default().runner.is_none();
         let live = match &self.branches {
