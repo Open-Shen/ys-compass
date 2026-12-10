@@ -98,7 +98,7 @@ impl RenderOnce for UnderlineTabs {
                                     .w_full()
                                     .h(tokens::TAB_UNDERLINE.height)
                                     .rounded(tokens::pill(tokens::TAB_UNDERLINE.height))
-                                    .when(selected, |el| el.bg(palette.text)),
+                                    .when(selected, |el| el.bg(tokens::accent(cx))),
                             ),
                     )
                 });
