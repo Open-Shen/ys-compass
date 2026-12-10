@@ -1,0 +1,22 @@
+[package]
+name = "compass-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ys-compass"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+compass-core = { workspace = true }
+gpui-kit = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[lints]
+workspace = true
