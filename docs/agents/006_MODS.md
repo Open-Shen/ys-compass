@@ -59,6 +59,11 @@ the game client, HoYoverse's terms forbid that, and an account can be banned for
 recorded in the install's entry; the Mods page keeps a `warning` caption on official installs with
 mods enabled. Open Shen modes show no notice.
 
+The dialog only meets a mod turned on while the mode is Official: one turned on in an Open Shen
+mode stays enabled when the install switches to Official. So placement, once the launch runs it
+(`002`), refuses an Official launch with any mod enabled while `ban_risk_accepted` is unset,
+naming the notice as the reason.
+
 ## Design
 
 `mods` is split into `library` (the folder, `mod.toml`, presets) and `placement` (the planner,
