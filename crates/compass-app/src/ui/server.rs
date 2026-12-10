@@ -20,6 +20,7 @@ use compass_core::openshen::stop::{Os, StopPlan};
 use compass_core::settings::InstallId;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -1018,11 +1019,10 @@ impl ServerPage {
             .min_w_0()
             .flex_1()
             .child(
-                div()
+                LiveRegion::new("server-state-label", state)
                     .text_base()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(color)
-                    .child(text!(state)),
+                    .text_color(color),
             )
             .children(notes.into_iter().enumerate().map(|(index, note)| {
                 div()
