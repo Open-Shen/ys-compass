@@ -83,6 +83,8 @@ pub struct Launcher {
     /// Unknown when the file has none, so the launcher can pick a region with an install.
     #[serde(default = "unsaved_region")]
     pub region: Lenient<Region>,
+    /// The install the launcher shows, or none while a new one is being added.
+    pub install: Option<InstallId>,
     #[serde(deserialize_with = "or_default")]
     pub window_size: WindowSize,
     pub background: Lenient<BackgroundSettings>,
@@ -102,6 +104,7 @@ impl Default for Launcher {
             next_install_number: 0,
             server_config_sha256: None,
             region: Lenient::Known(Region::Global),
+            install: None,
             window_size: WindowSize::default(),
             background: Lenient::default(),
             extra: toml::Table::new(),
@@ -547,6 +550,7 @@ mod tests {
                 next_install_number: 3,
                 server_config_sha256: Some("ab12".to_owned()),
                 region: Lenient::Known(Region::Bilibili),
+                install: Some(InstallId("bilibili-2".to_owned())),
                 window_size: WindowSize::Small,
                 background: Lenient::Known(BackgroundSettings {
                     custom: true,
@@ -781,6 +785,27 @@ mod tests {
         assert!(
             text.contains("window_size = \"small\""),
             "lowercase on disk"
+        );
+    }
+
+    #[test]
+    fn the_install_on_show_is_none_until_one_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher]\nlanguage = \"en-us\"\n").unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+        assert_eq!(launcher.install, None, "missing value");
+
+        let mut settings = Settings::default();
+        settings.launcher.install = Some(InstallId("global-2".to_owned()));
+        settings.save(&path).unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+        assert_eq!(
+            launcher.install,
+            Some(InstallId("global-2".to_owned())),
+            "round trip"
         );
     }
 
