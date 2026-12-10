@@ -172,6 +172,9 @@ Each one matches Collapse Launcher, the user's direction.
   parallax, video audio with its toggle and volume (no audio dependency), the seek bar, Waifu2X
   upscaling, the swap-chain renderer settings and the per-region custom background.
 - Keep Play Video When Unfocused sits in App Settings, not in the art's context menu.
+- The FFmpeg Decoding Mode combo: FFmpeg is the only decoder, so there's nothing to pick. The
+  accent button reads "Locate & Use Existing Install", not "Start New Install or Locate Wizard",
+  since it only locates.
 - The accent jumps to the new art's colour instead of animating, since re-applying the theme
   every frame isn't cheap; the pager also stays live while art loads.
 - On Home: the event sprite, the carousel's prev/next arrows and countdown ring, Community Tools,

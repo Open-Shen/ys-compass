@@ -497,6 +497,8 @@ pub(crate) const PAGE_TITLE_GAP: Pixels = px(16.);
 pub(crate) const ABOUT_COLUMN: Pixels = px(360.);
 pub(crate) const SECTION_GAP: Pixels = px(16.);
 pub(crate) const LABEL_GAP: Pixels = px(10.);
+/// Between the words of one status line, like the `ffmpeg` install status.
+pub(crate) const STATUS_GAP: Pixels = px(4.);
 pub(crate) const COMBO_MIN_WIDTH: Pixels = px(256.);
 pub(crate) const COMBO_MENU_MAX: Pixels = px(400.);
 /// Kit's popup menu item: its height and side padding, which a full-width row reaches over.

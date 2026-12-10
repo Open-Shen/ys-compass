@@ -5,7 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use compass_core::compat::{Runner, list_runners};
-use compass_core::settings::{Appearance, CloseBehaviour, Launcher, WindowSize};
+use compass_core::settings::{
+    Appearance, BackgroundSettings, CloseBehaviour, Launcher, WindowSize,
+};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -244,19 +246,24 @@ impl LauncherSettings {
                 t("settings.video_background"),
             ))
             .children(flags)
-            .when(settings.use_ffmpeg, |el| el.child(Self::ffmpeg(cx)))
+            .when(settings.use_ffmpeg, |el| {
+                el.child(Self::ffmpeg(&settings, cx))
+            })
     }
 
-    /// Whether `ffmpeg` was found, where, and a button to locate another.
-    fn ffmpeg(cx: &mut Context<'_, Self>) -> Div {
+    /// Whether `ffmpeg` was found, the located folder if any, and a button to locate another.
+    fn ffmpeg(settings: &BackgroundSettings, cx: &mut Context<'_, Self>) -> Div {
         let palette = tokens::palette(cx);
-        let found = backdrop::ffmpeg_status(cx).path;
-        let (status, colour) = if found.is_some() {
+        let found = backdrop::ffmpeg_status(cx);
+        let (status, colour) = if found.path.is_some() {
             (t("settings.ffmpeg_installed"), palette.success)
         } else {
             (t("settings.ffmpeg_not_installed"), palette.critical)
         };
-        let locate = PillButton::standard("locate-ffmpeg", t("settings.ffmpeg_locate"))
+        let locate = PillButton::accent("locate-ffmpeg", t("settings.ffmpeg_locate"))
+            .compact()
+            .glyph(Glyph::ChevronRight)
+            .when(found.in_use, PillButton::disabled)
             .on_click(cx.listener(|this, _, window, cx| this.locate_ffmpeg(window, cx)));
 
         v_flex()
@@ -264,7 +271,7 @@ impl LauncherSettings {
             .gap(tokens::SECTION_GAP)
             .child(
                 h_flex()
-                    .gap(tokens::LABEL_GAP)
+                    .gap(tokens::STATUS_GAP)
                     .text_size(tokens::TEXT_BODY)
                     .child(text!(t("settings.ffmpeg_status")))
                     .child(
@@ -273,8 +280,8 @@ impl LauncherSettings {
                             .text_color(colour)
                             .child(text!(status)),
                     )
-                    .when_some(found, |el, found| {
-                        el.child("-").child(path_text(&found, cx))
+                    .when_some(settings.ffmpeg_path.as_deref(), |el, folder| {
+                        el.child("-").child(path_text(folder, cx))
                     }),
             )
             .child(locate)
