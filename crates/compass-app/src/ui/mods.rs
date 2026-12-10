@@ -389,7 +389,7 @@ fn change_mods(
     });
 }
 
-/// A risky action, then Cancel as the accent default, as Collapse's uninstall dialog has them.
+/// A risky action, then Cancel as the accent default.
 fn dialog_buttons(action: PillButton, cancel_id: &'static str) -> Div {
     h_flex().gap(tokens::BUTTON_GAP).child(action).child(
         PillButton::accent(cancel_id, t("mods.cancel"))
@@ -724,7 +724,7 @@ fn gm_row(cx: &App) -> AnyElement {
     )
 }
 
-/// Collapse's faded empty text, as the notifications drawer has it.
+/// The empty list's title and hint, faded.
 fn render_empty(cx: &App) -> AnyElement {
     let palette = tokens::palette(cx);
 
