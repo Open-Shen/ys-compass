@@ -41,6 +41,8 @@ gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 /// How long quitting waits for cancelled jobs to stop.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
 const QUIT_POLL: Duration = Duration::from_millis(100);
+/// Back steps kept; older ones drop off.
+const HISTORY_MAX: usize = 32;
 
 /// Cancels every job, then quits once they've stopped or `QUIT_WAIT` runs out.
 fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
@@ -261,6 +263,9 @@ impl Shell {
     fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.nav_open = false;
         if page != self.page {
+            if self.history.len() == HISTORY_MAX {
+                self.history.remove(0);
+            }
             self.history.push(self.page);
             self.page = page;
         }
