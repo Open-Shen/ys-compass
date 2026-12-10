@@ -1,5 +1,6 @@
 //! The GPUI side: window, theme, views.
 
+mod accent;
 mod add_install;
 mod errors;
 mod game_settings;
