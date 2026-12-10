@@ -8,6 +8,8 @@ const CTRL_U: u8 = 0x15;
 const CTRL_C: u8 = 0x03;
 /// The server logs `shutdown requested` as soon as it takes the Ctrl+C.
 const CONFIRM_WAIT: Duration = Duration::from_secs(2);
+/// Past `shutdown_timeout_ms`, so a server that times out still gets to exit on its own.
+const EXIT_MARGIN: Duration = Duration::from_secs(5);
 /// A second Ctrl+C exits at once with 130, so this only covers a hung process.
 const FORCE_GRACE: Duration = Duration::from_secs(5);
 
@@ -25,14 +27,14 @@ impl Os {
     };
 }
 
-/// Send `graceful`, then `retry` once if no shutdown line shows, then wait up to `wait`.
+/// Send `graceful` once, then wait up to `wait` for the server to save and exit.
 ///
+/// Never a second Ctrl+C unasked: after `shutdown requested` the server exits without saving.
 /// Force stop is the user's call after that: send `force`, then kill after `force_wait`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StopPlan {
     pub graceful: &'static [u8],
-    /// Only while `readiness::is_shutdown_requested` has matched no line within `confirm_wait`.
-    pub retry: &'static [u8],
+    /// No shutdown line by then: a typed line ate the Ctrl+C, so offer the user another.
     pub confirm_wait: Duration,
     pub wait: Duration,
     /// Exits with 130 without saving the players, so the UI has to say data is lost.
@@ -51,9 +53,8 @@ impl StopPlan {
 
         Self {
             graceful,
-            retry: &[CTRL_C],
             confirm_wait: CONFIRM_WAIT,
-            wait: shutdown_timeout(config_text),
+            wait: shutdown_timeout(config_text) + EXIT_MARGIN,
             force: &[CTRL_C],
             force_wait: FORCE_GRACE,
         }
@@ -89,36 +90,30 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_shutdown_line_earns_exactly_one_more_ctrl_c_on_both_systems() {
-        for os in [Os::Unix, Os::Windows] {
-            let plan = StopPlan::new(os, "");
-            assert_eq!(plan.retry, b"\x03", "{os:?}");
-            assert!(
-                plan.confirm_wait < plan.wait,
-                "{os:?}: confirm before the long wait"
-            );
-        }
+    fn a_zero_shutdown_timeout_still_waits_past_the_confirm_window() {
+        let plan = StopPlan::new(Os::Windows, "[server]\nshutdown_timeout_ms = 0\n");
+        assert!(plan.wait > plan.confirm_wait, "{plan:?}");
     }
 
     #[test]
-    fn the_wait_comes_from_the_config_or_defaults_to_90_seconds() {
+    fn the_wait_is_the_configured_timeout_or_90_seconds_plus_a_margin() {
         let custom = "[server]\nregion = \"local\"\nshutdown_timeout_ms = 30000\n";
         assert_eq!(
             StopPlan::new(Os::Unix, custom).wait,
-            Duration::from_secs(30)
+            Duration::from_secs(35)
         );
         assert_eq!(
             StopPlan::new(Os::Unix, "[server]\n").wait,
-            Duration::from_secs(90)
+            Duration::from_secs(95)
         );
         assert_eq!(
             StopPlan::new(Os::Unix, "not toml [").wait,
-            Duration::from_secs(90)
+            Duration::from_secs(95)
         );
         let negative = "[server]\nshutdown_timeout_ms = -1\n";
         assert_eq!(
             StopPlan::new(Os::Unix, negative).wait,
-            Duration::from_secs(90)
+            Duration::from_secs(95)
         );
     }
 }

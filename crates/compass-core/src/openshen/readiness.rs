@@ -39,11 +39,60 @@ pub fn is_ready_hint(line: &str) -> bool {
     line.contains("game serving tunnels at")
 }
 
+/// ConPTY breaks lines at the terminal width, so spawn the server at least this wide.
+pub const MIN_PTY_COLUMNS: u16 = 200;
+const ESC: char = '\u{1b}';
+const BEL: char = '\u{7}';
+
 /// Logged when the server takes the first Ctrl+C; another Ctrl+C after it skips the saves.
 pub fn is_shutdown_requested(line: &str) -> bool {
-    line.trim_end()
-        .trim_end_matches("\u{1b}[0m")
-        .ends_with("shutdown requested")
+    strip_escapes(line).contains("shutdown requested")
+}
+
+/// `line` without its CSI, OSC and other escape sequences.
+fn strip_escapes(line: &str) -> String {
+    let mut plain = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(character) = chars.next() {
+        if character != ESC {
+            plain.push(character);
+            continue;
+        }
+
+        match chars.next() {
+            // CSI: parameters, then a final byte from `@` to `~`.
+            Some('[') => {
+                for character in chars.by_ref() {
+                    if ('@'..='~').contains(&character) {
+                        break;
+                    }
+                }
+            }
+            // OSC: up to BEL or ESC `\`.
+            Some(']') => {
+                while let Some(character) = chars.next() {
+                    if character == BEL {
+                        break;
+                    }
+                    if character == ESC {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            // Intermediates from space to `/`, then one final byte.
+            Some(' '..='/') => {
+                for character in chars.by_ref() {
+                    if !(' '..='/').contains(&character) {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    plain
 }
 
 #[cfg(test)]
@@ -66,23 +115,27 @@ mod tests {
     }
 
     #[test]
-    fn the_shutdown_line_matches_only_at_the_end_of_a_line() {
+    fn the_shutdown_line_matches_through_any_escape_sequence() {
         let coloured =
             "\u{1b}[32m INFO\u{1b}[0m open_shen_bootstrap::shutdown: shutdown requested\u{1b}[0m";
-        assert!(is_shutdown_requested(coloured), "coloured line");
+        assert!(is_shutdown_requested(coloured), "colour codes");
         assert!(
             is_shutdown_requested("INFO shutdown requested\r\n"),
             "CRLF from ConPTY"
+        );
+        assert!(
+            is_shutdown_requested("\u{1b}]0;open-shen\u{7}INFO shutdown\u{1b}[1;2m requested"),
+            "OSC title and a CSI inside the phrase"
+        );
+        assert!(
+            is_shutdown_requested("\u{1b}(BINFO shutdown\u{1b}7 requested\u{1b}]8;;\u{1b}\\"),
+            "charset, cursor save and an OSC ended by ST"
         );
         assert!(
             !is_shutdown_requested(
                 "ERROR second shutdown signal, exiting without waiting for servers"
             ),
             "the forced exit line"
-        );
-        assert!(
-            !is_shutdown_requested("WARN shutdown requested by node 3, ignoring"),
-            "mid-line"
         );
     }
 }
