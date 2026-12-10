@@ -14,6 +14,7 @@ mod radio_group;
 mod selector;
 mod side_sheet;
 mod tabs;
+mod text_box;
 mod toggle_switch;
 mod tooltip;
 
@@ -37,6 +38,7 @@ pub(crate) use self::radio_group::RadioGroup;
 pub(crate) use self::selector::{Segment, SelectorPill};
 pub(crate) use self::side_sheet::side_sheet;
 pub(crate) use self::tabs::UnderlineTabs;
+pub(crate) use self::text_box::TextBox;
 pub(crate) use self::toggle_switch::ToggleSwitch;
 pub(crate) use self::tooltip::tooltip;
 use super::tokens::Palette;

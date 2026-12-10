@@ -44,6 +44,7 @@ pub(crate) struct InfoBar {
     action: Option<AnyElement>,
     close_label: SharedString,
     on_close: Option<OnClose>,
+    wraps: bool,
 }
 
 impl InfoBar {
@@ -60,11 +61,18 @@ impl InfoBar {
             action: None,
             close_label: SharedString::default(),
             on_close: None,
+            wraps: false,
         }
     }
 
     pub(crate) fn severity(mut self, severity: Severity) -> Self {
         self.severity = severity;
+        self
+    }
+
+    /// Wraps a long message onto more lines instead of cutting it off.
+    pub(crate) fn wrap(mut self) -> Self {
+        self.wraps = true;
         self
     }
 
@@ -124,7 +132,7 @@ impl RenderOnce for InfoBar {
                     .child(
                         div()
                             .min_w_0()
-                            .truncate()
+                            .when(!self.wraps, Styled::truncate)
                             .child(Text::new_inaccessible(self.message)),
                     ),
             )
