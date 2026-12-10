@@ -14,7 +14,8 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
   the tagged release.
 - `.gpui-taste/history.json`: The theme dealer's history; keeps the next deal off this one.
 - `AGENTS.md`: Project instructions for every agent; `CLAUDE.md` imports it.
-- `DESIGN.md`: The visual design: the Tasteful deal, shell, Home layout, states, lexicon.
+- `DESIGN.md`: The visual design: Collapse Launcher's system, shell, copied values, accent
+  from the art, exceptions to gpui-taste, states, lexicon.
 - `PLAN.md`: Entry point to the plan files in `docs/agents/`.
 - `THIRD-PARTY-NOTICES.md`: Licence notices for `gpui_xterm` (MIT) and `alacritty_terminal` (Apache-2.0).
 - `assets/fonts/`: Selawik and Space Mono, with their OFL licences, for embedding.
