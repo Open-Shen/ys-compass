@@ -64,11 +64,28 @@ impl ServerPaths {
         self.working_dir.join(CONFIG_FILE)
     }
 
+    /// The files not on disk, counting a binary without its execute bit on Unix.
     pub fn missing(&self) -> Vec<ServerFile> {
         [ServerFile::Binary, ServerFile::Resources]
             .into_iter()
-            .filter(|file| !self.path(*file).is_file())
+            .filter(|file| !self.path(*file).is_file() || !self.runnable(*file))
             .collect()
+    }
+
+    #[cfg(unix)]
+    fn runnable(&self, file: ServerFile) -> bool {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let executable = |path: &Path| {
+            path.metadata()
+                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+        };
+        file != ServerFile::Binary || executable(&self.binary)
+    }
+
+    #[cfg(not(unix))]
+    fn runnable(&self, _: ServerFile) -> bool {
+        true
     }
 
     fn path(&self, file: ServerFile) -> &Path {
@@ -163,5 +180,25 @@ mod tests {
             "both missing"
         );
         assert_eq!(binary_only, [ServerFile::Binary], "resources present");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_binary_without_the_execute_bit_is_missing_so_download_repairs_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ServerPaths::from_dirs(dir.path(), dir.path());
+        fs::create_dir_all(paths.binary.parent().unwrap()).unwrap();
+        fs::write(&paths.binary, "elf").unwrap();
+        fs::write(&paths.resources, "zip").unwrap();
+
+        fs::set_permissions(&paths.binary, fs::Permissions::from_mode(0o644)).unwrap();
+        let plain = paths.missing();
+        fs::set_permissions(&paths.binary, fs::Permissions::from_mode(0o755)).unwrap();
+        let executable = paths.missing();
+
+        assert_eq!(plain, [ServerFile::Binary], "no execute bit");
+        assert_eq!(executable, [], "executable");
     }
 }
