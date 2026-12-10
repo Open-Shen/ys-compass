@@ -1,5 +1,7 @@
 //! The window's one view: title bar with page tabs, the install switcher and the focus pane.
 
+use std::time::{Duration, Instant};
+
 use compass_core::settings::{Appearance, CloseBehaviour, Install, Launcher};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
@@ -37,6 +39,24 @@ const FOCUS_PANE_MIN_REM: f32 = 40.;
 const SETTINGS_DIALOG_REM: f32 = 36.;
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
+
+/// How long quitting waits for cancelled jobs to stop.
+const QUIT_WAIT: Duration = Duration::from_secs(5);
+const QUIT_POLL: Duration = Duration::from_millis(100);
+
+/// Cancels every job, then quits once they've stopped or `QUIT_WAIT` runs out.
+fn quit_after_jobs(games: Entity<Games>, cx: &mut App) {
+    games.read(cx).cancel_all();
+    cx.spawn(async move |cx| {
+        let deadline = Instant::now() + QUIT_WAIT;
+        while Instant::now() < deadline && games.read_with(cx, |games, _| games.has_jobs()) {
+            cx.background_executor().timer(QUIT_POLL).await;
+        }
+
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
 
 /// Picks the install at this position in the switcher, where `Ctrl+1` is 0.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -212,14 +232,45 @@ impl Shell {
     }
 
     /// Answers the close button, minimizing instead when the launcher is set to.
-    pub(crate) fn should_close(&self, window: &mut Window, cx: &App) -> bool {
+    pub(crate) fn should_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
         match self.store.read(cx).settings().launcher.close {
+            CloseBehaviour::Quit if self.games.read(cx).has_jobs() => {
+                self.request_quit(window, cx);
+                false
+            }
             CloseBehaviour::Quit => true,
             CloseBehaviour::Minimize => {
                 window.minimize_window();
                 false
             }
         }
+    }
+
+    /// Quits, asking first when a job would be cancelled.
+    pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.games.read(cx).has_jobs() {
+            cx.quit();
+            return;
+        }
+
+        if window.has_active_dialog(cx) {
+            window.close_dialog(cx);
+        }
+
+        let games = self.games.clone();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let games = games.clone();
+            alert
+                .title(t("quit.title"))
+                .description(t("quit.description"))
+                .ok_text(t("quit.confirm"))
+                .cancel_text(t("quit.keep"))
+                .show_cancel(true)
+                .on_ok(move |_, _, cx| {
+                    quit_after_jobs(games.clone(), cx);
+                    true
+                })
+        });
     }
 
     fn select_install(

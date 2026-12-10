@@ -39,18 +39,30 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
             theme::install_fonts(cx);
             theme::install_themes(cx);
             bind_keys(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
 
             let store = cx.new(|cx| {
                 cx.on_app_quit(SettingsStore::finish_saving).detach();
                 store
             });
-            let games = cx.new(|_| Games::new(store.clone()));
+            let games = cx.new(|cx| {
+                cx.on_app_quit(Games::save_sessions).detach();
+                Games::new(store.clone())
+            });
             open_window(window_options(cx), cx, |window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
                 apply_launcher(&launcher, window, cx);
 
                 let shell = cx.new(|cx| Shell::new(store, games, window, cx));
+                let (quitting, handle) = (shell.downgrade(), window.window_handle());
+                cx.on_action(move |_: &Quit, cx| {
+                    let asked = handle.update(cx, |_, window, cx| {
+                        quitting.update(cx, |shell, cx| shell.request_quit(window, cx))
+                    });
+                    if !matches!(asked, Ok(Ok(()))) {
+                        cx.quit();
+                    }
+                });
+
                 let weak = shell.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
                     weak.update(cx, |shell, cx| shell.should_close(window, cx))

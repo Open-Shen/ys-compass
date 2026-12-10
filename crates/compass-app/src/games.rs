@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use compass_core::game::{self, GameState, VoicePack, watch_game};
@@ -84,7 +84,8 @@ pub(crate) struct ActiveJob {
 }
 
 struct Session {
-    running: bool,
+    /// When the watch first saw the game, for the play time of a session cut short by quitting.
+    started: Option<Instant>,
     _run: RuntimeTask<()>,
 }
 
@@ -150,7 +151,31 @@ impl Games {
     }
 
     pub(crate) fn is_running(&self, id: &InstallId) -> bool {
-        self.sessions.get(id).is_some_and(|session| session.running)
+        self.sessions
+            .get(id)
+            .is_some_and(|session| session.started.is_some())
+    }
+
+    pub(crate) fn has_jobs(&self) -> bool {
+        !self.active.is_empty()
+    }
+
+    pub(crate) fn cancel_all(&self) {
+        for job in self.active.values() {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Adds the time of every game still running to its install, then waits for the save.
+    pub(crate) fn save_sessions(&mut self, cx: &mut Context<'_, Self>) -> Task<()> {
+        let ended: Vec<_> = self.sessions.drain().collect();
+        for (id, session) in ended {
+            if let Some(started) = session.started {
+                self.add_play_time(&id, started.elapsed().as_secs(), cx);
+            }
+        }
+
+        self.store.update(cx, |store, cx| store.finish_saving(cx))
     }
 
     pub(crate) fn is_removing(&self, id: &InstallId) -> bool {
@@ -302,7 +327,7 @@ impl Games {
         });
 
         self.sessions
-            .insert(install.id.clone(), Session { running: false, _run: run });
+            .insert(install.id.clone(), Session { started: None, _run: run });
         cx.notify();
 
         let (id, name) = (install.id.clone(), install.name.clone());
@@ -311,7 +336,8 @@ impl Games {
                 let running = *state.borrow_and_update() == GameState::Running;
                 let updated = this.update(cx, |games, cx| {
                     if let Some(session) = games.sessions.get_mut(&id) {
-                        session.running = running;
+                        session.started =
+                            running.then(|| session.started.unwrap_or_else(Instant::now));
                         cx.notify();
                     }
                 });
