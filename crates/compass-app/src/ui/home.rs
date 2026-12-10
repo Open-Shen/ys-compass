@@ -13,6 +13,7 @@ use gpui_kit::component::carousel::{
     Carousel, CarouselContent, CarouselItem, CarouselPagination, CarouselPaginationItem,
     CarouselState,
 };
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
@@ -24,7 +25,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Div, Entity, FocusHandle, Hsla, ObjectFit, Role, SharedString, Subscription,
-    Task, Window, div, img, rems, text,
+    Task, Text, Window, div, img, rems, text,
 };
 use reqwest::Url;
 use tokio::sync::oneshot;
@@ -662,12 +663,18 @@ impl Home {
                     .font_family(theme.mono_font_family.clone())
                     .child(text!(figure)),
             )
-            .child(
+            .child(if job.is_some() {
+                LiveRegion::new("job-status", label)
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .into_any_element()
+            } else {
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(text!(label)),
-            );
+                    .child(text!(label))
+                    .into_any_element()
+            });
 
         if let Some((_, progress)) = job {
             cluster = cluster.child(job_detail(progress, cx));
@@ -685,6 +692,7 @@ impl Home {
                 div()
                     .id("play-reason")
                     .role(Role::Status)
+                    .aria_label(reason.clone())
                     .max_w(rems(PLAY_REASON_REM))
                     .text_xs()
                     .text_color(if failed || matches!(state, PlayState::Missing) {
@@ -692,7 +700,7 @@ impl Home {
                     } else {
                         theme.muted_foreground
                     })
-                    .child(text!(reason)),
+                    .child(Text::new_inaccessible(reason.into())),
             );
         }
 

@@ -133,6 +133,9 @@ fn field(
         .id(id)
         .role(Role::Group)
         .aria_label(label.clone())
+        .when_some(description.clone(), |el, description| {
+            el.aria_description(description)
+        })
         .gap_1()
         .child(div().text_sm().child(Text::new_inaccessible(label.into())))
         .child(control)
