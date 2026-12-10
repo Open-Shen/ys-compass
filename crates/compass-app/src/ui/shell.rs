@@ -35,7 +35,6 @@ const NEWS_PANEL_REM: f32 = 24.;
 const NOTIFICATIONS_PANEL_REM: f32 = 16.;
 const FOCUS_PANE_MIN_REM: f32 = 40.;
 const SETTINGS_DIALOG_REM: f32 = 36.;
-const LOCAL_SERVER_MODE: &str = "local";
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
@@ -71,7 +70,7 @@ enum Page {
 impl Page {
     /// The tabs for `install`: Server only for the Local server mode.
     fn for_install(install: Option<&Install>) -> Vec<Self> {
-        let local = install.is_some_and(|install| install.server_mode == LOCAL_SERVER_MODE);
+        let local = install.is_some_and(runs_local_server);
         [Self::Home, Self::Server, Self::Mods, Self::GameSettings]
             .into_iter()
             .filter(|page| *page != Self::Server || local)
@@ -591,6 +590,11 @@ fn home(install: &Install, cx: &App) -> impl IntoElement {
     )
 }
 
+/// Takes the shell's `local` and `ServerMode`'s `local_server` until the mode field is typed.
+fn runs_local_server(install: &Install) -> bool {
+    matches!(install.server_mode.as_str(), "local" | "local_server")
+}
+
 /// The region in the UI language, or as saved when Compass doesn't know it.
 fn region_name(region: &str) -> String {
     match region {
@@ -607,7 +611,7 @@ fn server_mode_name(mode: &str) -> String {
         "official" => t("server_mode.official"),
         "offline" => t("server_mode.offline"),
         "hosted" => t("server_mode.hosted"),
-        "local" => t("server_mode.local"),
+        "local" | "local_server" => t("server_mode.local"),
         unknown => unknown.to_owned(),
     }
 }
@@ -635,4 +639,39 @@ fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
                 .text_color(theme.muted_foreground)
                 .child(text!(body)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn install(server_mode: &str) -> Install {
+        Install {
+            server_mode: server_mode.to_owned(),
+            ..Install::default()
+        }
+    }
+
+    #[test]
+    fn the_server_tab_shows_only_for_the_local_server_mode() {
+        let with_server = vec![Page::Home, Page::Server, Page::Mods, Page::GameSettings];
+        let without = vec![Page::Home, Page::Mods, Page::GameSettings];
+
+        assert_eq!(
+            Page::for_install(Some(&install("local"))),
+            with_server,
+            "local"
+        );
+        assert_eq!(
+            Page::for_install(Some(&install("local_server"))),
+            with_server,
+            "serde name"
+        );
+        assert_eq!(
+            Page::for_install(Some(&install("official"))),
+            without,
+            "official"
+        );
+        assert_eq!(Page::for_install(None), without, "no install");
+    }
 }
