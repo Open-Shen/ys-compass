@@ -23,7 +23,7 @@ use tracing::info;
 
 use super::accent::{self, ArtColour};
 use super::components::{
-    Fills, Glyph, NavHeader, NavItem, NavRail, PillButton, Press, SelectorPill, side_sheet, tooltip,
+    Fills, Glyph, NavHeader, NavItem, NavRail, Press, SelectorPill, side_sheet, tooltip,
 };
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::game_settings::GameSettingsPage;
@@ -517,17 +517,10 @@ impl Shell {
                 .child(page.clone())
                 .into_any_element(),
             (Page::GameRepair, ..) => sub_page(Page::GameRepair, placeholder(cx)),
-            (Page::AppSettings, ..) => {
-                let quit = PillButton::standard("quit", t("settings.quit"))
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx));
-                sub_page(
-                    Page::AppSettings,
-                    v_flex()
-                        .gap(tokens::PAGE_TITLE_GAP)
-                        .children(self.launcher_settings.clone())
-                        .child(h_flex().child(quit)),
-                )
-            }
+            (Page::AppSettings, ..) => div()
+                .size_full()
+                .children(self.launcher_settings.clone())
+                .into_any_element(),
         }
     }
 

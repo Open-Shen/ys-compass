@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use compass_core::settings::WindowSize;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, BoxShadow, Hsla, Pixels, Rems, Size, hsla, point, px, rems, size};
 
@@ -258,6 +259,8 @@ pub(crate) fn accent(cx: &App) -> Hsla {
 
 /// Corner radii. A one-line control is a pill: [`pill`] of its height.
 pub(crate) const RADIUS_CARD: Pixels = px(20.);
+/// The combo boxes on the settings pages.
+pub(crate) const RADIUS_COMBO: Pixels = px(14.);
 pub(crate) const RADIUS_TILE: Pixels = px(12.);
 pub(crate) const RADIUS_OVERLAY: Pixels = px(8.);
 pub(crate) const RADIUS_CONTROL: Pixels = px(4.);
@@ -271,14 +274,23 @@ pub(crate) const TEXT_BADGE: Rems = rems(0.625);
 pub(crate) const TEXT_CAPTION: Rems = rems(0.75);
 pub(crate) const TEXT_BODY: Rems = rems(0.875);
 pub(crate) const TEXT_DIALOG_TITLE: Rems = rems(1.);
+pub(crate) const TEXT_SUBTITLE: Rems = rems(1.25);
 pub(crate) const TEXT_TITLE_LARGE: Rems = rems(2.5);
 
 /// Window sizes: Normal by default, Small for App Settings to offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowProfile {
     Normal,
-    #[expect(dead_code, reason = "App Settings offers it once that page lands")]
     Small,
+}
+
+impl From<WindowSize> for WindowProfile {
+    fn from(size: WindowSize) -> Self {
+        match size {
+            WindowSize::Normal => Self::Normal,
+            WindowSize::Small => Self::Small,
+        }
+    }
 }
 
 impl WindowProfile {
@@ -318,6 +330,14 @@ pub(crate) const SHEET_WIDTH: Pixels = px(420.);
 pub(crate) const PAGE_MARGIN_X: Pixels = px(32.);
 pub(crate) const PAGE_MARGIN_TOP: Pixels = px(40.);
 pub(crate) const PAGE_TITLE_GAP: Pixels = px(16.);
+/// App Settings' right-hand column.
+pub(crate) const ABOUT_COLUMN: Pixels = px(360.);
+pub(crate) const SECTION_GAP: Pixels = px(16.);
+pub(crate) const COMBO_MIN_WIDTH: Pixels = px(256.);
+pub(crate) const COMBO_MENU_MAX: Pixels = px(400.);
+pub(crate) const RADIO: Pixels = px(20.);
+pub(crate) const RADIO_DOT: Pixels = px(10.);
+pub(crate) const RADIO_COLUMN_GAP: Pixels = px(32.);
 /// Start, Quick Settings and the other bottom pills.
 pub(crate) const BUTTON_HEIGHT: Pixels = px(41.);
 pub(crate) const BUTTON_PAD_X: Pixels = px(16.);

@@ -19,7 +19,7 @@ use compass_core::settings::Launcher;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, KeyBinding, QuitMode, Role, Text, Window, WindowBounds,
+    AnyElement, App, Bounds, Entity, KeyBinding, QuitMode, Role, Text, Window, WindowBounds,
     WindowDecorations, WindowOptions, div, open_window,
 };
 
@@ -50,7 +50,7 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
                 cx.on_app_quit(Games::save_sessions).detach();
                 Games::new(store.clone())
             });
-            open_window(window_options(cx), cx, |window, cx| {
+            open_window(window_options(&store, cx), cx, |window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
                 apply_launcher(&launcher, window, cx);
 
@@ -105,9 +105,10 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Fixed at the Normal profile; the top band is the title bar, so there's no system one.
-fn window_options(cx: &App) -> WindowOptions {
-    let size = tokens::WindowProfile::Normal.size();
+/// Fixed at the saved profile's size; the top band is the title bar, so there's no system one.
+fn window_options(store: &Entity<SettingsStore>, cx: &App) -> WindowOptions {
+    let saved = store.read(cx).settings().launcher.window_size;
+    let size = tokens::WindowProfile::from(saved).size();
 
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
