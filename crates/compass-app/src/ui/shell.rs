@@ -31,6 +31,9 @@ const SWITCHER_MIN_REM: f32 = 10.;
 const SWITCHER_MAX_REM: f32 = 14.;
 const RAIL_REM: f32 = 3.5;
 const NEWS_PANEL_REM: f32 = 24.;
+const NOTIFICATIONS_PANEL_REM: f32 = 16.;
+const FOCUS_PANE_MIN_REM: f32 = 40.;
+const SETTINGS_DIALOG_REM: f32 = 36.;
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
@@ -183,7 +186,7 @@ impl Shell {
 
         let store = self.store.clone();
         let panel = cx.new(|cx| LauncherSettings::new(store, window, cx));
-        let width = window.rem_size() * 36.;
+        let width = window.rem_size() * SETTINGS_DIALOG_REM;
         window.open_dialog(cx, move |dialog, _, _| {
             let quit = Button::new("quit")
                 .label(t("settings.quit"))
@@ -262,7 +265,7 @@ impl Shell {
                             )
                             .content(|_, _, cx| {
                                 div()
-                                    .w(rems(16.))
+                                    .w(rems(NOTIFICATIONS_PANEL_REM))
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(text!(t("notifications.empty")))
@@ -357,7 +360,11 @@ impl Shell {
     }
 
     fn render_focus_pane(&self, installs: &[Install], cx: &mut Context<'_, Self>) -> Div {
-        let pane = v_flex().flex_1().min_w(rems(40.)).h_full().p_4();
+        let pane = v_flex()
+            .flex_1()
+            .min_w(rems(FOCUS_PANE_MIN_REM))
+            .h_full()
+            .p_4();
         let Some(install) = self.selected.and_then(|index| installs.get(index)) else {
             return pane.child(no_installs(cx));
         };
@@ -570,7 +577,7 @@ fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
                 .aria_level(1)
                 .aria_label(title.clone())
                 .text_xl()
-                .font_family("Space Grotesk")
+                .font_family(theme::DISPLAY_FONT)
                 .font_weight(FontWeight::BOLD)
                 .child(title),
         )

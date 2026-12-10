@@ -16,6 +16,8 @@ const DARK: &str = "YS Compass Dark";
 const CONTRAST_LIGHT: &str = "YS Compass Contrast Light";
 const CONTRAST_DARK: &str = "YS Compass Contrast Dark";
 const SYSTEM_UI_FONT: &str = ".SystemUIFont";
+/// The page title face. Kit's theme has no slot for a display font.
+pub(crate) const DISPLAY_FONT: &str = "Space Grotesk";
 
 /// Platform faces for scripts DM Sans lacks, so a Chinese name still draws in English.
 const FALLBACK_FACES: [&str; 14] = [
