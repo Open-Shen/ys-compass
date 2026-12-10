@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use compass_core::game::{Hold, UpdatePlan, Version, update_plan};
+use compass_core::game::{Hold, PatchRecord, UpdatePlan, Version, update_plan};
 use compass_core::hyp::GameBranches;
-use compass_core::jobs::{JobPhase, JobProgress};
+use compass_core::jobs::{JobPhase, JobProgress, resumable};
 
 use crate::games::Activity;
 use crate::i18n::{self, t, tf};
@@ -24,6 +24,10 @@ pub(crate) enum Disk {
         version: Option<Version>,
         /// The target of a finished preload staged in the folder.
         preloaded: Option<Version>,
+        /// The patch an interrupted update left behind.
+        unfinished: Option<PatchRecord>,
+        /// `config.ini`'s version, even mid-patch.
+        written: Option<Version>,
     },
 }
 
@@ -53,6 +57,8 @@ pub(crate) enum PlayState {
         available: bool,
     },
     Update,
+    /// An update that picks up the patch it was interrupted in.
+    Resume,
     Play {
         preload: Option<Version>,
     },
@@ -70,14 +76,16 @@ pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
         Activity::Idle => {}
     }
 
-    let (version, preloaded) = match input.disk {
+    let (version, preloaded, unfinished, written) = match input.disk {
         Disk::Checking => return PlayState::Checking,
         Disk::Missing => return PlayState::Missing,
         Disk::Empty => {
             let available = matches!(input.live, Live::Known(_));
             return PlayState::Install { available };
         }
-        Disk::Installed { version, preloaded } => (version.as_ref(), *preloaded),
+        Disk::Installed { version, preloaded, unfinished, written } => {
+            (version.as_ref(), *preloaded, unfinished, *written)
+        }
     };
 
     let Live::Known(branches) = input.live else {
@@ -85,7 +93,13 @@ pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
     };
 
     match update_plan(version, &branches.main, input.hold) {
-        UpdatePlan::Patch { .. } | UpdatePlan::Repair => PlayState::Update,
+        UpdatePlan::Patch { .. } | UpdatePlan::Repair => {
+            if resumable(unfinished.clone(), written, &branches.main).is_some() {
+                PlayState::Resume
+            } else {
+                PlayState::Update
+            }
+        }
         UpdatePlan::Held => playable(input, None),
         UpdatePlan::UpToDate => {
             let offered = branches.pre_download.as_ref().map(|branch| branch.tag);
@@ -220,7 +234,28 @@ mod tests {
     }
 
     fn installed(text: &str) -> Disk {
-        Disk::Installed { version: Some(version(text)), preloaded: None }
+        Disk::Installed {
+            version: Some(version(text)),
+            preloaded: None,
+            unfinished: None,
+            written: Some(version(text)),
+        }
+    }
+
+    /// Mid-patch from 7.1.0 to `tag`, so `config.ini` still says 7.1.0.
+    fn interrupted(tag: &str) -> Disk {
+        let record = PatchRecord {
+            tag: version(tag),
+            from: version("7.1.0"),
+            manifests: vec!["game".to_owned()],
+        };
+
+        Disk::Installed {
+            version: None,
+            preloaded: None,
+            unfinished: Some(record),
+            written: Some(version("7.1.0")),
+        }
     }
 
     fn input<'a>(disk: &'a Disk, live: Live<'a>) -> PlayInput<'a> {
@@ -252,7 +287,12 @@ mod tests {
     #[test]
     fn an_older_or_unknown_version_offers_update_and_a_live_one_plays() {
         let live = branches(None);
-        let unknown = Disk::Installed { version: None, preloaded: None };
+        let unknown = Disk::Installed {
+            version: None,
+            preloaded: None,
+            unfinished: None,
+            written: None,
+        };
 
         assert_eq!(
             play_state(&input(&installed("7.1.0"), Live::Known(&live))),
@@ -277,6 +317,22 @@ mod tests {
     }
 
     #[test]
+    fn an_update_interrupted_on_the_way_to_the_live_version_offers_resume() {
+        let live = branches(None);
+
+        assert_eq!(
+            play_state(&input(&interrupted("7.2.0"), Live::Known(&live))),
+            PlayState::Resume,
+            "same patch"
+        );
+        assert_eq!(
+            play_state(&input(&interrupted("7.1.5"), Live::Known(&live))),
+            PlayState::Update,
+            "live moved on"
+        );
+    }
+
+    #[test]
     fn an_installed_game_still_plays_without_the_live_build() {
         for live in [Live::Loading, Live::Failed] {
             assert_eq!(
@@ -293,6 +349,8 @@ mod tests {
         let staged = Disk::Installed {
             version: Some(version("7.2.0")),
             preloaded: Some(version("7.3.0")),
+            unfinished: None,
+            written: Some(version("7.2.0")),
         };
 
         assert_eq!(

@@ -47,6 +47,7 @@
   "home.remove": "Remove install…",
   "home.removing": "Removing",
   "home.repair": "Repair",
+  "home.resume": "Resume",
   "home.retry": "Retry",
   "home.running": "Running",
   "home.running_reason": "The game is running. Jobs wait until it closes.",

@@ -723,6 +723,9 @@ impl Home {
             PlayState::Update => button
                 .label(t("home.update"))
                 .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
+            PlayState::Resume => button
+                .label(t("home.resume"))
+                .on_click(cx.listener(|this, _, _, cx| this.start_job(JobKind::Update, cx))),
             PlayState::Play { .. } => button
                 .label(t("home.play"))
                 .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
@@ -767,7 +770,7 @@ impl Home {
         let home = cx.entity().downgrade();
         let can_repair = matches!(
             state,
-            PlayState::Play { .. } | PlayState::Update | PlayState::NeedsRunner
+            PlayState::Play { .. } | PlayState::Update | PlayState::Resume | PlayState::NeedsRunner
         );
         let can_remove = !matches!(
             state,
@@ -1012,13 +1015,14 @@ fn social_button(social: &Social) -> AnyElement {
 fn read_disk(folder: &Path) -> (Disk, Option<Region>) {
     match game::Install::open(folder) {
         Ok(install) => {
-            let version = install.installed_version().ok().flatten();
-            let preloaded = install.staged_preload().map(|record| record.tag);
+            let disk = Disk::Installed {
+                version: install.installed_version().ok().flatten(),
+                preloaded: install.staged_preload().map(|record| record.tag),
+                unfinished: install.unfinished_patch(),
+                written: install.written_version().ok().flatten(),
+            };
 
-            (
-                Disk::Installed { version, preloaded },
-                Some(install.region()),
-            )
+            (disk, Some(install.region()))
         }
         Err(GameError::NotAGameFolder(_)) if folder.is_dir() => (Disk::Empty, None),
         Err(error) => {

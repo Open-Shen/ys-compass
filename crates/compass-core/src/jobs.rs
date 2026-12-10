@@ -521,7 +521,7 @@ impl Run<'_> {
 }
 
 /// The interrupted patch an update picks up: same source as `config.ini`, same target as live.
-fn resumable(
+pub fn resumable(
     unfinished: Option<PatchRecord>,
     written: Option<Version>,
     live: &Branch,

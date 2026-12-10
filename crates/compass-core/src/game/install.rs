@@ -130,7 +130,7 @@ impl Install {
     }
 
     /// The `game_version` in `config.ini`, even mid-patch.
-    pub(crate) fn written_version(&self) -> Result<Option<Version>, GameError> {
+    pub fn written_version(&self) -> Result<Option<Version>, GameError> {
         let Some(text) = read_optional(&self.folder.join(CONFIG_INI))? else {
             return Ok(None);
         };
@@ -208,7 +208,7 @@ impl Install {
     }
 
     /// The patch an update left unfinished, when it can pick up where it stopped.
-    pub(crate) fn unfinished_patch(&self) -> Option<PatchRecord> {
+    pub fn unfinished_patch(&self) -> Option<PatchRecord> {
         read_record(&self.folder.join(PATCHING_MARKER))
     }
 
