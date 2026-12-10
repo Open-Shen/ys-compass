@@ -294,11 +294,12 @@ API client yet, and players online needs one.
 - Drawing: a `canvas` paints cell backgrounds, then one shaped run per style change per row,
   positioned by column, so a wide glyph never shifts the cells after it; then the selection and
   a block cursor (outlined when unfocused).
-- Colours: the terminal keeps the dark theme's ground in both modes, because its 16 ANSI colours
-  (`theme.rs`, from the dark theme's `base.*` roles) are tuned to 4.5:1 on that ground. A test
-  holds each one to that, and pins the ground and foreground to `themes/theme.json`. Indexed
-  colours 16 to 255 are xterm's cube and grey ramp. Dim text with the default foreground draws in
-  the muted foreground, the contrast theme's when high contrast is on (the `HighContrast` global).
+- Colours: the terminal keeps one dark ground in both modes, because its 16 ANSI colours
+  (`theme.rs`) are tuned to 4.5:1 on that ground. A test holds each one to that. The palette was
+  the pre-Collapse dark theme's and is the terminal's own since the Collapse theme, which has no
+  ANSI roles. Indexed colours 16 to 255 are xterm's cube and grey ramp. Dim text with the default
+  foreground draws in the muted foreground, the contrast theme's when high contrast is on (the
+  `HighContrast` global).
 - Painting copies the visible cells out of the `Term` (`render::frame`), drops the lock, then
   shapes and paints (`render::paint`), so the PTY thread never waits on text shaping.
 - Lifetime: as in "Lifetime" above. The hangup or the job's kill is a hard stop, so a close or
