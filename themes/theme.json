@@ -24,7 +24,7 @@
         "muted.foreground": "#0000009E",
         "secondary.background": "#FFFFFFB3",
         "secondary.foreground": "#000000E4",
-        "secondary.hover.background": "#F9F9F980",
+        "secondary.hover.background": "#0000000F",
         "secondary.active.background": "#F9F9F94D",
         "accent.background": "#00000012",
         "accent.foreground": "#000000E4",
