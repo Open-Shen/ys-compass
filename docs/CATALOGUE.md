@@ -35,6 +35,9 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** hover and press minimize, then close; the fill follows the pill's
     rounded outer corners (minimize rounded on the left, close on the right), with no square edge.
   - [ ] **In-app (Windows):** same.
+  - [x] **In-app (Linux):** the minimize and close glyphs draw as 2px strokes with round caps.
+  - [x] **In-app (Linux):** the rail, its hover strip and its open pane run from the window's top
+    edge behind the band, with Game Settings above App Settings at the bottom.
   - [ ] **In-app (Linux):** from App Settings, change the language or switch region with the
     keyboard; focus stays on the page instead of jumping to the hidden Start Game.
   - [x] **In-app (Linux):** Ctrl+, opens App Settings: the art zooms in under a smoke layer, the
@@ -55,18 +58,21 @@ lists every check nobody has run yet.
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
     region isn't installed!", and Quick Settings' Repair Game is disabled.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
-    with "Install Game"; Install Game opens the install flow and the chevron's "Locate an existing
-    install" opens Locate Game.
+    with "Install Game"; Install Game opens the install flow and Quick Settings' Locate Game opens
+    Locate Game.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's Start Game has focus.
   - [ ] **In-app (Linux):** on Home, Enter runs Start Game's action without a click first.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
-    the notifications sheet under the band, listing it with the install's name and its age; Clear
+    the notifications drawer under the band, listing it with the install's name and its age; Clear
     all empties the list and the empty text shows.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
     newest first, each with the bold name, its age and text: finished and cancelled ones behind
     the accent info glyph, failures behind the red error glyph.
-  - [ ] **In-app (Linux):** with nothing to show, the sheet centres "No notifications yet..." in
+  - [x] **In-app (Linux):** with nothing to show, the drawer centres "No new notifications" in
     large faded type.
+  - [x] **In-app (Linux):** the bell slides the drawer in from the right under the band, with no
+    title, close button or border, over a dim that darkens toward the right (lightens in light
+    mode); the bell, a press on the dim and Escape each close it.
   - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 1280 by 720 with
     the band as its title bar: dragging the band moves it, and minimize and close work.
   - [ ] **In-app (Windows):** click Back, the bell, the region combo, minimize and close; each one
@@ -79,8 +85,8 @@ lists every check nobody has run yet.
     items, Tab stays inside the pane, and Escape closes it. Open it with the mouse; Tab still
     starts inside the pane.
   - [ ] **In-app (Linux):** press the disabled Back; the window doesn't move and Tab skips it.
-  - [ ] **In-app (Linux):** with the notifications sheet open, a job ends; the badge stays clear
-    and the bell keeps its filled look until the sheet closes.
+  - [ ] **In-app (Linux):** with the notifications drawer open, a job ends; the badge stays clear
+    and the bell keeps its filled look until the drawer closes.
   - [ ] **In-app (Linux):** turn High Contrast on; the band, rail, caption pill and smoke turn
     opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
@@ -107,10 +113,12 @@ lists every check nobody has run yet.
     once, `compass.toml` reads `window_size = "small"`, and the next start opens at that size.
     Normal returns it to 1280 by 720.
   - [ ] **In-app (Windows):** same.
+  - [x] **In-app (Linux):** in dark and light, the Window Size radios show the expand glyph by
+    Normal and the compress glyph by Small.
   - [ ] **In-app (Linux):** at a display scale where the work area is under 1280 by 720, the
     Window Size radio reads Small; picking Normal keeps the window inside the work area.
   - [ ] **In-app (Linux):** the language and close combos open their menus under the field, the
-    picked item ticked; the language menu scrolls.
+    picked item filled with an accent pill at its left; the language menu scrolls.
   - [ ] **In-app (Linux):** in dark and light, the App Settings combos, Game Settings' resolution
     and language combos and the runner picker all draw the same filled field with a thin stroke.
   - [ ] **In-app (Linux):** Tab reaches every combo, radio, switch and button on the page, Enter
@@ -144,6 +152,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
     and after a setting changes both are still in the file.
   - [ ] **In-app (Linux):** switch the language; the combo's region names follow it.
+  - [x] **In-app (Linux):** open the region combo; the menu opens under it at its width, left
+    aligned, the picked region filled with an accent pill at its left, in dark and light.
   - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
     no `region` under `[launcher]`; Home shows that install, not Install Game.
   - [ ] **In-app (Linux):** with a Global install showing, switch to Mainland China and locate a
@@ -213,6 +223,8 @@ lists every check nobody has run yet.
     and Home shows its installed version; nothing in the folder changes.
   - [x] **In-app (Linux):** "Keep installing" moves on to "Locating Installation Folder", which
     names the default directory under the data folder.
+  - [x] **In-app (Linux):** the dialog sits centred with no light frame, its buttons centred:
+    "Use default directory" in the accent, "Locate directory", then Cancel. Dark and light.
   - [ ] **In-app (Linux):** "Locate directory" on a non-empty scratch folder that isn't a game
     folder shows the reason in red and stays on the step.
   - [ ] **In-app (Linux):** "Locate directory" on a scratch game folder goes to "Existing
@@ -233,19 +245,19 @@ lists every check nobody has run yet.
 - [ ] **GAME-9** Detect installs: the install flow and Locate Game first look for the installs
   other launchers know about, offer the shown region's and list the rest in empty regions.
   - [ ] **In-app (Linux):** with no installs and another launcher's Global install on disk, Home's
-    chevron, "Locate an existing install", offers it in "Existing Installation Detected!"; "Use
-    this install" lists it as "Genshin Impact (Global)" and Home shows Start Game.
+    Install Game offers it in "Existing Installation Detected!"; "Use this install" lists it as
+    "Genshin Impact (Global)" and Home shows Start Game.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
   - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Locate Game lists the CN
     install, says "Added 1 install found on this computer." and Global stays on show.
-  - [ ] **In-app (Linux):** with Global listed in an empty folder and nothing detected, Locate Game
-    says no installation was found; "Locate directory" on a game folder re-points the Global install
-    and Home shows Start Game.
+  - [ ] **In-app (Linux):** with Global listed in an empty folder and nothing detected, Quick
+    Settings' Locate Game says no installation was found; "Locate directory" on a game folder
+    re-points the Global install and Home shows Start Game.
 - [ ] **GAME-10** Remove install: Collapse's "Uninstalling Game" dialog; forgets the install, and
   deletes the folder only when asked.
   - [x] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on the
-    critical red strip with the circle-xmark glyph, naming the folder, with Cancel and Uninstall
-    pills.
+    critical red strip with the circle-xmark glyph, naming the folder, with Uninstall and then
+    Cancel, the accent default, centred.
   - [x] **In-app (Linux):** Uninstall with the box unticked drops it from `compass.toml`
     and the folder stays.
   - [ ] **In-app (Linux):** tick "Also delete the game folder"; the description turns into the
@@ -270,8 +282,9 @@ lists every check nobody has run yet.
     the game shows.
   - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"
     instead of its controls, and `user.reg` doesn't change.
-  - [ ] **In-app (Linux):** with no install in the region on show, Game Settings shows "You can't
-    use this feature as the selected region isn't installed!".
+  - [x] **In-app (Linux):** with no install in the region on show, Game Settings shows "You can't
+    use this feature as the selected region isn't installed!" under a full accent ring, with the
+    subtitle in SemiBold.
   - [ ] **In-app (Linux):** type `-screen-width 1280 -screen-height 720` under Start-up Arguments
     and press Enter; `compass.toml` lists both pairs in `launch_args` and the game opens at
     1280 x 720.
@@ -412,11 +425,16 @@ lists every check nobody has run yet.
   Notices and Info posts, and the social rail on the right edge.
   - [x] **In-app (Linux):** with an install selected, the card sits bottom left above the Start
     button, 340 wide, each banner image clipped to the carousel's rounded corners: banners on top with their pips, then the tabs and posts with dates in bold
-    accent; the social rail is centred on the right edge. Dark mode.
+    accent; the social rail sits on the right edge just under the band. Dark mode.
   - [x] **In-app (Linux):** same in light mode; the social icons draw black on the light rail.
-  - [ ] **In-app (Linux):** at Small, the card and Start are 280 wide with a 130 high carousel and
-    80 high news; the social rail stays between the band and the button bar, scrolling if it has
-    more tiles than fit.
+  - [x] **In-app (Linux):** at Small, the card and Start are 280 wide with a 130 high carousel and
+    80 high news; the social rail shows only whole tiles between the band and the button bar and
+    scrolls to the rest. Dark and light.
+  - [x] **In-app (Linux):** hover a social tile; its icon grows and lifts, and the tooltip shows
+    in small text at radius 8. A press darkens the tile.
+  - [x] **In-app (Linux):** the news tabs show calendar, megaphone and info glyphs, the picked tab
+    underlined in the accent.
+  - [ ] **In-app (Linux):** while the banners slide, no gap shows between two banners.
   - [ ] **In-app (Linux):** with the art cache emptied, the banners, posts and social rail show
     before every background has downloaded.
   - [ ] **In-app (Linux):** the banners advance every 10 s; a pip jumps to its banner.
@@ -441,8 +459,8 @@ lists every check nobody has run yet.
     needed" info bar.
   - [ ] **In-app (Linux):** with a runner picked, the same install shows "Start Game", and its
     tooltip names the version.
-  - [ ] **In-app (Linux):** an empty folder listed for the region shows "Install Game" with the
-    chevron beside it.
+  - [x] **In-app (Linux):** an empty folder listed for the region shows "Install Game" as one
+    full-width pill, with no chevron.
   - [ ] **In-app (Linux):** after a failed install, a red-tinted error info bar with the error
     glyph names the failure with Retry, and Retry runs the install again.
   - [ ] **In-app (Linux):** an update interrupted on a scratch copy shows Resume, which finishes
@@ -458,12 +476,17 @@ lists every check nobody has run yet.
 - [ ] **UI-3** Quick Settings and Playtime: the glass pills bottom right.
   - [ ] **In-app (Linux):** Playtime shows the install's time as "1h 22m"; pressing it opens the
     statistics flyout with the total.
+  - [x] **In-app (Linux):** the Playtime pill has no glyph after the time, and its flyout's total
+    reads in the accent.
   - [ ] **In-app (Linux):** Quick Settings opens above its pill: Open Game Folder and Open
     Screenshot Folder open in the file manager.
+  - [x] **In-app (Linux):** Quick Settings opens a 280 wide flyout: Quick Settings, Game
+    Installation and Start-up titles over full-width buttons, the first of each in the accent.
+    Locate Game opens the locate flow, which looks for other launchers' installs first.
   - [ ] **In-app (Linux):** Repair Game opens the Game Repair page; Custom Start-up Arguments opens
     Game Settings.
-  - [ ] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
+  - [x] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
     critical red title strip; Cancel closes it.
-  - [ ] **In-app (Linux):** with no install for the region, the folder, repair, uninstall and
-    start-up items are disabled.
+  - [x] **In-app (Linux):** with no install for the region, the folder, repair, uninstall and
+    start-up items are disabled, and Locate Game stays enabled.
   - [ ] **In-app (Windows):** same as the first two.
