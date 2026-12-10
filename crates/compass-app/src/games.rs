@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use compass_core::compat::LinuxOptions;
 use compass_core::game::{self, GameState, VoicePack, watch_game};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
@@ -48,6 +49,13 @@ impl JobKind {
 pub(crate) enum Removal {
     ListOnly,
     DeleteFolder,
+}
+
+/// Should removing an install also delete its Wine prefix?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PrefixRemoval {
+    Keep,
+    Delete,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +150,10 @@ impl Games {
             steamrt_lock: Arc::default(),
             detecting: None,
         }
+    }
+
+    pub(crate) fn data_dir<'a>(&self, cx: &'a App) -> &'a Path {
+        self.store.read(cx).data_dir()
     }
 
     pub(crate) fn http(&self) -> &reqwest::Client {
@@ -472,8 +484,16 @@ impl Games {
                 games.store.update(cx, |store, cx| {
                     store.update_settings(
                         |settings| {
-                            for (folder, region) in found {
+                            for (folder, region, prefix) in found {
                                 add_install(settings, folder, region, Vec::new());
+                                let added = settings.installs.last_mut();
+                                if let (Some(install), Some(prefix)) = (added, prefix) {
+                                    let linux = LinuxOptions {
+                                        prefix: Some(prefix),
+                                        ..LinuxOptions::default()
+                                    };
+                                    install.linux = Lenient::Known(linux);
+                                }
                             }
                         },
                         cx,
@@ -494,6 +514,7 @@ impl Games {
         &mut self,
         install: &Install,
         removal: Removal,
+        prefix: Option<PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
         if self.busy_reason(&install.id).is_some() {
@@ -507,6 +528,7 @@ impl Games {
         );
         if removal == Removal::ListOnly {
             self.forget(&id, cx);
+            Self::delete_prefix(prefix, name, cx);
             return;
         }
 
@@ -526,7 +548,10 @@ impl Games {
                 games.removing.remove(&id);
                 cx.notify();
                 match deleted {
-                    Ok(Ok(_)) => games.forget(&id, cx),
+                    Ok(Ok(_)) => {
+                        games.forget(&id, cx);
+                        Self::delete_prefix(prefix, name, cx);
+                    }
                     Ok(Err(error)) => {
                         warn!("can't delete the folder of {name}: {error}");
                         let reason = job_error_text(&error);
@@ -538,6 +563,32 @@ impl Games {
                         cx.emit(GamesEvent::RemoveFailed { name, reason });
                     }
                 }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Deletes a removed install's Wine prefix, which the caller found inside the data folder.
+    fn delete_prefix(prefix: Option<PathBuf>, name: String, cx: &mut Context<'_, Self>) {
+        let Some(prefix) = prefix else {
+            return;
+        };
+
+        let deleted = cx.background_spawn(async move {
+            game::refuse_linked_folder(&prefix)?;
+            std::fs::remove_dir_all(&prefix)?;
+            anyhow::Ok(())
+        });
+        cx.spawn(async move |this, cx| {
+            let Err(error) = deleted.await else {
+                return;
+            };
+
+            warn!("can't delete the Wine prefix of {name}: {error:#}");
+            this.update(cx, |_, cx| {
+                let reason = t("remove.prefix_failed");
+                cx.emit(GamesEvent::RemoveFailed { name, reason });
             })
             .ok();
         })
@@ -577,8 +628,10 @@ async fn open_or_prepare(
 }
 
 /// The games `find_games` sees that aren't listed yet, by canonical folder.
-fn unlisted_games(listed: &[PathBuf]) -> Vec<(PathBuf, Region)> {
-    let mut found: Vec<(PathBuf, Region)> = Vec::new();
+///
+/// Each comes with the Wine prefix the launcher that installed it used, when it says.
+fn unlisted_games(listed: &[PathBuf]) -> Vec<(PathBuf, Region, Option<PathBuf>)> {
+    let mut found: Vec<(PathBuf, Region, Option<PathBuf>)> = Vec::new();
     for candidate in open_shen_install::detect::find_games() {
         let install = match game::Install::open(&candidate.game_dir) {
             Ok(install) => install,
@@ -589,8 +642,8 @@ fn unlisted_games(listed: &[PathBuf]) -> Vec<(PathBuf, Region)> {
         };
 
         let folder = install.folder();
-        if !is_listed(listed, folder) && !found.iter().any(|(seen, _)| seen == folder) {
-            found.push((folder.to_owned(), install.region()));
+        if !is_listed(listed, folder) && !found.iter().any(|(seen, ..)| seen == folder) {
+            found.push((folder.to_owned(), install.region(), candidate.wine_prefix));
         }
     }
 

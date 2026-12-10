@@ -9,7 +9,7 @@ use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Entity, Role, Window, div, text};
 
-use crate::games::{Games, Removal};
+use crate::games::{Games, PrefixRemoval, Removal, prefixes_dir};
 use crate::i18n::{t, tf};
 use crate::ui::play::game_error_text;
 
@@ -22,12 +22,15 @@ struct Scan {
     canonical: PathBuf,
     kept: Vec<String>,
     refusal: Option<String>,
+    /// The install's Wine prefix, when it exists inside Compass's data folder.
+    prefix: Option<PathBuf>,
 }
 
 pub(crate) struct RemoveInstall {
     install: Install,
     games: Entity<Games>,
     removal: Removal,
+    prefix_removal: PrefixRemoval,
     scan: Option<Scan>,
     error: Option<String>,
 }
@@ -35,7 +38,11 @@ pub(crate) struct RemoveInstall {
 impl RemoveInstall {
     pub(crate) fn new(install: Install, games: Entity<Games>, cx: &mut Context<'_, Self>) -> Self {
         let folder = install.folder.clone();
-        let scanned = cx.background_spawn(async move { scan(&folder) });
+        let prefix = own_prefix(&install, games.read(cx).data_dir(cx));
+        let scanned = cx.background_spawn(async move {
+            let prefix = prefix.filter(|prefix| prefix.is_dir());
+            Scan { prefix, ..scan(&folder) }
+        });
         cx.spawn(async move |this, cx| {
             let scanned = scanned.await;
             this.update(cx, |this, cx| {
@@ -50,6 +57,7 @@ impl RemoveInstall {
             install,
             games,
             removal: Removal::ListOnly,
+            prefix_removal: PrefixRemoval::Keep,
             scan: None,
             error: None,
         }
@@ -70,8 +78,13 @@ impl RemoveInstall {
         }
 
         let (install, removal) = (self.install.clone(), self.removal);
+        let prefix = self
+            .scan
+            .as_ref()
+            .and_then(|scan| scan.prefix.clone())
+            .filter(|_| self.prefix_removal == PrefixRemoval::Delete);
         self.games
-            .update(cx, |games, cx| games.remove(&install, removal, cx));
+            .update(cx, |games, cx| games.remove(&install, removal, prefix, cx));
         window.close_dialog(cx);
     }
 
@@ -112,6 +125,19 @@ fn kept_text(kept: &[String]) -> String {
     }
 }
 
+/// The prefix Compass made for the install, never one the user pointed elsewhere.
+fn own_prefix(install: &Install, data_dir: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
+
+    let prefixes = prefixes_dir(data_dir);
+    let options = install.linux.known()?;
+    let prefix = options.prefix_dir(&prefixes, &install.id.0);
+
+    prefix.starts_with(&prefixes).then_some(prefix)
+}
+
 fn scan(folder: &Path) -> Scan {
     let canonical = folder
         .canonicalize()
@@ -120,6 +146,7 @@ fn scan(folder: &Path) -> Scan {
         canonical: canonical.clone(),
         kept: Vec::new(),
         refusal: Some(game_error_text(&error)),
+        prefix: None,
     };
 
     if let Err(error) = game::refuse_linked_folder(folder) {
@@ -140,7 +167,7 @@ fn scan(folder: &Path) -> Scan {
                 .collect();
             kept.sort();
 
-            Scan { canonical, kept, refusal: None }
+            Scan { canonical, kept, refusal: None, prefix: None }
         }
         Err(error) => refuse(error),
     }
@@ -175,6 +202,24 @@ impl Render for RemoveInstall {
                         this.error = None;
                         cx.notify();
                     })),
+            )
+            .when(
+                self.scan.as_ref().is_some_and(|scan| scan.prefix.is_some()),
+                |el| {
+                    el.child(
+                        Checkbox::new("remove-delete-prefix")
+                            .label(t("remove.delete_prefix"))
+                            .checked(self.prefix_removal == PrefixRemoval::Delete)
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.prefix_removal = if *checked {
+                                    PrefixRemoval::Delete
+                                } else {
+                                    PrefixRemoval::Keep
+                                };
+                                cx.notify();
+                            })),
+                    )
+                },
             )
             .when_some(self.error.clone(), |el, error| {
                 el.child(
