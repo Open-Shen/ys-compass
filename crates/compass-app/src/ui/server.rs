@@ -292,16 +292,18 @@ impl ServerPage {
                 .ok_text(t("server.quit_confirm"))
                 .show_cancel(true)
                 .on_ok(move |_, _, cx| {
-                    page.update(cx, |page, cx| {
-                        page.after_stop = page.after_stop.and_then(AfterStop::Quit);
-                        page.stop(cx);
-                    })
-                    .ok();
+                    page.update(cx, Self::stop_then_quit).ok();
                     true
                 })
         });
 
         false
+    }
+
+    /// Stops the server as Stop does, and quits the app once it has exited.
+    pub(crate) fn stop_then_quit(&mut self, cx: &mut Context<'_, Self>) {
+        self.after_stop = self.after_stop.and_then(AfterStop::Quit);
+        self.stop(cx);
     }
 
     fn check_files(&mut self) {

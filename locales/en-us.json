@@ -161,6 +161,7 @@
   "page.server": "Server",
   "quit.confirm": "Quit and cancel",
   "quit.description": "A download is running. Quitting cancels it; start it again later to pick up where it stopped.",
+  "quit.description_server": "A download is running and so is the local server. Quitting cancels the download, and Compass stops the server first so every player is saved.",
   "quit.keep": "Keep running",
   "quit.title": "Quit YS Compass?",
   "region.bilibili": "Bilibili",

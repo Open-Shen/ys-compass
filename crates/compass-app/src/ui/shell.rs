@@ -307,11 +307,11 @@ impl Shell {
     /// Answers the close button, minimizing instead when the launcher is set to.
     pub(crate) fn should_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
         match self.store.read(cx).settings().launcher.close {
-            CloseBehaviour::Quit if self.games.read(cx).has_jobs() => {
+            CloseBehaviour::Quit if self.games.read(cx).has_jobs() || self.server_runs(cx) => {
                 self.request_quit(window, cx);
                 false
             }
-            CloseBehaviour::Quit => self.may_quit(window, cx),
+            CloseBehaviour::Quit => true,
             CloseBehaviour::Minimize => {
                 window.minimize_window();
                 false
@@ -319,10 +319,13 @@ impl Shell {
         }
     }
 
-    /// Quits, asking first when a job would be cancelled.
+    /// Quits, asking once first when a job would be cancelled or the Local server runs.
     pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !self.games.read(cx).has_jobs() {
-            if self.may_quit(window, cx) {
+            if self
+                .server
+                .update(cx, |server, cx| server.request_quit(window, cx))
+            {
                 cx.quit();
             }
             return;
@@ -332,26 +335,35 @@ impl Shell {
             window.close_dialog(cx);
         }
 
-        let games = self.games.clone();
+        let (games, server) = (self.games.clone(), self.server.clone());
+        let description = if self.server_runs(cx) {
+            t("quit.description_server")
+        } else {
+            t("quit.description")
+        };
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let games = games.clone();
+            let (games, server) = (games.clone(), server.clone());
             alert
                 .title(t("quit.title"))
-                .description(t("quit.description"))
+                .description(description.clone())
                 .ok_text(t("quit.confirm"))
                 .cancel_text(t("quit.keep"))
                 .show_cancel(true)
                 .on_ok(move |_, _, cx| {
-                    quit_after_jobs(games.clone(), cx);
+                    // The server's exit quits, so a slow save isn't cut short by the job wait.
+                    if server.read(cx).running_install().is_some() {
+                        games.read(cx).cancel_all();
+                        server.update(cx, ServerPage::stop_then_quit);
+                    } else {
+                        quit_after_jobs(games.clone(), cx);
+                    }
                     true
                 })
         });
     }
 
-    /// Asks the Local server to stop first; true when nothing runs.
-    fn may_quit(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
-        self.server
-            .update(cx, |server, cx| server.request_quit(window, cx))
+    fn server_runs(&self, cx: &App) -> bool {
+        self.server.read(cx).running_install().is_some()
     }
 
     fn select_install(
