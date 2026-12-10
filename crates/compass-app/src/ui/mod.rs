@@ -2,6 +2,7 @@
 
 mod add_install;
 mod errors;
+mod game_settings;
 mod home;
 mod launch_options;
 mod launcher_settings;

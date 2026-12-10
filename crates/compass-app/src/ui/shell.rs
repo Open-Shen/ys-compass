@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
+use super::game_settings::GameSettingsPage;
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::notifications::{Inbox, age_text};
@@ -121,6 +122,7 @@ pub(crate) struct Shell {
     games: Entity<Games>,
     inbox: Entity<Inbox>,
     home: Option<Entity<Home>>,
+    game_settings: Option<Entity<GameSettingsPage>>,
     selected: Option<usize>,
     page: Page,
     server: Entity<ServerPage>,
@@ -219,6 +221,7 @@ impl Shell {
             games,
             inbox: cx.new(|_| Inbox::default()),
             home: None,
+            game_settings: None,
             selected,
             page: Page::Home,
             server,
@@ -253,7 +256,7 @@ impl Shell {
         self.sync_home(window, cx);
     }
 
-    /// Rebuilds Home when the selected install or the language changed.
+    /// Rebuilds Home and Game settings when the selected install or the language changed.
     fn sync_home(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
         let Some(install) = self
@@ -262,6 +265,7 @@ impl Shell {
             .cloned()
         else {
             self.home = None;
+            self.game_settings = None;
             return;
         };
 
@@ -275,6 +279,8 @@ impl Shell {
         }
 
         let (store, games) = (self.store.clone(), self.games.clone());
+        let page = cx.new(|cx| GameSettingsPage::new(&install, &store, games.clone(), window, cx));
+        self.game_settings = Some(page);
         self.home = Some(cx.new(|cx| Home::new(&install, store, games, window, cx)));
     }
 
@@ -652,11 +658,7 @@ impl Shell {
             Page::Mods => pane
                 .p_4()
                 .child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
-            Page::GameSettings => pane.p_4().child(placeholder_page(
-                Page::GameSettings,
-                t("game_settings.unavailable"),
-                cx,
-            )),
+            Page::GameSettings => pane.p_4().children(self.game_settings.clone()),
         }
     }
 }

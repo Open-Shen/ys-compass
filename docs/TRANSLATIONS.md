@@ -14,6 +14,7 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server.error_region: "region name" here is Open Shen's config region, rendered as 区服名称 like the game regions; may need a distinct term.
 - job.phase_validating vs job.phase_verifying: 正在检查文件 / 正在校验; source distinction between the two is unclear.
 - Source: home.news vs home.posts_info: "News" heading over tabs including "Info" makes 新闻/资讯 close in meaning.
+- game_settings.text_language, game_settings.voice_language, game_settings.windowed: 文本语言/语音语言/窗口 should match the game's own settings menu; confirm against the client.
 
 ## zh-tw
 
@@ -26,6 +27,7 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server.keys_missing: "stock keys" rendered as 隨附的金鑰; confirm meaning.
 - terminal.paste_description: 括號貼上模式 for bracketed paste, obscure to most users.
 - voice.*: 中文/英文/日文/韓文 assumed to match the zh-tw game's voice-language list; verify against the client.
+- game_settings.text_language, game_settings.voice_language, game_settings.windowed: 文字語言/語音語言/視窗 should match the game's own settings menu; confirm against the client.
 
 ## fr-fr
 
@@ -117,6 +119,7 @@ Source issues:
 - terminal.paste_description: ブラケットペースト is a technical calque; terminal users may know it, others won't.
 - server.keys_missing: 標準キー for "stock keys" is a guess at the meaning (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
+- game_settings.voice_language, game_settings.window_mode: ボイス言語/ウィンドウモード should match the game's own settings menu; confirm against the client.
 
 ## ko-kr
 
@@ -130,6 +133,7 @@ Source issues:
 - terminal.paste_description: 브래킷 붙여넣기 is a technical calque for bracketed paste.
 - server.keys_missing: 기본 키 for "stock keys" is a guess (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
+- game_settings.window_mode, game_settings.windowed: 화면 모드 for the field and 창 모드 for the windowed option, to keep the two apart; confirm against the game's display settings.
 
 ## th-th
 
