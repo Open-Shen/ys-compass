@@ -58,7 +58,7 @@ overlays and popup menu.
 - Notifications: the bell opens a 608px side sheet under the band, holding the inbox rows. The
   bell stays filled while the sheet is open, and its badge doesn't count meanwhile.
 - Pages: Launcher (Home, or the add-an-install page when the region has no install), Game Repair
-  (a full check with its step and total progress, Cancel, and the files it couldn't fix), Game
+  (a full check with its per file and total progress, Cancel, and the files it couldn't fix), Game
   Settings (the restyled page, or the add-an-install page), App Settings (below).
 
 ## App Settings
@@ -131,6 +131,9 @@ Each one matches Collapse Launcher, the user's direction.
 - Mono: Space Mono stays for versions and paths, Collapse has no mono role.
 - File Download Settings: the core's downloader has no speed limit to apply, so App Settings has
   no download section until it does. `download_speed_limit_kb` stays in `compass.toml`, unread.
+- Game Repair's two steps: Collapse checks, lists the broken files (Name, Type, Source, Size, CRC),
+  then repairs on a second press. The core checks and repairs in one job and reports only the files
+  it couldn't fetch, so the page runs one Full Check and lists those.
 - On Home: the event sprite, the carousel's prev/next arrows and countdown ring, Community Tools,
   the side panel's hover zoom, playtime editing and sync, Files Clean-up, Move and Force Close
   (the core has no move or kill), and the progress rings (a bar instead).

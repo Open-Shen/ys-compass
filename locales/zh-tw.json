@@ -247,7 +247,7 @@
   "repair.none": "無",
   "repair.results": "無法修復的檔案",
   "repair.speed": "速度：{speed} MB/s",
-  "repair.step_progress": "步驟進度",
+  "repair.step_progress": "單檔案進度",
   "repair.total_line": "第 {part}/{parts} 部分 | {done}/{total} GB",
   "repair.total_progress": "總進度",
   "settings.about": "關於",

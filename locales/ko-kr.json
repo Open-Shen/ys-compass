@@ -247,7 +247,7 @@
   "repair.none": "없음",
   "repair.results": "복구하지 못한 파일",
   "repair.speed": "속도: {speed} MB/s",
-  "repair.step_progress": "단계 진행률",
+  "repair.step_progress": "파일별 진행률",
   "repair.total_line": "{parts}개 중 {part}번째 | {done}/{total} GB",
   "repair.total_progress": "전체 진행률",
   "settings.about": "정보",

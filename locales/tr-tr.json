@@ -247,7 +247,7 @@
   "repair.none": "Yok",
   "repair.results": "Onarılamayan dosyalar",
   "repair.speed": "Hız: {speed} MB/sn",
-  "repair.step_progress": "Adım İlerlemesi",
+  "repair.step_progress": "Dosya Başına İlerleme",
   "repair.total_line": "Bölüm {part}/{parts} | {done}/{total} GB",
   "repair.total_progress": "Toplam İlerleme",
   "settings.about": "Hakkında",

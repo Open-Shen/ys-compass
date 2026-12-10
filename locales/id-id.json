@@ -247,7 +247,7 @@
   "repair.none": "Tidak ada",
   "repair.results": "File yang tidak dapat diperbaiki",
   "repair.speed": "Kecepatan: {speed} MB/s",
-  "repair.step_progress": "Progres Langkah",
+  "repair.step_progress": "Progres per File",
   "repair.total_line": "Bagian {part} dari {parts} | {done}/{total} GB",
   "repair.total_progress": "Progres Total",
   "settings.about": "Tentang",

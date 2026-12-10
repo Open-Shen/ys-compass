@@ -247,7 +247,7 @@
   "repair.none": "Keine",
   "repair.results": "Dateien, die nicht repariert werden konnten",
   "repair.speed": "Geschwindigkeit: {speed} MB/s",
-  "repair.step_progress": "Schrittfortschritt",
+  "repair.step_progress": "Fortschritt pro Datei",
   "repair.total_line": "Teil {part} von {parts} | {done}/{total} GB",
   "repair.total_progress": "Gesamtfortschritt",
   "settings.about": "Über",

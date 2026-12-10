@@ -247,7 +247,7 @@
   "repair.none": "ไม่มี",
   "repair.results": "ไฟล์ที่ซ่อมไม่ได้",
   "repair.speed": "ความเร็ว: {speed} MB/s",
-  "repair.step_progress": "ความคืบหน้าขั้นตอน",
+  "repair.step_progress": "ความคืบหน้าต่อไฟล์",
   "repair.total_line": "ส่วนที่ {part} จาก {parts} | {done}/{total} GB",
   "repair.total_progress": "ความคืบหน้าทั้งหมด",
   "settings.about": "เกี่ยวกับ",

@@ -247,7 +247,7 @@
   "repair.none": "Không có",
   "repair.results": "Các tệp không thể sửa",
   "repair.speed": "Tốc độ: {speed} MB/s",
-  "repair.step_progress": "Tiến độ bước",
+  "repair.step_progress": "Tiến độ từng tệp",
   "repair.total_line": "Phần {part}/{parts} | {done}/{total} GB",
   "repair.total_progress": "Tổng tiến độ",
   "settings.about": "Giới thiệu",

@@ -247,7 +247,7 @@
   "repair.none": "なし",
   "repair.results": "修復できなかったファイル",
   "repair.speed": "速度: {speed} MB/s",
-  "repair.step_progress": "ステップの進行状況",
+  "repair.step_progress": "ファイルごとの進行状況",
   "repair.total_line": "パート {part}/{parts} | {done}/{total} GB",
   "repair.total_progress": "全体の進行状況",
   "settings.about": "情報",

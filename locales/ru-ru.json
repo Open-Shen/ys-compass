@@ -247,7 +247,7 @@
   "repair.none": "Нет",
   "repair.results": "Файлы, которые не удалось восстановить",
   "repair.speed": "Скорость: {speed} МБ/с",
-  "repair.step_progress": "Ход этапа",
+  "repair.step_progress": "Ход по файлам",
   "repair.total_line": "Часть {part} из {parts} | {done}/{total} ГБ",
   "repair.total_progress": "Общий ход",
   "settings.about": "О программе",
