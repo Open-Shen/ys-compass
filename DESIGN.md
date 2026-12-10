@@ -267,7 +267,7 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | --- | --- | --- | --- | --- |
 | Art host | window ground | cached art while new art loads | keeps the cached art | n/a |
 | Accent | fallback colour | fallback until the art is read | fallback, warning in the log | n/a |
-| Video background | n/a | the current art until the first frame | its poster, warning in the log | static image when ffmpeg is missing or Force Static is on |
+| Video background | n/a | the current art until the first frame | its poster, warning in the log | static image when ffmpeg is missing, Use FFmpeg is off, or Force Static or reduced motion is on; its poster while paused |
 | Back | n/a | n/a | n/a | until a page has been left |
 | Region combo | n/a | n/a | n/a | no menu with a single region |
 | Bell | no badge, "No new notifications" in the drawer | n/a | n/a | n/a |
