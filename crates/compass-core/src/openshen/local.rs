@@ -68,24 +68,11 @@ impl ServerPaths {
     pub fn missing(&self) -> Vec<ServerFile> {
         [ServerFile::Binary, ServerFile::Resources]
             .into_iter()
-            .filter(|file| !self.path(*file).is_file() || !self.runnable(*file))
+            .filter(|file| {
+                let path = self.path(*file);
+                !path.is_file() || (*file == ServerFile::Binary && !is_executable(path))
+            })
             .collect()
-    }
-
-    #[cfg(unix)]
-    fn runnable(&self, file: ServerFile) -> bool {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let executable = |path: &Path| {
-            path.metadata()
-                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
-        };
-        file != ServerFile::Binary || executable(&self.binary)
-    }
-
-    #[cfg(not(unix))]
-    fn runnable(&self, _: ServerFile) -> bool {
-        true
     }
 
     fn path(&self, file: ServerFile) -> &Path {
@@ -94,6 +81,19 @@ impl ServerPaths {
             ServerFile::Resources => &self.resources,
         }
     }
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    path.metadata()
+        .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(_: &Path) -> bool {
+    true
 }
 
 /// Downloads the latest release of `file` to its place in `paths`.
