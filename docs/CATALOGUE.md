@@ -59,6 +59,20 @@ lists every check nobody has run yet.
     newest first.
   - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 1280 by 720 with
     the band as its title bar: dragging the band moves it, and minimize and close work.
+  - [ ] **In-app (Windows):** click Back, the bell, the region combo, minimize and close; each one
+    acts and none of them moves the window, while a drag on bare band between them does.
+  - [ ] **In-app (Windows):** Tab to minimize and press Enter; the window minimizes. Tab to close
+    and press Space; it closes, or asks first while a job runs.
+  - [ ] **In-app (Linux):** at a display scale where the work area is under 1280 by 720 (1080p at
+    175%), the window opens at 1024 by 576; under that too, it fills the work area.
+  - [ ] **In-app (Linux):** open the rail's pane from the keyboard; Up and Down move between its
+    items, Tab stays inside the pane, and Escape closes it. Open it with the mouse; Tab still
+    starts inside the pane.
+  - [ ] **In-app (Linux):** press the disabled Back; the window doesn't move and Tab skips it.
+  - [ ] **In-app (Linux):** with the notifications sheet open, a job ends; the badge stays clear
+    and the bell keeps its filled look until the sheet closes.
+  - [ ] **In-app (Linux):** turn High contrast on; the band, rail, caption pill and smoke turn
+    opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
     dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
@@ -97,6 +111,8 @@ lists every check nobody has run yet.
     list still draws every native name.
   - [ ] **In-app (Linux):** pick each of the 14 translated languages in turn; Home and Settings
     show no English and no text clipped out of its button or label.
+  - [ ] **In-app (Windows):** on Windows 11, English draws in Segoe UI Variable; on a system
+    without it, in Selawik.
 - [ ] **APP-6** Region selector: Global, Mainland China or Bilibili, each with at most one install;
   the region's install is the one Home shows, and the pick is saved as `launcher.region`.
   - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; the Launcher page shows
@@ -108,6 +124,12 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
     and after a setting changes both are still in the file.
   - [ ] **In-app (Linux):** switch the language; the combo's region names follow it.
+  - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
+    no `region` under `[launcher]`; Home shows that install, not "Add an install".
+  - [ ] **In-app (Linux):** with a Global install showing, add a Mainland China install by "Use an
+    existing folder"; the combo switches to Mainland China and Home shows it.
+  - [ ] **In-app (Linux):** switch to a region whose art differs; the old art and accent stay until
+    the new art loads, with no flash of the fallback accent.
   - [ ] **In-app (Windows):** same as the first.
 - [x] **APP-7** Accent: taken from the background art's dominant colour, lifted for dark and
   darkened for light, with a fallback until the art is read.
