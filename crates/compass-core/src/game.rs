@@ -28,6 +28,8 @@ pub enum GameError {
     RefusedFolder(PathBuf),
     #[error("{0} is a link, and jobs don't run on a game folder holding one")]
     Link(PathBuf),
+    #[error("can't write to {0}")]
+    NotWritable(PathBuf),
     #[error("the build has no {0:?} manifest")]
     ManifestMissing(String),
     #[error("needs {needed} bytes free, the volume has {available}")]

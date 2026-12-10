@@ -69,7 +69,8 @@ impl Install {
     /// Checks the folder is safe to write into, game or not.
     pub fn check_target(&self) -> Result<(), GameError> {
         refuse_reserved(&self.folder, std::env::home_dir().as_deref())?;
-        self.check_links()
+        self.check_links()?;
+        self.check_writable()
     }
 
     pub fn folder(&self) -> &Path {
@@ -212,6 +213,24 @@ impl Install {
         })?;
 
         Ok(total)
+    }
+
+    /// Writes and removes a probe file: Windows ACLs don't show in permission bits.
+    fn check_writable(&self) -> Result<(), GameError> {
+        let probe = self
+            .folder
+            .join(format!(".compass-probe-{}", std::process::id()));
+        match fs::write(&probe, b"").and_then(|()| fs::remove_file(&probe)) {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+                ) =>
+            {
+                Err(GameError::NotWritable(self.folder.clone()))
+            }
+            result => Ok(result?),
+        }
     }
 
     /// Refuses any link under the folder, since fischl writes through them.
@@ -479,6 +498,26 @@ mod tests {
             matches!(refused, Err(GameError::Link(_))),
             "inner: {refused:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_compass_cant_write_is_refused_and_the_probe_leaves_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = game_folder(Region::Global);
+        let install = Install::open(dir.path()).expect("opens");
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).expect("read only");
+        let refused = install.check();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).expect("writable");
+        assert!(
+            matches!(refused, Err(GameError::NotWritable(_))),
+            "{refused:?}"
+        );
+
+        assert!(install.check().is_ok(), "writable again");
+        let entries = fs::read_dir(dir.path()).expect("list").count();
+        assert_eq!(entries, 2, "only the executable and the data folder");
     }
 
     #[test]
