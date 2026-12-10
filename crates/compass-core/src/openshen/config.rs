@@ -13,7 +13,7 @@ use crate::network::{Method, Ports};
 
 /// Read by `[[admin.tokens]] token_env`, and the server won't start while it's unset.
 pub const ADMIN_TOKEN_ENV: &str = "OPEN_SHEN_ADMIN_TOKEN";
-pub const ADMIN_LISTEN: &str = "127.0.0.1:22400";
+const ADMIN_LISTEN: &str = "127.0.0.1:22400";
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 90_000;
 
 /// The client version every dispatch region accepts, the one Open Shen targets.
