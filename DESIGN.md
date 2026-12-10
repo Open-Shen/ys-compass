@@ -281,6 +281,20 @@ radios, Other's name field (Kit's themed input), kind and start radios, Choose f
 path, and "Copy its whole folder" as a switch. The Warning bar takes WinUI's caution fill
 (`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
 
+## Network
+
+One scrolling page in App Settings' idiom, no cards: the title, the state, then sections under 20px
+SemiBold headers. Stopped, the state is an Informational info bar; running, a "Status:" line with
+the state in bold (green once reachable), or an Error info bar with the reason once it fails. A
+needed restart is an info bar with Restart Server. Address to Share, once reachable: the public
+port as a 40px mono figure, the address with a round Copy button (a check mark for 2 s), the game
+address in caption. How Players Reach This Server: the method radios with a caption under each,
+the lock note, the new-accounts switch, then the method's details: WinUI text boxes for frp
+(radius 4, accent bottom edge on focus, an eye button on the token), playit's claim as the compact
+accent pill, the LAN addresses each with Copy. Then Firewall for the direct methods, the agent's
+log in the terminal panel, and the methods not offered in caption. Collapse has no such page, and
+its settings have no radio captions or text boxes; these are WinUI's.
+
 ## Install flow
 
 Install Game opens Collapse's dialog chain over the smoke. It first looks for installs other
@@ -312,6 +326,7 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |
 | Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
 | Mods | "No mods yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
+| Network | the stopped-server info bar | "Status: Starting…", "Downloading frpc…" | an Error info bar with the reason | methods, frp fields and the switch from Start until stopped; all of it on a newer `[network]` |
 
 ## Lexicon
 

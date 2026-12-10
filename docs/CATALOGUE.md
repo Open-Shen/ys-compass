@@ -468,7 +468,7 @@ lists every check nobody has run yet.
     and a TCP one to 8080 appear as the shared address; a restart reconnects without a new claim.
   - [ ] **In-app (Linux):** a TCP-only tunnel to 22102 is not offered as the game address.
   - [ ] **In-app (Windows):** same claim and reconnect.
-  - [ ] **In-app (Linux):** "Claim the agent in the browser…" opens the claim link; the playit
+  - [ ] **In-app (Linux):** "Claim the Agent in the Browser…" opens the claim link; the playit
     log shows under the methods and stops when the server stops.
   - [ ] **In-app (Linux):** leave playit reachable for several minutes of log output; the page
     stays on "Reachable" with the same address.
@@ -482,19 +482,28 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** from the press of Start until the server has stopped, the method
     radios, frp fields and new-accounts switch are disabled with "Stop the server to change how
     players reach it."
-  - [ ] **In-app (Linux):** pick Same network, turn on "Let new players create an account" and
+  - [ ] **In-app (Linux):** pick Same network, turn on "Let New Players Create an Account" and
     start; `open-shen.toml` has `auto_create = true`, and a new player can log in. It starts off.
   - [ ] **In-app (Linux):** with `method = "relay"` in `compass.toml`'s `[network]`, the page
     shows the newer-version note, nothing can be changed, and the table is kept after a save.
   - [ ] **In-app (Linux):** with Orca, Copy says "Copied", and moving through the methods reads
     each description.
-  - [ ] **In-app (Linux):** Same network lists each private address with its own Copy.
+  - [x] **In-app (Linux):** Same network lists each private address with its own Copy.
   - [ ] **In-app (Linux):** switch to Same network and start; `open-shen.toml` binds `0.0.0.0`,
     the page asks for a restart to hand out the LAN address, and after Restart the note is gone
     and `[gate] advertise_host` is that address.
   - [ ] **In-app (Linux):** type `bad host` in the frps address and Tab away; the error shows in
     red and `compass.toml` keeps the old address.
+    - FAIL 12-10-2026 NET-6: Tab and clicking away commit nothing (no error, a typed token isn't
+      saved); Enter shows the error. Same on `feat/open-shen` before the restyle.
   - [ ] **In-app (Windows):** same tab, states and Copy.
+  - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page has Collapse's title,
+    section headers and bare controls with no card or Kit-styled control; the stopped server shows
+    the info bar, the radios carry their captions, and the frps fields are WinUI text boxes whose
+    bottom edge turns accent on focus.
+  - [x] **In-app (Linux):** the token's eye button shows the typed token and hides it again; a
+    Copy button turns into a check mark for about 2 s and back.
+  - [ ] **In-app (Linux):** a failed run shows the reason in a red info bar, wrapped, not cut off.
 - [ ] **NET-7** Same network: this machine's private address on the default route is shared, not
   a Docker or VPN bridge.
   - [ ] **In-app (Linux):** with Docker's `172.17.0.1` up, the page shares the router-side
@@ -502,7 +511,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** a second machine on the network joins through the shared address.
 - [ ] **NET-8** Firewall: Windows adds both inbound rules after one UAC prompt; Linux shows the
   `firewall-cmd` and `ufw` lines.
-  - [ ] **In-app (Windows):** press "Allow through Windows Firewall…" twice and approve; Windows
+  - [ ] **In-app (Windows):** press "Allow Through Windows Firewall…" twice and approve; Windows
     Defender Firewall lists one TCP and one UDP rule named "YS Compass Open Shen", not four,
     each limited to the server's program.
   - [ ] **In-app (Windows):** cancel the UAC prompt; the page says Windows didn't run the command.

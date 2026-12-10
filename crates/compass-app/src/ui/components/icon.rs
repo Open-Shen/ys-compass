@@ -60,10 +60,16 @@ pub(crate) enum Glyph {
     ErrorCircle,
     /// The Error dialog's title glyph, Font Awesome's solid circle-xmark as in Collapse.
     DialogError,
+    Copy,
+    /// A Copy button's glyph for a moment after it copied.
+    Copied,
+    OpenExternal,
+    Reveal,
+    Conceal,
 }
 
 impl Glyph {
-    const ALL: [Self; 36] = [
+    const ALL: [Self; 41] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -100,6 +106,11 @@ impl Glyph {
         Self::Compress,
         Self::ErrorCircle,
         Self::DialogError,
+        Self::Copy,
+        Self::Copied,
+        Self::OpenExternal,
+        Self::Reveal,
+        Self::Conceal,
     ];
 
     const fn file(self) -> (&'static str, &'static [u8]) {
@@ -140,6 +151,11 @@ impl Glyph {
             Self::Compress => icon!("fontawesome/compress.svg"),
             Self::ErrorCircle => icon!("fluent/error_circle.svg"),
             Self::DialogError => icon!("fontawesome/circle-xmark.svg"),
+            Self::Copy => icon!("fluent/copy.svg"),
+            Self::Copied => icon!("fluent/checkmark.svg"),
+            Self::OpenExternal => icon!("fluent/open.svg"),
+            Self::Reveal => icon!("fluent/eye.svg"),
+            Self::Conceal => icon!("fluent/eye_off.svg"),
         }
     }
 }

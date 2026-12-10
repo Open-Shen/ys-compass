@@ -244,3 +244,8 @@ Source issues:
 - mods.added, mods.adding, mods.ban_risk, mods.error_title, mods.library, mods.read_only: ours in every locale. mods.added, mods.ban_risk, mods.error_title and mods.read_only are info bar titles, so they should stay a few words; mods.adding is the dialog's status while a copy runs; mods.library is a section header.
 - mods.ban_risk: the bar shows while mods are on for the official servers; it names a risk, not a ban that happened.
 - English only: mods.add, mods.add_title, mods.ban_title, mods.add_kind, mods.add_loads_as, mods.patch and mods.gm_panel moved to Collapse's Title Case. The translations keep their own casing.
+
+## Every locale: the Network page in Collapse's look
+
+- network.share, network.status, network.restart_title, network.token_show, network.token_hide: ours in every locale. network.share heads the address a friend pastes into Hosted mode; network.restart_title titles the note that the running server still hands out its old address.
+- network.methods, network.log, network.allow_new_accounts, network.frps_address, network.restart, network.firewall_allow, network.playit_claim, network.playit_open: only the English changed, to Collapse's Title Case for headers, labels and page buttons; check whether a locale's own Collapse strings title-case these too (id-id and tr-tr do elsewhere).

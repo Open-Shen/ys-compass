@@ -181,3 +181,12 @@ per machine, which is all Open Shen's default ports allow anyway.
 Unit tests: the LAN address pick, the settings round trip with and without `[network]`, the frp
 and playit run states, the restart check, the firewall commands. In-app (catalogue NET-1 to
 NET-8): everything that maps, tunnels, detects, copies or raises a UAC prompt.
+
+## Network page restyle
+
+[12-10-2026] The page moves to Collapse's look (`DESIGN.md`, Network) with no change of behaviour.
+Kit's buttons, clipboard, inputs, radios and switch give way to `PillButton`, `ToggleSwitch`, a
+new `TextBox` (Kit's input without its frame, inside WinUI's text box) and `RadioGroup`, which
+gains per-option captions and a disabled state. `InfoBar` gains `wrap()` for long reasons. Copy
+writes the clipboard itself and swaps its glyph to a check mark for 2 s. Nothing here is pure
+logic, so no unit tests: NET-6 carries the in-app checks.
