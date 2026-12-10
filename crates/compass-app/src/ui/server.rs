@@ -685,12 +685,15 @@ async fn launch(
         })
         .await?;
 
+    // Saved before the spawn, so a crash can't leave Compass's own file looking hand-edited.
     if let Some(sha256) = prepared.written.clone() {
-        page.update(cx, |page, cx| {
+        let saving = page.update(cx, |page, cx| {
             page.store.update(cx, |store, cx| {
                 store.update_launcher(|launcher| launcher.server_config_sha256 = Some(sha256), cx);
-            });
+                store.finish_saving(cx)
+            })
         })?;
+        saving.await;
     }
 
     let command = server_command(&paths, server.admin_token);
