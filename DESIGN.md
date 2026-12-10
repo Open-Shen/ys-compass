@@ -32,10 +32,10 @@ What collapses at the minimum window size (60 by 36 rem): below 64 rem of width 
 | [install] | Home  Server  Network  Mods  Game settings      (bell) (gear)|
 | [install] |-----------------------------------------------------------|
 | [install] | (preload bar, only while a preload is offered)             |
-|           |                                                     (soc) |
-|           |                 background art                      (soc) |
-|           |                                                     (soc) |
-|           | +----------------+                                         |
+|           |                                                           |
+|           |                 background art                            |
+|           |                                                           |
+|           | +----------------+                  (soc) (soc) (soc)      |
 |           | | banner carousel|          . . o .         7.2.0          |
 |           | |----------------|                          Global         |
 |           | | Events Notices |               [Official v] [ Play ] [=] |
@@ -45,7 +45,7 @@ What collapses at the minimum window size (60 by 36 rem): below 64 rem of width 
 
 - Background: the HoYoverse art for the install's region and the launcher's language, edge to edge behind everything. Its `theme` layer is drawn over a video background when one exists. Pips at the bottom centre switch between backgrounds. Videos play without sound, so there's no mute control.
 - News panel, bottom-left: Kit `Carousel` of the banners above `Tabs` for Events, Notices and Info, each a post list.
-- Social bar, a row right above the play cluster (a column on the right edge clipped the title bar at the minimum size): one icon button per social link; clicking opens a popover with the QR image and the links. The icons arrive white, so in light mode the bar's ground is `foreground` instead of `secondary`.
+- Social bar, a row right above the play cluster (a column on the right edge clipped the title bar at the minimum size): one icon button per social link; a click (not hover, so keyboard and touch reach it too) opens a popover with the QR image and the links. The icons arrive white, so in light mode the bar's ground is `foreground` instead of `secondary`.
 - Play cluster, bottom-right: the key figure (see "Signature"), then the server mode `Select`, the primary button and the install menu.
 - Text never sits on the art. The play cluster, the key figure, the pips and the social icons sit on solid `secondary` surfaces, never directly on the art. Every panel is a solid `secondary` surface with a `border` hairline and the sharp radius. No blur, glass, acrylic or gradient scrim: that is the Fluent look the brief rules out.
 
