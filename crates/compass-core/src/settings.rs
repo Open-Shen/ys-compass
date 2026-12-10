@@ -9,6 +9,8 @@ use std::{env, fs, io};
 use serde::{Deserialize, Deserializer, Serialize};
 use tracing::warn;
 
+use crate::openshen::ServerSettings;
+
 pub const SETTINGS_FILE: &str = "compass.toml";
 
 /// A file with this name beside the binary keeps the data folder beside it too.
@@ -60,6 +62,8 @@ pub struct Launcher {
     pub download_speed_limit_kb: Option<u32>,
     #[serde(deserialize_with = "or_default")]
     pub close: CloseBehaviour,
+    /// The sha256 of the last `open-shen.toml` Compass wrote, shared by every install.
+    pub server_config_sha256: Option<String>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -73,6 +77,7 @@ impl Default for Launcher {
             reduced_motion: false,
             download_speed_limit_kb: None,
             close: CloseBehaviour::default(),
+            server_config_sha256: None,
             extra: toml::Table::new(),
         }
     }
@@ -112,6 +117,7 @@ pub struct Install {
     pub version_hold: bool,
     pub launch_args: Vec<String>,
     pub env: BTreeMap<String, String>,
+    pub server: ServerSettings,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -192,6 +198,11 @@ pub fn broken_file_backup(error: &SettingsError, unix_secs: u64) -> Option<PathB
     Some(path.with_extension(format!("toml.broken-{unix_secs}")))
 }
 
+/// Is `data_dir` the portable folder beside the binary?
+pub fn is_portable(data_dir: &Path) -> bool {
+    data_dir.file_name() == Some(PORTABLE_DATA_DIR.as_ref())
+}
+
 /// `ys-compass-data` beside the binary when a `portable` file sits there, else the platform folder.
 pub fn data_dir() -> Result<PathBuf, SettingsError> {
     let exe = env::current_exe().map_err(SettingsError::ExeDir)?;
@@ -247,6 +258,14 @@ mod tests {
             chosen,
             Some(exe_dir.path().join("ys-compass-data")),
             "marker wins"
+        );
+        assert!(
+            is_portable(&exe_dir.path().join("ys-compass-data")),
+            "portable"
+        );
+        assert!(
+            !is_portable(Path::new("/data/ys-compass")),
+            "platform folder"
         );
     }
 
@@ -309,6 +328,7 @@ mod tests {
                 reduced_motion: true,
                 download_speed_limit_kb: Some(2500),
                 close: CloseBehaviour::Minimize,
+                server_config_sha256: Some("ab12".to_owned()),
                 extra: toml::Table::new(),
             },
             installs: vec![Install {
@@ -321,6 +341,11 @@ mod tests {
                 version_hold: true,
                 launch_args: vec!["-screen-fullscreen".to_owned(), "0".to_owned()],
                 env: BTreeMap::from([("DXVK_HUD".to_owned(), "fps".to_owned())]),
+                server: ServerSettings {
+                    http_port: 18080,
+                    advertise_host: Some("play.example.org".to_owned()),
+                    ..ServerSettings::default()
+                },
                 extra: toml::Table::new(),
             }],
             extra: toml::Table::new(),
