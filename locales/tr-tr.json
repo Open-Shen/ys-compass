@@ -187,6 +187,7 @@
   "mods.patch": "Open Shen istemci yaması",
   "mods.patch_off": "Yüklenmedi: bu kurulum resmî sunucularda oynuyor.",
   "mods.patch_on": "Yüklendi, sunucu modu: {mode}.",
+  "mods.remove_blocked": "Bir kurulumun modları Compass'ın daha yeni bir sürümüyle kaydedildi, bu yüzden burada mod kaldırılamaz.",
   "mods.remove_confirm": "Kaldır",
   "mods.remove_description": "Kopyası mod kitaplığından çıkar ve hiçbir kurulum onu bir daha yüklemez.",
   "mods.remove_failed": "{name} kaldırılamadı: {error}",

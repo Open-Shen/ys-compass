@@ -187,6 +187,7 @@
   "mods.patch": "Open Shen 用戶端修補程式",
   "mods.patch_off": "未載入：此安裝在官方伺服器上遊玩。",
   "mods.patch_on": "已在 {mode} 模式中載入。",
+  "mods.remove_blocked": "某個安裝的模組由較新版本的 Compass 儲存，因此無法在此移除模組。",
   "mods.remove_confirm": "移除",
   "mods.remove_description": "其副本將從模組庫中刪除，任何安裝都不會再載入它。",
   "mods.remove_failed": "無法移除 {name}：{error}",

@@ -210,7 +210,17 @@ impl ModsPage {
         });
     }
 
-    fn confirm_remove(loaded: &Mod, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Refused while an install's `enabled` is unreadable, since the id couldn't leave it.
+    fn confirm_remove(&self, loaded: &Mod, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let installs = &self.store.read(cx).settings().installs;
+        let unreadable = installs
+            .iter()
+            .any(|install| matches!(install.mods, Lenient::Unknown(_)));
+        if unreadable {
+            window.push_notification(Notification::error(t("mods.remove_blocked")), cx);
+            return;
+        }
+
         let page = cx.entity().downgrade();
         let (id, name) = (loaded.id.clone(), loaded.manifest.name.clone());
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -495,8 +505,8 @@ impl ModsPage {
             .icon(IconName::Delete)
             .accessibility_label(remove_label.clone())
             .tooltip(remove_label)
-            .on_click(cx.listener(move |_, _, window, cx| {
-                Self::confirm_remove(&removing, window, cx);
+            .on_click(cx.listener(move |page, _, window, cx| {
+                page.confirm_remove(&removing, window, cx);
             }));
 
         let danger = cx.theme().danger;

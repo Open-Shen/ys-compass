@@ -187,6 +187,7 @@
   "mods.patch": "Patch de cliente do Open Shen",
   "mods.patch_off": "Não carregado: esta instalação joga nos servidores oficiais.",
   "mods.patch_on": "Carregado para o modo {mode}.",
+  "mods.remove_blocked": "Uma versão mais nova do Compass salvou os mods de uma instalação, então nenhum mod pode ser removido aqui.",
   "mods.remove_confirm": "Remover",
   "mods.remove_description": "A cópia sai da biblioteca de mods e nenhuma instalação volta a carregá-lo.",
   "mods.remove_failed": "Não foi possível remover {name}: {error}",

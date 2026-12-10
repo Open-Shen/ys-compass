@@ -187,6 +187,7 @@
   "mods.patch": "Open Shen クライアントパッチ",
   "mods.patch_off": "読み込まれていません：このインストールは公式サーバーでプレイします。",
   "mods.patch_on": "{mode} モードで読み込まれています。",
+  "mods.remove_blocked": "あるインストールの Mod が新しいバージョンの Compass で保存されたため、ここでは Mod を削除できません。",
   "mods.remove_confirm": "削除",
   "mods.remove_description": "コピーは Mod ライブラリから削除され、どのインストールでも読み込まれなくなります。",
   "mods.remove_failed": "{name} を削除できませんでした：{error}",

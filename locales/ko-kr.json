@@ -187,6 +187,7 @@
   "mods.patch": "Open Shen 클라이언트 패치",
   "mods.patch_off": "로드되지 않음: 이 설치는 공식 서버에서 플레이합니다.",
   "mods.patch_on": "{mode} 모드에서 로드됩니다.",
+  "mods.remove_blocked": "어떤 설치의 모드가 더 새로운 버전의 Compass에서 저장되어 여기서는 모드를 삭제할 수 없습니다.",
   "mods.remove_confirm": "삭제",
   "mods.remove_description": "사본이 모드 라이브러리에서 삭제되며, 어떤 설치에서도 다시 로드되지 않습니다.",
   "mods.remove_failed": "{name}을(를) 삭제하지 못했습니다: {error}",
