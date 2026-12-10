@@ -56,9 +56,13 @@ pub(crate) fn cached_dominant(
 
     let colour = compute()?;
     let Rgb(red, green, blue) = colour;
+    // Written aside then renamed, so a reader never sees half a colour.
+    let partial = art::partial_path(&saved);
     let written = fs::create_dir_all(cache_dir)
-        .and_then(|()| fs::write(&saved, format!("{red:02x}{green:02x}{blue:02x}")));
+        .and_then(|()| fs::write(&partial, format!("{red:02x}{green:02x}{blue:02x}")))
+        .and_then(|()| fs::rename(&partial, &saved));
     if let Err(error) = written {
+        fs::remove_file(&partial).ok();
         debug!("can't save the accent in {}: {error}", saved.display());
     }
 
@@ -74,7 +78,12 @@ fn read_saved(saved: &Path, art: &Path) -> Option<Rgb> {
     }
 
     let text = fs::read_to_string(saved).ok()?;
-    let value = u32::from_str_radix(text.trim(), 16).ok()?;
+    let text = text.trim();
+    if text.len() != 6 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+
+    let value = u32::from_str_radix(text, 16).ok()?;
     let [_, red, green, blue] = value.to_be_bytes();
 
     Some(Rgb(red, green, blue))
@@ -432,6 +441,29 @@ mod tests {
             Some(Rgb(9, 8, 7)),
             "computed on a miss"
         );
+    }
+
+    #[test]
+    fn a_saved_colour_that_isnt_six_hex_digits_is_computed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let art = dir.path().join("art.webp");
+        fs::write(&art, b"webp").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        for cut_short in ["1a2", "", "+1a2b3", "zz0000"] {
+            fs::write(saved_path(dir.path(), &art), cut_short).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(saved_path(dir.path(), &art))
+                .unwrap()
+                .set_modified(later)
+                .unwrap();
+
+            assert_eq!(
+                cached_dominant(dir.path(), &art, || Some(Rgb(4, 5, 6))),
+                Some(Rgb(4, 5, 6)),
+                "{cut_short:?}"
+            );
+        }
     }
 
     #[test]

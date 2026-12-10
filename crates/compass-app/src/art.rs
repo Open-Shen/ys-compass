@@ -18,7 +18,7 @@ const MAX_VIDEO_BYTES: u64 = 200_000_000;
 static PARTIAL_COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// A name no other write uses, so two fetches of one URL never share a file.
-fn partial_path(path: &Path) -> PathBuf {
+pub(crate) fn partial_path(path: &Path) -> PathBuf {
     let count = PARTIAL_COUNT.fetch_add(1, Ordering::Relaxed);
     path.with_extension(format!("{}-{count}.part", std::process::id()))
 }
