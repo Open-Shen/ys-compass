@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Gelap",
   "settings.appearance_light": "Terang",
   "settings.appearance_system": "Ikuti sistem",
+  "settings.background_unsupported": "File ini tidak bisa dijadikan latar belakang. Pilih gambar JPG, PNG, atau WebP, atau video.",
   "settings.close": "Saat jendela ditutup",
   "settings.close_minimize": "Minimalkan",
   "settings.close_quit": "Keluar",

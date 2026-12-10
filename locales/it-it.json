@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Scuro",
   "settings.appearance_light": "Chiaro",
   "settings.appearance_system": "Come il sistema",
+  "settings.background_unsupported": "Questo file non può fare da sfondo. Scegli un'immagine JPG, PNG o WebP, oppure un video.",
   "settings.close": "Alla chiusura della finestra",
   "settings.close_minimize": "Riduci a icona",
   "settings.close_quit": "Esci",

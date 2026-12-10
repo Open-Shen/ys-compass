@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Koyu",
   "settings.appearance_light": "Açık",
   "settings.appearance_system": "Sistemi takip et",
+  "settings.background_unsupported": "Bu dosya arka plan olamaz. JPG, PNG ya da WebP bir görsel veya bir video seçin.",
   "settings.close": "Pencere kapatıldığında",
   "settings.close_minimize": "Simge durumuna küçült",
   "settings.close_quit": "Çık",

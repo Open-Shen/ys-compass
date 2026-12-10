@@ -263,6 +263,7 @@
   "settings.appearance_dark": "어둡게",
   "settings.appearance_light": "밝게",
   "settings.appearance_system": "시스템 설정에 따름",
+  "settings.background_unsupported": "이 파일은 배경으로 쓸 수 없습니다. JPG, PNG, WebP 이미지나 동영상을 선택하세요.",
   "settings.close": "창을 닫을 때",
   "settings.close_minimize": "최소화",
   "settings.close_quit": "종료",

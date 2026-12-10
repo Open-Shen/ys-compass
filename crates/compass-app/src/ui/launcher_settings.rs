@@ -1,5 +1,6 @@
 //! The App Settings page, laid out like Collapse's: sections on the left, About on the right.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -26,6 +27,8 @@ use crate::video;
 const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
 const CLOSE_BEHAVIOURS: [CloseBehaviour; 2] = [CloseBehaviour::Quit, CloseBehaviour::Minimize];
 const WINDOW_SIZES: [WindowSize; 2] = [WindowSize::Normal, WindowSize::Small];
+/// Keep in sync with the `image` features in the root `Cargo.toml`.
+const IMAGE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 const LICENCE_URL: &str = "https://www.gnu.org/licenses/agpl-3.0.html";
 
 pub(crate) struct LauncherSettings {
@@ -286,6 +289,7 @@ impl LauncherSettings {
                 multiple: false,
                 prompt: None,
             },
+            background_refusal,
             |launcher, path| launcher.background_mut().custom_path = Some(path),
             window,
             cx,
@@ -300,6 +304,7 @@ impl LauncherSettings {
                 multiple: false,
                 prompt: Some(t("settings.ffmpeg_locate_prompt").into()),
             },
+            |path| (!storable(path)).then_some("settings.path_not_utf8"),
             |launcher, path| launcher.background_mut().ffmpeg_path = Some(path),
             window,
             cx,
@@ -307,9 +312,12 @@ impl LauncherSettings {
     }
 
     /// Opens the system picker, then saves the picked path with `apply`.
+    ///
+    /// `refusal` names the locale key of the reason a path can't be taken.
     fn pick_path(
         &mut self,
         options: PathPromptOptions,
+        refusal: fn(&Path) -> Option<&'static str>,
         apply: fn(&mut Launcher, PathBuf),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -324,12 +332,9 @@ impl LauncherSettings {
                 return;
             };
 
-            cx.update(|window, cx| {
-                if storable(&path) {
-                    save(&store, |launcher| apply(launcher, path), cx);
-                } else {
-                    window.push_notification(Notification::error(t("settings.path_not_utf8")), cx);
-                }
+            cx.update(|window, cx| match refusal(&path) {
+                Some(key) => window.push_notification(Notification::error(t(key)), cx),
+                None => save(&store, |launcher| apply(launcher, path), cx),
             })
             .ok();
         }));
@@ -556,6 +561,31 @@ pub(crate) fn storable(path: &Path) -> bool {
     path.to_str().is_some()
 }
 
+/// The locale key saying why `path` can't be the custom background, if it can't.
+fn background_refusal(path: &Path) -> Option<&'static str> {
+    if !storable(path) {
+        Some("settings.path_not_utf8")
+    } else if !is_background_file(path) {
+        Some("settings.background_unsupported")
+    } else {
+        None
+    }
+}
+
+/// A video, or an image in a format the workspace's `image` features decode.
+fn is_background_file(path: &Path) -> bool {
+    let image = path
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|extension| {
+            IMAGE_EXTENSIONS
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+        });
+
+    image || video::is_video(path)
+}
+
 /// The profile the window is drawn at, Small when a small display turned a saved Normal down.
 fn shown_size(viewport: Size<Pixels>) -> WindowSize {
     match WindowProfile::drawn(viewport) {
@@ -569,6 +599,16 @@ mod tests {
     use gpui_kit::{px, size};
 
     use super::*;
+
+    #[test]
+    fn a_custom_background_is_an_image_the_decoder_reads_or_a_video() {
+        assert!(is_background_file(Path::new("/me/bg.PNG")), "png");
+        assert!(is_background_file(Path::new("/me/bg.jpeg")), "jpeg");
+        assert!(is_background_file(Path::new("/me/bg.webm")), "video");
+        assert!(!is_background_file(Path::new("/me/bg.bmp")), "bmp");
+        assert!(!is_background_file(Path::new("/me/bg.avif")), "avif");
+        assert!(!is_background_file(Path::new("/me/bg")), "no extension");
+    }
 
     #[cfg(unix)]
     #[test]

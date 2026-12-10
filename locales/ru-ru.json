@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Тёмная",
   "settings.appearance_light": "Светлая",
   "settings.appearance_system": "Как в системе",
+  "settings.background_unsupported": "Этот файл нельзя сделать фоном. Выберите изображение JPG, PNG или WebP либо видео.",
   "settings.close": "При закрытии окна",
   "settings.close_minimize": "Свернуть",
   "settings.close_quit": "Выйти",

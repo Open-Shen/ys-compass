@@ -263,6 +263,7 @@
   "settings.appearance_dark": "深色",
   "settings.appearance_light": "浅色",
   "settings.appearance_system": "跟随系统",
+  "settings.background_unsupported": "此文件无法用作背景。请选择 JPG、PNG 或 WebP 图片，或者视频。",
   "settings.close": "关闭窗口时",
   "settings.close_minimize": "最小化",
   "settings.close_quit": "退出",

@@ -174,3 +174,4 @@ Source issues:
 ## Every locale: backgrounds, review fixes
 
 - settings.path_not_utf8: ours in every locale. Shown when a picked file or folder's name can't be written to the settings file; it should tell the user to rename the file or folder, not that it's broken.
+- settings.background_unsupported: ours in every locale. Names the formats Compass decodes (JPG, PNG, WebP) and video; keep the format names as they are.

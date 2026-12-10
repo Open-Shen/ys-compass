@@ -263,6 +263,7 @@
   "settings.appearance_dark": "ダーク",
   "settings.appearance_light": "ライト",
   "settings.appearance_system": "システムに合わせる",
+  "settings.background_unsupported": "このファイルは背景にできません。JPG、PNG、WebP の画像か動画を選択してください。",
   "settings.close": "ウィンドウを閉じたとき",
   "settings.close_minimize": "最小化",
   "settings.close_quit": "終了",

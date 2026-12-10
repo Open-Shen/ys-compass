@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Sombre",
   "settings.appearance_light": "Clair",
   "settings.appearance_system": "Selon le système",
+  "settings.background_unsupported": "Ce fichier ne peut pas servir d'arrière-plan. Choisissez une image JPG, PNG ou WebP, ou une vidéo.",
   "settings.close": "À la fermeture de la fenêtre",
   "settings.close_minimize": "Réduire",
   "settings.close_quit": "Quitter",

@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Dark",
   "settings.appearance_light": "Light",
   "settings.appearance_system": "Match system",
+  "settings.background_unsupported": "This file can't be a background. Pick a JPG, PNG or WebP image, or a video.",
   "settings.close": "When the window closes",
   "settings.close_minimize": "Minimize",
   "settings.close_quit": "Quit",

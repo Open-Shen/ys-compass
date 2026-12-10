@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Escuro",
   "settings.appearance_light": "Claro",
   "settings.appearance_system": "Seguir o sistema",
+  "settings.background_unsupported": "Este ficheiro não pode ser um fundo. Escolhe uma imagem JPG, PNG ou WebP, ou um vídeo.",
   "settings.close": "Ao fechar a janela",
   "settings.close_minimize": "Minimizar",
   "settings.close_quit": "Sair",

@@ -263,6 +263,7 @@
   "settings.appearance_dark": "มืด",
   "settings.appearance_light": "สว่าง",
   "settings.appearance_system": "ตามระบบ",
+  "settings.background_unsupported": "ไฟล์นี้ใช้เป็นพื้นหลังไม่ได้ เลือกรูปภาพ JPG, PNG หรือ WebP หรือวิดีโอ",
   "settings.close": "เมื่อปิดหน้าต่าง",
   "settings.close_minimize": "ย่อหน้าต่าง",
   "settings.close_quit": "ออก",

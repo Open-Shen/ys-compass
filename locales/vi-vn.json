@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Tối",
   "settings.appearance_light": "Sáng",
   "settings.appearance_system": "Theo hệ thống",
+  "settings.background_unsupported": "Tệp này không thể làm hình nền. Hãy chọn ảnh JPG, PNG, WebP hoặc một video.",
   "settings.close": "Khi đóng cửa sổ",
   "settings.close_minimize": "Thu nhỏ",
   "settings.close_quit": "Thoát",

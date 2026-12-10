@@ -263,6 +263,7 @@
   "settings.appearance_dark": "Dunkel",
   "settings.appearance_light": "Hell",
   "settings.appearance_system": "Wie System",
+  "settings.background_unsupported": "Diese Datei kann kein Hintergrund sein. Wähle ein JPG-, PNG- oder WebP-Bild oder ein Video.",
   "settings.close": "Beim Schließen des Fensters",
   "settings.close_minimize": "Minimieren",
   "settings.close_quit": "Beenden",

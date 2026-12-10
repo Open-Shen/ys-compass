@@ -263,6 +263,7 @@
   "settings.appearance_dark": "深色",
   "settings.appearance_light": "淺色",
   "settings.appearance_system": "跟隨系統",
+  "settings.background_unsupported": "此檔案無法作為背景。請選擇 JPG、PNG 或 WebP 圖片，或是影片。",
   "settings.close": "關閉視窗時",
   "settings.close_minimize": "最小化",
   "settings.close_quit": "結束",
