@@ -86,6 +86,8 @@ lists every check nobody has run yet.
   switch the UI face to the system font.
   - [x] **In-app (Linux):** pick 日本語; the window redraws in the system face and the language
     list still draws every native name.
+  - [ ] **In-app (Linux):** pick each of the 14 translated languages in turn; Home, Settings and
+    the Server page show no English and no text clipped out of its button or label.
 
 ### GAME: installs and jobs
 

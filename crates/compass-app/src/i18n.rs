@@ -5,6 +5,20 @@ use std::fmt::Display;
 use std::sync::{LazyLock, PoisonError, RwLock};
 
 const EN_US: &str = include_str!("../../../locales/en-us.json");
+const ZH_CN: &str = include_str!("../../../locales/zh-cn.json");
+const ZH_TW: &str = include_str!("../../../locales/zh-tw.json");
+const FR_FR: &str = include_str!("../../../locales/fr-fr.json");
+const DE_DE: &str = include_str!("../../../locales/de-de.json");
+const ES_ES: &str = include_str!("../../../locales/es-es.json");
+const PT_PT: &str = include_str!("../../../locales/pt-pt.json");
+const RU_RU: &str = include_str!("../../../locales/ru-ru.json");
+const JA_JP: &str = include_str!("../../../locales/ja-jp.json");
+const KO_KR: &str = include_str!("../../../locales/ko-kr.json");
+const TH_TH: &str = include_str!("../../../locales/th-th.json");
+const VI_VN: &str = include_str!("../../../locales/vi-vn.json");
+const ID_ID: &str = include_str!("../../../locales/id-id.json");
+const TR_TR: &str = include_str!("../../../locales/tr-tr.json");
+const IT_IT: &str = include_str!("../../../locales/it-it.json");
 
 static ENGLISH: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| parse(EN_US));
 static CHOSEN: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
@@ -154,10 +168,23 @@ impl Locale {
         }
     }
 
-    fn source(self) -> Option<&'static str> {
+    const fn source(self) -> &'static str {
         match self {
-            Self::EnUs => Some(EN_US),
-            _ => None,
+            Self::EnUs => EN_US,
+            Self::ZhCn => ZH_CN,
+            Self::ZhTw => ZH_TW,
+            Self::FrFr => FR_FR,
+            Self::DeDe => DE_DE,
+            Self::EsEs => ES_ES,
+            Self::PtPt => PT_PT,
+            Self::RuRu => RU_RU,
+            Self::JaJp => JA_JP,
+            Self::KoKr => KO_KR,
+            Self::ThTh => TH_TH,
+            Self::ViVn => VI_VN,
+            Self::IdId => ID_ID,
+            Self::TrTr => TR_TR,
+            Self::ItIt => IT_IT,
         }
     }
 }
@@ -168,7 +195,7 @@ fn parse(text: &str) -> BTreeMap<String, String> {
 
 /// Switches every later `t` and `tf` call, and Kit's own strings, to `locale`.
 pub(crate) fn set_locale(locale: Locale) {
-    let chosen = locale.source().map_or_else(BTreeMap::new, parse);
+    let chosen = parse(locale.source());
     *CHOSEN.write().unwrap_or_else(PoisonError::into_inner) = chosen;
     gpui_kit::component::set_locale(locale.kit_locale());
 }
@@ -267,10 +294,7 @@ mod tests {
     #[test]
     fn every_locale_has_exactly_the_keys_english_has() {
         for locale in Locale::ALL {
-            let Some(source) = locale.source() else {
-                continue;
-            };
-            let strings = parse(source);
+            let strings = parse(locale.source());
             for key in ENGLISH.keys() {
                 assert!(strings.contains_key(key), "{} lacks {key}", locale.code());
             }
@@ -344,15 +368,14 @@ mod tests {
     }
 
     #[test]
-    fn every_locale_file_is_embedded() {
+    fn every_locale_file_names_a_locale() {
         let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
         for entry in fs::read_dir(locales).unwrap() {
             let path = entry.unwrap().path();
             let code = path.file_stem().unwrap().to_string_lossy();
-            let locale = Locale::from_code(&code);
             assert!(
-                locale.and_then(Locale::source).is_some(),
-                "{} isn't embedded",
+                Locale::from_code(&code).is_some(),
+                "{} names no locale",
                 path.display()
             );
         }
