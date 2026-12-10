@@ -7,6 +7,10 @@ publish.workspace = true
 
 [dependencies]
 fischl = { workspace = true }
+getrandom = { workspace = true }
+if-addrs = { workspace = true }
+igd-next = { workspace = true }
+open-shen-install = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -15,10 +19,12 @@ sysinfo = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 toml = { workspace = true }
+toml_edit = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

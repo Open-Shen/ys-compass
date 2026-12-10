@@ -1,0 +1,21 @@
+serverAddr = "frps.example.org"
+serverPort = 7000
+auth.token = 's3cret"token'
+webServer.addr = "127.0.0.1"
+webServer.port = 7400
+webServer.user = "compass"
+webServer.password = "adm1n'pass"
+
+[[proxies]]
+name = "open-shen-http"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8080
+remotePort = 8080
+
+[[proxies]]
+name = "open-shen-game"
+type = "udp"
+localIP = "127.0.0.1"
+localPort = 22102
+remotePort = 22102

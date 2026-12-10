@@ -1,0 +1,18 @@
+starting up tunnel connection
+tunnel running
+playit (v0.15.26): 1765274400000 tunnel running, 3 tunnels registered
+
+
+TUNNELS
+mc-survival.joinmc.link => 127.0.0.1:25565 (minecraft-java)
+web-demo.gl.at.ply.gg:7012 => 127.0.0.1:8080 (proto: Tcp, port count: 0)
+old-game.gl.at.ply.gg:39001 => 127.0.0.1:22102 (disabled)
+	see: https://playit.gg/account/tunnels/7f1b03c2-6c1e-4f53-9a51-0d2b8e1f6a10
+
+playit (v0.15.26): 1765274405000 tunnel running, 3 tunnels registered
+
+
+TUNNELS
+mc-survival.joinmc.link => 127.0.0.1:25565 (minecraft-java)
+web-demo.gl.at.ply.gg:7012 => 127.0.0.1:8080 (proto: Tcp, port count: 0)
+game-demo.gl.at.ply.gg:41234 => 127.0.0.1:22102 (proto: Udp, port count: 0)

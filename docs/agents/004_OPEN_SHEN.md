@@ -46,7 +46,7 @@ swap logic moves into `open-shen-install` with it, so both apps share one implem
 
 The user types one address as `host[:port]`, with no scheme; the port defaults to 8080. Compass
 trims it, rejects whitespace or a scheme inside it, keeps a list of recent addresses per install,
-and launches the game with `--server` and the address as typed. The patch fetches
+and launches the game with `--server <host>:<port>`, the port always written out. The patch fetches
 everything else from that server. The flag doesn't exist yet (`008`, item 5); until it does, the
 patch's existing `--ps-addr <host> --ps-port <port>` pair is the only way in, and Compass doesn't
 build against it, per the human's instruction.
@@ -65,12 +65,20 @@ server resolves its data and key paths from its working directory.
 
 **Config.** The server starts only the components whose sections exist and requires
 `[server] region`, so Compass writes a complete `open-shen.toml` from the install's server settings
-with one plain function. Defaults Compass writes: HTTP on `0.0.0.0:8080`, the game's KCP on UDP
-`0.0.0.0:22102`, metrics off, the admin gRPC API on `127.0.0.1:22400` with a 32-byte random token
-Compass keeps in its settings and passes through the environment. The settings page edits the keys
-users need (region name, ports, advertised host from `005`); "Open config file" covers the rest,
-and Compass never overwrites a file the user edited by hand: it writes `open-shen.toml` only when
-the file still matches the hash of the last version it wrote.
+with one plain function. Defaults Compass writes: HTTP on 8080 and the game's KCP on UDP 22102,
+bound to `127.0.0.1` while the network method (`005`) is Local only and to `0.0.0.0` otherwise,
+metrics off, the admin gRPC API on `127.0.0.1:22400` with a 32-byte random token Compass keeps in
+its settings and passes through the environment. `[sdk] auto_create` is on only for Local only;
+any other method takes it from the install's "Allow new accounts" setting, off by default, since
+Open Shen's `ADMINISTRATION.md` says never to enable it on a server untrusted users can reach.
+Behind frp or playit every player arrives from `127.0.0.1`, so Compass raises the per-address
+limits they would share: `[sdk] login_failures_per_address`, `[dispatch]
+cur_region_limit_per_minute` and `[gate.kcp] connects_per_second_per_ip`. The settings page edits
+the keys users need (region name, ports, advertised host from `005`); "Open config file" covers
+the rest, and Compass never overwrites a file the user edited by hand: it writes `open-shen.toml`
+only when the file still matches the hash of the last version it wrote, through a temp file
+renamed over it. For a hand-edited file Compass reads the bound ports back from it for `/healthz`
+and `--server`.
 
 **Keys.** The Open Shen release archive ships the stock `resources/keys/`, the ones the stock patch
 expects, but autopatch's `/bin` serves only the bare binary, so a Compass download has no keys.
@@ -87,9 +95,14 @@ dispatch start. Play then launches the game with `--server 127.0.0.1:<http port>
 
 **Stop.** Open Shen saves every player before exiting on Ctrl+C at an empty prompt. On Linux
 Compass sends Ctrl+U (clear the line) then Ctrl+C into the PTY. On Windows, where the server has no
-line editor, Ctrl+U would land as a literal byte, so Compass sends Ctrl+C alone. It then waits up
-to the server's `shutdown_timeout_ms` (90 000 ms by default; saves drain within
-`save_drain_timeout_ms`, 60 000 ms in the example config) before offering Force stop. Force stop
+line editor, Ctrl+U would land as a literal byte, so Compass sends Ctrl+C alone; a line typed at
+the prompt eats that first Ctrl+C. Compass never sends a second one on its own: once the server
+logs `shutdown requested`, another Ctrl+C exits without saving, and that line can be filtered by
+the log level or dropped by Open Shen's lossy log writer. If it doesn't show within 2 s, the page
+offers the user another Ctrl+C. Compass then waits up to the server's `shutdown_timeout_ms`
+(90 000 ms by default; saves drain within `save_drain_timeout_ms`, 60 000 ms in the example
+config) plus 5 s before offering Force stop. The PTY is spawned at least 200 columns wide, since
+ConPTY breaks long lines at the terminal width. Force stop
 sends a second Ctrl+C first, which makes the server exit with 130, and kills it only if that
 doesn't work.
 Exit codes are 0 (clean), 1 (failed), 2 (bad config, shown with the config error) and 130
@@ -147,6 +160,59 @@ at `<game>/mods/gm_overlay.dll`, and adds `mods/gm_overlay.dll` to the patch's `
 `config.toml`. The GM tools support only the Global 7.2 client (`OSRELWin7.2.0`), so its toggle on
 the Mods page (`006`) is shown only for Global installs in an Open Shen mode. Autopatch doesn't
 serve it yet (`008`, item 7).
+
+## Core API
+
+`compass-core::openshen`, built ahead of the terminal and the swap (no UI, no PTY there):
+
+- `ServerMode` (`Official`, `Offline`, `Hosted`, `LocalServer`) with `patch_edition()`: none for
+  Official, `Edition::Offline` for Offline, `Edition::Patch` for the other two.
+- `ServerAddress`: `host[:port]`, trimmed, port 8080 by default, IPv6 only in brackets; refuses
+  whitespace, a scheme and anything but a host name or IP. Serialized as its string, so recent
+  address lists store what the user sees. `launch_args` builds `--server <host:port>` from it
+  (always with the port), `127.0.0.1:<http port>` for Local server, and nothing for Official and
+  Offline.
+- `ServerAddress` keeps its fields crate-private behind `host()` and `port()`. Hosts follow Open
+  Shen's rule, minus empty or dash-edged labels and dotted digits that aren't IPv4.
+- `ServerSettings`: region, HTTP and game ports, advertised host and port, `allow_new_accounts`,
+  admin token (32 random bytes as hex, never in `Debug`). The integration task embeds it in the
+  install settings.
+- `config::open_shen_toml(settings, resources, method)` is the one function that writes the file.
+  An advertised IP goes to `[gate] advertise_host`, a host name to `advertise_domain`; an
+  unspecified IP, a bad name or port 0 is a `ConfigError`. `config::write_guarded` writes it only
+  over a file whose sha256 is the last one Compass wrote, through a temp file and a rename, and
+  returns the new hash, which the caller stores at once. `config::bound_ports` reads the HTTP and
+  game ports back from a hand-edited file. The admin token goes in through
+  `OPEN_SHEN_ADMIN_TOKEN`, which the server refuses to start without, so the spawn must always
+  set it.
+- `stop::StopPlan::new(os, config_text)`: the bytes to send once (Ctrl+U then Ctrl+C on Unix,
+  Ctrl+C alone on Windows, where a first Ctrl+C at a typed line only clears it), the 2 s after
+  which a missing `shutdown requested` line means the user may send another, then the wait (the
+  file's `shutdown_timeout_ms`, 90 000 ms when unset or unreadable, plus 5 s). Never a Ctrl+C
+  after that line on Compass's own initiative: it exits with 130 without saving. Force stop is the
+  user's choice after the wait, labelled as losing unsaved progress: Ctrl+C, 5 s, then kill. This
+  follows Open Shen's `docs/wiki/ADMINISTRATION.md`, "A program that hosts the server on Windows".
+- `readiness`: `wait_until_healthy(http_port, timeout, exited)` polls `/healthz` every 500 ms
+  with a client that ignores proxy variables, and stops with `NotReady::Exited` once the child's
+  exit future resolves. Another program answering on the port reads as ready. `is_ready_hint`
+  matches the startup log line; `is_shutdown_requested` finds `shutdown requested` anywhere in a
+  line once every CSI, OSC and other escape sequence is stripped. `MIN_PTY_COLUMNS` is the
+  narrowest PTY the spawn may use.
+- `patch_config::set_chainload` adds or removes one `chainload` entry in the patch's
+  `config.toml` through `toml_edit`, leaving every other byte alone. Entries compare without case
+  and with `\` and `/` equal, so a hand-written `mods\gm_overlay.dll` isn't added twice.
+  Removing an entry that isn't there, or from a missing file, changes nothing.
+- `autopatch`: `fetch_manifest` and `download` through `open-shen-install`'s `net` client on
+  blocking threads, under a `ys-compass` user agent. `Edition` is that crate's. Compass adds two
+  guards the shared crate lacks: manifest versions must be safe to put in a URL, and a download
+  with no matching manifest release is refused instead of fetched unverified.
+
+Unit tests: `open-shen.toml` generation (golden files), the hand-edit hash check and atomic
+replace, the address parser, the launch arguments, the stop plan, the readiness matchers, the
+chainload edit and the manifest version check. The Astrolabe swap and the terminal's key table
+get theirs when that code is written. `manifest-bin.json` is hand-made from autopatch's
+documented schema, not captured. `wait_until_healthy` against a live server and the downloads are
+in-app checks.
 
 ## Tests
 

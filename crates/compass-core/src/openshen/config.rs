@@ -1,0 +1,503 @@
+//! The Local server's `open-shen.toml`, written from `ServerSettings`.
+
+use std::fmt::Write as _;
+use std::fs::{self, File};
+use std::io::{self, Write as _};
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+use super::{DEFAULT_GAME_PORT, ServerSettings, is_host_name, to_hex};
+use crate::network::{Method, Ports};
+
+/// Read by `[[admin.tokens]] token_env`, and the server won't start while it's unset.
+pub const ADMIN_TOKEN_ENV: &str = "OPEN_SHEN_ADMIN_TOKEN";
+const ADMIN_LISTEN: &str = "127.0.0.1:22400";
+pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 90_000;
+
+/// The client version every dispatch region accepts, the one Open Shen targets.
+const ACCEPT_VERSION: &str = "7.2";
+/// Behind frp or playit every player comes from 127.0.0.1, so per-address limits are shared.
+const TUNNEL_LOGIN_FAILURES: u32 = 1000;
+const TUNNEL_CUR_REGION_LIMIT: u32 = 1000;
+const TUNNEL_CONNECTS_PER_SECOND: u32 = 500;
+const MULTI_SERVICES: [&str; 8] = [
+    "mail",
+    "social",
+    "offline",
+    "activity",
+    "blueprint",
+    "mp",
+    "match",
+    "gcg",
+];
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("region `{0}` must be 1 to 32 lowercase letters, digits or `_`, not `global`")]
+    Region(String),
+    #[error("advertised host `{0}` is not a host name or IP address players can reach")]
+    AdvertiseHost(String),
+    #[error("advertised port 0 would send every player to a port nobody listens on")]
+    AdvertisePort,
+    #[error("config file: {0}")]
+    Io(#[from] io::Error),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WriteOutcome {
+    /// Store this sha256 as the last version Compass wrote.
+    Written { sha256: String },
+    /// The file changed since Compass last wrote it, so it was left alone.
+    HandEdited,
+}
+
+/// The complete `open-shen.toml` for the all-in-one, run from the server's working folder.
+///
+/// Databases and keys resolve from the working folder; `resources` is the pack or its zip.
+pub fn open_shen_toml(
+    settings: &ServerSettings,
+    resources: &Path,
+    method: Method,
+) -> Result<String, ConfigError> {
+    let region = &settings.region;
+    if !is_region_name(region) {
+        return Err(ConfigError::Region(region.clone()));
+    }
+
+    let mut gate_extra = String::new();
+    if let Some(host) = &settings.advertise_host {
+        let key = match host.parse::<IpAddr>() {
+            Ok(ip) if !ip.is_unspecified() => "advertise_host",
+            Err(_) if is_host_name(host) => "advertise_domain",
+            _ => return Err(ConfigError::AdvertiseHost(host.clone())),
+        };
+        let _ = writeln!(gate_extra, "{key} = {}", quote(host));
+    }
+    match settings.advertise_port {
+        Some(0) => return Err(ConfigError::AdvertisePort),
+        Some(port) => {
+            let _ = writeln!(gate_extra, "advertise_port = {port}");
+        }
+        None => {}
+    }
+
+    let (mut sdk_extra, mut dispatch_extra) = (String::new(), String::new());
+    if matches!(method, Method::Frp | Method::Playit) {
+        sdk_extra = format!("login_failures_per_address = {TUNNEL_LOGIN_FAILURES}\n");
+        dispatch_extra = format!("cur_region_limit_per_minute = {TUNNEL_CUR_REGION_LIMIT}\n");
+        let _ = write!(
+            gate_extra,
+            "\n[gate.kcp]\nconnects_per_second_per_ip = {TUNNEL_CONNECTS_PER_SECOND}\n"
+        );
+    }
+
+    let services = MULTI_SERVICES.map(quote).join(", ");
+    let resources = quote(&resources.to_string_lossy());
+    let gate_address = quote(&settings.gate_address());
+    let region_quoted = quote(region);
+    let (http_port, game_port) = (settings.http_port, settings.game_port);
+    // Open Shen's docs: never let untrusted players create accounts by logging in.
+    let local_only = method == Method::LocalOnly;
+    let auto_create = local_only || settings.allow_new_accounts;
+    let bind = if local_only { "127.0.0.1" } else { "0.0.0.0" };
+
+    Ok(format!(
+        r#"# Written by YS Compass. Edits made here stop Compass from rewriting this file.
+
+[server]
+region = {region_quoted}
+shutdown_timeout_ms = {DEFAULT_SHUTDOWN_TIMEOUT_MS}
+
+[metrics]
+enabled = false
+
+[broker]
+kind = "in_process"
+
+[resources]
+path = {resources}
+
+[crypto]
+keys_dir = "resources/keys"
+
+[sdk]
+regions = [{region_quoted}]
+auto_create = {auto_create}
+gate_address = {gate_address}
+{sdk_extra}
+[sdk.http]
+listen = "{bind}:{http_port}"
+
+[sdk.database]
+url = "sqlite://data/accounts.db"
+
+[dispatch]
+{dispatch_extra}
+[dispatch.regions.{region}]
+title = "Open Shen"
+accept_versions = ["{ACCEPT_VERSION}"]
+
+[gate]
+listen = "{bind}:{game_port}"
+{gate_extra}
+[node]
+
+[multi]
+services = [{services}]
+
+[admin]
+listen = "{ADMIN_LISTEN}"
+
+[[admin.tokens]]
+name = "compass"
+token_env = "{ADMIN_TOKEN_ENV}"
+permissions = "*"
+
+[dbgate.database]
+url = "sqlite://data/region-{region}.db"
+
+[game.tunnel]
+listen = "mem"
+"#
+    ))
+}
+
+/// Writes `contents` unless the file on disk differs from the version Compass last wrote.
+///
+/// A missing file is always written. `last_sha256` is the hash a previous call returned.
+/// Store the new hash right away, or the next call takes Compass's own file as hand-edited.
+pub fn write_guarded(
+    path: &Path,
+    contents: &str,
+    last_sha256: Option<&str>,
+) -> Result<WriteOutcome, ConfigError> {
+    let sha256 = sha256_hex(contents.as_bytes());
+    match fs::read(path) {
+        Ok(current) => {
+            let current = sha256_hex(&current);
+            if current != sha256 && Some(current.as_str()) != last_sha256 {
+                return Ok(WriteOutcome::HandEdited);
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    replace(path, contents.as_bytes())?;
+
+    Ok(WriteOutcome::Written { sha256 })
+}
+
+/// Writes a temp file beside `path` and renames it over, so a crash never leaves half a file.
+fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+
+    let written = File::create(&temp)
+        .and_then(|mut file| {
+            file.write_all(contents)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+
+    written
+}
+
+/// The HTTP and game ports `config_text` binds, for `/healthz` and `--server` once hand-edited.
+pub fn bound_ports(config_text: &str) -> Option<Ports> {
+    let table: toml::Table = config_text.parse().ok()?;
+    let port = |listen: &toml::Value| Some(listen.as_str()?.parse::<SocketAddr>().ok()?.port());
+    let http = port(table.get("sdk")?.get("http")?.get("listen")?)?;
+    let game = match table.get("gate").and_then(|gate| gate.get("listen")) {
+        Some(listen) => port(listen)?,
+        None => DEFAULT_GAME_PORT,
+    };
+
+    Some(Ports { http, game })
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    to_hex(&Sha256::digest(bytes))
+}
+
+/// Open Shen's region rule: a lowercase word of at most 32 bytes, and never `global`.
+fn is_region_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    name != "global"
+        && name.len() <= 32
+        && bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+fn quote(text: &str) -> String {
+    toml::Value::String(text.to_owned()).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings() -> ServerSettings {
+        ServerSettings {
+            admin_token: "unused".to_owned(),
+            ..ServerSettings::default()
+        }
+    }
+
+    fn generate(settings: &ServerSettings, resources: &str) -> String {
+        open_shen_toml(settings, Path::new(resources), Method::LocalOnly).expect("valid settings")
+    }
+
+    #[test]
+    fn the_default_settings_match_the_golden_file() {
+        let text = generate(
+            &settings(),
+            "/home/user/.local/share/open-shen/resources.zip",
+        );
+        assert_eq!(
+            text,
+            include_str!("../../tests/fixtures/openshen/open-shen.default.toml")
+        );
+    }
+
+    #[test]
+    fn advertised_values_and_custom_ports_match_the_golden_file() {
+        let settings = ServerSettings {
+            region: "friends_1".to_owned(),
+            http_port: 18080,
+            game_port: 22202,
+            advertise_host: Some("play.example.org".to_owned()),
+            advertise_port: Some(41022),
+            ..settings()
+        };
+        let resources = r"C:\Users\Player\AppData\Roaming\Open Shen\resources.zip";
+        let text = open_shen_toml(&settings, Path::new(resources), Method::Frp).expect("valid");
+        assert_eq!(
+            text,
+            include_str!("../../tests/fixtures/openshen/open-shen.advertised.toml")
+        );
+    }
+
+    #[test]
+    fn the_generated_file_is_valid_toml_with_every_section_the_all_in_one_starts() {
+        let text = generate(&settings(), "res.zip");
+        let table: toml::Table = text.parse().expect("valid TOML");
+        for section in [
+            "server", "broker", "sdk", "dispatch", "gate", "node", "multi", "admin",
+        ] {
+            assert!(table.contains_key(section), "missing [{section}]");
+        }
+        assert!(
+            table.contains_key("dbgate") && table.contains_key("game"),
+            "dbgate and game"
+        );
+        assert!(
+            !text.contains("unused"),
+            "the admin token never reaches the file"
+        );
+    }
+
+    #[test]
+    fn a_reachable_server_binds_every_interface_and_creates_accounts_only_when_allowed() {
+        for method in [
+            Method::Lan,
+            Method::Upnp,
+            Method::Frp,
+            Method::Playit,
+            Method::Tailscale,
+            Method::ZeroTier,
+        ] {
+            for allow_new_accounts in [false, true] {
+                let settings = ServerSettings { allow_new_accounts, ..settings() };
+                let text = open_shen_toml(&settings, Path::new("res.zip"), method).expect("valid");
+                let table: toml::Table = text.parse().expect("valid TOML");
+                let sdk = &table["sdk"];
+                assert_eq!(
+                    sdk["auto_create"].as_bool(),
+                    Some(allow_new_accounts),
+                    "{method:?}"
+                );
+                assert_eq!(sdk["http"]["listen"].as_str(), Some("0.0.0.0:8080"));
+                assert_eq!(table["gate"]["listen"].as_str(), Some("0.0.0.0:22102"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_local_only_server_binds_loopback_and_creates_accounts() {
+        let text = generate(&settings(), "res.zip");
+        let table: toml::Table = text.parse().expect("valid TOML");
+        assert_eq!(table["sdk"]["auto_create"].as_bool(), Some(true));
+        assert_eq!(
+            table["sdk"]["http"]["listen"].as_str(),
+            Some("127.0.0.1:8080")
+        );
+        assert_eq!(table["gate"]["listen"].as_str(), Some("127.0.0.1:22102"));
+    }
+
+    #[test]
+    fn an_advertised_ip_goes_to_advertise_host_and_a_name_to_advertise_domain() {
+        for (host, key, gate_address) in [
+            ("fd00::5", "advertise_host", "[fd00::5]:22102"),
+            ("203.0.113.9", "advertise_host", "203.0.113.9:22102"),
+            (
+                "play.example.org",
+                "advertise_domain",
+                "play.example.org:22102",
+            ),
+        ] {
+            let settings = ServerSettings {
+                advertise_host: Some(host.to_owned()),
+                ..settings()
+            };
+            let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
+            let gate = table["gate"].as_table().expect("[gate]");
+            assert_eq!(gate.get(key).and_then(|v| v.as_str()), Some(host), "{host}");
+            assert_eq!(gate.len(), 2, "{host}: listen and {key} only");
+            assert_eq!(table["sdk"]["gate_address"].as_str(), Some(gate_address));
+        }
+    }
+
+    #[test]
+    fn an_advertised_value_open_shen_would_refuse_is_an_error() {
+        for host in ["0.0.0.0", "::", "bad host", "-x.org", "[::1]", ""] {
+            let settings = ServerSettings {
+                advertise_host: Some(host.to_owned()),
+                ..settings()
+            };
+            let result = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan);
+            assert!(
+                matches!(result, Err(ConfigError::AdvertiseHost(_))),
+                "{host:?} accepted"
+            );
+        }
+
+        let settings = ServerSettings { advertise_port: Some(0), ..settings() };
+        let result = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan);
+        assert!(
+            matches!(result, Err(ConfigError::AdvertisePort)),
+            "port 0 accepted"
+        );
+    }
+
+    #[test]
+    fn a_tunnelled_server_raises_the_per_address_limits_every_player_shares() {
+        for method in [Method::Frp, Method::Playit, Method::Lan] {
+            let text = open_shen_toml(&settings(), Path::new("res.zip"), method).expect("valid");
+            let table: toml::Table = text.parse().expect("valid TOML");
+            let failures = table["sdk"].get("login_failures_per_address");
+            let connects = table["gate"]
+                .get("kcp")
+                .and_then(|kcp| kcp.get("connects_per_second_per_ip"));
+            if method == Method::Lan {
+                assert_eq!((failures, connects), (None, None), "Open Shen's defaults");
+            } else {
+                assert_eq!(failures.and_then(toml::Value::as_integer), Some(1000));
+                assert_eq!(connects.and_then(toml::Value::as_integer), Some(500));
+                let per_minute = table["dispatch"].get("cur_region_limit_per_minute");
+                assert_eq!(per_minute.and_then(toml::Value::as_integer), Some(1000));
+            }
+        }
+    }
+
+    #[test]
+    fn a_region_open_shen_would_refuse_is_an_error() {
+        for region in ["", "global", "Dev", "1dev", "dev-1", &"a".repeat(33)] {
+            let settings = ServerSettings { region: region.to_owned(), ..settings() };
+            let result = open_shen_toml(&settings, Path::new("res.zip"), Method::LocalOnly);
+            assert!(
+                matches!(result, Err(ConfigError::Region(_))),
+                "{region:?} accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn write_guarded_rewrites_its_own_file_and_keeps_a_hand_edited_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+
+        let first = write_guarded(&path, "a = 1\n", None).expect("first write");
+        let WriteOutcome::Written { sha256 } = first else {
+            panic!("missing file not written")
+        };
+
+        let second = write_guarded(&path, "a = 2\n", Some(&sha256)).expect("second write");
+        let WriteOutcome::Written { sha256 } = second else {
+            panic!("own file not rewritten")
+        };
+        assert_eq!(fs::read_to_string(&path).expect("readable"), "a = 2\n");
+
+        fs::write(&path, "a = 2 # mine\n").expect("hand edit");
+        let third = write_guarded(&path, "a = 3\n", Some(&sha256)).expect("third write");
+        assert_eq!(third, WriteOutcome::HandEdited);
+        assert_eq!(
+            fs::read_to_string(&path).expect("readable"),
+            "a = 2 # mine\n"
+        );
+    }
+
+    #[test]
+    fn write_guarded_leaves_an_unknown_file_alone_unless_it_already_matches() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        fs::write(&path, "a = 1\n").expect("existing file");
+
+        assert_eq!(
+            write_guarded(&path, "a = 2\n", None).expect("guarded"),
+            WriteOutcome::HandEdited
+        );
+        assert_eq!(
+            write_guarded(&path, "a = 1\n", None).expect("guarded"),
+            WriteOutcome::Written { sha256: sha256_hex(b"a = 1\n") }
+        );
+    }
+
+    #[test]
+    fn write_guarded_replaces_the_file_instead_of_rewriting_it_in_place() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        let old = dir.path().join("old");
+        let WriteOutcome::Written { sha256 } =
+            write_guarded(&path, "a = 1\n", None).expect("first write")
+        else {
+            panic!("missing file not written")
+        };
+        fs::hard_link(&path, &old).expect("hard link");
+
+        write_guarded(&path, "a = 2\n", Some(&sha256)).expect("second write");
+        assert_eq!(fs::read_to_string(&path).expect("readable"), "a = 2\n");
+        assert_eq!(fs::read_to_string(&old).expect("readable"), "a = 1\n");
+        let names = fs::read_dir(dir.path()).expect("listable").count();
+        assert_eq!(names, 2, "a temp file was left behind");
+    }
+
+    #[test]
+    fn the_bound_ports_come_back_from_a_hand_edited_file() {
+        let edited = generate(&settings(), "res.zip")
+            .replace("127.0.0.1:8080", "0.0.0.0:9090")
+            .replace("127.0.0.1:22102", "[::]:23000");
+        assert_eq!(
+            bound_ports(&edited),
+            Some(Ports { http: 9090, game: 23000 })
+        );
+
+        let no_gate_listen = "[sdk.http]\nlisten = \"127.0.0.1:8081\"\n[gate]\n";
+        assert_eq!(
+            bound_ports(no_gate_listen),
+            Some(Ports { http: 8081, game: 22102 })
+        );
+        assert_eq!(
+            bound_ports("[gate]\nlisten = \"0.0.0.0:1\"\n"),
+            None,
+            "no HTTP listener"
+        );
+        assert_eq!(bound_ports("not toml ["), None);
+    }
+}
