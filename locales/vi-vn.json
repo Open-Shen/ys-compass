@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "Tự khởi động trò chơi",
   "mods.add_title": "Thêm mod",
   "mods.add_whole_folder": "Sao chép toàn bộ thư mục: {folder}",
+  "mods.all_hidden": "Không có mod nào của bạn được nạp ở chế độ máy chủ của bản cài đặt này.",
   "mods.ban_confirm": "Vẫn bật",
   "mods.ban_description": "Mod thay đổi máy khách trò chơi, điều mà điều khoản của HoYoverse cấm. Tài khoản dùng mod để chơi trên máy chủ chính thức có thể bị khóa. Compass chỉ hỏi một lần cho mỗi bản cài đặt.",
   "mods.ban_title": "Mod có thể khiến tài khoản bị khóa",

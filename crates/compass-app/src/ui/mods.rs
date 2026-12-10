@@ -7,7 +7,7 @@ use compass_core::mods::{InstallMods, Mod, ModId, ModLibrary, ModsError, Target,
 use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
+use gpui_kit::component::empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
@@ -376,7 +376,7 @@ impl Render for ModsPage {
         let any_enabled = listed
             .iter()
             .any(|(loaded, loads)| *loads && enabled.contains(&loaded.id));
-        let any_shown = listed.iter().any(|(_, loads)| *loads);
+        let all_hidden = !self.mods.is_empty() && !listed.iter().any(|(_, loads)| *loads);
 
         let mut rows = vec![patch_row(&install, target, cx)];
         if target == Target::OpenShen && install.region.known() == Some(&Region::Global) {
@@ -387,10 +387,8 @@ impl Render for ModsPage {
             rows.push(self.render_mod(loaded, enabled, !loads, cx));
         }
 
-        let header = render_header().when(any_shown, |header| {
-            header.child(Self::add_button("mods-add", cx))
-        });
-        let empty = (!any_shown && !self.list_failed).then(|| Self::render_empty(cx));
+        let header = render_header().child(Self::add_button(cx));
+        let empty = (self.mods.is_empty() && !self.list_failed).then(Self::render_empty);
         let theme = cx.theme();
 
         page.child(header)
@@ -427,11 +425,21 @@ impl Render for ModsPage {
                             .child(row)
                     })),
             )
+            .when(all_hidden, |page| {
+                page.child(
+                    div()
+                        .id("mods-all-hidden")
+                        .role(Role::Status)
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(text!(t("mods.all_hidden"))),
+                )
+            })
             .children(empty)
     }
 }
 
-/// The title row; the page adds Add mod… to it once the list isn't empty.
+/// The title row; the page adds Add mod… to it.
 fn render_header() -> Div {
     let title = t("page.mods");
 
@@ -449,27 +457,25 @@ fn render_header() -> Div {
 }
 
 impl ModsPage {
-    fn add_button(id: &'static str, cx: &mut Context<'_, Self>) -> Button {
-        Button::new(id)
+    fn add_button(cx: &mut Context<'_, Self>) -> Button {
+        Button::new("mods-add")
             .icon(IconName::Plus)
             .label(t("mods.add"))
             .on_click(cx.listener(|page, _, window, cx| page.open_add(window, cx)))
     }
 
-    fn render_empty(cx: &mut Context<'_, Self>) -> AnyElement {
+    fn render_empty() -> AnyElement {
         div()
             .id("mods-empty")
             .role(Role::Status)
             .child(
-                Empty::new()
-                    .header(
-                        EmptyHeader::new()
-                            .title(EmptyTitle::new().child(text!(t("mods.empty_title"))))
-                            .description(
-                                EmptyDescription::new().child(text!(t("mods.empty_description"))),
-                            ),
-                    )
-                    .content(EmptyContent::new().child(Self::add_button("mods-add-empty", cx))),
+                Empty::new().header(
+                    EmptyHeader::new()
+                        .title(EmptyTitle::new().child(text!(t("mods.empty_title"))))
+                        .description(
+                            EmptyDescription::new().child(text!(t("mods.empty_description"))),
+                        ),
+                ),
             )
             .into_any_element()
     }

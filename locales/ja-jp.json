@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "ゲーム自体を起動する",
   "mods.add_title": "Mod を追加",
   "mods.add_whole_folder": "フォルダーごとコピー：{folder}",
+  "mods.all_hidden": "このインストールのサーバーモードで読み込まれる Mod はありません。",
   "mods.ban_confirm": "それでもオンにする",
   "mods.ban_description": "Mod はゲームクライアントを改変するもので、HoYoverse の規約で禁止されています。Mod を使って公式サーバーでプレイしたアカウントは BAN される可能性があります。Compass はインストールごとに一度だけ確認します。",
   "mods.ban_title": "Mod の使用でアカウントが BAN される可能性があります",

@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "Starts the game itself",
   "mods.add_title": "Add a mod",
   "mods.add_whole_folder": "Copy its whole folder: {folder}",
+  "mods.all_hidden": "None of your mods load in this install's server mode.",
   "mods.ban_confirm": "Turn on anyway",
   "mods.ban_description": "Mods change the game client, which HoYoverse's terms forbid. An account that plays on the official servers with mods can be banned. Compass asks once per install.",
   "mods.ban_title": "Mods can get an account banned",

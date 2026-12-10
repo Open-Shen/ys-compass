@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "Startet das Spiel selbst",
   "mods.add_title": "Mod hinzufügen",
   "mods.add_whole_folder": "Ganzen Ordner kopieren: {folder}",
+  "mods.all_hidden": "Keiner deiner Mods lädt im Servermodus dieser Installation.",
   "mods.ban_confirm": "Trotzdem aktivieren",
   "mods.ban_description": "Mods verändern den Spielclient, was die Nutzungsbedingungen von HoYoverse verbieten. Ein Konto, das mit Mods auf den offiziellen Servern spielt, kann gesperrt werden. Compass fragt einmal pro Installation.",
   "mods.ban_title": "Mods können zur Kontosperre führen",

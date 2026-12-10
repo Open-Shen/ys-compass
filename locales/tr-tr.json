@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "Oyunu kendisi başlatır",
   "mods.add_title": "Mod ekle",
   "mods.add_whole_folder": "Klasörün tamamını kopyala: {folder}",
+  "mods.all_hidden": "Modlarının hiçbiri bu kurulumun sunucu modunda yüklenmiyor.",
   "mods.ban_confirm": "Yine de aç",
   "mods.ban_description": "Modlar oyun istemcisini değiştirir; HoYoverse kullanım koşulları bunu yasaklar. Resmî sunucularda modla oynayan bir hesap yasaklanabilir. Compass her kurulum için bir kez sorar.",
   "mods.ban_title": "Modlar hesabın yasaklanmasına yol açabilir",

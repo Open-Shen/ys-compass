@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "Inicia o próprio jogo",
   "mods.add_title": "Adicionar um mod",
   "mods.add_whole_folder": "Copiar a pasta inteira: {folder}",
+  "mods.all_hidden": "Nenhum dos seus mods carrega no modo de servidor desta instalação.",
   "mods.ban_confirm": "Ativar mesmo assim",
   "mods.ban_description": "Mods alteram o cliente do jogo, o que os termos da HoYoverse proíbem. Uma conta que joga nos servidores oficiais com mods pode ser banida. O Compass pergunta uma vez por instalação.",
   "mods.ban_title": "Mods podem fazer uma conta ser banida",

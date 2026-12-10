@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "Memulai game itu sendiri",
   "mods.add_title": "Tambah mod",
   "mods.add_whole_folder": "Salin seluruh foldernya: {folder}",
+  "mods.all_hidden": "Tidak ada mod Anda yang dimuat dalam mode server instalasi ini.",
   "mods.ban_confirm": "Tetap aktifkan",
   "mods.ban_description": "Mod mengubah klien game, hal yang dilarang oleh ketentuan HoYoverse. Akun yang bermain di server resmi dengan mod dapat diblokir. Compass bertanya sekali per instalasi.",
   "mods.ban_title": "Mod dapat membuat akun diblokir",

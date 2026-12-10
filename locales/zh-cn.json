@@ -162,6 +162,7 @@
   "mods.add_start_wrapping": "由它启动游戏",
   "mods.add_title": "添加模组",
   "mods.add_whole_folder": "复制其整个文件夹：{folder}",
+  "mods.all_hidden": "你的模组都不会在此安装的服务器模式下加载。",
   "mods.ban_confirm": "仍然开启",
   "mods.ban_description": "模组会修改游戏客户端，这违反 HoYoverse 的条款。在官方服务器上使用模组游玩的账号可能会被封禁。Compass 对每个安装只询问一次。",
   "mods.ban_title": "模组可能导致账号被封禁",
