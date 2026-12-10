@@ -16,6 +16,9 @@ pub const SETTINGS_FILE: &str = "compass.toml";
 /// A file with this name beside the binary keeps the data folder beside it too.
 const PORTABLE_MARKER: &str = "portable";
 
+#[cfg(unix)]
+const OWNER_ONLY: u32 = 0o600;
+
 const PORTABLE_DATA_DIR: &str = "ys-compass-data";
 const APP_DIR: &str = "ys-compass";
 
@@ -162,6 +165,13 @@ impl Settings {
         let io_error = |source| SettingsError::Io { path: path.to_owned(), source };
 
         let mut file = fs::File::create(&temp).map_err(io_error)?;
+        // It holds every install's admin token.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            file.set_permissions(fs::Permissions::from_mode(OWNER_ONLY))
+                .map_err(io_error)?;
+        }
         file.write_all(text.as_bytes()).map_err(io_error)?;
         file.sync_all().map_err(io_error)?;
         drop(file);
@@ -314,6 +324,22 @@ mod tests {
             Some(PathBuf::from(r"C:\Users\me\ys-compass")),
             "LOCALAPPDATA"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_settings_file_is_readable_only_by_its_owner() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+        Settings::default().save(&path).unwrap();
+
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "mode {mode:o}");
     }
 
     #[test]
