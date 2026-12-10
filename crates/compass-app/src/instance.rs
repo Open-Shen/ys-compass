@@ -6,11 +6,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{process, thread};
 
+use interprocess::local_socket::tokio::Stream as AsyncStream;
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream};
-use tokio::io::{AsyncBufReadExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::sync::mpsc;
+use tokio::time;
 use tracing::{debug, warn};
 
 const LOCK_FILE: &str = "compass.lock";
@@ -19,6 +21,10 @@ const SOCKET_FILE: &str = "compass.socket";
 const SHOW: &str = "show";
 const CONNECT_FOR: Duration = Duration::from_secs(3);
 const CONNECT_RETRY: Duration = Duration::from_millis(100);
+const READ_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_MESSAGE_BYTES: u64 = 64;
+const FIRST_BACKOFF: Duration = Duration::from_millis(100);
+const MAX_BACKOFF: Duration = Duration::from_secs(5);
 
 /// Locks `compass.lock` and writes the socket name for a second launch to find.
 ///
@@ -73,23 +79,40 @@ pub(crate) async fn listen(show: mpsc::Sender<()>) {
         }
     };
 
+    let mut backoff = FIRST_BACKOFF;
     loop {
         let stream = match listener.accept().await {
             Ok(stream) => stream,
             Err(error) => {
-                warn!("instance socket accept failed: {error}");
+                warn!("instance socket accept failed, retrying in {backoff:?}: {error}");
+                time::sleep(backoff).await;
+                backoff = (backoff * 2).min(MAX_BACKOFF);
                 continue;
             }
         };
 
-        let mut line = String::new();
-        if let Err(error) = BufReader::new(&stream).read_line(&mut line).await {
-            debug!("a second launch hung up early: {error}");
-            continue;
-        }
-
-        if line.trim() == SHOW && show.send(()).await.is_err() {
+        backoff = FIRST_BACKOFF;
+        if read_show(stream).await && show.send(()).await.is_err() {
             return;
+        }
+    }
+}
+
+/// Reads one short line, so a second launch that stalls or floods can't block the next.
+async fn read_show(stream: AsyncStream) -> bool {
+    let mut reader = BufReader::new(stream.take(MAX_MESSAGE_BYTES));
+    let mut line = String::new();
+    let read = time::timeout(READ_TIMEOUT, reader.read_line(&mut line)).await;
+
+    match read {
+        Ok(Ok(_)) => line.trim() == SHOW,
+        Ok(Err(error)) => {
+            debug!("a second launch hung up early: {error}");
+            false
+        }
+        Err(_) => {
+            debug!("a second launch stalled for {READ_TIMEOUT:?}");
+            false
         }
     }
 }
