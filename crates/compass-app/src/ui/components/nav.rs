@@ -7,12 +7,12 @@ use gpui_kit::base::{FocusTrapElement as _, Transition, transition};
 use gpui_kit::component::{Icon, Sizable as _, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, Role, SharedString,
+    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, Hsla, Role, SharedString,
     Stateful, Text, Window, div, linear_color_stop, linear_gradient, transparent_black,
 };
 
 use super::{Fills, Glyph, Press, tooltip};
-use crate::ui::tokens;
+use crate::ui::tokens::{self, Palette};
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type OnDismiss = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -115,13 +115,13 @@ impl RenderOnce for NavRail {
             .track_focus(&tabs)
             .flex_1()
             .on_key_down(move |event, window, cx| {
-                let forward = match event.keystroke.key.as_str() {
-                    "down" => true,
-                    "up" => false,
+                let step: fn(&mut Window, &mut App) = match event.keystroke.key.as_str() {
+                    "down" => Window::focus_next,
+                    "up" => Window::focus_prev,
                     _ => return,
                 };
                 cx.stop_propagation();
-                step_within(&tabs, forward, window, cx);
+                step_within(&tabs, step, window, cx);
             })
             .child(v_flex().flex_1().children(self.items))
             .child(v_flex().pb(tokens::NAV_ITEM_INSET).children(self.footer));
@@ -139,7 +139,7 @@ impl RenderOnce for NavRail {
             .on_hover(move |inside, _, cx| hovered.update(cx, |state, _| *state = *inside))
             .when(open, InteractiveElement::occlude)
             .when_some(dismiss, |el, dismiss| {
-                let on_escape = dismiss.clone();
+                let on_escape = Rc::clone(&dismiss);
                 el.on_mouse_down_out(move |_, window, cx| dismiss(window, cx))
                     .on_key_down(move |event, window, cx| {
                         if event.keystroke.key == "escape" {
@@ -148,29 +148,22 @@ impl RenderOnce for NavRail {
                         }
                     })
             })
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(-tokens::NAV_RAIL * (1. - strip))
-                    .w_full()
-                    .opacity(strip)
-                    .bg(palette.nav_pane)
-                    .rounded_r(tokens::RADIUS_OVERLAY)
-                    .shadow(tokens::shadow_z32())
-                    .when(open, |el| {
-                        el.child(div().size_full().rounded_r(tokens::RADIUS_OVERLAY).bg(
-                            linear_gradient(
-                                90.,
-                                linear_color_stop(palette.nav_pane_shade, 0.),
-                                linear_color_stop(palette.nav_pane_shade.opacity(0.), 0.15),
-                            ),
-                        ))
-                    }),
-            )
+            .child(glass_strip(
+                palette,
+                strip,
+                open.then_some(palette.nav_pane_shade),
+            ))
             .when_some(self.toggle, |el, (label, handler)| {
-                el.child(menu_button(label, handler, menu, open, window, cx))
+                let button = menu_button(label, &menu, window, cx)
+                    .aria_expanded(open)
+                    .on_click(move |event, window, cx| {
+                        handler(event, window, cx);
+                        // Into the pane on open, so Tab can't reach the page it covers.
+                        if !open {
+                            menu.focus(window, cx);
+                        }
+                    });
+                el.child(button)
             })
             .child(tab_list);
 
@@ -183,14 +176,41 @@ impl RenderOnce for NavRail {
     }
 }
 
-/// Moves focus to the next or previous stop, staying put at either end of `scope`.
-fn step_within(scope: &FocusHandle, forward: bool, window: &mut Window, cx: &mut App) {
+/// The hover strip, `progress` of the way in, with the open pane's `shade` on its left edge.
+fn glass_strip(palette: &Palette, progress: f32, shade: Option<Hsla>) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(-tokens::NAV_RAIL * (1. - progress))
+        .w_full()
+        .opacity(progress)
+        .bg(palette.nav_pane)
+        .rounded_r(tokens::RADIUS_OVERLAY)
+        .shadow(tokens::shadow_z32())
+        .when_some(shade, |el, shade| {
+            el.child(
+                div()
+                    .size_full()
+                    .rounded_r(tokens::RADIUS_OVERLAY)
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(shade, 0.),
+                        linear_color_stop(shade.opacity(0.), 0.15),
+                    )),
+            )
+        })
+}
+
+/// Takes one focus `step`, staying put at either end of `scope`.
+fn step_within(
+    scope: &FocusHandle,
+    step: fn(&mut Window, &mut App),
+    window: &mut Window,
+    cx: &mut App,
+) {
     let from = window.focused(cx);
-    if forward {
-        window.focus_next(cx);
-    } else {
-        window.focus_prev(cx);
-    }
+    step(window, cx);
     if !scope.contains_focused(window, cx)
         && let Some(from) = from
     {
@@ -200,9 +220,7 @@ fn step_within(scope: &FocusHandle, forward: bool, window: &mut Window, cx: &mut
 
 fn menu_button(
     label: SharedString,
-    handler: OnClick,
-    focus: FocusHandle,
-    open: bool,
+    focus: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
@@ -223,7 +241,6 @@ fn menu_button(
         focus: Some(focus.clone()),
     }
     .build("nav-menu", window, cx)
-    .aria_expanded(open)
     .justify_center()
     .w(tokens::NAV_ICON_BOX)
     .h(tokens::NAV_ITEM_HEIGHT)
@@ -232,13 +249,6 @@ fn menu_button(
     .rounded(tokens::RADIUS_CONTROL)
     .child(Icon::new(Glyph::Menu).with_size(tokens::ICON))
     .tooltip(tooltip(label))
-    .on_click(move |event, window, cx| {
-        handler(event, window, cx);
-        // Into the pane on open, so Tab can't reach the page it covers.
-        if !open {
-            focus.focus(window, cx);
-        }
-    })
 }
 
 /// One destination in the rail, marked by an accent bar while selected.
