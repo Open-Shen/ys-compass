@@ -396,6 +396,32 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
+- [ ] **OS-5** Server page in Collapse's idiom: title, status row with Start, Stop and Restart,
+  info bars, Console and Settings tabs, the terminal on a rounded panel in the token palette.
+  - [x] **In-app (Linux):** with the server files missing, the Console tab shows "Download the Open
+    Shen Server" with an accent Download; Start is disabled and no Kit-styled control shows.
+  - [x] **In-app (Linux):** with the files present and no run yet, the Console tab shows "The
+    Local Server Isn't Running" on an outlined panel, the status row says Stopped with the ports
+    from the install's settings, and Stop and Restart are disabled.
+  - [x] **In-app (Linux):** on the Settings tab, type 0 into HTTP Port and press Enter; the red
+    line under Ports explains, nothing is saved, and a valid port saves on blur.
+  - [x] **In-app (Linux):** type `Europe` into Region Name and press Enter; the region error
+    shows. `eu` saves, and `compass.toml` holds `region = "eu"` for the install.
+  - [ ] **In-app (Linux):** Open Config File is disabled before the first start and opens
+    `open-shen.toml` after it.
+  - [x] **In-app (Linux):** in dark, light and both high contrast modes, at Normal and Small, the
+    page lays out without clipping and the console's ground, text and ANSI colours stay legible.
+  - [ ] **In-app (Linux):** start the server; the terminal panel takes focus with an accent
+    stroke, the uptime counts, and the Settings tab's boxes are disabled with "Stop the server to
+    change its settings."
+  - [ ] **In-app (Linux):** Stop, then wait past 2 s without the shutdown line; "Send Ctrl+C
+    Again" shows with the data-loss line, and after the wait "Force Stop…" opens the Error dialog
+    with Cancel as the accent.
+  - [ ] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
+    Collapse's dialog and Stop and quit waits for the exit.
+  - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
+    with Line Breaks?" asks in Collapse's dialog.
+  - [ ] **In-app (Windows):** the same states and dialogs, with the console under ConPTY.
 
 ### NET: network
 
