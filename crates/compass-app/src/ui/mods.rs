@@ -366,26 +366,31 @@ impl Render for ModsPage {
             );
         };
 
-        let shown: Vec<&Mod> = self
+        let enabled = &mods.enabled;
+        let listed: Vec<(&Mod, bool)> = self
             .mods
             .iter()
-            .filter(|loaded| loads_on(loaded, target))
+            .map(|loaded| (loaded, loads_on(loaded, target)))
+            .filter(|(loaded, loads)| *loads || enabled.contains(&loaded.id))
             .collect();
-        let any_enabled = shown.iter().any(|loaded| mods.enabled.contains(&loaded.id));
+        let any_enabled = listed
+            .iter()
+            .any(|(loaded, loads)| *loads && enabled.contains(&loaded.id));
+        let any_shown = listed.iter().any(|(_, loads)| *loads);
 
         let mut rows = vec![patch_row(&install, target, cx)];
         if target == Target::OpenShen && install.region.known() == Some(&Region::Global) {
             rows.push(gm_row(cx));
         }
 
-        for loaded in &shown {
-            rows.push(self.render_mod(loaded, &mods.enabled, cx));
+        for (loaded, loads) in &listed {
+            rows.push(self.render_mod(loaded, enabled, !loads, cx));
         }
 
-        let header = render_header().when(!shown.is_empty(), |header| {
+        let header = render_header().when(any_shown, |header| {
             header.child(Self::add_button("mods-add", cx))
         });
-        let empty = (shown.is_empty() && !self.list_failed).then(|| Self::render_empty(cx));
+        let empty = (!any_shown && !self.list_failed).then(|| Self::render_empty(cx));
         let theme = cx.theme();
 
         page.child(header)
@@ -469,10 +474,12 @@ impl ModsPage {
             .into_any_element()
     }
 
+    /// A `hidden` mod loads nothing on this target and is listed only because it's still enabled.
     fn render_mod(
         &self,
         loaded: &Mod,
         enabled: &[ModId],
+        hidden: bool,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let name = loaded.manifest.name.clone();
@@ -506,11 +513,19 @@ impl ModsPage {
                 page.confirm_remove(&removing, window, cx);
             }));
 
-        let danger = cx.theme().danger;
+        let (danger, muted) = (cx.theme().danger, cx.theme().muted_foreground);
         let detail = h_flex()
             .gap_1()
             .flex_wrap()
             .children(kind_tags(loaded))
+            .when(hidden, |detail| {
+                detail.child(
+                    div()
+                        .id(SharedString::from(format!("mod-hidden-{}", loaded.id)))
+                        .text_xs()
+                        .child(text!(t("mods.hidden_enabled"))),
+                )
+            })
             .when_some(refused, |detail, reason| {
                 detail.child(
                     div()
@@ -522,11 +537,16 @@ impl ModsPage {
                 )
             });
 
-        mod_row(
+        let row = mod_row(
             name,
             detail.into_any_element(),
             h_flex().gap_2().child(toggle).child(remove),
-        )
+        );
+
+        div()
+            .when(hidden, |row| row.text_color(muted))
+            .child(row)
+            .into_any_element()
     }
 }
 

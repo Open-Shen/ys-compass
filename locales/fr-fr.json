@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} est un lien, ce qu'un mod ne peut pas contenir.",
   "mods.gm_panel": "Panneau GM Open Shen",
   "mods.gm_unavailable": "Disponible dès qu'Open Shen le publiera en téléchargement.",
+  "mods.hidden_enabled": "Activé, mais rien ne se charge dans le mode serveur de cette installation.",
   "mods.kind_chainload": "DLL en chargement chaîné",
   "mods.kind_companion": "Programme compagnon",
   "mods.kind_proxy": "DLL proxy : {name}",

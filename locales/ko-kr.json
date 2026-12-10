@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path}은(는) 링크입니다. 모드에는 링크를 넣을 수 없습니다.",
   "mods.gm_panel": "Open Shen GM 패널",
   "mods.gm_unavailable": "Open Shen이 다운로드를 공개하면 사용할 수 있습니다.",
+  "mods.hidden_enabled": "켜져 있지만 이 설치의 서버 모드에서는 아무것도 로드되지 않습니다.",
   "mods.kind_chainload": "체인로드 DLL",
   "mods.kind_companion": "동반 프로그램",
   "mods.kind_proxy": "프록시 DLL: {name}",

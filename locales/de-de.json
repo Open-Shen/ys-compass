@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} ist ein Link, und ein Mod darf keine Links enthalten.",
   "mods.gm_panel": "Open Shen-GM-Panel",
   "mods.gm_unavailable": "Verfügbar, sobald Open Shen es zum Download bereitstellt.",
+  "mods.hidden_enabled": "Aktiviert, aber nichts davon lädt im Servermodus dieser Installation.",
   "mods.kind_chainload": "Chainload-DLL",
   "mods.kind_companion": "Begleitprogramm",
   "mods.kind_proxy": "Proxy-DLL: {name}",

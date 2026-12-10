@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} adalah tautan, dan mod tidak boleh berisi tautan.",
   "mods.gm_panel": "Panel GM Open Shen",
   "mods.gm_unavailable": "Tersedia setelah Open Shen merilisnya untuk diunduh.",
+  "mods.hidden_enabled": "Aktif, tetapi tidak ada bagiannya yang dimuat dalam mode server instalasi ini.",
   "mods.kind_chainload": "DLL chainload",
   "mods.kind_companion": "Program pendamping",
   "mods.kind_proxy": "DLL proxy: {name}",

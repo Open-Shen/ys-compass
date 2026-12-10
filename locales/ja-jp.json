@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} はリンクです。Mod にリンクを含めることはできません。",
   "mods.gm_panel": "Open Shen GM パネル",
   "mods.gm_unavailable": "Open Shen がダウンロード版を公開すると利用できます。",
+  "mods.hidden_enabled": "オンですが、このインストールのサーバーモードでは何も読み込まれません。",
   "mods.kind_chainload": "チェーンロード DLL",
   "mods.kind_companion": "同時起動プログラム",
   "mods.kind_proxy": "プロキシ DLL：{name}",

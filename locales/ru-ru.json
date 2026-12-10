@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} — это ссылка, а мод не может содержать ссылки.",
   "mods.gm_panel": "GM-панель Open Shen",
   "mods.gm_unavailable": "Станет доступна, когда Open Shen опубликует её для скачивания.",
+  "mods.hidden_enabled": "Включён, но в режиме сервера этой установки ничего из него не загружается.",
   "mods.kind_chainload": "DLL цепной загрузки",
   "mods.kind_companion": "Сопутствующая программа",
   "mods.kind_proxy": "Прокси-DLL: {name}",

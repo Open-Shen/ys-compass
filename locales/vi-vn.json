@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} là một liên kết, mà mod không thể chứa liên kết.",
   "mods.gm_panel": "Bảng GM của Open Shen",
   "mods.gm_unavailable": "Khả dụng khi Open Shen phát hành bản tải xuống.",
+  "mods.hidden_enabled": "Đang bật, nhưng không có phần nào được nạp ở chế độ máy chủ của bản cài đặt này.",
   "mods.kind_chainload": "DLL nạp chuỗi",
   "mods.kind_companion": "Chương trình đi kèm",
   "mods.kind_proxy": "DLL proxy: {name}",

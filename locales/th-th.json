@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} เป็นลิงก์ ซึ่งม็อดเก็บไว้ไม่ได้",
   "mods.gm_panel": "แผง GM ของ Open Shen",
   "mods.gm_unavailable": "ใช้งานได้เมื่อ Open Shen เผยแพร่ให้ดาวน์โหลด",
+  "mods.hidden_enabled": "เปิดอยู่ แต่ไม่มีส่วนใดโหลดในโหมดเซิร์ฟเวอร์ของการติดตั้งนี้",
   "mods.kind_chainload": "DLL แบบโหลดต่อกัน (chainload)",
   "mods.kind_companion": "โปรแกรมที่ทำงานคู่กัน",
   "mods.kind_proxy": "DLL พร็อกซี: {name}",

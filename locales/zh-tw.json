@@ -179,6 +179,7 @@
   "mods.error_symlink": "{path} 是一個連結，模組中不能包含連結。",
   "mods.gm_panel": "Open Shen GM 面板",
   "mods.gm_unavailable": "Open Shen 開放下載後即可使用。",
+  "mods.hidden_enabled": "已開啟，但在此安裝的伺服器模式中不會載入任何內容。",
   "mods.kind_chainload": "鏈式載入 DLL",
   "mods.kind_companion": "伴隨程式",
   "mods.kind_proxy": "代理 DLL：{name}",
