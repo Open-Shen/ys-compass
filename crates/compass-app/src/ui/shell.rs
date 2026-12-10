@@ -577,7 +577,7 @@ impl Shell {
             .child(item(Page::Launcher, cx))
             .child(NavHeader::new(t("nav.utilities")).when(open, NavHeader::expanded))
             .child(item(Page::GameRepair, cx))
-            .child(item(Page::GameSettings, cx))
+            .footer(item(Page::GameSettings, cx))
             .footer(item(Page::AppSettings, cx))
     }
 
