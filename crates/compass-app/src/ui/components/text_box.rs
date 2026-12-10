@@ -134,7 +134,7 @@ impl RenderOnce for TextBox {
             .text_color(text);
 
         v_flex()
-            .gap(tokens::BUTTON_GAP)
+            .gap(tokens::LABEL_GAP)
             .when_some(self.width, Styled::w)
             .child(
                 div()
