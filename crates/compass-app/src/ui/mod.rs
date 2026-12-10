@@ -8,6 +8,7 @@ mod components;
 mod errors;
 mod game_settings;
 mod home;
+mod launch_gate;
 mod launch_options;
 mod launcher_settings;
 mod mods;
