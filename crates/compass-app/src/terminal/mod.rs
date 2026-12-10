@@ -28,9 +28,9 @@ use compass_core::openshen::readiness::MIN_PTY_COLUMNS;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClipboardItem, Entity, EventEmitter, FocusHandle, Focusable, FontFallbacks, KeyBinding,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollEvent,
-    Subscription, Task, Window, canvas, div, font, point, px,
+    App, ClipboardItem, Entity, EventEmitter, FocusHandle, Focusable, FontFallbacks, Global,
+    KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role,
+    ScrollEvent, Subscription, Task, Window, canvas, div, font, point, px,
 };
 use tokio::sync::mpsc;
 
@@ -53,6 +53,12 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-tab", LeaveTerminal, Some(CONTEXT)),
     ]);
 }
+
+/// Is the launcher's high contrast on? The terminal keeps its own palette, so it asks.
+#[derive(Clone, Copy)]
+pub(crate) struct HighContrast(pub(crate) bool);
+
+impl Global for HighContrast {}
 
 /// The program a terminal runs, and what it starts with.
 pub(crate) struct Command {
@@ -460,6 +466,10 @@ impl Render for Terminal {
             CursorStyle::Outline
         };
         let radius = kit.radius;
+        let contrast = cx
+            .try_global::<HighContrast>()
+            .copied()
+            .unwrap_or(HighContrast(false));
 
         let term = Arc::clone(&self.term);
         let pty = self.pty.clone();
@@ -488,7 +498,7 @@ impl Render for Terminal {
                     first_column: first_column.min(grid_columns - columns),
                 };
                 layout.set(Some(now));
-                let frame = render::frame(&term, &now, cursor_style);
+                let frame = render::frame(&term, &now, cursor_style, contrast);
                 drop(term);
 
                 render::paint(frame, &now, &font, font_size, window, cx);

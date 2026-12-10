@@ -4,11 +4,15 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 use gpui_kit::{Hsla, rgb, rgba};
 
+use super::HighContrast;
+
 /// Keep in sync with the dark theme's `background` and `foreground` in `themes/theme.json`.
 const GROUND: u32 = 0x10_23_3F;
 const FOREGROUND: u32 = 0xE8_EE_F7;
 /// The dark theme's `muted.foreground`, for dim text in the default colour.
 const DIM: u32 = 0xA9_B8_D0;
+/// The contrast dark theme's `muted.foreground`, the one colour it changes here.
+const DIM_CONTRAST: u32 = 0xC3_CF_E0;
 /// The dark theme's `border` at 80%, under the selected cells.
 const SELECTION: u32 = 0x2C_4A_7C_CC;
 
@@ -28,8 +32,12 @@ pub(super) fn foreground() -> Hsla {
     rgb(FOREGROUND).into()
 }
 
-pub(super) fn dim() -> Hsla {
-    rgb(DIM).into()
+pub(super) fn dim(contrast: HighContrast) -> Hsla {
+    rgb(dim_hex(contrast)).into()
+}
+
+fn dim_hex(contrast: HighContrast) -> u32 {
+    if contrast.0 { DIM_CONTRAST } else { DIM }
 }
 
 pub(super) fn selection() -> Hsla {
@@ -37,7 +45,7 @@ pub(super) fn selection() -> Hsla {
 }
 
 /// A cell's colour, with the program's own palette changes (OSC 4) taking precedence.
-pub(super) fn resolve(color: Color, overrides: &Colors) -> Hsla {
+pub(super) fn resolve(color: Color, overrides: &Colors, contrast: HighContrast) -> Hsla {
     let hex = match color {
         Color::Spec(spec) => return from_rgb(spec),
         Color::Indexed(index) => match overrides[usize::from(index)] {
@@ -46,7 +54,7 @@ pub(super) fn resolve(color: Color, overrides: &Colors) -> Hsla {
         },
         Color::Named(name) => match overrides[name] {
             Some(spec) => return from_rgb(spec),
-            None => named(name),
+            None => named(name, contrast),
         },
     };
 
@@ -57,11 +65,11 @@ fn from_rgb(spec: Rgb) -> Hsla {
     rgb(u32::from(spec.r) << 16 | u32::from(spec.g) << 8 | u32::from(spec.b)).into()
 }
 
-fn named(name: NamedColor) -> u32 {
+fn named(name: NamedColor, contrast: HighContrast) -> u32 {
     match name {
         NamedColor::Foreground | NamedColor::BrightForeground | NamedColor::Cursor => FOREGROUND,
         NamedColor::Background => GROUND,
-        NamedColor::DimForeground => DIM,
+        NamedColor::DimForeground => dim_hex(contrast),
         dim if dim as usize >= NamedColor::DimBlack as usize => {
             ANSI[dim as usize - NamedColor::DimBlack as usize]
         }
@@ -149,6 +157,29 @@ mod tests {
     }
 
     #[test]
+    fn the_high_contrast_dim_matches_the_contrast_dark_theme() {
+        let themes: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../themes/theme-contrast.json")).unwrap();
+        let dark = themes["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|theme| theme["mode"] == "dark")
+            .unwrap();
+        let hex = dark["colors"]["muted.foreground"].as_str().unwrap();
+
+        assert_eq!(
+            u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap(),
+            DIM_CONTRAST
+        );
+        assert_eq!(
+            dim_hex(HighContrast(true)),
+            DIM_CONTRAST,
+            "chosen when high contrast is on"
+        );
+    }
+
+    #[test]
     fn indexed_colours_follow_the_xterm_cube_and_grey_ramp() {
         assert_eq!(indexed(9), ANSI[9], "the first 16 are the ANSI table");
         assert_eq!(indexed(16), 0x00_00_00, "cube origin");
@@ -160,8 +191,25 @@ mod tests {
 
     #[test]
     fn dim_named_colours_fall_back_to_their_normal_colour() {
-        assert_eq!(named(NamedColor::DimRed), ANSI[1], "dim red");
-        assert_eq!(named(NamedColor::BrightCyan), ANSI[14], "bright cyan");
-        assert_eq!(named(NamedColor::DimForeground), DIM, "dim foreground");
+        assert_eq!(
+            named(NamedColor::DimRed, HighContrast(false)),
+            ANSI[1],
+            "dim red"
+        );
+        assert_eq!(
+            named(NamedColor::BrightCyan, HighContrast(false)),
+            ANSI[14],
+            "bright cyan"
+        );
+        assert_eq!(
+            named(NamedColor::DimForeground, HighContrast(false)),
+            DIM,
+            "dim foreground"
+        );
+        assert_eq!(
+            named(NamedColor::DimForeground, HighContrast(true)),
+            DIM_CONTRAST,
+            "high contrast"
+        );
     }
 }

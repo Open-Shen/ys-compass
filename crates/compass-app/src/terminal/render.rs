@@ -10,7 +10,7 @@ use gpui_kit::{
     TextAlign, TextRun, UnderlineStyle, Window, fill, outline, point, px, size,
 };
 
-use super::theme;
+use super::{HighContrast, theme};
 
 /// Where the grid sits on screen, kept from the last paint for mouse hit tests.
 #[derive(Clone, Copy, Debug)]
@@ -132,6 +132,7 @@ pub(super) fn frame<T: EventListener>(
     term: &Term<T>,
     layout: &Layout,
     cursor_style: CursorStyle,
+    contrast: HighContrast,
 ) -> Frame {
     let content = term.renderable_content();
     let display_offset = signed(content.display_offset);
@@ -166,11 +167,11 @@ pub(super) fn frame<T: EventListener>(
         }
         let mut color =
             if cell.flags.contains(Flags::DIM) && fg == Color::Named(NamedColor::Foreground) {
-                theme::dim()
+                theme::dim(contrast)
             } else {
-                theme::resolve(fg, content.colors)
+                theme::resolve(fg, content.colors, contrast)
             };
-        let mut background = theme::resolve(bg, content.colors);
+        let mut background = theme::resolve(bg, content.colors, contrast);
 
         // A block cursor is drawn as the cell's background, with the glyph in the ground.
         if cursor_style == CursorStyle::Block && show_cursor && indexed.point == cursor.point {
