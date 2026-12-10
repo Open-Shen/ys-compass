@@ -24,19 +24,22 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::tty::{self, Options, Shell};
 use compass_core::openshen::readiness::MIN_PTY_COLUMNS;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, ClipboardItem, Entity, EventEmitter, FocusHandle, Focusable, FontFallbacks, Global,
-    KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role,
-    ScrollEvent, Subscription, Task, Window, canvas, div, font, point, px,
+    App, ClipboardItem, Entity, EventEmitter, FocusHandle, Focusable, FontFallbacks, KeyBinding,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollEvent,
+    Subscription, Task, Window, canvas, div, font, point, px,
 };
 use tokio::sync::mpsc;
 
 use self::input::CursorKeys;
 use self::pty::{ChildProcess, LineWatch, WatchedPty};
 use self::render::{CursorStyle, Layout};
+use self::theme::Palette;
 use crate::i18n::t;
+use crate::ui::components::{DialogTheme, PillButton, dialog_shell};
+use crate::ui::tokens;
 
 gpui_kit::actions!(terminal, [CopySelection, PasteClipboard, LeaveTerminal]);
 
@@ -52,12 +55,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-tab", LeaveTerminal, Some(CONTEXT)),
     ]);
 }
-
-/// Is the launcher's high contrast on? The terminal keeps its own palette, so it asks.
-#[derive(Clone, Copy)]
-pub(crate) struct HighContrast(pub(crate) bool);
-
-impl Global for HighContrast {}
 
 /// The program a terminal runs, and what it starts with.
 pub(crate) struct Command {
@@ -348,14 +345,11 @@ impl Terminal {
         }
 
         let terminal = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let (terminal, text) = (terminal.clone(), text.clone());
-            alert
-                .title(t("terminal.paste_title"))
-                .description(t("terminal.paste_description"))
-                .ok_text(t("terminal.paste_confirm"))
-                .show_cancel(true)
-                .on_ok(move |_, _, cx| {
+            let paste = PillButton::accent("paste-confirm", t("terminal.paste_confirm"))
+                .compact()
+                .on_click(move |_, window, cx| {
                     let bytes = text.clone().into_bytes();
                     terminal
                         .update(cx, |terminal, cx| {
@@ -363,8 +357,19 @@ impl Terminal {
                             cx.notify();
                         })
                         .ok();
-                    true
-                })
+                    window.close_dialog(cx);
+                });
+            let cancel = PillButton::standard("paste-cancel", t("server.cancel"))
+                .on_click(|_, window, cx| window.close_dialog(cx));
+
+            dialog_shell(
+                dialog,
+                DialogTheme::Informational,
+                t("terminal.paste_title"),
+                t("terminal.paste_description"),
+                h_flex().gap(tokens::BUTTON_GAP).child(paste).child(cancel),
+                cx,
+            )
         });
     }
 
@@ -474,17 +479,17 @@ impl Render for Terminal {
             ..font(kit.mono_font_family.clone())
         };
         let font_size = kit.mono_font_size;
-        let border = if focused { kit.ring } else { kit.border };
+        let palette = Palette::new(tokens::palette(cx), kit.mode);
+        let border = if focused {
+            tokens::accent(cx)
+        } else {
+            tokens::palette(cx).stroke
+        };
         let cursor_style = if focused {
             CursorStyle::Block
         } else {
             CursorStyle::Outline
         };
-        let radius = kit.radius;
-        let contrast = cx
-            .try_global::<HighContrast>()
-            .copied()
-            .unwrap_or(HighContrast(false));
 
         let term = Arc::clone(&self.term);
         let pty = self.pty.clone();
@@ -513,7 +518,7 @@ impl Render for Terminal {
                     first_column: first_column.min(grid_columns - columns),
                 };
                 layout.set(Some(now));
-                let frame = render::frame(&term, &now, cursor_style, contrast);
+                let frame = render::frame(&term, &now, cursor_style, &palette);
                 drop(term);
 
                 render::paint(frame, &now, &font, font_size, window, cx);
@@ -535,12 +540,12 @@ impl Render for Terminal {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .size_full()
-            .p_2()
+            .p(tokens::TERMINAL_PAD)
             .overflow_hidden()
-            .bg(theme::ground())
+            .bg(palette.ground)
             .border_1()
             .border_color(border)
-            .rounded(radius)
+            .rounded(tokens::RADIUS_PANEL)
             .child(grid)
     }
 }

@@ -538,6 +538,8 @@ pub(crate) const REPAIR_BAND: Pixels = px(124.);
 pub(crate) const REPAIR_STEP_COLUMN: Pixels = px(230.);
 pub(crate) const REPAIR_TITLE_ROW: Pixels = px(80.);
 pub(crate) const REPAIR_ROW: Pixels = px(40.);
+/// The Server page: the console's inset from its rounded edge.
+pub(crate) const TERMINAL_PAD: Pixels = px(12.);
 /// The "isn't installed" and "running" overlays' static ring.
 pub(crate) const OVERLAY_RING: Pixels = px(48.);
 pub(crate) const OVERLAY_RING_MARGIN: Pixels = px(32.);
