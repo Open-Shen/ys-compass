@@ -21,6 +21,12 @@ impl FromStr for Version {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let bad = || BadVersion(text.to_owned());
+
+        // `u32` parsing takes a leading '+', which no tag has.
+        if text.contains('+') {
+            return Err(bad());
+        }
+
         let mut parts = text.trim().split('.').map(str::parse::<u32>);
         let (Some(Ok(major)), Some(Ok(minor)), Some(Ok(patch)), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())
@@ -70,7 +76,7 @@ mod tests {
 
     #[test]
     fn malformed_versions_are_refused() {
-        for text in ["7.2", "7.2.0.1", "7.x.0", ""] {
+        for text in ["7.2", "7.2.0.1", "7.x.0", "", "+7.2.0", "7.+2.0"] {
             assert!(
                 text.parse::<Version>().is_err(),
                 "{text:?} should be refused"
