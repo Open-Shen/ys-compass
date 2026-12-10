@@ -195,7 +195,7 @@
   "nav.menu": "메뉴",
   "nav.utilities": "유틸리티",
   "notifications.clear_all": "모두 지우기",
-  "notifications.empty": "아직 알림이 없습니다. 완료된 다운로드와 업데이트가 여기에 표시됩니다.",
+  "notifications.empty": "새 알림이 없습니다",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours}시간 전",
   "notifications.just_now": "방금",

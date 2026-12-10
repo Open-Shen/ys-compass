@@ -195,7 +195,7 @@
   "nav.menu": "เมนู",
   "nav.utilities": "เครื่องมือ",
   "notifications.clear_all": "ล้างทั้งหมด",
-  "notifications.empty": "ยังไม่มีการแจ้งเตือน การดาวน์โหลดและการอัปเดตที่เสร็จสิ้นจะแสดงที่นี่",
+  "notifications.empty": "ไม่มีการแจ้งเตือนใหม่",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} ชม. ที่แล้ว",
   "notifications.just_now": "เมื่อสักครู่",

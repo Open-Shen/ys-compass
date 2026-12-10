@@ -195,7 +195,7 @@
   "nav.menu": "選單",
   "nav.utilities": "實用工具",
   "notifications.clear_all": "全部清除",
-  "notifications.empty": "目前沒有通知。完成的下載和更新會顯示在這裡。",
+  "notifications.empty": "沒有新通知",
   "notifications.entry": "{text}，{age}",
   "notifications.hours_ago": "{hours} 小時前",
   "notifications.just_now": "剛剛",

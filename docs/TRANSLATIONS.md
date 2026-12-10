@@ -164,3 +164,4 @@ Source issues:
 
 - add.locate_title, add.locate_message, add.found_message: the Locate Game flow (Collapse's "Locate Game"), which finds an install already on disk and never downloads; check that "locate" reads as pointing at an existing folder, not searching the web.
 - game_settings.args_help: the new clause about double quotes must name the straight ASCII `"`, since that's the only quote the parser groups on; a locale's typographic quotes won't work in the field.
+- notifications.empty: shortened to Collapse's "No new notifications", shown alone in large faded type in the empty drawer; check it reads as a status, not an instruction.

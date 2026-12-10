@@ -195,7 +195,7 @@
   "nav.menu": "Menu",
   "nav.utilities": "Utilità",
   "notifications.clear_all": "Cancella tutto",
-  "notifications.empty": "Ancora nessuna notifica. I download e gli aggiornamenti completati compaiono qui.",
+  "notifications.empty": "Nessuna nuova notifica",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} h fa",
   "notifications.just_now": "Proprio ora",

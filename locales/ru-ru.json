@@ -195,7 +195,7 @@
   "nav.menu": "Меню",
   "nav.utilities": "Утилиты",
   "notifications.clear_all": "Очистить всё",
-  "notifications.empty": "Уведомлений пока нет. Здесь появятся завершённые загрузки и обновления.",
+  "notifications.empty": "Нет новых уведомлений",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} ч назад",
   "notifications.just_now": "Только что",

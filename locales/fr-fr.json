@@ -195,7 +195,7 @@
   "nav.menu": "Menu",
   "nav.utilities": "Utilitaires",
   "notifications.clear_all": "Tout effacer",
-  "notifications.empty": "Aucune notification pour l'instant. Les téléchargements et mises à jour terminés apparaissent ici.",
+  "notifications.empty": "Aucune nouvelle notification",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "il y a {hours} h",
   "notifications.just_now": "À l'instant",

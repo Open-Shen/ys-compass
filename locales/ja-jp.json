@@ -195,7 +195,7 @@
   "nav.menu": "メニュー",
   "nav.utilities": "ユーティリティ",
   "notifications.clear_all": "すべて消去",
-  "notifications.empty": "通知はまだありません。完了したダウンロードや更新がここに表示されます。",
+  "notifications.empty": "新しい通知はありません",
   "notifications.entry": "{text}、{age}",
   "notifications.hours_ago": "{hours} 時間前",
   "notifications.just_now": "たった今",

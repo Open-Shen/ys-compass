@@ -195,7 +195,7 @@
   "nav.menu": "Menü",
   "nav.utilities": "Werkzeuge",
   "notifications.clear_all": "Alle löschen",
-  "notifications.empty": "Noch keine Benachrichtigungen. Abgeschlossene Downloads und Updates erscheinen hier.",
+  "notifications.empty": "Keine neuen Benachrichtigungen",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "vor {hours} Std.",
   "notifications.just_now": "Gerade eben",

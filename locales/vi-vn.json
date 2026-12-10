@@ -195,7 +195,7 @@
   "nav.menu": "Menu",
   "nav.utilities": "Tiện ích",
   "notifications.clear_all": "Xóa tất cả",
-  "notifications.empty": "Chưa có thông báo. Các lượt tải xuống và cập nhật đã hoàn tất sẽ hiển thị ở đây.",
+  "notifications.empty": "Không có thông báo mới",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} giờ trước",
   "notifications.just_now": "Vừa xong",

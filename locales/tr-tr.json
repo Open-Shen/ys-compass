@@ -195,7 +195,7 @@
   "nav.menu": "Menü",
   "nav.utilities": "Araçlar",
   "notifications.clear_all": "Tümünü temizle",
-  "notifications.empty": "Henüz bildirim yok. Tamamlanan indirmeler ve güncellemeler burada görünür.",
+  "notifications.empty": "Yeni bildirim yok",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} sa önce",
   "notifications.just_now": "Az önce",

@@ -195,7 +195,7 @@
   "nav.menu": "Menu",
   "nav.utilities": "Utilities",
   "notifications.clear_all": "Clear all",
-  "notifications.empty": "No notifications yet. Finished downloads and updates appear here.",
+  "notifications.empty": "No new notifications",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} h ago",
   "notifications.just_now": "Just now",
