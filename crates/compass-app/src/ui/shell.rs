@@ -7,8 +7,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, TitleBar,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, IconName, Selectable as _, Sizable as _, TitleBar, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -18,8 +18,10 @@ use gpui_kit::{
 use tokio::sync::mpsc;
 use tracing::info;
 
+use super::home::Home;
 use super::launcher_settings::LauncherSettings;
-use super::theme;
+use super::{add_install, theme};
+use crate::games::{Games, GamesEvent, Outcome};
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::{SaveFailed, SettingsStore};
@@ -30,7 +32,6 @@ const SWITCHER_REM: f32 = 12.;
 const SWITCHER_MIN_REM: f32 = 10.;
 const SWITCHER_MAX_REM: f32 = 14.;
 const RAIL_REM: f32 = 3.5;
-const NEWS_PANEL_REM: f32 = 24.;
 const NOTIFICATIONS_PANEL_REM: f32 = 16.;
 const FOCUS_PANE_MIN_REM: f32 = 40.;
 const SETTINGS_DIALOG_REM: f32 = 36.;
@@ -79,11 +80,14 @@ impl Page {
 
 pub(crate) struct Shell {
     store: Entity<SettingsStore>,
+    games: Entity<Games>,
+    home: Option<Entity<Home>>,
     selected: Option<usize>,
     page: Page,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
+    install_count: usize,
     _subscriptions: Vec<Subscription>,
     _show: Task<()>,
     _listener: RuntimeTask<()>,
@@ -92,6 +96,7 @@ pub(crate) struct Shell {
 impl Shell {
     pub(crate) fn new(
         store: Entity<SettingsStore>,
+        games: Entity<Games>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -106,8 +111,13 @@ impl Shell {
                 }
 
                 this.applied = launcher;
+                this.follow_installs(store.read(cx).settings().installs.len(), cx);
                 cx.notify();
             }),
+            cx.subscribe_in(&games, window, |_, _, event: &GamesEvent, window, cx| {
+                window.push_notification(notification(event), cx);
+            }),
+            cx.observe(&games, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |_, _, _: &SaveFailed, window, cx| {
                 let message = Notification::error(t("settings.save_failed"));
                 window.push_notification(message, cx);
@@ -138,9 +148,12 @@ impl Shell {
         let settings = store.read(cx).settings();
         let selected = (!settings.installs.is_empty()).then_some(0);
         let applied = settings.launcher.clone();
+        let install_count = settings.installs.len();
 
-        Self {
+        let mut shell = Self {
             store,
+            games,
+            home: None,
             selected,
             page: Page::Home,
             focus,
@@ -148,7 +161,54 @@ impl Shell {
             _subscriptions: subscriptions,
             _show: show,
             _listener: listener,
+            install_count,
+        };
+        shell.sync_home(cx);
+
+        shell
+    }
+
+    /// Selects a newly added install, keeps the selection in range after a removal.
+    fn follow_installs(&mut self, count: usize, cx: &mut Context<'_, Self>) {
+        if count > self.install_count {
+            self.selected = Some(count - 1);
+        } else if count == 0 {
+            self.selected = None;
+        } else if self.selected.is_none_or(|index| index >= count) {
+            self.selected = Some(count - 1);
         }
+
+        self.install_count = count;
+        self.sync_home(cx);
+    }
+
+    /// Rebuilds Home when the selected install or the language changed.
+    fn sync_home(&mut self, cx: &mut Context<'_, Self>) {
+        let settings = self.store.read(cx).settings();
+        let Some(install) = self
+            .selected
+            .and_then(|index| settings.installs.get(index))
+            .cloned()
+        else {
+            self.home = None;
+            return;
+        };
+
+        let language = settings.launcher.language.parse().unwrap_or_default();
+        let current = self.home.as_ref().map(|home| {
+            let home = home.read(cx);
+            (home.install_id().clone(), home.language())
+        });
+        if current == Some((install.id.clone(), language)) {
+            return;
+        }
+
+        let (store, games) = (self.store.clone(), self.games.clone());
+        self.home = Some(cx.new(|cx| Home::new(&install, store, games, cx)));
+    }
+
+    fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        add_install::open(self.store.clone(), self.games.clone(), window, cx);
     }
 
     /// Answers the close button, minimizing instead when the launcher is set to.
@@ -170,6 +230,7 @@ impl Shell {
     ) {
         if action.0 < self.store.read(cx).settings().installs.len() {
             self.selected = Some(action.0);
+            self.sync_home(cx);
             cx.notify();
         }
     }
@@ -312,68 +373,68 @@ impl Shell {
                 }
             });
 
-        if installs.is_empty() {
-            let action = |id: &'static str, icon: IconName, label: String| {
-                let button = Button::new(id)
-                    .ghost()
-                    .icon(icon)
-                    .disabled(true)
-                    .tooltip(t("installs.unavailable"));
-                if rail {
-                    button.accessibility_label(label)
-                } else {
-                    button.label(label).w_full()
-                }
-            };
+        let detecting = self.games.read(cx).is_detecting();
+        let action = |id: &'static str, icon: IconName, label: String| {
+            let button = Button::new(id).ghost().icon(icon).tooltip(label.clone());
+            if rail {
+                button.accessibility_label(label)
+            } else {
+                button.label(label).w_full()
+            }
+        };
+        let add = action("switcher-add-install", IconName::Plus, t("installs.add"))
+            .on_click(cx.listener(|this, _, window, cx| this.open_add_install(window, cx)));
 
-            return column
-                .child(action(
-                    "switcher-add-install",
-                    IconName::Plus,
-                    t("installs.add"),
-                ))
-                .child(action(
-                    "switcher-detect-installs",
-                    IconName::Search,
-                    t("installs.detect"),
-                ));
+        if installs.is_empty() {
+            let detect = action(
+                "switcher-detect-installs",
+                IconName::Search,
+                t("installs.detect"),
+            )
+            .loading(detecting)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.games.update(cx, Games::detect);
+            }));
+
+            return column.child(add).child(detect);
         }
 
-        column.children(installs.iter().enumerate().map(|(index, install)| {
-            let selected = self.selected == Some(index);
-            let initial: String = install.name.chars().take(1).collect();
-            let tile = Button::new(SharedString::from(format!("install-{}", install.id.0)))
-                .ghost()
-                .selected(selected)
-                .toggled(selected)
-                .tooltip(install.name.clone())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.select_install(&SelectInstall(index), window, cx);
-                }));
+        column
+            .children(installs.iter().enumerate().map(|(index, install)| {
+                let selected = self.selected == Some(index);
+                let initial: String = install.name.chars().take(1).collect();
+                let tile = Button::new(SharedString::from(format!("install-{}", install.id.0)))
+                    .ghost()
+                    .selected(selected)
+                    .toggled(selected)
+                    .tooltip(install.name.clone())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.select_install(&SelectInstall(index), window, cx);
+                    }));
 
-            if rail {
-                tile.label(initial)
-                    .accessibility_label(install.name.clone())
-            } else {
-                tile.label(install.name.clone()).w_full()
-            }
-        }))
+                if rail {
+                    tile.label(initial)
+                        .accessibility_label(install.name.clone())
+                } else {
+                    tile.label(install.name.clone()).w_full()
+                }
+            }))
+            .child(div().flex_1())
+            .child(add)
     }
 
-    fn render_focus_pane(&self, installs: &[Install], cx: &mut Context<'_, Self>) -> Div {
-        let pane = v_flex()
-            .flex_1()
-            .min_w(rems(FOCUS_PANE_MIN_REM))
-            .h_full()
-            .p_4();
-        let Some(install) = self.selected.and_then(|index| installs.get(index)) else {
-            return pane.child(no_installs(cx));
+    fn render_focus_pane(&self, cx: &mut Context<'_, Self>) -> Div {
+        let pane = v_flex().flex_1().min_w(rems(FOCUS_PANE_MIN_REM)).h_full();
+        let Some(home) = self.home.clone() else {
+            return pane.p_4().child(no_installs(cx, &self.games));
         };
 
         match self.page {
-            Page::Home => pane.child(home(install, cx)),
-            Page::Mods => pane.child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
-            Page::GameSettings => pane.child(placeholder_page(
+            Page::Home => pane.child(home),
+            Page::Mods => pane
+                .p_4()
+                .child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
+            Page::GameSettings => pane.p_4().child(placeholder_page(
                 Page::GameSettings,
                 t("game_settings.unavailable"),
                 cx,
@@ -407,7 +468,7 @@ impl Render for Shell {
                     .flex_1()
                     .min_h_0()
                     .child(self.render_switcher(&installs, width, cx))
-                    .child(self.render_focus_pane(&installs, cx)),
+                    .child(self.render_focus_pane(cx)),
             );
         root.text_style().font_fallbacks = Some(theme::font_fallbacks());
 
@@ -415,7 +476,8 @@ impl Render for Shell {
     }
 }
 
-fn no_installs(cx: &App) -> impl IntoElement {
+fn no_installs(cx: &mut Context<'_, Shell>, games: &Entity<Games>) -> impl IntoElement {
+    let detecting = games.read(cx).is_detecting();
     let title = t("installs.empty_title");
     let description = t("installs.empty_description");
 
@@ -433,135 +495,60 @@ fn no_installs(cx: &App) -> impl IntoElement {
                 )
                 .content(
                     EmptyContent::new().child(
-                        v_flex()
-                            .items_center()
+                        h_flex()
                             .gap_2()
                             .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(
-                                        Button::new("detect-installs")
-                                            .primary()
-                                            .icon(IconName::Search)
-                                            .label(t("installs.detect"))
-                                            .disabled(true),
-                                    )
-                                    .child(
-                                        Button::new("download-install")
-                                            .label(t("installs.download"))
-                                            .disabled(true),
-                                    ),
+                                Button::new("detect-installs")
+                                    .primary()
+                                    .icon(IconName::Search)
+                                    .label(t("installs.detect"))
+                                    .loading(detecting)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.games.update(cx, Games::detect);
+                                    })),
                             )
                             .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(text!(t("installs.unavailable"))),
+                                Button::new("download-install")
+                                    .label(t("installs.download"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_add_install(window, cx);
+                                    })),
                             ),
                     ),
                 ),
         )
 }
 
-/// Home before game management: the news and play panels, solid, where the art will sit behind.
-fn home(install: &Install, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let panel = || {
-        v_flex()
-            .gap_2()
-            .p_4()
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(theme.radius)
-    };
-
-    let label = tf(
-        "home.install_label",
-        &[
-            ("region", &region_name(&install.region)),
-            ("mode", &server_mode_name(&install.server_mode)),
-        ],
-    );
-
-    v_flex().size_full().justify_end().child(
-        h_flex()
-            .items_end()
-            .justify_between()
-            .gap_4()
-            .child(
-                panel()
-                    .w(rems(NEWS_PANEL_REM))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(text!(t("home.news"))),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(text!(t("home.news_unavailable"))),
-                    ),
-            )
-            .child(
-                panel()
-                    .items_end()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(text!(install.name.clone())),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(text!(label)),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("play")
-                                    .primary()
-                                    .large()
-                                    .label(t("home.play"))
-                                    .disabled(true)
-                                    .tooltip(t("installs.unavailable")),
-                            )
-                            .child(
-                                Button::new("install-options")
-                                    .large()
-                                    .icon(IconName::EllipsisVertical)
-                                    .accessibility_label(t("home.install_options"))
-                                    .tooltip(t("home.install_options"))
-                                    .disabled(true),
-                            ),
-                    ),
-            ),
-    )
-}
-
-/// The region in the UI language, or as saved when Compass doesn't know it.
-fn region_name(region: &str) -> String {
-    match region {
-        "global" => t("region.global"),
-        "cn" => t("region.cn"),
-        "bilibili" => t("region.bilibili"),
-        unknown => unknown.to_owned(),
-    }
-}
-
-/// The server mode in the UI language, or as saved when Compass doesn't know it.
-fn server_mode_name(mode: &str) -> String {
-    match mode {
-        "official" => t("server_mode.official"),
-        "offline" => t("server_mode.offline"),
-        "hosted" => t("server_mode.hosted"),
-        "local" => t("server_mode.local"),
-        unknown => unknown.to_owned(),
+/// The finished, failed or refused work a notification reports.
+fn notification(event: &GamesEvent) -> Notification {
+    match event {
+        GamesEvent::JobEnded { name, kind, outcome } => {
+            let job = kind.label();
+            match outcome {
+                Outcome::Done => {
+                    Notification::success(tf("notify.job_done", &[("job", &job), ("name", name)]))
+                }
+                Outcome::Cancelled => {
+                    Notification::info(tf("notify.job_cancelled", &[("job", &job), ("name", name)]))
+                }
+                Outcome::Failed(reason) => Notification::error(tf(
+                    "notify.job_failed",
+                    &[("job", &job), ("name", name), ("reason", reason)],
+                )),
+            }
+        }
+        GamesEvent::LaunchFailed { name, reason } => Notification::error(tf(
+            "notify.launch_failed",
+            &[("name", name), ("reason", reason)],
+        )),
+        GamesEvent::Detected { added: 0 } => Notification::info(t("notify.detected_none")),
+        GamesEvent::Detected { added } => {
+            Notification::success(tf("notify.detected", &[("count", added)]))
+        }
+        GamesEvent::RemoveFailed { name, reason } => Notification::error(tf(
+            "notify.remove_failed",
+            &[("name", name), ("reason", reason)],
+        )),
     }
 }
 

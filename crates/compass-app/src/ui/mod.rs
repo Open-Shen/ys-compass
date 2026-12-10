@@ -1,6 +1,11 @@
 //! The GPUI side: window, theme, views.
 
+mod add_install;
+mod home;
+mod launch_options;
 mod launcher_settings;
+pub(crate) mod play;
+mod remove_install;
 mod shell;
 mod theme;
 
@@ -12,6 +17,7 @@ use gpui_kit::{
 };
 
 use self::shell::{OpenLauncherSettings, Quit, SelectInstall, Shell};
+use crate::games::Games;
 use crate::i18n::{self, Locale};
 use crate::runtime::Runtime;
 use crate::store::SettingsStore;
@@ -39,11 +45,12 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
                 cx.on_app_quit(SettingsStore::finish_saving).detach();
                 store
             });
+            let games = cx.new(|_| Games::new(store.clone()));
             open_window(window_options(cx), cx, |window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
                 apply_launcher(&launcher, window, cx);
 
-                let shell = cx.new(|cx| Shell::new(store, window, cx));
+                let shell = cx.new(|cx| Shell::new(store, games, window, cx));
                 let weak = shell.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
                     weak.update(cx, |shell, cx| shell.should_close(window, cx))

@@ -1,0 +1,589 @@
+//! Jobs and game sessions per install, outliving the view that started them.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use anyhow::{Context as _, Result};
+use compass_core::game::{self, GameState, VoicePack, watch_game};
+use compass_core::hyp::{HypClient, Region};
+use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
+use compass_core::settings::{Install, InstallId, Lenient};
+use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
+use tokio::sync::{oneshot, watch};
+use tracing::{info, warn};
+
+use crate::i18n::{t, tf};
+use crate::runtime::{self, RuntimeTask};
+use crate::store::SettingsStore;
+use crate::ui::play::job_error_text;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JobKind {
+    Install,
+    Update,
+    Preload,
+    Repair,
+}
+
+impl JobKind {
+    pub(crate) fn label(self) -> String {
+        match self {
+            Self::Install => t("job.install"),
+            Self::Update => t("job.update"),
+            Self::Preload => t("job.preload"),
+            Self::Repair => t("job.repair"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Removal {
+    ListOnly,
+    DeleteFolder,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Done,
+    Cancelled,
+    Failed(String),
+}
+
+pub(crate) enum GamesEvent {
+    JobEnded {
+        name: String,
+        kind: JobKind,
+        outcome: Outcome,
+    },
+    LaunchFailed {
+        name: String,
+        reason: String,
+    },
+    Detected {
+        added: usize,
+    },
+    RemoveFailed {
+        name: String,
+        reason: String,
+    },
+}
+
+pub(crate) struct ActiveJob {
+    pub(crate) kind: JobKind,
+    pub(crate) progress: JobProgress,
+    cancel: Arc<AtomicBool>,
+    _run: RuntimeTask<()>,
+}
+
+struct Session {
+    running: bool,
+    _run: RuntimeTask<()>,
+}
+
+pub(crate) struct Games {
+    http: reqwest::Client,
+    client: HypClient,
+    jobs: Jobs,
+    store: Entity<SettingsStore>,
+    active: HashMap<InstallId, ActiveJob>,
+    sessions: HashMap<InstallId, Session>,
+    /// The last failed job's reason, until the next job starts.
+    failures: HashMap<InstallId, String>,
+    detecting: Option<Task<()>>,
+}
+
+impl EventEmitter<GamesEvent> for Games {}
+
+impl Games {
+    pub(crate) fn new(store: Entity<SettingsStore>) -> Self {
+        let http = reqwest::Client::new();
+
+        Self {
+            client: HypClient::new(http.clone()),
+            http,
+            jobs: Jobs::default(),
+            store,
+            active: HashMap::new(),
+            sessions: HashMap::new(),
+            failures: HashMap::new(),
+            detecting: None,
+        }
+    }
+
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    pub(crate) fn client(&self) -> &HypClient {
+        &self.client
+    }
+
+    pub(crate) fn failure(&self, id: &InstallId) -> Option<&str> {
+        self.failures.get(id).map(String::as_str)
+    }
+
+    pub(crate) fn job(&self, id: &InstallId) -> Option<&ActiveJob> {
+        self.active.get(id)
+    }
+
+    /// Is the game from this install starting or running?
+    pub(crate) fn is_playing(&self, id: &InstallId) -> bool {
+        self.sessions.contains_key(id)
+    }
+
+    pub(crate) fn is_running(&self, id: &InstallId) -> bool {
+        self.sessions.get(id).is_some_and(|session| session.running)
+    }
+
+    pub(crate) fn is_detecting(&self) -> bool {
+        self.detecting.is_some()
+    }
+
+    pub(crate) fn cancel(&self, id: &InstallId) {
+        if let Some(job) = self.active.get(id) {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Runs `kind` on the install, reporting progress here until it ends.
+    pub(crate) fn start_job(
+        &mut self,
+        install: &Install,
+        kind: JobKind,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.active.contains_key(&install.id) || self.is_playing(&install.id) {
+            return;
+        }
+
+        let (progress_sender, mut progress) = watch::channel(JobProgress::default());
+        let (done_sender, done) = oneshot::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let run = {
+            let (client, jobs, cancel) =
+                (self.client.clone(), self.jobs.clone(), Arc::clone(&cancel));
+            let folder = install.folder.clone();
+            let fresh = install
+                .region
+                .known()
+                .copied()
+                .filter(|_| kind == JobKind::Install);
+            let voice_packs = install.voice_packs.get_or_default();
+
+            // The client patch and placed mods come off here first, once they exist (`002`).
+            runtime::spawn(cx, async move {
+                let result = async {
+                    let game = open_or_prepare(folder, fresh).await?;
+                    let slot = jobs.claim(&game)?;
+                    let job = match kind {
+                        JobKind::Install => Job::Install { voice_packs },
+                        JobKind::Update => Job::Update,
+                        JobKind::Preload => Job::Preload,
+                        JobKind::Repair => Job::Repair,
+                    };
+                    slot.run(&client, job, &progress_sender, cancel).await
+                }
+                .await;
+                done_sender.send(result).ok();
+            })
+        };
+
+        self.failures.remove(&install.id);
+        self.active.insert(
+            install.id.clone(),
+            ActiveJob {
+                kind,
+                progress: JobProgress::default(),
+                cancel,
+                _run: run,
+            },
+        );
+        cx.notify();
+
+        let (id, name) = (install.id.clone(), install.name.clone());
+        cx.spawn(async move |this, cx| {
+            while progress.changed().await.is_ok() {
+                let latest = *progress.borrow_and_update();
+                let updated = this.update(cx, |games, cx| {
+                    if let Some(job) = games.active.get_mut(&id) {
+                        job.progress = latest;
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+
+            let outcome = match done.await {
+                Ok(Ok(())) => Outcome::Done,
+                Ok(Err(JobError::Cancelled)) | Err(_) => Outcome::Cancelled,
+                Ok(Err(error)) => {
+                    warn!("{} failed on {name}: {error}", kind.label());
+                    Outcome::Failed(job_error_text(&error))
+                }
+            };
+
+            this.update(cx, |games, cx| {
+                games.active.remove(&id);
+                if let Outcome::Failed(reason) = &outcome {
+                    games.failures.insert(id, reason.clone());
+                }
+
+                cx.emit(GamesEvent::JobEnded { name, kind, outcome });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Starts the game, then watches it until it exits and adds the session to the play time.
+    pub(crate) fn play(&mut self, install: &Install, cx: &mut Context<'_, Self>) {
+        if self.active.contains_key(&install.id) || self.is_playing(&install.id) {
+            return;
+        }
+
+        let data_dir = self.store.read(cx).data_dir().to_owned();
+        let (state_sender, mut state) = watch::channel(GameState::Starting);
+        let (done_sender, done) = oneshot::channel();
+        let launched = install.clone();
+        let run = runtime::spawn(cx, async move {
+            let result = async {
+                let game = open_or_prepare(launched.folder.clone(), None).await?;
+                let executable = game.region().executable();
+                launch(&launched, &game, &data_dir).await?;
+                info!("started {} from {}", executable, game.folder().display());
+
+                anyhow::Ok(watch_game(executable, &state_sender).await)
+            }
+            .await;
+            done_sender.send(result).ok();
+        });
+
+        self.sessions
+            .insert(install.id.clone(), Session { running: false, _run: run });
+        cx.notify();
+
+        let (id, name) = (install.id.clone(), install.name.clone());
+        cx.spawn(async move |this, cx| {
+            while state.changed().await.is_ok() {
+                let running = *state.borrow_and_update() == GameState::Running;
+                let updated = this.update(cx, |games, cx| {
+                    if let Some(session) = games.sessions.get_mut(&id) {
+                        session.running = running;
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+
+            let ended = done.await;
+            this.update(cx, |games, cx| {
+                games.sessions.remove(&id);
+                cx.notify();
+
+                let reason = match ended {
+                    Ok(Ok(GameState::Exited { session })) => {
+                        games.add_play_time(&id, session.as_secs(), cx);
+                        return;
+                    }
+                    Ok(Ok(_)) => t("launch.never_started"),
+                    Ok(Err(error)) => format!("{error:#}"),
+                    Err(_) => return,
+                };
+
+                warn!("launching {name} failed: {reason}");
+                cx.emit(GamesEvent::LaunchFailed { name, reason });
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn add_play_time(&self, id: &InstallId, secs: u64, cx: &mut App) {
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(install) = installs.iter_mut().find(|install| install.id == *id) {
+                        install.play_time_secs = install.play_time_secs.saturating_add(secs);
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
+    /// Finds installs other launchers left on this computer and adds the ones not listed yet.
+    pub(crate) fn detect(&mut self, cx: &mut Context<'_, Self>) {
+        if self.detecting.is_some() {
+            return;
+        }
+
+        let found = cx.background_spawn(async {
+            open_shen_install::detect::find_games()
+                .into_iter()
+                .filter_map(|found| match game::Install::open(&found.game_dir) {
+                    Ok(install) => Some((found.game_dir, install.region())),
+                    Err(error) => {
+                        warn!("skipping {}: {error}", found.game_dir.display());
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+
+        self.detecting = Some(cx.spawn(async move |this, cx| {
+            let found = found.await;
+            this.update(cx, |games, cx| {
+                games.detecting = None;
+                let added = games.store.update(cx, |store, cx| {
+                    let mut added = 0;
+                    store.update_installs(
+                        |installs| {
+                            for (folder, region) in found {
+                                if !is_listed(installs, &folder) {
+                                    let install = new_install(installs, folder, region, Vec::new());
+                                    installs.push(install);
+                                    added += 1;
+                                }
+                            }
+                        },
+                        cx,
+                    );
+                    added
+                });
+                cx.emit(GamesEvent::Detected { added });
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Takes the install off the list, deleting its folder first when asked.
+    pub(crate) fn remove(
+        &mut self,
+        install: &Install,
+        removal: Removal,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.active.contains_key(&install.id) || self.is_playing(&install.id) {
+            return;
+        }
+
+        let (id, name, folder) = (
+            install.id.clone(),
+            install.name.clone(),
+            install.folder.clone(),
+        );
+        if removal == Removal::ListOnly {
+            self.forget(&id, cx);
+            return;
+        }
+
+        let deleted = cx.background_spawn(async move { delete_game_folder(&folder) });
+        cx.spawn(async move |this, cx| {
+            let deleted = deleted.await;
+            this.update(cx, |games, cx| match deleted {
+                Ok(()) => games.forget(&id, cx),
+                Err(error) => {
+                    warn!("can't delete the folder of {name}: {error:#}");
+                    let reason = format!("{error:#}");
+                    cx.emit(GamesEvent::RemoveFailed { name, reason });
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn forget(&self, id: &InstallId, cx: &mut App) {
+        self.store.update(cx, |store, cx| {
+            store.update_installs(|installs| installs.retain(|install| install.id != *id), cx);
+        });
+    }
+}
+
+/// Opens an install's folder, or prepares it for a fresh install of `fresh`.
+async fn open_or_prepare(
+    folder: PathBuf,
+    fresh: Option<Region>,
+) -> Result<game::Install, JobError> {
+    let opened = tokio::task::spawn_blocking(move || match fresh {
+        Some(region) => game::Install::prepare(&folder, region),
+        None => game::Install::open(&folder),
+    })
+    .await?;
+
+    Ok(opened?)
+}
+
+/// Refuses anything but a game folder with no links in it, then deletes all of it.
+fn delete_game_folder(folder: &Path) -> Result<()> {
+    let game = game::Install::open(folder)?;
+    game.check()?;
+    std::fs::remove_dir_all(game.folder())
+        .with_context(|| format!("delete {}", game.folder().display()))
+}
+
+fn is_listed(installs: &[Install], folder: &Path) -> bool {
+    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let folder = canonical(folder);
+
+    installs
+        .iter()
+        .any(|install| canonical(&install.folder) == folder)
+}
+
+/// `<region>-<n>`, the lowest `n` no install has, since the prefix folder takes the id's name.
+pub(crate) fn next_install_id(installs: &[Install], region: Region) -> InstallId {
+    let code = region_code(region);
+    let taken = |id: &str| installs.iter().any(|install| install.id.0 == id);
+    let id = (1..=installs.len() + 1)
+        .map(|n| format!("{code}-{n}"))
+        .find(|id| !taken(id))
+        .expect("n installs can't take n + 1 ids");
+
+    InstallId(id)
+}
+
+pub(crate) fn new_install(
+    installs: &[Install],
+    folder: PathBuf,
+    region: Region,
+    voice_packs: Vec<VoicePack>,
+) -> Install {
+    Install {
+        id: next_install_id(installs, region),
+        name: tf("installs.default_name", &[("region", &region_name(region))]),
+        folder,
+        region: Lenient::Known(region),
+        voice_packs: Lenient::Known(voice_packs),
+        ..Install::default()
+    }
+}
+
+/// The region's settings name, which also names its cached background.
+pub(crate) fn region_code(region: Region) -> &'static str {
+    match region {
+        Region::Global => "global",
+        Region::Cn => "cn",
+        Region::Bilibili => "bilibili",
+    }
+}
+
+pub(crate) fn region_name(region: Region) -> String {
+    match region {
+        Region::Global => t("region.global"),
+        Region::Cn => t("region.cn"),
+        Region::Bilibili => t("region.bilibili"),
+    }
+}
+
+pub(crate) fn runners_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("runners")
+}
+
+pub(crate) fn prefixes_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("prefixes")
+}
+
+#[cfg(windows)]
+async fn launch(install: &Install, game: &game::Install, _data_dir: &Path) -> Result<()> {
+    let mut spec = game.launch_spec(install.launch_args.clone());
+    spec.env = install.env.clone().into_iter().collect();
+    tokio::task::spawn_blocking(move || game::launch_elevated(&spec)).await??;
+
+    Ok(())
+}
+
+/// Starts the game through the install's runner, setting up its runtime and prefix first.
+#[cfg(not(windows))]
+async fn launch(install: &Install, game: &game::Install, data_dir: &Path) -> Result<()> {
+    use compass_core::compat::{
+        Companion, LaunchInput, download_steamrt, first_run_command, launch_command, list_runners,
+        needs_first_run,
+    };
+
+    let linux = install.linux.get_or_default();
+    let Some(runner_id) = linux.runner.clone() else {
+        anyhow::bail!(t("launch.no_runner"));
+    };
+
+    let runners = runners_dir(data_dir);
+    let runner = tokio::task::spawn_blocking(move || list_runners(&runners))
+        .await?
+        .into_iter()
+        .find(|runner| runner.id() == runner_id)
+        .with_context(|| t("launch.runner_gone"))?;
+
+    let steamrt_root = data_dir.join("steamrt");
+    if let Some(runtime) = runner.runtime {
+        download_steamrt(runtime, &steamrt_root, |_, _, _, _| {}, |_, _| {})
+            .await
+            .context(t("launch.runtime_failed"))?;
+    }
+
+    let prefix = linux.prefix_dir(&prefixes_dir(data_dir), &install.id.0);
+    tokio::fs::create_dir_all(&prefix).await?;
+
+    let input = LaunchInput {
+        install_dir: game.folder(),
+        exe: game.region().executable(),
+        args: &install.launch_args,
+        runner: &runner,
+        prefix: &prefix,
+        steamrt_root: &steamrt_root,
+        wrappers: &linux.wrappers,
+        dll_overrides: &[],
+        companion: Companion::Off,
+        env: &install.env,
+    };
+
+    if needs_first_run(&prefix) {
+        info!("first run of the prefix {}", prefix.display());
+        first_run_command(&input)?
+            .run()
+            .await
+            .context(t("launch.prefix_failed"))?;
+    }
+
+    launch_command(&input)?
+        .command()
+        .spawn()
+        .context(t("launch.spawn_failed"))?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(id: &str) -> Install {
+        Install { id: InstallId(id.to_owned()), ..Install::default() }
+    }
+
+    #[test]
+    fn install_ids_take_the_lowest_free_number_per_region() {
+        let installs = [listed("global-1"), listed("global-3"), listed("cn-1")];
+
+        assert_eq!(
+            next_install_id(&installs, Region::Global).0,
+            "global-2",
+            "gap"
+        );
+        assert_eq!(next_install_id(&installs, Region::Cn).0, "cn-2", "next");
+        assert_eq!(
+            next_install_id(&installs, Region::Bilibili).0,
+            "bilibili-1",
+            "first"
+        );
+    }
+}

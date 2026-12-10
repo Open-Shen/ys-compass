@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use compass_core::settings::{Launcher, Settings};
+use compass_core::settings::{Install, Launcher, Settings};
 use gpui_kit::{AppContext as _, Context, EventEmitter, Task};
 use tracing::warn;
 
@@ -38,6 +38,17 @@ impl SettingsStore {
         cx: &mut Context<'_, Self>,
     ) {
         change(&mut self.settings.launcher);
+        cx.notify();
+        self.save(cx);
+    }
+
+    /// Applies `change` to the install list, tells the observers, then saves.
+    pub(crate) fn update_installs(
+        &mut self,
+        change: impl FnOnce(&mut Vec<Install>),
+        cx: &mut Context<'_, Self>,
+    ) {
+        change(&mut self.settings.installs);
         cx.notify();
         self.save(cx);
     }
