@@ -281,9 +281,9 @@ impl ModLibrary {
     /// The name in lowercase with other runs as `-`, then `-2`, `-3` until the folder is free.
     fn free_id(&self, name: &str) -> ModId {
         let mut slug = String::new();
-        for c in name.chars() {
-            if c.is_ascii_alphanumeric() {
-                slug.push(c.to_ascii_lowercase());
+        for character in name.chars() {
+            if character.is_ascii_alphanumeric() {
+                slug.push(character.to_ascii_lowercase());
             } else if !slug.is_empty() && !slug.ends_with('-') {
                 slug.push('-');
             }
