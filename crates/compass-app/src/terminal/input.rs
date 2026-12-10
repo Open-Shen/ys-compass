@@ -53,6 +53,14 @@ pub(super) fn key_bytes(keystroke: &Keystroke, cursor_keys: CursorKeys) -> Optio
         return Some(special.to_vec());
     }
 
+    // Windows reports AltGr as Ctrl+Alt, so a character it produced wins over the chord.
+    if modifiers.control
+        && modifiers.alt
+        && let Some(typed) = &keystroke.key_char
+    {
+        return Some(typed.as_bytes().to_vec());
+    }
+
     let mut chars = key.chars();
     let single = chars.next().filter(|_| chars.next().is_none());
     if modifiers.control
@@ -174,6 +182,26 @@ mod tests {
             "Alt+B"
         );
         assert_eq!(bytes("f13"), None, "a key with no sequence sends nothing");
+    }
+
+    #[test]
+    fn altgr_sends_the_character_its_layout_produced() {
+        assert_eq!(
+            key_bytes(&typed("ctrl-alt-q", "@"), CursorKeys::Normal),
+            Some(b"@".to_vec()),
+            "AltGr+Q on a German layout"
+        );
+        assert_eq!(
+            bytes("ctrl-alt-q"),
+            Some(vec![0x11]),
+            "Ctrl+Alt+Q without a character"
+        );
+    }
+
+    #[test]
+    fn function_keys_send_nothing_so_the_app_still_gets_them() {
+        assert_eq!(bytes("f4"), None, "F4");
+        assert_eq!(bytes("alt-f4"), None, "Alt+F4");
     }
 
     #[test]
