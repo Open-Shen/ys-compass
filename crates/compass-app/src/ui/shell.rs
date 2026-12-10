@@ -374,6 +374,11 @@ impl Shell {
         }
 
         let ffmpeg = key.ffmpeg.as_deref().filter(|_| !key.reduce_motion);
+        let playable = ffmpeg.is_some() && key.settings.use_ffmpeg && !key.settings.force_static;
+        if let Some(home) = self.home.as_ref().filter(|_| playable) {
+            home.update(cx, Home::download_videos);
+        }
+
         let region = selected_region(&self.store.read(cx).settings().launcher);
         let wanted = backdrop::choose(key.art.as_ref(), &key.settings, ffmpeg, region);
         let posters = key.posters.clone();

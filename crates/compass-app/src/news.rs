@@ -22,7 +22,9 @@ pub(crate) struct News {
 pub(crate) struct BackgroundArt {
     /// The poster, which stands in for the video.
     pub(crate) image: PathBuf,
+    /// Downloaded from `video_url` in a second pass, and only while a video can play.
     pub(crate) video: Option<PathBuf>,
+    pub(crate) video_url: Option<String>,
     pub(crate) theme: Option<PathBuf>,
 }
 
@@ -34,7 +36,7 @@ pub(crate) struct Social {
     pub(crate) qr: Option<PathBuf>,
 }
 
-/// Fetches the region's backgrounds in API order, remembering the first for the next start.
+/// Fetches the region's posters and overlays in API order, remembering the first for next start.
 pub(crate) async fn fetch_backgrounds(
     client: &HypClient,
     http: &reqwest::Client,
@@ -86,22 +88,15 @@ pub(crate) async fn prune_art(client: HypClient, dir: PathBuf, language: Languag
         .ok();
 }
 
-/// The poster, then the video and overlay when the entry has them; only the poster must arrive.
+/// The poster, then the overlay when the entry has one; only the poster must arrive.
 async fn fetch_background(
     http: &reqwest::Client,
     dir: &Path,
     entry: &Background,
 ) -> anyhow::Result<BackgroundArt> {
     let image = art::fetch(http, dir, &entry.background.url).await?;
-    let video = match entry.kind {
-        BackgroundKind::Video if !entry.video.url.is_empty() => {
-            art::fetch_video(http, dir, &entry.video.url)
-                .await
-                .inspect_err(|error| tracing::warn!("can't download a background video: {error:#}"))
-                .ok()
-        }
-        _ => None,
-    };
+    let video_url = (entry.kind == BackgroundKind::Video && !entry.video.url.is_empty())
+        .then(|| entry.video.url.clone());
     let theme = if entry.theme.url.is_empty() {
         None
     } else {
@@ -111,7 +106,28 @@ async fn fetch_background(
             .ok()
     };
 
-    Ok(BackgroundArt { image, video, theme })
+    Ok(BackgroundArt { image, video: None, video_url, theme })
+}
+
+/// Downloads each video in `urls`, in order; `None` where there's none or it failed.
+pub(crate) async fn fetch_videos(
+    http: &reqwest::Client,
+    dir: &Path,
+    urls: Vec<Option<String>>,
+) -> Vec<Option<PathBuf>> {
+    let mut videos = Vec::with_capacity(urls.len());
+    for url in urls {
+        let video = match url {
+            Some(url) => art::fetch_video(http, dir, &url)
+                .await
+                .inspect_err(|error| tracing::warn!("can't download a background video: {error:#}"))
+                .ok(),
+            None => None,
+        };
+        videos.push(video);
+    }
+
+    videos
 }
 
 /// Fetches the news and every image it shows.

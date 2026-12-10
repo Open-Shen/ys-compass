@@ -38,7 +38,7 @@ use super::tokens::{self, SidePanel, WindowProfile};
 use crate::art;
 use crate::games::{Games, JobKind, region_code, selected_region};
 use crate::i18n::{self, t, tf};
-use crate::news::{BackgroundArt, News, Social, fetch_backgrounds, fetch_news};
+use crate::news::{BackgroundArt, News, Social, fetch_backgrounds, fetch_news, fetch_videos};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
@@ -96,6 +96,8 @@ pub(crate) struct Home {
     news_fetch: Option<Fetch>,
     /// Apart from the news, so a slow 20 MB background doesn't hold the banners back.
     backgrounds_fetch: Option<Fetch>,
+    /// The second pass that downloads the backgrounds' videos, once one can play.
+    videos_fetch: Option<Fetch>,
     carousel_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -145,7 +147,7 @@ impl Home {
             .unwrap_or(selected);
         let dir = art::art_dir(store.read(cx).data_dir());
         let cached_background = art::last_background(&dir, region_code(region), language.code())
-            .map(|image| BackgroundArt { image, video: None, theme: None });
+            .map(|image| BackgroundArt { image, video: None, video_url: None, theme: None });
 
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
@@ -196,6 +198,7 @@ impl Home {
             branches_fetch: None,
             news_fetch: None,
             backgrounds_fetch: None,
+            videos_fetch: None,
             carousel_timer: None,
             _subscriptions: subscriptions,
         };
@@ -298,6 +301,7 @@ impl Home {
     fn fetch_news(&mut self, cx: &mut Context<'_, Self>) {
         self.news = Remote::Loading;
         self.backgrounds_pending = true;
+        self.videos_fetch = None;
         let games = self.games.read(cx);
         let (client, http) = (games.client().clone(), games.http().clone());
         let dir = art::art_dir(self.store.read(cx).data_dir());
@@ -327,6 +331,38 @@ impl Home {
                 Err(error) => {
                     tracing::warn!("can't load the news: {error:#}");
                     home.news = Remote::Failed;
+                }
+            },
+        ));
+    }
+
+    /// Downloads the backgrounds' videos, once; the shell calls it only while one could play.
+    pub(crate) fn download_videos(&mut self, cx: &mut Context<'_, Self>) {
+        let urls: Vec<Option<String>> = self
+            .backgrounds
+            .iter()
+            .map(|background| {
+                background
+                    .video_url
+                    .clone()
+                    .filter(|_| background.video.is_none())
+            })
+            .collect();
+        if self.videos_fetch.is_some() || urls.iter().all(Option::is_none) {
+            return;
+        }
+
+        let games = self.games.read(cx);
+        let http = games.http().clone();
+        let dir = art::art_dir(self.store.read(cx).data_dir());
+        self.videos_fetch = Some(Self::fetch_on_runtime(
+            cx,
+            async move { fetch_videos(&http, &dir, urls).await },
+            |home, videos, _| {
+                for (background, video) in home.backgrounds.iter_mut().zip(videos) {
+                    if video.is_some() {
+                        background.video = video;
+                    }
                 }
             },
         ));

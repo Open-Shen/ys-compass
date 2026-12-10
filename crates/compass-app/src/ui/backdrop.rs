@@ -651,6 +651,7 @@ mod tests {
 
     fn art(video: Option<&str>) -> BackgroundArt {
         BackgroundArt {
+            video_url: None,
             image: PathBuf::from("/art/poster.webp"),
             video: video.map(PathBuf::from),
             theme: Some(PathBuf::from("/art/theme.webp")),
