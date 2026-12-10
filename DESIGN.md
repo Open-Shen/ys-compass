@@ -57,18 +57,19 @@ overlays and popup menu.
   over 500ms (expo out) and fades a smoke layer in over 300ms. Under reduced motion both jump.
 - Notifications: the bell opens a 608px side sheet under the band, holding the inbox rows. The
   bell stays filled while the sheet is open, and its badge doesn't count meanwhile.
-- Pages: Launcher (Home, or the add-an-install page when the region has no install), Game Repair
-  (a full check with its per file and total progress, Cancel, and the files it couldn't fix), Game
-  Settings (the restyled page, or the add-an-install page), App Settings (below).
+- Pages: Launcher (Home, offering Install Game when the region has no install), Game Repair, Game
+  Settings and App Settings, each below. Game Repair and Game Settings cover themselves with
+  Collapse's "isn't installed" overlay while the region's folder is missing or doesn't hold the
+  game, and with "Game is Currently Running!" while it runs.
 
 ## App Settings
 
 One scrolling page with no cards, after Collapse's settings page: a left column of sections, each
-a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column on the right. Sections, in
-Collapse's order: App Language (combo), App Behaviour (close combo, Quit), App Themes
-(Default/Light/Dark radios, then High Contrast and Reduce Motion switches), Window Size
-(Normal/Small radios), App Data Folder (path, Open
-folder), and on Linux, Linux Runners. About holds the name and version, the licence line and the
+a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
+on the right. Sections, in Collapse's order: App Language (combo), App Behaviour (close combo,
+Quit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
+Window Size (Normal/Small radios), App Files (the App Data Folder's path, Open Folder), and on
+Linux, Linux Runners. About holds the name and version, the licence line and the
 not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide, in WinUI's
 control fill with a 1px stroke; Game Settings and the runner picker use the same combo.
 
@@ -131,6 +132,15 @@ Each one matches Collapse Launcher, the user's direction.
 - The Start button's scale on hover: GPUI can't scale a div. It keeps the 4px lift.
 - Acrylic and Mica blur: GPUI draws none, so the acrylic-off fills are the design, not a fallback.
 - Mono: Space Mono stays for versions and paths, Collapse has no mono role.
+- Game Settings, pending: Collapse's Graphics and Audio sections and the rest of its language
+  settings wait on core support; the page has what the core reads and writes today. Not copied:
+  the sticky Apply bar (each change saves at once) and the custom arguments' on/off toggle (the
+  arguments apply whenever the field holds any).
+- The playtime flyout's today, week, month and last session rows: Compass keeps only the total.
+- The preload's downloaded state: the info bar offers Preload until the job has run.
+- The carousel's "1 / n" counter pill, top left; the pips carry the position.
+- Dialog themes: only Informational (accent strip) and Error (red strip, circle-xmark glyph);
+  nothing uses Collapse's Success or Warning yet.
 - File Download Settings: the core's downloader has no speed limit to apply, so App Settings has
   no download section until it does. `download_speed_limit_kb` stays in `compass.toml`, unread.
 - Game Repair's two steps: Collapse checks, lists the broken files (Name, Type, Source, Size, CRC),
@@ -171,6 +181,35 @@ Each one matches Collapse Launcher, the user's direction.
   several backgrounds.
 - Info bar: centred at the top, 870 at most; one message at a time, most urgent first.
 
+## Game Repair
+
+Collapse's repair page with one button: the title, the status line, two progress columns (Per File
+Progress: phase, speed and percent; Total Progress: part, sizes and percent), then Full Check and
+Cancel. After a repair, a File and Issue table lists what couldn't be fetched.
+
+## Game Settings
+
+One scrolling page of Collapse sections: Game Resolution (Fullscreen switch, resolution combo),
+Language Settings (text and voice combos), Custom Start-up Arguments (Advanced) (a field that saves
+on Enter or blur, straight double quotes group a value with spaces) and, on Linux, Launch Options
+(runner combo, Download Latest GE-Proton, Wine Prefix, gamemode, gamescope and MangoHud). The
+GE-Proton download belongs to the shell, so it carries on through page rebuilds; one runs at a time.
+
+## Install flow
+
+Install Game, and the chevron's "Locate an existing install", open Collapse's dialog chain over the
+smoke. Both first look for installs other launchers left: one for the region on show offers
+"Existing Installation Detected!", the rest are listed in their empty regions. Install then asks
+for the folder (Use default directory, Locate directory), the voice packs, and shows the size
+against the free space ("Insufficient Disk Space" on the red strip when it won't fit). Locate Game
+asks only for the folder, re-pointing the region's install when one is listed.
+
+## Notifications sheet
+
+The bell's 608px side sheet: rows of Collapse's InfoBar (glyph, bold install name, text, age),
+finished and cancelled jobs Informational, failures Error; "Clear all" at the foot, and "No
+notifications yet..." centred in large faded type when empty.
+
 ## States
 
 | Surface | Empty | Loading | Error | Disabled |
@@ -181,7 +220,8 @@ Each one matches Collapse Launcher, the user's direction.
 | Region combo | n/a | n/a | n/a | no menu with a single region |
 | Bell | no badge, "No notifications" in the sheet | n/a | n/a | n/a |
 | Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
-| Game Settings | add-an-install page | the page's own reading state | the page's own error | n/a |
+| Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |
+| Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
 
 ## Lexicon
 
