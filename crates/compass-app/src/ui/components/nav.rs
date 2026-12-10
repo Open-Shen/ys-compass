@@ -343,7 +343,13 @@ impl RenderOnce for NavItem {
                 .justify_center()
                 .w(tokens::NAV_ICON_BOX)
                 .h_full()
-                .child(Icon::new(self.glyph).with_size(tokens::ICON)),
+                .child(
+                    div()
+                        .size(tokens::ICON)
+                        .rounded(tokens::pill(tokens::ICON))
+                        .shadow(tokens::glyph_halo(cx))
+                        .child(Icon::new(self.glyph).with_size(tokens::ICON)),
+                ),
         )
         .when(self.expanded, |el| {
             el.child(Text::new_inaccessible(label.clone()))

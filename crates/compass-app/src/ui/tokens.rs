@@ -605,3 +605,20 @@ pub(crate) fn shadow_z16() -> Vec<BoxShadow> {
 pub(crate) fn shadow_z32() -> Vec<BoxShadow> {
     vec![drop(14., 28., 0.24), drop(0., 2., 0.12)]
 }
+
+/// The soft halo behind each rail glyph, so it reads over bright art.
+pub(crate) fn glyph_halo(cx: &App) -> Vec<BoxShadow> {
+    let (color, blur) = if cx.theme().is_dark() {
+        (hsla(0., 0., 0., 0.3), 15.)
+    } else {
+        (hsla(0., 0., 1., 0.5), 20.)
+    };
+
+    vec![BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    }]
+}
