@@ -25,6 +25,7 @@ pub(crate) enum Glyph {
     GameSettings,
     AppSettings,
     Minimize,
+    CaptionClose,
     Close,
     ChevronDown,
     Info,
@@ -48,7 +49,7 @@ pub(crate) enum Glyph {
 }
 
 impl Glyph {
-    const ALL: [Self; 25] = [
+    const ALL: [Self; 26] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -56,6 +57,7 @@ impl Glyph {
         Self::GameSettings,
         Self::AppSettings,
         Self::Minimize,
+        Self::CaptionClose,
         Self::Close,
         Self::ChevronDown,
         Self::Info,
@@ -84,7 +86,8 @@ impl Glyph {
             Self::Repair => icon!("fluent/wrench.svg"),
             Self::GameSettings => icon!("fluent/options.svg"),
             Self::AppSettings => icon!("fluent/settings.svg"),
-            Self::Minimize => icon!("fluent/subtract.svg"),
+            Self::Minimize => icon!("caption/minimize.svg"),
+            Self::CaptionClose => icon!("caption/close.svg"),
             Self::Close => icon!("fluent/dismiss.svg"),
             Self::ChevronDown => icon!("fluent/chevron_down.svg"),
             Self::Info => icon!("fluent/info.svg"),

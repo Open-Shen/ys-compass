@@ -850,7 +850,7 @@ fn caption_pill(
         .child(
             button(
                 "close",
-                Glyph::Close,
+                Glyph::CaptionClose,
                 t("titlebar.close"),
                 close,
                 close_text,
