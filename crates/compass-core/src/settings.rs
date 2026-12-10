@@ -6,8 +6,15 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tracing::warn;
+
+use crate::compat::LinuxOptions;
+use crate::game::VoicePack;
+use crate::hyp::Region;
+use crate::mods::InstallMods;
+use crate::openshen::ServerMode;
 
 pub const SETTINGS_FILE: &str = "compass.toml";
 
@@ -95,25 +102,122 @@ pub enum CloseBehaviour {
     Minimize,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct InstallId(pub String);
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Install {
     pub id: InstallId,
     pub name: String,
     pub folder: PathBuf,
-    pub region: String,
-    pub server_mode: String,
+    pub region: Lenient<Region>,
+    #[serde(deserialize_with = "server_mode")]
+    pub server_mode: Lenient<ServerMode>,
     pub hosted_address: Option<String>,
     /// Should Compass stop offering updates for this install?
     pub version_hold: bool,
     pub launch_args: Vec<String>,
     pub env: BTreeMap<String, String>,
+    /// What a fresh install downloads; once installed, `audio_lang_14` is the truth.
+    pub voice_packs: Lenient<Vec<VoicePack>>,
+    pub linux: Lenient<LinuxOptions>,
+    pub mods: Lenient<InstallMods>,
+    pub play_time_secs: u64,
     #[serde(flatten)]
     pub extra: toml::Table,
+}
+
+impl Default for Install {
+    fn default() -> Self {
+        Self {
+            id: InstallId::default(),
+            name: String::new(),
+            folder: PathBuf::new(),
+            region: Lenient::Known(Region::Global),
+            server_mode: Lenient::default(),
+            hosted_address: None,
+            version_hold: false,
+            launch_args: Vec::new(),
+            env: BTreeMap::new(),
+            voice_packs: Lenient::default(),
+            linux: Lenient::default(),
+            mods: Lenient::default(),
+            play_time_secs: 0,
+            extra: toml::Table::new(),
+        }
+    }
+}
+
+/// A typed value, or the value as saved when this version can't read it.
+///
+/// The unread value is written back unchanged, so a downgrade loses nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Lenient<T> {
+    Known(T),
+    Unknown(toml::Value),
+}
+
+impl<T> Lenient<T> {
+    pub fn known(&self) -> Option<&T> {
+        match self {
+            Self::Known(value) => Some(value),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+impl<T: Clone + Default> Lenient<T> {
+    /// The value, or the default in place of one this version can't read.
+    pub fn get_or_default(&self) -> T {
+        self.known().cloned().unwrap_or_default()
+    }
+}
+
+impl<T: Default> Default for Lenient<T> {
+    fn default() -> Self {
+        Self::Known(T::default())
+    }
+}
+
+impl<T: Serialize> Serialize for Lenient<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Known(value) => value.serialize(serializer),
+            Self::Unknown(value) => value.serialize(serializer),
+        }
+    }
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Lenient<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        toml::Value::deserialize(deserializer).map(Self::from_value)
+    }
+}
+
+impl<T: DeserializeOwned> Lenient<T> {
+    fn from_value(value: toml::Value) -> Self {
+        match T::deserialize(value.clone()) {
+            Ok(known) => Self::Known(known),
+            Err(error) => {
+                warn!("keeping a settings value this version can't read: {error}");
+                Self::Unknown(value)
+            }
+        }
+    }
+}
+
+/// Reads a server mode, taking the app shell's `"local"` as the local server.
+fn server_mode<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Lenient<ServerMode>, D::Error> {
+    let value = toml::Value::deserialize(deserializer)?;
+    if value.as_str() == Some("local") {
+        return Ok(Lenient::Known(ServerMode::LocalServer));
+    }
+
+    Ok(Lenient::from_value(value))
 }
 
 /// Reads an enum, or its default when the value is one a newer version wrote.
@@ -228,6 +332,7 @@ fn platform_data_home(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compat::{RunnerId, Wrappers};
 
     fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |name| {
@@ -315,12 +420,20 @@ mod tests {
                 id: InstallId("global-1".to_owned()),
                 name: "Genshin Impact".to_owned(),
                 folder: PathBuf::from("/games/Genshin Impact"),
-                region: "global".to_owned(),
-                server_mode: "official".to_owned(),
+                region: Lenient::Known(Region::Cn),
+                server_mode: Lenient::Known(ServerMode::Hosted),
                 hosted_address: Some("play.example.net:443".to_owned()),
                 version_hold: true,
                 launch_args: vec!["-screen-fullscreen".to_owned(), "0".to_owned()],
                 env: BTreeMap::from([("DXVK_HUD".to_owned(), "fps".to_owned())]),
+                voice_packs: Lenient::Known(vec![VoicePack::Japanese, VoicePack::EnglishUs]),
+                linux: Lenient::Known(LinuxOptions {
+                    runner: Some(RunnerId::Downloaded("GE-Proton10-26".to_owned())),
+                    prefix: Some(PathBuf::from("/prefixes/main")),
+                    wrappers: Wrappers { gamemode: true, ..Wrappers::default() },
+                }),
+                mods: Lenient::default(),
+                play_time_secs: 3600,
                 extra: toml::Table::new(),
             }],
             extra: toml::Table::new(),
@@ -522,6 +635,115 @@ mod tests {
         assert!(
             error.to_string().contains(SETTINGS_FILE),
             "names the file: {error}"
+        );
+    }
+
+    #[test]
+    fn the_app_shells_string_values_load_as_typed_fields() {
+        let text = r#"
+            [[installs]]
+            id = "cn-1"
+            region = "cn"
+            server_mode = "local"
+
+            [[installs]]
+            id = "bilibili-1"
+            region = "bilibili"
+            server_mode = "hosted"
+        "#;
+
+        let installs = toml::from_str::<Settings>(text).unwrap().installs;
+
+        assert_eq!(installs[0].region, Lenient::Known(Region::Cn), "region");
+        assert_eq!(
+            installs[0].server_mode,
+            Lenient::Known(ServerMode::LocalServer),
+            "the shell's `local` is the local server"
+        );
+        assert_eq!(
+            installs[1].region,
+            Lenient::Known(Region::Bilibili),
+            "region"
+        );
+        assert_eq!(
+            installs[1].server_mode,
+            Lenient::Known(ServerMode::Hosted),
+            "mode"
+        );
+        assert_eq!(
+            installs[1].linux,
+            Lenient::default(),
+            "missing table is the default"
+        );
+    }
+
+    #[test]
+    fn values_this_version_cant_read_survive_a_load_and_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let text = r#"
+            [[installs]]
+            id = "a"
+            name = "Main"
+            region = "atlantis"
+            server_mode = "lan_party"
+            voice_packs = ["en-us", "klingon"]
+
+            [installs.linux]
+            runner = { flatpak = "org.winehq.Wine" }
+        "#;
+        fs::write(&path, text).unwrap();
+
+        let loaded = Settings::load(&path).unwrap().unwrap();
+        loaded.save(&path).unwrap();
+        let saved: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+        let install = &saved["installs"][0];
+
+        assert_eq!(
+            loaded.installs[0].name, "Main",
+            "the rest of the install loads"
+        );
+        assert_eq!(loaded.installs[0].region.known(), None, "unknown region");
+        assert_eq!(install["region"].as_str(), Some("atlantis"), "region kept");
+        assert_eq!(
+            install["server_mode"].as_str(),
+            Some("lan_party"),
+            "mode kept"
+        );
+        assert_eq!(
+            install["voice_packs"][1].as_str(),
+            Some("klingon"),
+            "voice packs kept"
+        );
+        assert_eq!(
+            install["linux"]["runner"]["flatpak"].as_str(),
+            Some("org.winehq.Wine"),
+            "linux options kept"
+        );
+    }
+
+    #[test]
+    fn a_missing_region_is_global_and_an_empty_one_is_kept() {
+        let text = r#"
+            [[installs]]
+            id = "a"
+
+            [[installs]]
+            id = "b"
+            region = ""
+        "#;
+
+        let installs = toml::from_str::<Settings>(text).unwrap().installs;
+
+        assert_eq!(
+            installs[0].region,
+            Lenient::Known(Region::Global),
+            "missing"
+        );
+        assert_eq!(
+            installs[1].region.known(),
+            None,
+            "the shell's empty default"
         );
     }
 }
