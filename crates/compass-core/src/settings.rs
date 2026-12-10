@@ -83,6 +83,7 @@ pub struct Launcher {
     pub region: Lenient<Region>,
     #[serde(deserialize_with = "or_default")]
     pub window_size: WindowSize,
+    pub background: Lenient<BackgroundSettings>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -100,6 +101,57 @@ impl Default for Launcher {
             server_config_sha256: None,
             region: Lenient::Known(Region::Global),
             window_size: WindowSize::default(),
+            background: Lenient::default(),
+            extra: toml::Table::new(),
+        }
+    }
+}
+
+impl Launcher {
+    /// The background settings, reset to the defaults first if this version can't read them.
+    pub fn background_mut(&mut self) -> &mut BackgroundSettings {
+        if let Lenient::Unknown(_) = self.background {
+            self.background = Lenient::default();
+        }
+
+        match &mut self.background {
+            Lenient::Known(background) => background,
+            Lenient::Unknown(_) => unreachable!("replaced just above"),
+        }
+    }
+}
+
+/// App Settings' App Background and Video Background sections.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, one per settings row"
+)]
+pub struct BackgroundSettings {
+    /// Should `custom_path` replace the region's art?
+    pub custom: bool,
+    /// An image or a video.
+    pub custom_path: Option<PathBuf>,
+    /// Should a video background show its poster instead?
+    pub force_static: bool,
+    pub keep_playing_unfocused: bool,
+    pub use_ffmpeg: bool,
+    /// A folder holding `ffmpeg`, searched before `PATH`.
+    pub ffmpeg_path: Option<PathBuf>,
+    #[serde(flatten)]
+    pub extra: toml::Table,
+}
+
+impl Default for BackgroundSettings {
+    fn default() -> Self {
+        Self {
+            custom: false,
+            custom_path: None,
+            force_static: false,
+            keep_playing_unfocused: true,
+            use_ffmpeg: true,
+            ffmpeg_path: None,
             extra: toml::Table::new(),
         }
     }
@@ -491,6 +543,15 @@ mod tests {
                 server_config_sha256: Some("ab12".to_owned()),
                 region: Lenient::Known(Region::Bilibili),
                 window_size: WindowSize::Small,
+                background: Lenient::Known(BackgroundSettings {
+                    custom: true,
+                    custom_path: Some(PathBuf::from("/art/bg.webm")),
+                    force_static: true,
+                    keep_playing_unfocused: false,
+                    use_ffmpeg: false,
+                    ffmpeg_path: Some(PathBuf::from("/opt/ffmpeg")),
+                    extra: toml::Table::new(),
+                }),
                 extra: toml::Table::new(),
             },
             installs: vec![Install {
@@ -625,6 +686,41 @@ mod tests {
             saved["future_table"]["key"].as_bool(),
             Some(true),
             "unknown table"
+        );
+    }
+
+    #[test]
+    fn missing_background_settings_load_as_collapse_defaults() {
+        let launcher: Launcher = toml::from_str("language = \"en-us\"").unwrap();
+        let partial: Launcher = toml::from_str("[background]\ncustom = true").unwrap();
+
+        let defaults = launcher.background.get_or_default();
+        assert!(defaults.keep_playing_unfocused, "keep playing unfocused");
+        assert!(defaults.use_ffmpeg, "FFmpeg on");
+        assert!(
+            !defaults.custom && !defaults.force_static,
+            "custom and static off"
+        );
+        let partial = partial.background.get_or_default();
+        assert!(partial.custom, "the saved key");
+        assert!(partial.use_ffmpeg, "the rest default");
+    }
+
+    #[test]
+    fn an_unreadable_background_table_is_kept_until_it_changes() {
+        let mut launcher: Launcher = toml::from_str("[background]\ncustom = \"yes\"").unwrap();
+
+        let saved = toml::to_string(&launcher).unwrap();
+        launcher.background_mut().force_static = true;
+
+        assert!(saved.contains("custom = \"yes\""), "written back: {saved}");
+        assert_eq!(
+            launcher.background.known(),
+            Some(&BackgroundSettings {
+                force_static: true,
+                ..BackgroundSettings::default()
+            }),
+            "reset to the defaults, then changed"
         );
     }
 
