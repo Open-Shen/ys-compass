@@ -80,7 +80,8 @@ All colours are `0xRRGGBBAA` in `tokens.rs`; the spec's WinUI `#AARRGGBB` was co
 - Glass fills (Collapse with acrylic off): cards `#303030EE` / `#FFFFFFCC`, pills `#222222EE` over
   a plain control button (so their hover barely shows, as in Collapse), bell `#222222AA` to `#DD`,
   combos `#22222288` to `#DD`, nav pane `#222222AA`, notification sheet `#222222DD`, caption pill
-  `#222222C0`, smoke `#222222EE`.
+  `#222222C0`, smoke `#222222EE`. Off Home in dark mode the band's glass blends in `#FFFFFF30`,
+  since over the smoke it would vanish; Collapse's acrylic keeps it visible by blurring the art.
 - Radii: card 20, panel 16 (social rail, carousel), field 14 (settings combos, dialog and settings
   buttons), tile 12, overlay 8, control 4, version badge 3; pills take half their height.
 - Sizes: band 48, rail 48 and 300 open, nav item 36 with a 3x16 indicator, icon 16, caption

@@ -6,7 +6,7 @@ use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{Anchor, App, ElementId, Role, SharedString, Window, div};
+use gpui_kit::{Anchor, App, ElementId, Hsla, Role, SharedString, Window, div, transparent_black};
 
 use super::menu_flyout::OnPick;
 use super::{Fills, Glyph, MenuTrigger, Press, choice_menu};
@@ -20,6 +20,8 @@ pub(crate) struct SelectorPill {
     options: Vec<SharedString>,
     selected: usize,
     on_pick: OnPick,
+    /// Blended into the fills while the pill sits over the smoke.
+    lift: Hsla,
 }
 
 impl SelectorPill {
@@ -39,7 +41,13 @@ impl SelectorPill {
             options,
             selected,
             on_pick: Rc::new(on_pick),
+            lift: transparent_black(),
         }
+    }
+
+    pub(crate) fn lift(mut self, lift: Hsla) -> Self {
+        self.lift = lift;
+        self
     }
 }
 
@@ -52,7 +60,8 @@ impl RenderOnce for SelectorPill {
             hover: palette.combo_hover,
             pressed: palette.combo_pressed,
             disabled: palette.combo_disabled,
-        };
+        }
+        .lifted(self.lift);
         let disabled = self.options.len() < 2;
         let value = self.options.get(self.selected).cloned().unwrap_or_default();
 
@@ -63,7 +72,7 @@ impl RenderOnce for SelectorPill {
             .flex()
             .items_center()
             .rounded_l(radius)
-            .bg(palette.combo)
+            .bg(fills.rest)
             .text_color(palette.text)
             .text_size(tokens::TEXT_BODY)
             .child(self.game);

@@ -10,9 +10,9 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, MouseButton,
-    ObjectFit, Role, SharedString, Stateful, Subscription, Task, Window, WindowControlArea, div,
-    img, transparent_black,
+    AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
+    MouseButton, ObjectFit, Role, SharedString, Stateful, Subscription, Task, Window,
+    WindowControlArea, div, img, transparent_black,
 };
 use tokio::sync::mpsc;
 use tracing::info;
@@ -397,13 +397,23 @@ impl Shell {
         }
     }
 
+    /// The band's glass blends this in off Home, or the smoke swallows it in dark mode.
+    fn band_lift(&self, cx: &App) -> Hsla {
+        if self.page == Page::Launcher {
+            transparent_black()
+        } else {
+            tokens::palette(cx).smoke_lift
+        }
+    }
+
     fn render_top_band(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Stateful<Div> {
         let palette = tokens::palette(cx);
+        let lift = self.band_lift(cx);
         let first = self.history.is_empty();
         let label = t("nav.back");
         let press = Press {
             disabled: first,
-            ..band_press(label.clone().into(), palette)
+            ..band_press(label.clone().into(), palette, lift)
         };
         let back = band_button("back", press, Glyph::Back, window, cx)
             .occlude()
@@ -434,7 +444,7 @@ impl Shell {
                     .top(tokens::BAND_INSET)
                     .child(back),
             )
-            .child(logo_pill(cx))
+            .child(logo_pill(lift, cx))
             .child(
                 h_flex()
                     .absolute()
@@ -451,7 +461,7 @@ impl Shell {
                     .right(tokens::BAND_INSET)
                     .gap(tokens::BELL_GAP)
                     .child(self.render_bell(window, cx))
-                    .child(caption_pill(palette, window, cx)),
+                    .child(caption_pill(palette, lift, window, cx)),
             )
     }
 
@@ -483,11 +493,13 @@ impl Shell {
                 }
             },
         )
+        .lift(self.band_lift(cx))
     }
 
     fn render_bell(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let palette = tokens::palette(cx);
         let label = t("titlebar.notifications");
+        let lift = self.band_lift(cx);
         let fills = if self.inbox_shown(window, cx) {
             Fills::solid(palette.toggle_active)
         } else {
@@ -498,7 +510,10 @@ impl Shell {
                 disabled: palette.toggle,
             }
         };
-        let press = Press { fills, ..band_press(label.clone().into(), palette) };
+        let press = Press {
+            fills: fills.lifted(lift),
+            ..band_press(label.clone().into(), palette, lift)
+        };
 
         band_button("bell", press, Glyph::Bell, window, cx)
             .relative()
@@ -692,7 +707,7 @@ impl Render for Shell {
 }
 
 /// A round glyph button that only shows a fill under the pointer, like Collapse's band buttons.
-fn band_press(label: SharedString, palette: &tokens::Palette) -> Press {
+fn band_press(label: SharedString, palette: &tokens::Palette, lift: Hsla) -> Press {
     let clear = transparent_black();
     Press {
         role: Role::Button,
@@ -702,7 +717,8 @@ fn band_press(label: SharedString, palette: &tokens::Palette) -> Press {
             hover: palette.glass_button_hover,
             pressed: palette.glass_button_pressed,
             disabled: clear,
-        },
+        }
+        .lifted(lift),
         text: Fills::text(palette),
         disabled: false,
         focus: None,
@@ -725,7 +741,7 @@ fn band_button(
 }
 
 /// The wordmark and version badge, a plain label rather than a button.
-fn logo_pill(cx: &App) -> impl IntoElement {
+fn logo_pill(lift: Hsla, cx: &App) -> impl IntoElement {
     let palette = tokens::palette(cx);
 
     h_flex()
@@ -736,7 +752,7 @@ fn logo_pill(cx: &App) -> impl IntoElement {
         .px(tokens::CONTROL_PAD_X)
         .gap(tokens::BUTTON_GAP)
         .rounded(tokens::RADIUS_CONTROL)
-        .bg(palette.glass_button)
+        .bg(palette.glass_button.blend(lift))
         .shadow(tokens::shadow_z8())
         .child(
             div()
@@ -760,6 +776,7 @@ fn logo_pill(cx: &App) -> impl IntoElement {
 /// Minimize and close, joined in one pill like Collapse's caption buttons.
 fn caption_pill(
     palette: &tokens::Palette,
+    lift: Hsla,
     window: &mut Window,
     cx: &mut Context<'_, Shell>,
 ) -> impl IntoElement {
@@ -809,7 +826,7 @@ fn caption_pill(
         .occlude()
         .rounded(tokens::RADIUS_OVERLAY)
         .overflow_hidden()
-        .bg(palette.caption)
+        .bg(palette.caption.blend(lift))
         .child(
             button(
                 "minimize",

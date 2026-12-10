@@ -113,6 +113,8 @@ pub(crate) struct Palette {
     pub(crate) close_glyph: Hsla,
     /// What covers the zoomed art on every page but Home.
     pub(crate) smoke: Hsla,
+    /// Blended into the band's glass fills over the smoke, which would hide them in dark mode.
+    pub(crate) smoke_lift: Hsla,
     /// The side of the dimming behind the notifications sheet nearest the page.
     pub(crate) sheet_dim_start: Hsla,
     pub(crate) sheet_dim_end: Hsla,
@@ -179,6 +181,7 @@ pub(crate) const DARK: Palette = Palette {
     close_pressed: rgba(0xB000_00A0),
     close_glyph: rgba(0xFFFF_FFFF),
     smoke: rgba(0x2222_22EE),
+    smoke_lift: rgba(0xFFFF_FF30),
     sheet_dim_start: rgba(0x0000_007F),
     sheet_dim_end: rgba(0x0000_00FF),
     stroke: rgba(0xFFFF_FF18),
@@ -243,6 +246,7 @@ pub(crate) const LIGHT: Palette = Palette {
     close_pressed: rgba(0xFF22_2290),
     close_glyph: rgba(0xFFFF_FFFF),
     smoke: rgba(0xEEEE_EEE0),
+    smoke_lift: rgba(0x0000_0000),
     sheet_dim_start: rgba(0xFFFF_FF7F),
     sheet_dim_end: rgba(0xFFFF_FFFF),
     stroke: rgba(0x0000_000F),
@@ -273,6 +277,7 @@ pub(crate) const CONTRAST_DARK: Palette = Palette {
     dialog: rgba(0x0000_00FF),
     caption: rgba(0x0000_00FF),
     smoke: rgba(0x0000_00FF),
+    smoke_lift: rgba(0x0000_0000),
     window: rgba(0x0000_00FF),
     combo_disabled: rgba(0x0000_00FF),
     control_disabled: rgba(0x0000_00FF),
@@ -325,6 +330,7 @@ pub(crate) const CONTRAST_LIGHT: Palette = Palette {
     dialog: rgba(0xFFFF_FFFF),
     caption: rgba(0xFFFF_FFFF),
     smoke: rgba(0xFFFF_FFFF),
+    smoke_lift: rgba(0x0000_0000),
     window: rgba(0xFFFF_FFFF),
     combo_disabled: rgba(0xFFFF_FFFF),
     control_disabled: rgba(0xFFFF_FFFF),

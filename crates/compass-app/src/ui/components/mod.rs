@@ -65,6 +65,16 @@ impl Fills {
         }
     }
 
+    /// Every fill with `lift` blended in, keeping each one's alpha.
+    pub(crate) fn lifted(self, lift: Hsla) -> Self {
+        Self {
+            rest: self.rest.blend(lift),
+            hover: self.hover.blend(lift),
+            pressed: self.pressed.blend(lift),
+            disabled: self.disabled.blend(lift),
+        }
+    }
+
     /// Primary text, dimmed while pressed and greyed when disabled.
     pub(crate) fn text(palette: &Palette) -> Self {
         Self {
