@@ -1,0 +1,527 @@
+//! The data folder and `compass.toml`, the one settings file.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::{env, fs, io};
+
+use serde::{Deserialize, Deserializer, Serialize};
+use tracing::warn;
+
+pub const SETTINGS_FILE: &str = "compass.toml";
+
+/// A file with this name beside the binary keeps the data folder beside it too.
+const PORTABLE_MARKER: &str = "portable";
+
+const PORTABLE_DATA_DIR: &str = "ys-compass-data";
+const APP_DIR: &str = "ys-compass";
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("can't find the folder the binary is in: {0}")]
+    ExeDir(io::Error),
+    #[error("the binary's path has no parent folder: {0}")]
+    ExeWithoutDir(PathBuf),
+    #[error("no data folder: neither the portable marker nor the platform folder is set")]
+    NoDataDir,
+    #[error("{path}: {source}")]
+    Io { path: PathBuf, source: io::Error },
+    #[error("{path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: Box<toml::de::Error>,
+    },
+    #[error("can't encode the settings: {0}")]
+    Encode(#[from] toml::ser::Error),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub launcher: Launcher,
+    pub installs: Vec<Install>,
+    /// Keys this version doesn't know, written back so a downgrade doesn't lose them.
+    #[serde(flatten)]
+    pub extra: toml::Table,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Launcher {
+    /// One of the 15 game language codes, like `en-us`.
+    pub language: String,
+    #[serde(deserialize_with = "or_default")]
+    pub appearance: Appearance,
+    pub high_contrast: bool,
+    /// On forces reduced motion, off follows the OS.
+    pub reduced_motion: bool,
+    /// kB of 1000 bytes per second, fischl's unit. `None` is unlimited.
+    pub download_speed_limit_kb: Option<u32>,
+    #[serde(deserialize_with = "or_default")]
+    pub close: CloseBehaviour,
+    #[serde(flatten)]
+    pub extra: toml::Table,
+}
+
+impl Default for Launcher {
+    fn default() -> Self {
+        Self {
+            language: "en-us".to_owned(),
+            appearance: Appearance::default(),
+            high_contrast: false,
+            reduced_motion: false,
+            download_speed_limit_kb: None,
+            close: CloseBehaviour::default(),
+            extra: toml::Table::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    System,
+    Light,
+    #[default]
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseBehaviour {
+    #[default]
+    Quit,
+    Minimize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct InstallId(pub String);
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Install {
+    pub id: InstallId,
+    pub name: String,
+    pub folder: PathBuf,
+    pub region: String,
+    pub server_mode: String,
+    pub hosted_address: Option<String>,
+    /// Should Compass stop offering updates for this install?
+    pub version_hold: bool,
+    pub launch_args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    #[serde(flatten)]
+    pub extra: toml::Table,
+}
+
+/// Reads an enum, or its default when the value is one a newer version wrote.
+fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    let value = toml::Value::deserialize(deserializer)?;
+
+    Ok(T::deserialize(value).unwrap_or_else(|error| {
+        warn!("unknown settings value, using the default: {error}");
+        T::default()
+    }))
+}
+
+impl Settings {
+    /// Reads the settings file.
+    ///
+    /// `None` when it doesn't exist yet.
+    pub fn load(path: &Path) -> Result<Option<Self>, SettingsError> {
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(SettingsError::Io { path: path.to_owned(), source }),
+        };
+
+        toml::from_str(&text)
+            .map(Some)
+            .map_err(|source| SettingsError::Parse {
+                path: path.to_owned(),
+                source: Box::new(source),
+            })
+    }
+
+    /// Writes the settings to a temp file beside `path`, then renames it over `path`.
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        let text = toml::to_string_pretty(self)?;
+        let temp = path.with_extension("toml.tmp");
+        let io_error = |source| SettingsError::Io { path: path.to_owned(), source };
+
+        let mut file = fs::File::create(&temp).map_err(io_error)?;
+        file.write_all(text.as_bytes()).map_err(io_error)?;
+        file.sync_all().map_err(io_error)?;
+        drop(file);
+
+        if let Err(source) = fs::rename(&temp, path) {
+            fs::remove_file(&temp).ok();
+            return Err(io_error(source));
+        }
+
+        #[cfg(unix)]
+        sync_parent(path).map_err(io_error)?;
+
+        Ok(())
+    }
+}
+
+/// Flushes the rename itself, which `sync_all` on the file doesn't cover on Linux.
+#[cfg(unix)]
+fn sync_parent(path: &Path) -> io::Result<()> {
+    match path.parent() {
+        Some(dir) => fs::File::open(dir)?.sync_all(),
+        None => Ok(()),
+    }
+}
+
+/// Where a settings file that won't parse is moved, so the next save can't wipe it.
+///
+/// `None` for every other error: the file may be fine, so it stays where it is.
+pub fn broken_file_backup(error: &SettingsError, unix_secs: u64) -> Option<PathBuf> {
+    let SettingsError::Parse { path, .. } = error else {
+        return None;
+    };
+
+    Some(path.with_extension(format!("toml.broken-{unix_secs}")))
+}
+
+/// `ys-compass-data` beside the binary when a `portable` file sits there, else the platform folder.
+pub fn data_dir() -> Result<PathBuf, SettingsError> {
+    let exe = env::current_exe().map_err(SettingsError::ExeDir)?;
+    let Some(exe_dir) = exe.parent() else {
+        return Err(SettingsError::ExeWithoutDir(exe));
+    };
+
+    resolve_data_dir(exe_dir, |name| env::var_os(name)).ok_or(SettingsError::NoDataDir)
+}
+
+fn resolve_data_dir(exe_dir: &Path, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    if exe_dir.join(PORTABLE_MARKER).exists() {
+        return Some(exe_dir.join(PORTABLE_DATA_DIR));
+    }
+
+    platform_data_home(var).map(|home| home.join(APP_DIR))
+}
+
+#[cfg(windows)]
+fn platform_data_home(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    var("LOCALAPPDATA").map(PathBuf::from)
+}
+
+#[cfg(not(windows))]
+fn platform_data_home(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let xdg = var("XDG_DATA_HOME").map(PathBuf::from);
+    if let Some(xdg) = xdg.filter(|path| path.is_absolute()) {
+        return Some(xdg);
+    }
+
+    var("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
+        move |name| {
+            let (_, value) = pairs.iter().find(|(key, _)| *key == name)?;
+            Some(OsString::from(value))
+        }
+    }
+
+    #[test]
+    fn the_portable_marker_keeps_the_data_folder_beside_the_binary() {
+        let exe_dir = tempfile::tempdir().unwrap();
+        fs::write(exe_dir.path().join(PORTABLE_MARKER), "").unwrap();
+
+        let chosen = resolve_data_dir(exe_dir.path(), vars(&[("XDG_DATA_HOME", "/data")]));
+
+        assert_eq!(
+            chosen,
+            Some(exe_dir.path().join("ys-compass-data")),
+            "marker wins"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn without_the_marker_the_data_folder_is_under_xdg_data_home() {
+        let exe_dir = tempfile::tempdir().unwrap();
+
+        let chosen = resolve_data_dir(
+            exe_dir.path(),
+            vars(&[("XDG_DATA_HOME", "/data"), ("HOME", "/home/me")]),
+        );
+
+        assert_eq!(
+            chosen,
+            Some(PathBuf::from("/data/ys-compass")),
+            "XDG_DATA_HOME is used"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn an_unset_or_relative_xdg_data_home_falls_back_to_local_share() {
+        let exe_dir = tempfile::tempdir().unwrap();
+        let expected = Some(PathBuf::from("/home/me/.local/share/ys-compass"));
+
+        let unset = resolve_data_dir(exe_dir.path(), vars(&[("HOME", "/home/me")]));
+        let relative = resolve_data_dir(
+            exe_dir.path(),
+            vars(&[("XDG_DATA_HOME", "data"), ("HOME", "/home/me")]),
+        );
+
+        assert_eq!(unset, expected, "unset XDG_DATA_HOME falls back");
+        assert_eq!(relative, expected, "relative XDG_DATA_HOME is ignored");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn without_the_marker_the_data_folder_is_under_local_app_data() {
+        let exe_dir = tempfile::tempdir().unwrap();
+
+        let chosen = resolve_data_dir(exe_dir.path(), vars(&[("LOCALAPPDATA", r"C:\Users\me")]));
+
+        assert_eq!(
+            chosen,
+            Some(PathBuf::from(r"C:\Users\me\ys-compass")),
+            "LOCALAPPDATA"
+        );
+    }
+
+    #[test]
+    fn settings_round_trip_through_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let settings = Settings {
+            launcher: Launcher {
+                language: "ja-jp".to_owned(),
+                appearance: Appearance::System,
+                high_contrast: true,
+                reduced_motion: true,
+                download_speed_limit_kb: Some(2500),
+                close: CloseBehaviour::Minimize,
+                extra: toml::Table::new(),
+            },
+            installs: vec![Install {
+                id: InstallId("global-1".to_owned()),
+                name: "Genshin Impact".to_owned(),
+                folder: PathBuf::from("/games/Genshin Impact"),
+                region: "global".to_owned(),
+                server_mode: "official".to_owned(),
+                hosted_address: Some("play.example.net:443".to_owned()),
+                version_hold: true,
+                launch_args: vec!["-screen-fullscreen".to_owned(), "0".to_owned()],
+                env: BTreeMap::from([("DXVK_HUD".to_owned(), "fps".to_owned())]),
+                extra: toml::Table::new(),
+            }],
+            extra: toml::Table::new(),
+        };
+
+        settings.save(&path).unwrap();
+        let loaded = Settings::load(&path).unwrap();
+
+        assert_eq!(loaded, Some(settings), "what was saved loads back");
+    }
+
+    #[test]
+    fn saving_twice_replaces_the_file_and_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let mut settings = Settings::default();
+
+        settings.save(&path).unwrap();
+        settings.launcher.high_contrast = true;
+        settings.save(&path).unwrap();
+
+        let loaded = Settings::load(&path).unwrap().unwrap();
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(loaded.launcher.high_contrast, "the second save wins");
+        assert_eq!(
+            names,
+            [OsString::from(SETTINGS_FILE)],
+            "only the settings file is left"
+        );
+    }
+
+    #[test]
+    fn unknown_keys_are_ignored_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let text = r#"
+            future_top = 1
+
+            [launcher]
+            language = "de-de"
+            future_launcher = "x"
+
+            [[installs]]
+            id = "a"
+            name = "Main"
+            runner = "GE-Proton10-1"
+
+            [future_table]
+            key = true
+        "#;
+        fs::write(&path, text).unwrap();
+
+        let loaded = Settings::load(&path).unwrap().unwrap();
+
+        assert_eq!(
+            loaded.launcher.language, "de-de",
+            "known launcher keys survive"
+        );
+        assert_eq!(loaded.installs.len(), 1, "the install loads");
+        assert_eq!(
+            loaded.installs[0].name, "Main",
+            "known install keys survive"
+        );
+    }
+
+    #[test]
+    fn unknown_keys_survive_a_load_and_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let text = r#"
+            future_top = 1
+
+            [launcher]
+            future_launcher = "x"
+
+            [[installs]]
+            id = "a"
+            runner = "GE-Proton10-1"
+
+            [future_table]
+            key = true
+        "#;
+        fs::write(&path, text).unwrap();
+
+        Settings::load(&path).unwrap().unwrap().save(&path).unwrap();
+        let saved: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+
+        assert_eq!(saved["future_top"].as_integer(), Some(1), "top-level key");
+        assert_eq!(
+            saved["launcher"]["future_launcher"].as_str(),
+            Some("x"),
+            "launcher key"
+        );
+        assert_eq!(
+            saved["installs"][0]["runner"].as_str(),
+            Some("GE-Proton10-1"),
+            "install key"
+        );
+        assert_eq!(
+            saved["future_table"]["key"].as_bool(),
+            Some(true),
+            "unknown table"
+        );
+    }
+
+    #[test]
+    fn an_unknown_enum_value_falls_back_to_its_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let text = r#"
+            [launcher]
+            language = "de-de"
+            appearance = "sepia"
+            close = "tray"
+        "#;
+        fs::write(&path, text).unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+
+        assert_eq!(launcher.appearance, Appearance::default(), "appearance");
+        assert_eq!(launcher.close, CloseBehaviour::default(), "close");
+        assert_eq!(
+            launcher.language, "de-de",
+            "the rest of the file still loads"
+        );
+    }
+
+    #[test]
+    fn only_a_file_that_wont_parse_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher\n").unwrap();
+        let parse = Settings::load(&path).unwrap_err();
+        let io = SettingsError::Io {
+            path,
+            source: io::Error::from(io::ErrorKind::PermissionDenied),
+        };
+
+        assert_eq!(
+            broken_file_backup(&parse, 1_700_000_000),
+            Some(dir.path().join("compass.toml.broken-1700000000")),
+            "a parse error keeps the file under a timestamped name"
+        );
+        assert_eq!(
+            broken_file_backup(&io, 1_700_000_000),
+            None,
+            "an I/O error leaves it alone"
+        );
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("inside"), "").unwrap();
+
+        let saved = Settings::default().save(&path);
+
+        assert!(saved.is_err(), "can't rename a file over a folder");
+        assert!(
+            !dir.path().join("compass.toml.tmp").exists(),
+            "the temp file is removed"
+        );
+    }
+
+    #[test]
+    fn a_missing_file_is_none_and_an_empty_one_is_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+
+        let missing = Settings::load(&path).unwrap();
+        fs::write(&path, "").unwrap();
+        let empty = Settings::load(&path).unwrap();
+
+        assert_eq!(missing, None, "no file is the first start");
+        assert_eq!(
+            empty,
+            Some(Settings::default()),
+            "an empty file is all defaults"
+        );
+    }
+
+    #[test]
+    fn a_broken_file_is_an_error_naming_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher\n").unwrap();
+
+        let error = Settings::load(&path).unwrap_err();
+
+        assert!(
+            matches!(error, SettingsError::Parse { .. }),
+            "parse error, got {error}"
+        );
+        assert!(
+            error.to_string().contains(SETTINGS_FILE),
+            "names the file: {error}"
+        );
+    }
+}

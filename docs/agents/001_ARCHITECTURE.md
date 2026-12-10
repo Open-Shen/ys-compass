@@ -30,7 +30,7 @@ backgrounds get their crate (or module) in phase 7, and only once a Genshin back
 ships video (`007`).
 
 `compass-core`'s modules map one to one onto plan files: `hyp` and `game` (`002`), `compat`
-(`003`, compiled on Linux only), `openshen` (`004`), `network` (`005`), `mods` (`006`), plus
+(`003`, compiled on every OS so its pure parts are tested everywhere), `openshen` (`004`), `network` (`005`), `mods` (`006`), plus
 `settings` and `jobs` below. Each library defines its own `thiserror` error enum; only
 `compass-app` uses `anyhow`.
 
@@ -51,6 +51,9 @@ Outside dependencies the plan commits to:
 | `interprocess` | The single-instance local socket |
 | `reflink-copy` | Copying an install for an older version (`002`) |
 | `tracing`, `tracing-subscriber` | Logging, to a rolling file in the data folder |
+| `tracing-appender` | The daily rolling log file |
+| `sys-locale` | The system language, for the first start's pick |
+| `windows-sys` | A message box for startup failures, which a Windows release build can't print |
 | `thiserror`, `anyhow` | Errors, per `rust.md` |
 | `self-replace` | Swapping the running binary during self-update |
 
@@ -128,8 +131,10 @@ Compass share one copy; in portable mode they go under the portable data folder 
 A second launch must not start a second set of jobs on the same installs. The first instance
 holds an exclusive `File::try_lock` on `compass.lock` in the data folder and listens on an
 `interprocess` local socket; a second launch that fails the lock sends "show yourself" over the
-socket and exits, and the first raises its window. On Wayland a window can only raise itself with
-an activation token, so the second launch forwards its `XDG_ACTIVATION_TOKEN` over the socket.
+socket and exits, and the first raises its window. The socket name goes in `compass.socket` beside
+the lock, since Windows won't let another process read a locked file. On Wayland a window can only
+raise itself with an activation token; GPUI 0.3.15 can't hand one to an open window, so the second
+launch doesn't forward `XDG_ACTIVATION_TOKEN` until it can.
 
 ## Build and release
 
@@ -157,3 +162,51 @@ in both modes at the default and minimum size, and a second launch raises the fi
 The tokio-beside-GPUI split assumes GPUI never needs to block on a tokio future. If a GPUI API
 ever demands a synchronous answer from core work, the answer has to be cached in the entity ahead
 of time; there is no safe way to block the main thread on the runtime.
+
+## Phase 0 app shell
+
+[12-09-2026] (21:30:00) Design for the app shell branch, beyond what the sections above say.
+
+`compass_core::settings`:
+
+- `data_dir() -> Result<PathBuf, SettingsError>` reads the exe folder and the environment, then
+  calls `resolve_data_dir(exe_dir, env)`, a plain function the tests drive. An `XDG_DATA_HOME`
+  that isn't absolute is ignored, per the XDG spec, and falls back to `$HOME/.local/share`.
+- `Settings { launcher: Launcher, installs: Vec<Install> }`, saved as `[launcher]` and
+  `[[installs]]`. `Launcher` holds `language` (a locale code, `en-us`), `appearance`
+  (`system`, `light`, `dark`; dark by default, `DESIGN.md`'s `START_MODE`), `high_contrast`,
+  `reduced_motion` (on forces it; off follows the OS), `download_speed_limit_kb` (`None` is
+  unlimited, kB of 1000 bytes like fischl) and `close` (`quit` or `minimize`; no tray yet).
+- `Install` holds the id, name, folder, region and server mode (plain strings until their types
+  land), hosted address, version hold (a bool, `002`), launch arguments and environment.
+- `Settings::load(path) -> Result<Option<Settings>>`: `None` when the file doesn't exist, which is
+  how the app knows it's the first start. Unknown keys are kept in an `extra` table on each struct
+  and written back on save, so a downgrade loses nothing. An enum value a newer version wrote
+  falls back to its default. Every field has a default, so a file from an older version loads.
+- `Settings::save(&self, path)`: temp file beside it, `sync_all`, rename, then a sync of the folder
+  on Unix. A failed rename removes the temp file.
+- `broken_file_backup(error, unix_secs)`: `compass.toml.broken-<secs>` for a parse error, `None`
+  for anything else. The app moves only an unparsable file aside; an I/O error stops startup with
+  a message box on Windows and stderr on Linux, and leaves the file alone.
+
+Unit tests: the data-folder choice (portable, XDG, the `~/.local/share` fallback, a relative
+`XDG_DATA_HOME`), the round trip, unknown keys surviving a save, unknown enum values, a missing
+file, an empty file, the parse-only backup and a failed rename. In `compass-app`: every key the
+code asks for exists in `en-us.json`, every locale file is embedded, and an unknown saved language
+falls back to English.
+
+`compass-app`: `runtime` (the tokio `Handle` as a GPUI `Global`, `spawn` returning a handle that
+aborts on drop), `instance` (the lock and the socket), `logging`, `i18n` (`Locale` with all 15
+codes, `t`/`tf`, the system-locale pick, the coverage test), and `ui` (`theme`, `shell`,
+`launcher_settings`), plus `store` (the loaded settings as an entity that saves on change). The
+installer's Hyprland resize workaround isn't carried over: Hyprland honours the requested and
+minimum sizes, and Compass never resizes its own window. The socket name is
+`ys-compass-<pid>.sock`, written to `compass.socket` by the instance holding the lock; a second
+launch reads it and retries the connect for 3 s while the first is still starting. GPUI 0.3.15 has
+no way to hand a forwarded `XDG_ACTIVATION_TOKEN` to a window, so the first instance calls
+`activate_window` without one; on Hyprland the window then doesn't take focus. Settings save on
+GPUI's background executor, each write queued behind the last, and the app waits for the last one
+when it quits. A failed save raises a notification. The speed limit saves on blur or Enter and
+shows an error under the field for anything but a whole number. Ctrl+Q and a button in launcher
+settings quit, since Minimize on close leaves no other way out without a tray. In-app checks go in
+`docs/CATALOGUE.md` under APP.

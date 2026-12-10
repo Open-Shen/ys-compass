@@ -1,6 +1,7 @@
 //! frpc and playit, downloaded from their GitHub releases and checked before use.
 
 use std::io;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -194,7 +195,7 @@ pub async fn install(
     tool: Tool,
     release: &GithubRelease,
     platform: Platform,
-    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
+    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<PathBuf, AgentError> {
     let version = release.version();
     if !is_version(version) {
@@ -222,7 +223,7 @@ async fn stage(
     tool: Tool,
     release: &GithubRelease,
     platform: Platform,
-    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
+    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<(), AgentError> {
     // A crash mid-install leaves this behind.
     if fs::try_exists(staging).await? {
@@ -299,7 +300,7 @@ async fn download(
     dest: &Path,
     sha256: &str,
     size: u64,
-    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
+    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<(), AgentError> {
     let expect = Release {
         version: String::new(),
