@@ -89,9 +89,6 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Open folder opens the data folder in the file manager.
   - [ ] **In-app (Linux):** with "When the window closes" set to Minimize, the close button
     minimizes instead of quitting.
-  - [ ] **In-app (Linux):** type `12a` in the speed limit and Tab away; the field shows "Enter a
-    whole number, or leave it empty for no limit" in red and `compass.toml` keeps the old limit.
-    `2500` then Enter, or Escape, saves it.
   - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Quit YS Compass" under App
     Behaviour.
   - [ ] **In-app (Windows):** same.

@@ -244,12 +244,12 @@ impl Shell {
             cx.observe_in(&home, window, |this, _, window, cx| {
                 this.sync_art(window, cx);
             }),
-            cx.subscribe_in(&home, window, |this, _, event: &HomeEvent, window, cx| {
+            cx.subscribe_in(&home, window, |this, _, event: &HomeEvent, _, cx| {
                 let page = match event {
                     HomeEvent::OpenRepair => Page::GameRepair,
                     HomeEvent::OpenGameSettings => Page::GameSettings,
                 };
-                this.navigate(page, window, cx);
+                this.navigate(page, cx);
             }),
         ];
 
@@ -292,7 +292,7 @@ impl Shell {
         .detach();
     }
 
-    fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn navigate(&mut self, page: Page, cx: &mut Context<'_, Self>) {
         self.nav_open = false;
         if page != self.page {
             if self.history.len() == HISTORY_MAX {
@@ -303,7 +303,7 @@ impl Shell {
         }
         if page == Page::AppSettings && self.launcher_settings.is_none() {
             let store = self.store.clone();
-            self.launcher_settings = Some(cx.new(|cx| LauncherSettings::new(store, window, cx)));
+            self.launcher_settings = Some(cx.new(|cx| LauncherSettings::new(store, cx)));
         }
         cx.notify();
     }
@@ -391,7 +391,7 @@ impl Shell {
         cx: &mut Context<'_, Self>,
     ) {
         if !window.has_active_dialog(cx) {
-            self.navigate(Page::AppSettings, window, cx);
+            self.navigate(Page::AppSettings, cx);
         }
     }
 
@@ -529,7 +529,7 @@ impl Shell {
             NavItem::new(("nav", page as usize), page.glyph(), page.label())
                 .when(self.page == page, NavItem::selected)
                 .when(open, NavItem::expanded)
-                .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)))
         };
 
         NavRail::new("nav-rail", t("nav.label"))

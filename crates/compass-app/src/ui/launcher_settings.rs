@@ -1,12 +1,10 @@
 //! The App Settings page, laid out like Collapse's: sections on the left, About on the right.
 
 use std::fs;
-use std::num::ParseIntError;
 use std::path::Path;
 
 use compass_core::compat::{Runner, list_runners};
 use compass_core::settings::{Appearance, CloseBehaviour, Launcher, WindowSize};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -28,8 +26,6 @@ const LICENCE_URL: &str = "https://www.gnu.org/licenses/agpl-3.0.html";
 
 pub(crate) struct LauncherSettings {
     store: Entity<SettingsStore>,
-    speed_limit: Entity<InputState>,
-    speed_limit_invalid: bool,
     /// `None` until the runners folder and Steam have been read, and always off Linux.
     runners: Option<Vec<Runner>>,
     _subscriptions: Vec<Subscription>,
@@ -37,25 +33,8 @@ pub(crate) struct LauncherSettings {
 }
 
 impl LauncherSettings {
-    pub(crate) fn new(
-        store: Entity<SettingsStore>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
-        let launcher = store.read(cx).settings().launcher.clone();
-        let limit = launcher
-            .download_speed_limit_kb
-            .map_or_else(String::new, |kb| kb.to_string());
-        let speed_limit = cx.new(|cx| InputState::new(window, cx).default_value(limit));
-
-        let subscriptions = vec![
-            cx.subscribe(&speed_limit, |this, _, event, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.commit_speed_limit(cx);
-                }
-            }),
-            cx.observe(&store, |_, _, cx| cx.notify()),
-        ];
+    pub(crate) fn new(store: Entity<SettingsStore>, cx: &mut Context<'_, Self>) -> Self {
+        let subscriptions = vec![cx.observe(&store, |_, _, cx| cx.notify())];
 
         let list = cfg!(target_os = "linux").then(|| {
             let dir = runners_dir(store.read(cx).data_dir());
@@ -72,53 +51,15 @@ impl LauncherSettings {
 
         Self {
             store,
-            speed_limit,
-            speed_limit_invalid: false,
             runners: None,
             _subscriptions: subscriptions,
             _list: list,
-        }
-    }
-
-    /// Saves the typed limit, or flags the field when it isn't a whole number.
-    fn commit_speed_limit(&mut self, cx: &mut Context<'_, Self>) {
-        let parsed = parse_speed_limit(&self.speed_limit.read(cx).value());
-        self.speed_limit_invalid = parsed.is_err();
-        cx.notify();
-
-        let Ok(limit) = parsed else {
-            return;
-        };
-
-        if limit
-            != self
-                .store
-                .read(cx)
-                .settings()
-                .launcher
-                .download_speed_limit_kb
-        {
-            save(
-                &self.store,
-                |launcher| launcher.download_speed_limit_kb = limit,
-                cx,
-            );
         }
     }
 }
 
 fn save(store: &Entity<SettingsStore>, change: impl FnOnce(&mut Launcher), cx: &mut App) {
     store.update(cx, |store, cx| store.update_launcher(change, cx));
-}
-
-/// Reads the typed limit, where empty or zero means no limit.
-fn parse_speed_limit(text: &str) -> Result<Option<u32>, ParseIntError> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
-
-    text.parse::<u32>().map(|kb| (kb > 0).then_some(kb))
 }
 
 impl LauncherSettings {
@@ -265,39 +206,6 @@ impl LauncherSettings {
         section("section-window-size", t("settings.window_size")).child(sizes)
     }
 
-    fn downloads(&self, cx: &App) -> Div {
-        let palette = tokens::palette(cx);
-        let limit = Input::new(&self.speed_limit)
-            .aria_label(t("settings.speed_limit"))
-            .suffix(text!(t("settings.speed_limit_unit")))
-            .w(tokens::COMBO_MIN_WIDTH)
-            .rounded(tokens::RADIUS_FIELD);
-        let field = v_flex()
-            .gap(tokens::NAV_ITEM_INSET)
-            .child(
-                div()
-                    .text_size(tokens::TEXT_BODY)
-                    .child(text!(t("settings.speed_limit"))),
-            )
-            .child(limit)
-            .map(|el| {
-                if self.speed_limit_invalid {
-                    el.child(
-                        div()
-                            .id("speed-limit-invalid")
-                            .role(Role::Alert)
-                            .text_size(tokens::TEXT_CAPTION)
-                            .text_color(palette.critical)
-                            .child(text!(t("settings.speed_limit_invalid"))),
-                    )
-                } else {
-                    el.child(note(t("settings.speed_limit_description"), cx))
-                }
-            });
-
-        section("section-downloads", t("settings.download_settings")).child(field)
-    }
-
     fn app_files(&self, cx: &App) -> Div {
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let open = PillButton::standard("open-data-folder", t("settings.open_folder"))
@@ -403,7 +311,6 @@ impl Render for LauncherSettings {
             .child(self.behaviour(&launcher))
             .child(self.themes(&launcher, cx))
             .child(self.window_size(&launcher))
-            .child(self.downloads(cx))
             .child(self.app_files(cx))
             .when(cfg!(target_os = "linux"), |el| el.child(self.runners(cx)));
 
@@ -470,21 +377,4 @@ fn path_text(path: &Path, cx: &App) -> Div {
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(tokens::palette(cx).text_secondary)
         .child(text!(path.display().to_string()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_speed_limit_field_reads_empty_as_unlimited_and_rejects_junk() {
-        assert_eq!(parse_speed_limit(""), Ok(None), "empty is unlimited");
-        assert_eq!(
-            parse_speed_limit(" 2500 "),
-            Ok(Some(2500)),
-            "a number is the limit"
-        );
-        assert_eq!(parse_speed_limit("0"), Ok(None), "zero is unlimited too");
-        assert!(parse_speed_limit("12a").is_err(), "junk is an error");
-    }
 }

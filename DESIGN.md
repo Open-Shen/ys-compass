@@ -66,7 +66,7 @@ One scrolling page with no cards, after Collapse's settings page: a left column 
 a 20px SemiBold header over bare controls, and a 360px About column on the right. Sections, in
 Collapse's order: App Language (combo), App Behaviour (close combo, Quit), App Themes
 (Default/Light/Dark radios, then High contrast and Reduce motion switches), Window Size
-(Normal/Small radios), File Download Settings (the speed limit), App Data Folder (path, Open
+(Normal/Small radios), App Data Folder (path, Open
 folder), and on Linux, Linux Runners. About holds the name and version, the licence line and the
 not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide.
 
@@ -126,6 +126,8 @@ Each one matches Collapse Launcher, the user's direction.
 - The Start button's scale on hover: GPUI can't scale a div. It keeps the 4px lift.
 - Acrylic and Mica blur: GPUI draws none, so the acrylic-off fills are the design, not a fallback.
 - Mono: Space Mono stays for versions and paths, Collapse has no mono role.
+- File Download Settings: the core's downloader has no speed limit to apply, so App Settings has
+  no download section until it does. `download_speed_limit_kb` stays in `compass.toml`, unread.
 - On Home: the event sprite, the carousel's prev/next arrows and countdown ring, Community Tools,
   the side panel's hover zoom, playtime editing and sync, Files Clean-up, Move and Force Close
   (the core has no move or kill), and the progress rings (a bar instead).

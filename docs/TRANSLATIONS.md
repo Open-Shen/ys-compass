@@ -81,7 +81,6 @@ Source issues:
 - notify.job_*: wrapped as "Задача «{job}» для {name} …" because job nouns differ in gender (Установка f, Обновление n).
 - runner: transliterated "раннер" (Lutris usage); may read as jargon.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; rendered as "when off, the system setting is used".
-- settings.speed_limit_unit: "КБ/с" (Russian unit convention) instead of "kB/s".
 
 ## ja-jp
 
@@ -153,7 +152,7 @@ Source issues:
 - home.banners / home.banner_name: "Afişler" for launcher promo banners; HoYoPlay Turkish might keep "Banner".
 - region.cn / region.global: kept "CN" / "Global"; no official Turkish names known.
 - launch_options.prefix: "Wine prefix'i" kept as jargon; "runner" translated as "çalıştırıcı", which may be unfamiliar to Linux users.
-- job.speed / settings.speed_limit_unit: kept "MB/s" / "kB/s"; Turkish software often writes "MB/sn".
+- job.speed: kept "MB/s"; Turkish software often writes "MB/sn".
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; translated as "when off, follows your system setting".
 
 ## it-it
