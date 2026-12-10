@@ -103,6 +103,8 @@ Each one matches Collapse Launcher, the user's direction.
 - Drop shadows with blur on floating pieces (pills, cards, the open pane), and a full-window smoke
   layer instead of a scrim.
 - The selected nav item fills and carries an accent bar; the rail labels show only when open.
+- A gradient: the open nav pane's left edge shades from `#40000000` (light `#44FFFFFF`) to clear
+  over its first 15%, as Collapse's expanded pane does.
 
 ## Not copied
 
@@ -153,6 +155,12 @@ Run on: Linux (Hyprland), dark and light, Home and App Settings. Not verified on
 
 `design.py lint` warns `display-type` on the Home key figure's `text_3xl` (`ui/home.rs`): the
 screen's one display line, kept until the Home restyle.
+
+`design.py lint` warns `gradient` on the open nav pane's shade (`ui/components/nav.rs`): it's
+Collapse's, listed under the exceptions above.
+
+`themes/theme.json`'s light `secondary.hover` stays `#0000000F` instead of the control token's
+`#F9F9F980`: WinUI's light hover is invisible on its rest fill, and `design.py check` fails it.
 
 The runtime face swaps (Segoe UI Variable on Windows, the system face for the seven non-Latin
 locales) are invisible to `design.py check`, which reads the theme file and not the loader.
