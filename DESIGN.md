@@ -48,18 +48,23 @@ overlays and popup menu.
 - Top band, 48px, is the title bar: a press on bare band moves the window, there's no double-click
   maximise. Back (disabled until a page has been left), the logo pill (text wordmark and version,
   a plain label), the centred selector pill (the fixed game name joined to the region combo), the
-  bell with its unread badge, and the minimize and close caption pill (close turns red on hover).
-- Navigation rail, 48px: menu button, Launcher, Game Repair, Game Settings, and App Settings
-  pinned to the bottom; the Utilities header shows only in the open pane. Hovering slides in a
+  bell (a 32px square at radius 4, 18px glyph) with its unread badge, and the minimize and close
+  caption pill (2px round-capped glyphs; close turns red on hover).
+- Navigation rail, 48px: menu button, Launcher and Game Repair, then Game Settings and App
+  Settings pinned to the bottom; the Utilities header shows only in the open pane. The rail, its
+  hover strip and its pane run the window's full height behind the band, items starting below it;
+  each glyph sits on a soft halo (black 30% blur 15, light white 50% blur 20). Hovering slides in a
   glass strip rounded on its right; the menu button opens a 300px pane with labels over the page,
   its left edge shaded, closed by picking an item, pressing outside it or Escape.
 - Art host: the launcher art fills the whole window behind every layer. Leaving Home zooms it 64px
   over 500ms (expo out) and fades a smoke layer in over 300ms. Under reduced motion both jump.
-- Notifications: the bell opens a 608px side sheet under the band, holding the inbox rows. The
-  bell stays filled while the sheet is open, and its badge doesn't count meanwhile.
+- Notifications: the bell toggles a 608px drawer from the right, under the band, holding the
+  inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
+  drawer is open, and its badge doesn't count meanwhile.
 - Pages: Launcher (Home, offering Install Game when the region has no install), Game Repair, Game
   Settings and App Settings, each below. Game Repair and Game Settings cover themselves with
-  Collapse's "isn't installed" overlay while the region's folder is missing or doesn't hold the
+  Collapse's "isn't installed" overlay (a static 48px ring, the title, a SemiBold subtitle) while
+  the region's folder is missing or doesn't hold the
   game, and with "Game is Currently Running!" while it runs.
 
 ## App Settings
@@ -68,10 +73,11 @@ One scrolling page with no cards, after Collapse's settings page: a left column 
 a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
 on the right. Sections, in Collapse's order: App Language (combo), App Behaviour (close combo,
 Quit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
-Window Size (Normal/Small radios), App Files (the App Data Folder's path, Open Folder), and on
-Linux, Linux Runners. About holds the name and version, the licence line and the
-not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide, in WinUI's
-control fill with a 1px stroke; Game Settings and the runner picker use the same combo.
+Window Size (Normal/Small radios with Font Awesome's expand and compress glyphs), App Files (the
+App Data Folder's path, Open Folder), and on Linux, Linux Runners. About holds the name and
+version, the licence line and the not-affiliated disclaimer. Combos are 32 high, radius 14 and at
+least 256 wide, in WinUI's control fill with a 1px stroke; Game Settings and the runner picker use
+the same combo.
 
 ## Values copied
 
@@ -90,6 +96,9 @@ All colours are `0xRRGGBBAA` in `tokens.rs`; the spec's WinUI `#AARRGGBB` was co
   buttons 40x32, selector 32 high (game 167 and region 148 minimum), bell 32 with a 16px badge,
   caption glyphs 10, sheet 608, page margins 32 and 40 top, buttons 41 high, controls 32.
 - Shadows: WinUI `ThemeShadow` at Z 8, 12, 16 and 32.
+- Tooltips: 12px text at radius 8. A menu's picked row takes a faint fill and a 3x16 accent pill.
+- Dialogs: centred in the window, no frame, buttons centred in Collapse's order: primary (accent),
+  secondary, Cancel. Uninstall makes Cancel the accent default.
 - Motion: pill fills 83ms, nav strip 150ms, fades 200ms, accent pill's 4px hover lift 250ms,
   smoke 300ms, art zoom 500ms; Fluent's fast-out-slow-in and an expo out.
 - Type: Selawik (Segoe UI's open metric twin) at 400, 600 and 700; on Windows the loader swaps
@@ -97,7 +106,8 @@ All colours are `0xRRGGBBAA` in `tokens.rs`; the spec's WinUI `#AARRGGBB` was co
   chip 0.6875, caption 0.75, body 0.875, dialog title 1, large body 1.125, section header 1.25,
   page title 2.5.
 - Icons: Fluent UI System Icons (20 regular) for everything but the bell, which is Font Awesome's
-  regular bell as in Collapse, and Pause and Resume, Font Awesome's solid pause and play. Only
+  regular bell as in Collapse, Pause and Resume, Font Awesome's solid pause and play, and the
+  Window Size radios' solid expand and compress. The caption glyphs are drawn for the pill. Only
   the glyphs in use are bundled, under `assets/icons/`.
 
 ## Accent from the art
@@ -124,6 +134,8 @@ Each one matches Collapse Launcher, the user's direction.
   for dialog buttons ("Use default directory"), where gpui-taste wants sentence case throughout.
 - A gradient: the open nav pane's left edge shades from `#40000000` (light `#44FFFFFF`) to clear
   over its first 15%, as Collapse's expanded pane does.
+- A second gradient: the notifications drawer's dim, black (light white) from half to full alpha
+  over 60% of its width, at 30% opacity, as Collapse's.
 
 ## Not copied
 
@@ -148,7 +160,8 @@ Each one matches Collapse Launcher, the user's direction.
   it couldn't fetch, so the page runs one Full Check and lists those.
 - On Home: the event sprite, the carousel's prev/next arrows and countdown ring, Community Tools,
   the side panel's hover zoom, playtime editing and sync, Files Clean-up, Move and Force Close
-  (the core has no move or kill), and the progress rings (a bar instead).
+  (the core has no move or kill), and the job progress rings (a bar instead; the not-installed
+  overlay keeps Collapse's static ring).
 
 ## Home body
 
@@ -162,21 +175,28 @@ Each one matches Collapse Launcher, the user's direction.
 |  | Events Notices Info    |                                              |
 |  | post title ...   12/04 |                                              |
 |  +------------------------+                                              |
-|  ( Start Game         >> )                ( 1h 22m i )( Quick Settings ) |
+|  ( Start Game         >> )                  ( 1h 22m )( Quick Settings ) |
 +--------------------------------------------------------------------------+
 ```
 
 - Page frame 32, 8, 32, 32. Side panel 340 wide, 20 above the button bar; the card is radius 20
   with the carousel inset 4 at radius 16 and 158 high, the news 100 high under it. At Small, as
   Collapse's profile has it: 280 wide, 12 above the bar, carousel 130 and news 80; Start is 280.
-- Start: the accent pill, 340 by 41, label left, glyph right. Install Game splits off a round
-  chevron whose flyout offers "Locate an existing install". During a job the label is
+  Slides butt with no gap. The news tabs carry glyphs (calendar, megaphone, info) and an accent
+  underline.
+- Start: the accent pill, 340 by 41, label left, glyph right. Install Game is the same single
+  pill, with no chevron. During a job the label is
   Pause/Cancel and the card turns into the progress card: phase chip, percent, bar, sizes, part,
   speed chip and time left.
 - Playtime and Quick Settings: glass pills, right aligned, 8 apart, as in Collapse's screenshot.
-  Quick Settings is Kit's menu in groups: folders, game installation, start-up.
-- Social rail: 64 wide, radius 16, 8 from the window edge, centred over the button bar; 48 tiles
-  with 32 icons. Light mode draws a black copy of HoYoverse's white icons.
+  Playtime shows the total in the accent, no glyph after it. Quick Settings opens Collapse's
+  flyout, 280 wide with 16 padding: section titles (Quick Settings, Game Installation, Start-up)
+  over full-width radius-14 buttons, the first of each section in the accent. Game Installation
+  holds Repair Game, Uninstall Game and Locate Game.
+- Social rail: 64 wide, radius 16, 8 from the window edge, 28 under the band; 48 tiles with 32
+  icons. It shows only the whole tiles that fit above the button bar and scrolls the rest. Hover
+  grows an icon to 36.8 and lifts it 2; a press darkens the tile. Light mode draws a black copy of
+  HoYoverse's white icons.
 - Background pager: top centre on hover, or always after keyboard input, when the region has
   several backgrounds.
 - Info bar: centred at the top, 870 at most; one message at a time, most urgent first.
@@ -197,7 +217,7 @@ GE-Proton download belongs to the shell, so it carries on through page rebuilds;
 
 ## Install flow
 
-Install Game, and the chevron's "Locate an existing install", open Collapse's dialog chain over the
+Install Game, and Quick Settings' Locate Game, open Collapse's dialog chain over the
 smoke. Both first look for installs other launchers left: one for the region on show offers
 "Existing Installation Detected!", the rest are listed in their empty regions. Install then asks
 for the folder (Use default directory, Locate directory), the voice packs, and shows the size
@@ -206,9 +226,9 @@ asks only for the folder, re-pointing the region's install when one is listed.
 
 ## Notifications sheet
 
-The bell's 608px side sheet: rows of Collapse's InfoBar (glyph, bold install name, text, age),
-finished and cancelled jobs Informational, failures Error; "Clear all" at the foot, and "No
-notifications yet..." centred in large faded type when empty.
+The bell's 608px drawer, with no title, close button or border: rows of Collapse's InfoBar
+(glyph, bold install name, text, age), finished and cancelled jobs Informational, failures Error;
+"Clear all" at the foot, and "No new notifications" centred in large faded type when empty.
 
 ## States
 
@@ -218,7 +238,7 @@ notifications yet..." centred in large faded type when empty.
 | Accent | fallback colour | fallback until the art is read | fallback, warning in the log | n/a |
 | Back | n/a | n/a | n/a | until a page has been left |
 | Region combo | n/a | n/a | n/a | no menu with a single region |
-| Bell | no badge, "No notifications" in the sheet | n/a | n/a | n/a |
+| Bell | no badge, "No new notifications" in the drawer | n/a | n/a | n/a |
 | Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
 | Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |
 | Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
@@ -244,8 +264,9 @@ Run on: Linux (Hyprland), dark and light, Home and App Settings. Not verified on
 
 ## Kept warnings
 
-`design.py lint` warns `gradient` on the open nav pane's shade (`ui/components/nav.rs`): it's
-Collapse's, listed under the exceptions above.
+`design.py lint` warns `gradient` on the open nav pane's shade (`ui/components/nav.rs`) and the
+notifications drawer's dim (`ui/components/side_sheet.rs`): both are Collapse's, listed under the
+exceptions above.
 
 `themes/theme.json`'s light `secondary.hover` stays `#0000000F` instead of the control token's
 `#F9F9F980`: WinUI's light hover is invisible on its rest fill, and `design.py check` fails it.
