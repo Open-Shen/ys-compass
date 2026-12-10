@@ -187,6 +187,7 @@
   "launch.restore_files": "还原文件",
   "launch.runner_gone": "此安装所选的运行器已不存在。请在启动选项中另选一个。",
   "launch.runtime_failed": "无法下载 Steam Linux Runtime。请检查网络连接后重试。",
+  "launch.server_in_use": "本地服务器正在为 {name} 运行。请先在服务器页面停止它。",
   "launch.server_not_ready": "本地服务器没有启动，因此没有启动游戏。服务器页面会显示原因。",
   "launch.spawn_failed": "无法启动运行器。请确认它仍已安装，或在启动选项中另选一个。",
   "launch.stale_backup": "游戏在装有客户端补丁时被更新，旁边的 AstrolabeOrig.dll 已过时。丢弃它即可再次游玩；Compass 保留着自己的副本。",

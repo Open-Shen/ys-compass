@@ -341,7 +341,8 @@ pub(crate) struct ServerPage {
     download_error: Option<String>,
     phase: Phase,
     session: Option<Session>,
-    launching: Option<Task<()>>,
+    /// The install a start is under way for, from the press of Start until it spawns or fails.
+    launching: Option<(InstallId, Task<()>)>,
     /// The window to focus the new console in, when a click started it.
     focus_after_start: Option<AnyWindowHandle>,
     after_stop: AfterStop,
@@ -403,6 +404,23 @@ impl ServerPage {
     #[cfg(windows)]
     pub(crate) fn binary(&self) -> &Path {
         &self.paths.binary
+    }
+
+    /// The install the server starts or runs for, from the press of Start until it stops.
+    pub(crate) fn serving(&self) -> Option<&InstallId> {
+        match &self.launching {
+            Some((install, _)) => Some(install),
+            None => self.running_install(),
+        }
+    }
+
+    /// Did the server's own wait for `/healthz` run out while it still runs?
+    pub(crate) fn gave_up(&self) -> bool {
+        self.phase == Phase::Starting
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|session| session.not_answering)
     }
 
     pub(crate) fn running_install(&self) -> Option<&InstallId> {
@@ -502,11 +520,13 @@ impl ServerPage {
         let last = settings.launcher.server_config_sha256.clone();
         let method = settings.network.get_or_default().method;
         self.phase = Phase::Idle;
-        self.launching = Some(cx.spawn(async move |page, cx| {
+        let started = install.clone();
+        let task = cx.spawn(async move |page, cx| {
             let launched = launch(&page, cx, paths, server, method, last).await;
             page.update(cx, |page, cx| page.launched(install, launched, cx))
                 .ok();
-        }));
+        });
+        self.launching = Some((started, task));
         cx.notify();
     }
 

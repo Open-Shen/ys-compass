@@ -187,6 +187,7 @@
   "launch.restore_files": "Restore Files",
   "launch.runner_gone": "The runner picked for this install is gone. Pick another in Launch options.",
   "launch.runtime_failed": "Couldn't download the Steam Linux Runtime. Check your connection, then try again.",
+  "launch.server_in_use": "The Local Server is running for {name}. Stop it on the Server page first.",
   "launch.server_not_ready": "The Local server didn't start, so the game wasn't launched. The Server page shows why.",
   "launch.spawn_failed": "Couldn't start the runner. Check it's still installed, or pick another in Launch options.",
   "launch.stale_backup": "The game was updated while the client patch was in place, so the AstrolabeOrig.dll beside it is out of date. Discard it to play again; Compass keeps its own copy.",

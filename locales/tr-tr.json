@@ -187,6 +187,7 @@
   "launch.restore_files": "Dosyaları Geri Yükle",
   "launch.runner_gone": "Bu kurulum için seçilen çalıştırıcı artık yok. Başlatma seçeneklerinden başka birini seçin.",
   "launch.runtime_failed": "Steam Linux Runtime indirilemedi. Bağlantınızı kontrol edip yeniden deneyin.",
+  "launch.server_in_use": "Yerel sunucu {name} için çalışıyor. Önce Sunucu sayfasından durdurun.",
   "launch.server_not_ready": "Yerel sunucu başlamadı, bu yüzden oyun başlatılmadı. Nedeni Sunucu sayfasında.",
   "launch.spawn_failed": "Çalıştırıcı başlatılamadı. Hâlâ kurulu olduğunu kontrol edin ya da Başlatma seçeneklerinden başka birini seçin.",
   "launch.stale_backup": "İstemci yaması yerindeyken oyun güncellendi, bu yüzden yanındaki AstrolabeOrig.dll eskidi. Yeniden oynamak için onu atın; Compass kendi kopyasını saklar.",

@@ -1,6 +1,6 @@
 //! What stands in front of a launch: the ban-risk notice, the Local server, a leftover patch.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use compass_core::game::needs_ban_risk_notice;
 use compass_core::openshen::ServerMode;
@@ -18,8 +18,6 @@ use crate::i18n::t;
 use crate::store::SettingsStore;
 
 const DIALOG_REM: f32 = 32.;
-/// How long a Local server launch waits for the server it started to answer `/healthz`.
-const SERVER_READY_WAIT: Duration = Duration::from_secs(120);
 const SERVER_READY_POLL: Duration = Duration::from_millis(250);
 
 /// Plays `install`, asking first when an Official launch would carry mods.
@@ -103,9 +101,22 @@ fn accept_and_play(
     start(&install, games, server, cx);
 }
 
-/// Plays, starting the Local server first when the install needs it and it doesn't answer yet.
+/// Plays, starting the Local Server first when the install needs it and it doesn't answer yet.
+///
+/// One server runs at a time, so a launch while it serves another install is refused.
 fn start(install: &Install, games: &Entity<Games>, server: &Entity<ServerPage>, cx: &mut App) {
     let local = install.server_mode == Lenient::Known(ServerMode::LocalServer);
+    let other = server
+        .read(cx)
+        .serving()
+        .filter(|serving| **serving != install.id)
+        .cloned();
+    if local && let Some(other) = other {
+        games.update(cx, |games, cx| {
+            games.refuse_server_in_use(install, &other, cx);
+        });
+        return;
+    }
     if !local || server.read(cx).ready().is_some() {
         games.update(cx, |games, cx| games.play(install, cx));
         return;
@@ -116,28 +127,30 @@ fn start(install: &Install, games: &Entity<Games>, server: &Entity<ServerPage>, 
     }
 
     server.update(cx, |server, cx| server.start(Some(install.id.clone()), cx));
-    let server = server.clone();
-    let ready = cx.spawn(async move |cx| server_ready(&server, cx).await);
+    let (server, id) = (server.clone(), install.id.clone());
+    let ready = cx.spawn(async move |cx| server_ready(&server, &id, cx).await);
     games.update(cx, |games, cx| games.play_when_ready(install, ready, cx));
 }
 
-/// Waits for the started server to answer, false once it stops or `SERVER_READY_WAIT` passes.
-async fn server_ready(server: &Entity<ServerPage>, cx: &mut AsyncApp) -> bool {
-    let deadline = Instant::now() + SERVER_READY_WAIT;
-    while Instant::now() < deadline {
-        let (ready, busy) =
-            server.read_with(cx, |server, _| (server.ready().is_some(), server.busy()));
+/// Waits for the server's own verdict: ready, stopped, or silent past its `READY_TIMEOUT`.
+async fn server_ready(server: &Entity<ServerPage>, id: &InstallId, cx: &mut AsyncApp) -> bool {
+    loop {
+        let (ready, failed) = server.read_with(cx, |server, _| {
+            let ours = server.serving() == Some(id);
+            (
+                server.ready().is_some_and(|(serving, _)| serving == id),
+                !ours || server.gave_up(),
+            )
+        });
         if ready {
             return true;
         }
-        if !busy {
+        if failed {
             return false;
         }
 
         cx.background_executor().timer(SERVER_READY_POLL).await;
     }
-
-    false
 }
 
 /// Offers to put back a patch file a launch found, or to discard a backup an update made stale.

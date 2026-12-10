@@ -187,6 +187,7 @@
   "launch.restore_files": "Restaurar ficheiros",
   "launch.runner_gone": "O runner escolhido para esta instalação não existe mais. Escolha outro em Opções de inicialização.",
   "launch.runtime_failed": "Não foi possível baixar o Steam Linux Runtime. Verifique sua conexão e tente novamente.",
+  "launch.server_in_use": "O servidor local está em execução para {name}. Pare-o primeiro na página do servidor.",
   "launch.server_not_ready": "O servidor local não arrancou, por isso o jogo não foi iniciado. A página do servidor mostra porquê.",
   "launch.spawn_failed": "Não foi possível iniciar o runner. Verifique se ele ainda está instalado ou escolha outro em Opções de inicialização.",
   "launch.stale_backup": "O jogo foi atualizado enquanto o patch de cliente estava instalado, por isso o AstrolabeOrig.dll ao lado está desatualizado. Descarte-o para voltar a jogar; o Compass guarda a sua própria cópia.",

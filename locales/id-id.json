@@ -187,6 +187,7 @@
   "launch.restore_files": "Pulihkan File",
   "launch.runner_gone": "Runner yang dipilih untuk instalasi ini sudah tidak ada. Pilih yang lain di Opsi peluncuran.",
   "launch.runtime_failed": "Gagal mengunduh Steam Linux Runtime. Periksa koneksi Anda, lalu coba lagi.",
+  "launch.server_in_use": "Server lokal sedang berjalan untuk {name}. Hentikan dulu di halaman Server.",
   "launch.server_not_ready": "Server lokal tidak berjalan, jadi game tidak diluncurkan. Halaman Server menunjukkan alasannya.",
   "launch.spawn_failed": "Gagal memulai runner. Pastikan runner masih terinstal, atau pilih yang lain di Opsi peluncuran.",
   "launch.stale_backup": "Game diperbarui saat patch klien terpasang, jadi AstrolabeOrig.dll di sampingnya sudah usang. Buang file itu untuk bermain lagi; Compass menyimpan salinannya sendiri.",

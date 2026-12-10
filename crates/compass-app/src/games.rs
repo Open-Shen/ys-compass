@@ -132,6 +132,8 @@ pub(crate) enum LaunchError {
     Cancelled,
     #[error("the Local server didn't get ready")]
     ServerNotReady,
+    #[error("the Local server is running for {0}")]
+    ServerInUse(String),
     #[error("the game didn't start in time")]
     NeverStarted,
     #[error("no runner is picked")]
@@ -653,6 +655,24 @@ impl Games {
 
         self.waiting.insert(install.id.clone(), wait);
         cx.notify();
+    }
+
+    /// Says a Local launch can't join the server another install started.
+    pub(crate) fn refuse_server_in_use(
+        &mut self,
+        install: &Install,
+        other: &InstallId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let other = self
+            .listed(other, cx)
+            .map_or_else(|| other.0.clone(), |other| other.name);
+        warn!(
+            "not launching {}, the Local server runs for {other}",
+            install.name
+        );
+        let (name, error) = (install.name.clone(), LaunchError::ServerInUse(other));
+        cx.emit(GamesEvent::LaunchFailed { name, error });
     }
 
     fn listed(&self, id: &InstallId, cx: &App) -> Option<Install> {

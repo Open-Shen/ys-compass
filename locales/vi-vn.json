@@ -187,6 +187,7 @@
   "launch.restore_files": "Khôi phục tệp",
   "launch.runner_gone": "Trình chạy đã chọn cho bản cài đặt này không còn nữa. Hãy chọn trình chạy khác trong Tùy chọn khởi chạy.",
   "launch.runtime_failed": "Không tải được Steam Linux Runtime. Kiểm tra kết nối rồi thử lại.",
+  "launch.server_in_use": "Máy chủ cục bộ đang chạy cho {name}. Hãy dừng nó ở trang Máy chủ trước.",
   "launch.server_not_ready": "Máy chủ cục bộ không khởi động, nên trò chơi không được mở. Trang Máy chủ cho biết lý do.",
   "launch.spawn_failed": "Không khởi động được trình chạy. Kiểm tra xem nó còn được cài đặt không, hoặc chọn trình chạy khác trong Tùy chọn khởi chạy.",
   "launch.stale_backup": "Trò chơi đã được cập nhật khi bản vá máy khách còn đang dùng, nên AstrolabeOrig.dll bên cạnh đã lỗi thời. Hãy bỏ nó để chơi lại; Compass vẫn giữ bản sao riêng.",
