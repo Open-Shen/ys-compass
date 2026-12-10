@@ -190,7 +190,7 @@
   "launch.server_in_use": "Le serveur local tourne pour {name}. Arrêtez-le d'abord sur la page Serveur.",
   "launch.server_not_ready": "Le serveur local n'a pas démarré, le jeu n'a donc pas été lancé. La page Serveur indique pourquoi.",
   "launch.spawn_failed": "Impossible de démarrer le runner. Vérifiez qu'il est toujours installé, ou choisissez-en un autre dans Options de lancement.",
-  "launch.stale_backup": "Le jeu a été mis à jour pendant que le patch client était en place : le AstrolabeOrig.dll à côté est périmé. Supprimez-le pour rejouer ; Compass garde sa propre copie.",
+  "launch.stale_backup": "Le jeu a été mis à jour pendant que le patch client était en place : l'AstrolabeOrig.dll à côté est périmé. Supprimez-le pour rejouer ; Compass garde sa propre copie.",
   "launch.stale_title": "Sauvegarde du jeu périmée",
   "launch.windows_refused": "Windows n'a pas démarré le jeu (code {code}). Acceptez la demande d'administrateur, puis réessayez.",
   "launch_gate.accept": "Jouer avec les mods",
