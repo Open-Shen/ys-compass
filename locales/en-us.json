@@ -21,7 +21,7 @@
   "format.decimal_separator": ".",
   "format.percent": "{value}%",
   "game_settings.unavailable": "Text language, voice language and display settings appear here in a later update.",
-  "home.banner_open": "Open banner",
+  "home.banner_name": "Banner {number} of {count}",
   "home.banners": "Banners",
   "home.cancel": "Cancel",
   "home.choose_runner": "Choose a runner…",

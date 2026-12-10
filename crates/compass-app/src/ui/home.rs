@@ -567,29 +567,31 @@ impl Home {
 
     fn render_banners(&self, news: &News) -> AnyElement {
         let state = &self.carousel;
+        let count = news.banners.len();
         let items = news
             .banners
             .iter()
             .enumerate()
             .map(|(index, (banner, image))| {
-                let link = banner.image.link.clone();
-                CarouselItem::new(
+                let item = CarouselItem::new(
                     SharedString::from(format!("banner-{}", banner.id)),
                     index,
                     state,
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("banner-link-{}", banner.id)))
+                );
+                let picture = img(image.clone()).size_full().object_fit(ObjectFit::Cover);
+                let link = banner.image.link.clone();
+                if link.is_empty() {
+                    return item.child(picture);
+                }
+
+                item.child(
+                    Button::new(SharedString::from(format!("banner-link-{}", banner.id)))
+                        .text()
                         .role(Role::Link)
-                        .aria_label(t("home.banner_open"))
                         .size_full()
-                        .on_click(move |_, _, cx| {
-                            if !link.is_empty() {
-                                cx.open_url(&link);
-                            }
-                        })
-                        .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover)),
+                        .accessibility_label(banner_name(index, count))
+                        .child(picture)
+                        .on_click(move |_, _, cx| cx.open_url(&link)),
                 )
             });
         let pips = news.banners.iter().enumerate().map(|(index, (banner, _))| {
@@ -1056,6 +1058,14 @@ fn read_disk(folder: &Path) -> (Disk, Option<Region>) {
     }
 }
 
+/// `Banner 2 of 5`, since the API's banners have no title.
+fn banner_name(index: usize, count: usize) -> String {
+    tf(
+        "home.banner_name",
+        &[("number", &(index + 1)), ("count", &count)],
+    )
+}
+
 fn server_mode_name(mode: Option<ServerMode>) -> String {
     match mode {
         Some(ServerMode::Official) => t("server_mode.official"),
@@ -1085,5 +1095,11 @@ mod tests {
             "gone"
         );
         assert_eq!(read_disk(&file), (Disk::Missing, None), "a file");
+    }
+
+    #[test]
+    fn a_banner_is_named_by_its_place_in_the_carousel() {
+        assert_eq!(banner_name(0, 3), "Banner 1 of 3", "first");
+        assert_eq!(banner_name(2, 3), "Banner 3 of 3", "last");
     }
 }
