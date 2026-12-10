@@ -272,10 +272,20 @@ impl ModsPage {
             self.install(cx)
                 .and_then(|install| install.server_mode.known().copied()),
         );
+        let installs = &self.store.read(cx).settings().installs;
+        let taken = add_mod::Taken {
+            enabled: installs
+                .iter()
+                .filter_map(|install| install.mods.known())
+                .flat_map(|mods| mods.enabled.iter().cloned())
+                .collect(),
+        };
+
         add_mod::open(
             cx.entity().downgrade(),
             self.library.clone(),
             target,
+            taken,
             window,
             cx,
         );

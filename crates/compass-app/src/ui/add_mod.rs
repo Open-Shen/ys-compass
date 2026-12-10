@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use compass_core::mods::{
-    ChainloadDll, CompanionProgram, CompanionStart, ModLibrary, ModManifest, ModsError, Preset,
-    ProxyDll, Target,
+    ChainloadDll, CompanionProgram, CompanionStart, ModId, ModLibrary, ModManifest, ModsError,
+    Preset, ProxyDll, Target,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -108,11 +108,18 @@ fn error_text(error: &ModsError) -> String {
     }
 }
 
+/// What a new mod must keep clear of: every id an install enables.
+#[derive(Clone)]
+pub(super) struct Taken {
+    pub(super) enabled: Vec<ModId>,
+}
+
 pub(crate) struct AddMod {
     page: WeakEntity<ModsPage>,
     library: ModLibrary,
     /// The install's target, to say where a mod that doesn't load on it shows.
     target: Target,
+    taken: Taken,
     /// `None` is Other.
     preset: Option<Preset>,
     file: Option<PathBuf>,
@@ -130,6 +137,7 @@ impl AddMod {
         page: WeakEntity<ModsPage>,
         library: ModLibrary,
         target: Target,
+        taken: Taken,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -137,6 +145,7 @@ impl AddMod {
             page,
             library,
             target,
+            taken,
             preset: Some(Preset::ReShade),
             file: None,
             whole_folder: false,
@@ -213,8 +222,9 @@ impl AddMod {
             _ => file,
         };
 
-        let library = self.library.clone();
-        let added = cx.background_spawn(async move { library.add(&source, manifest) });
+        let (library, taken) = (self.library.clone(), self.taken.clone());
+        let added =
+            cx.background_spawn(async move { library.add(&source, manifest, &taken.enabled) });
         self.adding = true;
         self.error = None;
         cx.notify();
@@ -452,6 +462,7 @@ pub(super) fn open(
     page: WeakEntity<ModsPage>,
     library: ModLibrary,
     target: Target,
+    taken: Taken,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -459,7 +470,7 @@ pub(super) fn open(
         return;
     }
 
-    let panel = cx.new(|cx| AddMod::new(page, library, target, window, cx));
+    let panel = cx.new(|cx| AddMod::new(page, library, target, taken, window, cx));
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
