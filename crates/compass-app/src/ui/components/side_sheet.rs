@@ -14,29 +14,32 @@ use crate::ui::tokens;
 /// The drawer, `shown` of the way in, holding `content`.
 ///
 /// A press on the dim or Escape inside the drawer calls `on_dismiss`.
+/// A closing drawer has none, so its fading dim lets presses through to the page.
 pub(crate) fn side_sheet(
     shown: f32,
     focus: &FocusHandle,
-    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    on_dismiss: Option<impl Fn(&mut Window, &mut App) + 'static>,
     content: AnyElement,
     cx: &App,
 ) -> impl IntoElement {
     let palette = tokens::palette(cx);
-    let on_press = Rc::new(on_dismiss);
-    let on_escape = Rc::clone(&on_press);
+    let on_press = on_dismiss.map(Rc::new);
+    let on_escape = on_press.as_ref().map(Rc::clone);
 
     let dim = div()
         .id("notifications-dim")
         .absolute()
         .size_full()
-        .occlude()
         .opacity(tokens::SHEET_DIM * shown)
         .bg(linear_gradient(
             90.,
             linear_color_stop(palette.sheet_dim_start, 0.),
             linear_color_stop(palette.sheet_dim_end, 0.6),
         ))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| on_press(window, cx));
+        .when_some(on_press, |dim, on_press| {
+            dim.occlude()
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| on_press(window, cx))
+        });
 
     let drawer = v_flex()
         .id("notifications-sheet")
@@ -48,11 +51,13 @@ pub(crate) fn side_sheet(
         .p(tokens::CARD_PAD)
         .occlude()
         .track_focus(focus)
-        .on_key_down(move |event, window, cx| {
-            if event.keystroke.key == "escape" {
-                cx.stop_propagation();
-                on_escape(window, cx);
-            }
+        .when_some(on_escape, |drawer, on_escape| {
+            drawer.on_key_down(move |event, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    on_escape(window, cx);
+                }
+            })
         })
         .rounded_l(tokens::RADIUS_OVERLAY)
         .bg(palette.notification_panel)

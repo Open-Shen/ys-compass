@@ -129,6 +129,8 @@ pub(crate) struct Shell {
     unread: usize,
     inbox_open: bool,
     inbox_focus: FocusHandle,
+    /// Where focus returns when the drawer closes.
+    bell_focus: FocusHandle,
     backdrop: Entity<Backdrop>,
     /// What the backdrop was last told to show.
     art_key: Option<ArtKey>,
@@ -238,6 +240,7 @@ impl Shell {
             unread: 0,
             inbox_open: false,
             inbox_focus: cx.focus_handle(),
+            bell_focus: cx.focus_handle(),
             backdrop,
             art_key: None,
             resized: None,
@@ -434,7 +437,7 @@ impl Shell {
             self.unread = 0;
             self.inbox_focus.focus(window, cx);
         } else {
-            self.focus.focus(window, cx);
+            self.bell_focus.focus(window, cx);
         }
 
         cx.notify();
@@ -468,7 +471,7 @@ impl Shell {
         Some(side_sheet(
             shown,
             &self.inbox_focus,
-            dismiss,
+            self.inbox_open.then_some(dismiss),
             notifications::panel(&self.inbox, cx),
             cx,
         ))
@@ -645,6 +648,7 @@ impl Shell {
         };
         let press = Press {
             fills: fills.lifted(lift),
+            focus: Some(self.bell_focus.clone()),
             ..band_press(label.clone().into(), palette, lift)
         };
 
