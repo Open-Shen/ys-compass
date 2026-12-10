@@ -6,6 +6,8 @@ mod types;
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
+
 pub use client::HypClient;
 pub use types::{
     Background, Banner, Branch, BuildManifest, Category, Game, GameBasicInfo, GameBranches,
@@ -26,7 +28,8 @@ pub enum HypError {
     GameMissing(Region),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Region {
     Global,
     Cn,
@@ -189,6 +192,19 @@ mod tests {
                 Some(language),
                 "{language}"
             );
+        }
+    }
+
+    #[test]
+    fn regions_round_trip_through_serde_as_lowercase_names() {
+        for (region, name) in Region::ALL.into_iter().zip(["global", "cn", "bilibili"]) {
+            let json = serde_json::json!(name);
+            assert_eq!(
+                serde_json::to_value(region).ok(),
+                Some(json.clone()),
+                "{name}"
+            );
+            assert_eq!(serde_json::from_value(json).ok(), Some(region), "{name}");
         }
     }
 
