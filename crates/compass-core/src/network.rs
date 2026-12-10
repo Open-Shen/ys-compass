@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::openshen::{ServerAddress, parse_host_port};
 
 use self::frp::FrpProxy;
-use self::playit::PlayitTunnel;
+use self::playit::{PlayitTunnel, Protocol};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -102,8 +102,8 @@ pub fn choose(active: &Active, ports: Ports) -> Option<Reach> {
             game: frp::running_remote(proxies, frp::GAME_PROXY)?,
         }),
         Active::Playit(tunnels) => Some(Reach {
-            http: playit::public_for(tunnels, ports.http)?,
-            game: playit::public_for(tunnels, ports.game)?,
+            http: playit::public_for(tunnels, ports.http, Protocol::Tcp)?,
+            game: playit::public_for(tunnels, ports.game, Protocol::Udp)?,
         }),
     }
 }
@@ -171,13 +171,14 @@ mod tests {
 
     #[test]
     fn playit_reaches_through_the_tunnels_pointing_at_each_port() {
-        let tunnel = |public: &str, local_port| PlayitTunnel {
+        let tunnel = |public: &str, local_port, protocol| PlayitTunnel {
             public: endpoint(public).expect("valid endpoint"),
             local_port,
+            protocol,
         };
         let tunnels = vec![
-            tunnel("web-demo.gl.at.ply.gg:7012", 8080),
-            tunnel("game-demo.gl.at.ply.gg:41234", 22102),
+            tunnel("web-demo.gl.at.ply.gg:7012", 8080, Protocol::Tcp),
+            tunnel("game-demo.gl.at.ply.gg:41234", 22102, Protocol::Udp),
         ];
         let reach = choose(&Active::Playit(tunnels.clone()), PORTS).expect("both tunnels");
         assert_eq!(reach.http, address("web-demo.gl.at.ply.gg", 7012));
