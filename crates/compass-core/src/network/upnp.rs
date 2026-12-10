@@ -25,8 +25,8 @@ pub enum UpnpError {
     Search(#[from] SearchError),
     #[error("the router didn't give its external address: {0}")]
     ExternalIp(#[from] GetExternalIpError),
-    #[error("the router's external address {0} is behind carrier-grade NAT; use a tunnel")]
-    CarrierGradeNat(IpAddr),
+    #[error("the router's external address {0} isn't public (carrier-grade NAT?); use a tunnel")]
+    NotPublic(IpAddr),
     #[error("the router refused the mapping: {0}")]
     AddPort(#[from] AddPortError),
     #[error("finding this machine's address toward the router: {0}")]
@@ -47,8 +47,8 @@ impl PortMapping {
     pub async fn map(ports: Ports) -> Result<Self, UpnpError> {
         let gateway = search_gateway(SearchOptions::default()).await?;
         let external_ip = gateway.get_external_ip().await?;
-        if lan::is_behind_cgnat(external_ip) {
-            return Err(UpnpError::CarrierGradeNat(external_ip));
+        if !lan::is_public(external_ip) {
+            return Err(UpnpError::NotPublic(external_ip));
         }
 
         let local_ip = lan::local_ip_toward(gateway.addr)?;

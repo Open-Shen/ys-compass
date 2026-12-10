@@ -18,11 +18,22 @@ pub fn lan_addresses() -> io::Result<Vec<Ipv4Addr>> {
     Ok(addresses)
 }
 
-/// A router whose external address is private or in 100.64.0.0/10 sits behind another NAT.
-pub fn is_behind_cgnat(external: IpAddr) -> bool {
+/// Is `external` reachable from the internet, rather than private, CGNAT, loopback or unset?
+pub fn is_public(external: IpAddr) -> bool {
     match external {
-        IpAddr::V4(ip) => ip.is_private() || is_shared(ip),
-        IpAddr::V6(_) => false,
+        IpAddr::V4(ip) => {
+            !(ip.is_unspecified()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_private()
+                || is_shared(ip))
+        }
+        IpAddr::V6(ip) => {
+            !(ip.is_unspecified()
+                || ip.is_loopback()
+                || ip.is_unicast_link_local()
+                || ip.is_unique_local())
+        }
     }
 }
 
@@ -47,20 +58,27 @@ pub fn local_ip_toward(peer: SocketAddr) -> io::Result<IpAddr> {
 mod tests {
     use super::*;
 
-    fn behind(ip: &str) -> bool {
-        is_behind_cgnat(ip.parse().expect("valid IP"))
+    fn public(ip: &str) -> bool {
+        is_public(ip.parse().expect("valid IP"))
     }
 
     #[test]
-    fn private_and_shared_external_addresses_are_behind_carrier_grade_nat() {
+    fn only_a_routable_external_address_counts_as_public() {
         for ip in [
+            "0.0.0.0",
+            "127.0.0.1",
+            "169.254.10.1",
             "10.20.0.1",
             "172.16.5.4",
             "192.168.0.1",
             "100.64.0.1",
             "100.127.255.254",
+            "::",
+            "::1",
+            "fe80::1",
+            "fd00::5",
         ] {
-            assert!(behind(ip), "{ip} should be behind CGNAT");
+            assert!(!public(ip), "{ip} counted as public");
         }
         for ip in [
             "203.0.113.7",
@@ -69,7 +87,7 @@ mod tests {
             "172.32.0.1",
             "2001:db8::1",
         ] {
-            assert!(!behind(ip), "{ip} should be public");
+            assert!(public(ip), "{ip} should be public");
         }
     }
 }
