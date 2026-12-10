@@ -32,8 +32,10 @@ pub enum GameError {
     ManifestMissing(String),
     #[error("needs {needed} bytes free, the volume has {available}")]
     NoSpace { needed: u64, available: u64 },
+    #[cfg(not(windows))]
     #[error("launching on official servers isn't built for this platform here")]
     LaunchNotBuiltHere,
+    #[cfg(windows)]
     #[error("an elevated launch can't carry environment variables")]
     LaunchEnvUnsupported,
     #[cfg(windows)]
