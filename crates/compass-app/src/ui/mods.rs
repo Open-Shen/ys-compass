@@ -356,17 +356,11 @@ impl Render for ModsPage {
         };
 
         let target = target(install.server_mode.known().copied());
-        let Lenient::Known(mods) = &install.mods else {
-            return page.child(render_header()).child(
-                div()
-                    .id("mods-newer")
-                    .role(Role::Status)
-                    .text_sm()
-                    .child(text!(t("mods.newer_version"))),
-            );
+        let (enabled, read_only) = match &install.mods {
+            Lenient::Known(mods) => (mods.enabled.as_slice(), false),
+            Lenient::Unknown(_) => (&[][..], true),
         };
 
-        let enabled = &mods.enabled;
         let listed: Vec<(&Mod, bool)> = self
             .mods
             .iter()
@@ -384,7 +378,7 @@ impl Render for ModsPage {
         }
 
         for (loaded, loads) in &listed {
-            rows.push(self.render_mod(loaded, enabled, !loads, cx));
+            rows.push(self.render_mod(loaded, enabled, !loads, read_only, cx));
         }
 
         let header = render_header().child(Self::add_button(cx));
@@ -392,6 +386,15 @@ impl Render for ModsPage {
         let theme = cx.theme();
 
         page.child(header)
+            .when(read_only, |page| {
+                page.child(
+                    div()
+                        .id("mods-newer")
+                        .role(Role::Status)
+                        .text_sm()
+                        .child(text!(t("mods.newer_version"))),
+                )
+            })
             .when(target == Target::Official && any_enabled, |page| {
                 page.child(
                     h_flex()
@@ -486,6 +489,7 @@ impl ModsPage {
         loaded: &Mod,
         enabled: &[ModId],
         hidden: bool,
+        read_only: bool,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let name = loaded.manifest.name.clone();
@@ -498,6 +502,7 @@ impl ModsPage {
         let toggle_id = loaded.id.clone();
         let toggle = Switch::new(SharedString::from(format!("mod-toggle-{}", loaded.id)))
             .checked(enabled.contains(&loaded.id))
+            .disabled(read_only)
             .accessibility_label(name.clone())
             .on_click(cx.listener(move |page, on: &bool, window, cx| {
                 if *on {
@@ -513,6 +518,7 @@ impl ModsPage {
             .ghost()
             .small()
             .icon(IconName::Delete)
+            .disabled(read_only)
             .accessibility_label(remove_label.clone())
             .tooltip(remove_label)
             .on_click(cx.listener(move |page, _, window, cx| {
