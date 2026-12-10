@@ -157,3 +157,39 @@ in both modes at the default and minimum size, and a second launch raises the fi
 The tokio-beside-GPUI split assumes GPUI never needs to block on a tokio future. If a GPUI API
 ever demands a synchronous answer from core work, the answer has to be cached in the entity ahead
 of time; there is no safe way to block the main thread on the runtime.
+
+## Phase 0 app shell
+
+[12-09-2026] (21:30:00) Design for the app shell branch, beyond what the sections above say.
+
+`compass_core::settings`:
+
+- `data_dir() -> Result<PathBuf, SettingsError>` reads the exe folder and the environment, then
+  calls `resolve_data_dir(exe_dir, env)`, a plain function the tests drive. An `XDG_DATA_HOME`
+  that isn't absolute is ignored, per the XDG spec, and falls back to `$HOME/.local/share`.
+- `Settings { launcher: Launcher, installs: Vec<Install> }`, saved as `[launcher]` and
+  `[[installs]]`. `Launcher` holds `language` (a locale code, `en-us`), `appearance`
+  (`system`, `light`, `dark`; dark by default, `DESIGN.md`'s `START_MODE`), `high_contrast`,
+  `reduced_motion` (on forces it; off follows the OS), `download_speed_limit_kb` (`None` is
+  unlimited, kB of 1000 bytes like fischl) and `close` (`quit` or `minimize`; no tray yet).
+- `Install` holds the id, name, folder, region and server mode (plain strings until their types
+  land), hosted address, version hold (a bool, `002`), launch arguments and environment.
+- `Settings::load(path) -> Result<Option<Settings>>`: `None` when the file doesn't exist, which is
+  how the app knows it's the first start. Unknown keys are ignored on load and dropped on the next
+  save. Every field has a default, so a file from an older version loads.
+- `Settings::save(&self, path)`: temp file beside it, `sync_all`, rename.
+
+Unit tests: the data-folder choice (portable, XDG, the `~/.local/share` fallback, a relative
+`XDG_DATA_HOME`), the round trip, unknown keys, a missing file, an empty file.
+
+`compass-app`: `runtime` (the tokio `Handle` as a GPUI `Global`, `spawn` returning a handle that
+aborts on drop), `instance` (the lock and the socket), `logging`, `i18n` (`Locale` with all 15
+codes, `t`/`tf`, the system-locale pick, the coverage test), and `ui` (`theme`, `shell`,
+`launcher_settings`), plus `store` (the loaded settings as an entity that saves on change). The
+installer's Hyprland resize workaround isn't carried over: Hyprland honours the requested and
+minimum sizes, and Compass never resizes its own window. The socket name is
+`ys-compass-<hash of the data folder>`, so two portable copies don't answer each other. GPUI
+0.3.15 has no way to hand a forwarded `XDG_ACTIVATION_TOKEN` to a window, so the first instance
+calls `activate_window` without one; on Hyprland the window then doesn't take focus. Settings save
+synchronously in the click handler: the file is under a kilobyte, and one writer keeps the renames
+in order. A failed save raises a notification. In-app checks go in `docs/CATALOGUE.md` under APP.
