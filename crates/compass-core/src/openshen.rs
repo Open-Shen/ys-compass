@@ -2,6 +2,7 @@
 
 pub mod autopatch;
 pub mod config;
+pub mod local;
 pub mod patch_config;
 pub mod readiness;
 pub mod stop;
