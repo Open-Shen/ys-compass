@@ -258,15 +258,16 @@ pub(crate) fn open(install: Install, games: Entity<Games>, window: &mut Window, 
         let buttons = h_flex()
             .gap(tokens::BUTTON_GAP)
             .child(
-                PillButton::standard("remove-cancel", t("remove.cancel"))
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                PillButton::standard("remove-confirm", t("remove.uninstall")).on_click(
+                    move |_, window, cx| {
+                        confirm.update(cx, |body, cx| body.confirm(window, cx));
+                    },
+                ),
             )
             .child(
-                PillButton::accent("remove-confirm", t("remove.uninstall"))
+                PillButton::accent("remove-cancel", t("remove.cancel"))
                     .compact()
-                    .on_click(move |_, window, cx| {
-                        confirm.update(cx, |body, cx| body.confirm(window, cx));
-                    }),
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
             );
 
         dialog_shell(

@@ -71,7 +71,7 @@ pub(crate) fn dialog_shell(
         )
         .footer(
             h_flex()
-                .justify_end()
+                .justify_center()
                 .gap(tokens::BUTTON_GAP)
                 .px(tokens::DIALOG_PAD_X)
                 .py(tokens::DIALOG_PAD_Y)

@@ -368,6 +368,11 @@ impl AddInstall {
         let actions: Vec<PillButton> = match (&self.step, self.entry) {
             (Step::Detecting, _) => Vec::new(),
             (Step::Existing { .. }, entry) => vec![
+                gate(
+                    PillButton::accent("add-use-existing", t("add.use_existing")).compact(),
+                    !busy,
+                    Self::use_found,
+                ),
                 match entry {
                     Entry::Install => gate(
                         PillButton::standard("add-keep-installing", t("add.keep_installing")),
@@ -380,11 +385,6 @@ impl AddInstall {
                     ),
                     Entry::Locate => locate(PillButton::standard("add-locate", t("add.locate"))),
                 },
-                gate(
-                    PillButton::accent("add-use-existing", t("add.use_existing")).compact(),
-                    !busy,
-                    Self::use_found,
-                ),
             ],
             (Step::Folder, Entry::Locate) => {
                 vec![locate(
@@ -393,14 +393,14 @@ impl AddInstall {
             }
             (Step::Folder, Entry::Install) => vec![
                 gate(
-                    PillButton::standard("add-default-folder", t("add.use_default")),
+                    PillButton::accent("add-default-folder", t("add.use_default")).compact(),
                     !busy,
                     |flow, _, cx| {
                         let folder = flow.default_folder(cx);
                         flow.check(folder, cx);
                     },
                 ),
-                locate(PillButton::accent("add-locate", t("add.locate")).compact()),
+                locate(PillButton::standard("add-locate", t("add.locate"))),
             ],
             (Step::Voice, _) => vec![gate(
                 PillButton::accent("add-next", t("add.next")).compact(),
@@ -417,10 +417,6 @@ impl AddInstall {
                     Space::Reading => false,
                 };
                 vec![
-                    PillButton::standard("add-back", t("add.back")).on_click(on(|flow, _, cx| {
-                        flow.step = Step::Voice;
-                        cx.notify();
-                    })),
                     gate(
                         PillButton::accent("add-install", t("add.install")).compact(),
                         fits,
@@ -430,14 +426,18 @@ impl AddInstall {
                             }
                         },
                     ),
+                    PillButton::standard("add-back", t("add.back")).on_click(on(|flow, _, cx| {
+                        flow.step = Step::Voice;
+                        cx.notify();
+                    })),
                 ]
             }
         };
 
         h_flex()
             .gap(tokens::BUTTON_GAP)
-            .child(cancel)
             .children(actions)
+            .child(cancel)
             .into_any_element()
     }
 
