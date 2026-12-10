@@ -76,6 +76,9 @@ pub(crate) struct Home {
     /// Shared by every button the primary slot shows, so focus survives a state change.
     play_focus: FocusHandle,
     carousel: Entity<CarouselState>,
+    /// Tracked around the carousel only to tell when a banner inside it has focus.
+    banners_focus: FocusHandle,
+    banners_hovered: bool,
     job_was_running: bool,
     /// One task per kind of read, so a refresh replaces the one before it.
     disk_read: Option<Task<()>>,
@@ -144,6 +147,8 @@ impl Home {
             post_tab: 0,
             play_focus,
             carousel: cx.new(|_| CarouselState::new(0).with_looping(true)),
+            banners_focus: cx.focus_handle(),
+            banners_hovered: false,
             job_was_running: false,
             disk_read: None,
             branches_fetch: None,
@@ -155,7 +160,7 @@ impl Home {
         home.read_disk(cx);
         home.fetch_branches(cx);
         home.fetch_news(cx);
-        home.advance_carousel(cx);
+        home.advance_carousel(window, cx);
 
         home
     }
@@ -253,13 +258,15 @@ impl Home {
         ));
     }
 
-    /// Moves the banners on every few seconds, unless motion is reduced.
-    fn advance_carousel(&mut self, cx: &mut Context<'_, Self>) {
-        self.carousel_timer = Some(cx.spawn(async move |this, cx| {
+    /// Moves the banners on every few seconds, unless motion is reduced or the user is on them.
+    fn advance_carousel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.carousel_timer = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(CAROUSEL_INTERVAL).await;
-                let advanced = this.update(cx, |home, cx| {
-                    if !cx.reduce_motion() {
+                let advanced = this.update_in(cx, |home, window, cx| {
+                    let focus = &home.banners_focus;
+                    let on_banner = focus.contains_focused(window, cx) && !focus.is_focused(window);
+                    if !cx.reduce_motion() && !home.banners_hovered && !on_banner {
                         home.carousel.update(cx, CarouselState::select_next);
                     }
                 });
@@ -545,7 +552,7 @@ impl Home {
         v_flex()
             .gap_2()
             .when(!news.banners.is_empty(), |el| {
-                el.child(self.render_banners(news))
+                el.child(self.render_banners(news, cx))
             })
             .child(
                 TabBar::new("post-tabs")
@@ -565,7 +572,7 @@ impl Home {
             .into_any_element()
     }
 
-    fn render_banners(&self, news: &News) -> AnyElement {
+    fn render_banners(&self, news: &News, cx: &Context<'_, Self>) -> AnyElement {
         let state = &self.carousel;
         let count = news.banners.len();
         let items = news
@@ -602,12 +609,20 @@ impl Home {
             )
         });
 
-        Carousel::new("banners", state)
-            .accessibility_label(t("home.banners"))
-            .h(rems(BANNER_HEIGHT_REM))
-            .w_full()
-            .child(CarouselContent::new(state).children(items))
-            .child(CarouselPagination::new().children(pips))
+        div()
+            .id("banner-area")
+            .track_focus(&self.banners_focus)
+            .on_hover(cx.listener(|this, hovered: &bool, _, _| {
+                this.banners_hovered = *hovered;
+            }))
+            .child(
+                Carousel::new("banners", state)
+                    .accessibility_label(t("home.banners"))
+                    .h(rems(BANNER_HEIGHT_REM))
+                    .w_full()
+                    .child(CarouselContent::new(state).children(items))
+                    .child(CarouselPagination::new().children(pips)),
+            )
             .into_any_element()
     }
 
