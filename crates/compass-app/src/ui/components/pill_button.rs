@@ -129,12 +129,12 @@ fn fills(kind: Kind, accent: Hsla, palette: &Palette) -> (Fills, Fills) {
                 disabled: palette.on_accent_disabled,
             },
         ),
-        Kind::Glass => (
+        Kind::Glass | Kind::Standard => (
             Fills {
-                rest: palette.pill,
-                hover: palette.pill_hover,
-                pressed: palette.pill_pressed,
-                disabled: palette.glass_button_disabled,
+                rest: palette.control,
+                hover: palette.control_hover,
+                pressed: palette.control_pressed,
+                disabled: palette.control_disabled,
             },
             Fills::text(palette),
         ),
@@ -144,15 +144,6 @@ fn fills(kind: Kind, accent: Hsla, palette: &Palette) -> (Fills, Fills) {
                 hover: palette.glass_button_hover,
                 pressed: palette.glass_button_pressed,
                 disabled: palette.glass_button_disabled,
-            },
-            Fills::text(palette),
-        ),
-        Kind::Standard => (
-            Fills {
-                rest: palette.control,
-                hover: palette.control_hover,
-                pressed: palette.control_pressed,
-                disabled: palette.control_disabled,
             },
             Fills::text(palette),
         ),
@@ -187,6 +178,21 @@ impl RenderOnce for PillButton {
                 .child(Text::new_inaccessible(self.label.clone()))
         });
         let disabled = self.disabled;
+        let radius = if self.kind == Kind::Standard {
+            tokens::RADIUS_FIELD
+        } else {
+            tokens::pill(height)
+        };
+        // A glass pill is a plain button under a near-opaque fill, so its states barely show.
+        let glass = (self.kind == Kind::Glass).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .rounded(radius)
+                .bg(palette.pill)
+        });
 
         Press {
             role: Role::Button,
@@ -198,11 +204,8 @@ impl RenderOnce for PillButton {
         }
         .build(self.id, window, cx)
         .h(height)
-        .rounded(if self.kind == Kind::Standard {
-            tokens::RADIUS_FIELD
-        } else {
-            tokens::pill(height)
-        })
+        .relative()
+        .rounded(radius)
         .shadow(shadow)
         .text_size(tokens::TEXT_BODY)
         .font_weight(FontWeight::SEMIBOLD)
@@ -215,6 +218,7 @@ impl RenderOnce for PillButton {
                 .children(label)
                 .children(icon),
             Kind::Glass | Kind::Standard => el
+                .children(glass)
                 .px(tokens::BUTTON_PAD_X)
                 .gap(tokens::BUTTON_GAP)
                 .justify_center()
