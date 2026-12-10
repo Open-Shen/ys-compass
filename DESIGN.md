@@ -17,23 +17,27 @@ overlays and popup menu.
 ## Task
 
 - Primary task: start the game, getting it installed or up to date first when it isn't.
-- Object being viewed or changed: the Genshin Impact install of the region picked in the top band.
-- Actions that stay visible: the region selector, the bell, and the navigation rail; on Home, the
-  play button.
+- Object being viewed or changed: the Genshin Impact install picked in the top band.
+- Actions that stay visible: the install and server mode selector, the bell, and the navigation
+  rail; on Home, the play button.
 - Keyboard path: Tab runs top band, then navigation rail, then page. Up and Down move between the
   rail's items; while its pane is open, Tab stays inside it and Escape closes it. `Ctrl+,` opens
-  App Settings, `Ctrl+Q` quits. Every control answers Enter and Space and shows a ring on keyboard
+  App Settings, `Ctrl+1` to `Ctrl+9` show the first nine installs, `Ctrl+Q` quits. Every control answers Enter and Space and shows a ring on keyboard
   focus only. Disabled controls aren't tab stops.
 
 ## Shell
 
 ```
 +---------------------------------------------------------------------------+
-| (<) [YS Compass 0.1.0]    ( Genshin Impact | Global v )      (bell)  [- x] |
+| (<) [YS Compass 0.1.0] (Genshin Impact (Global) v|Official v) (bell) [- x] |
 |  =                                                                         |
 | [H]                                                                        |
 |  -                       page, over the art                                |
 | [R]                                                                        |
+| [M]                                                                        |
+|  -                                                                         |
+| [O]  Server, then Network: Open Shen, in Local server mode                 |
+| [O]                                                                        |
 | [G]                                                                        |
 |                                                                            |
 | [S]                                                                        |
@@ -47,11 +51,18 @@ overlays and popup menu.
   window's corner where it was: GPUI 0.3.15 can't move a window, so it isn't re-centred.
 - Top band, 48px, is the title bar: a press on bare band moves the window, there's no double-click
   maximise. Back (disabled until a page has been left), the logo pill (text wordmark and version,
-  a plain label), the centred selector pill (the fixed game name joined to the region combo), the
+  a plain label), the centred selector pill (the install combo joined to the server mode combo), the
   bell (a 32px square at radius 4, 18px glyph) with its unread badge, and the minimize and close
   caption pill (2px round-capped glyphs; close turns red on hover).
-- Navigation rail, 48px: menu button, Launcher and Game Repair, then Game Settings and App
-  Settings pinned to the bottom; the Utilities header shows only in the open pane. The rail, its
+- Selector pill: the first combo lists every install by name (with its folder's name when two
+  share one), then "Add an Install…" after a separator, which leaves no install on show so Home
+  offers Install Game; with no install listed it's the plain game name. The second is the
+  install's server mode: Official, Hosted, Local server, then Offline disabled with its reason
+  under it. With no install on show it's the region a new install takes, as before.
+- Navigation rail, 48px: menu button, Launcher, then Game Repair and Mods under Utilities, then
+  Server and Network under Open Shen while the install on show is in Local server mode or the
+  server runs; Game Settings and App Settings pinned to the bottom. Headers show only in the open
+  pane. The rail, its
   hover strip and its pane run the window's full height behind the band, items starting below it;
   each glyph sits on a soft halo (black 30% blur 15, light white 50% blur 20). Hovering slides in a
   glass strip rounded on its right; the menu button opens a 300px pane with labels over the page,
@@ -69,8 +80,9 @@ overlays and popup menu.
 - Notifications: the bell toggles a 608px drawer from the right, under the band, holding the
   inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
   drawer is open, and its badge doesn't count meanwhile.
-- Pages: Launcher (Home, offering Install Game when the region has no install), Game Repair, Game
-  Settings and App Settings, each below. Game Repair and Game Settings cover themselves with
+- Pages: Launcher (Home, offering Install Game while no install is on show), Game Repair, Mods,
+  Server, Network, Game Settings and App Settings, each below. Mods, Server and Network are
+  `main`'s pages inside the page margins, not yet in Collapse's style. Game Repair and Game Settings cover themselves with
   Collapse's "isn't installed" overlay (a static 48px ring, the title, a SemiBold subtitle) while
   the region's folder is missing or doesn't hold the
   game, and with "Game is Currently Running!" while it runs.
@@ -148,6 +160,10 @@ Each one matches Collapse Launcher, the user's direction.
   for dialog buttons ("Use default directory"), where gpui-taste wants sentence case throughout.
 - A gradient: the open nav pane's left edge shades from `#40000000` (light `#44FFFFFF`) to clear
   over its first 15%, as Collapse's expanded pane does.
+- The selector's halves are an install combo and a server mode combo, not game and region:
+  Compass has one game and many installs. The region moves into the install's name.
+- The rail's Open Shen header with Server and Network, and Mods under Utilities beside Game Repair,
+  since it changes the game's files as Repair does: Collapse has no such pages.
 - A second gradient: the notifications drawer's dim, black (light white) from half to full alpha
   over 60% of its width, at 30% opacity, as Collapse's.
 
@@ -252,8 +268,9 @@ Install Game opens Collapse's dialog chain over the smoke. It first looks for in
 launchers left: one for the region on show offers "Existing Installation Detected!", the rest are
 listed in their empty regions. It then asks for the folder (Use default directory, Locate
 directory), the voice packs, and shows the size against the free space ("Insufficient Disk Space"
-on the red strip when it won't fit). Quick Settings' Change Game Location is Collapse's plain
-folder picker: it re-points the region's install, or lists one, with no detection.
+on the red strip when it won't fit). A second install of a region defaults to `games/<region>-2`
+and on. Quick Settings' Change Game Location is Collapse's plain folder picker: it re-points the
+install on show, or lists one, with no detection.
 
 ## Notifications sheet
 
@@ -269,7 +286,8 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | Accent | fallback colour | fallback until the art is read | fallback, warning in the log | n/a |
 | Video background | n/a | the current art until the first frame | its poster, warning in the log | static image when ffmpeg is missing, Use FFmpeg is off, or Force Static or reduced motion is on; its poster while paused |
 | Back | n/a | n/a | n/a | until a page has been left |
-| Region combo | n/a | n/a | n/a | no menu with a single region |
+| Install combo | the game's name, no menu | n/a | n/a | n/a |
+| Server mode combo | the region combo while no install is on show | n/a | n/a | Offline, with its reason |
 | Bell | no badge, "No new notifications" in the drawer | n/a | n/a | n/a |
 | Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
 | Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |
