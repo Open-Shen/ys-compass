@@ -1,9 +1,7 @@
 //! YS Compass's own controls in Collapse's look, on GPUI and Kit's focus and overlays.
 
 mod combo_box;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod dialog_shell;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod glass_card;
 mod icon;
 #[expect(dead_code, reason = "the restyled page bodies use it")]
@@ -11,7 +9,6 @@ mod info_bar;
 mod menu_flyout;
 mod nav;
 mod pill_button;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod progress_bar;
 mod radio_group;
 mod selector;
@@ -30,9 +27,7 @@ use gpui_kit::{
 };
 
 pub(crate) use self::combo_box::ComboBox;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::dialog_shell::dialog_shell;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::glass_card::glass_card;
 pub(crate) use self::icon::{AppAssets, Glyph};
 #[expect(unused_imports, reason = "the restyled page bodies use it")]
@@ -40,7 +35,6 @@ pub(crate) use self::info_bar::InfoBar;
 pub(crate) use self::menu_flyout::{MenuTrigger, choice_menu};
 pub(crate) use self::nav::{NavHeader, NavItem, NavRail};
 pub(crate) use self::pill_button::PillButton;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::progress_bar::ProgressBar;
 pub(crate) use self::radio_group::RadioGroup;
 pub(crate) use self::selector::SelectorPill;

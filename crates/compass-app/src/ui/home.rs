@@ -35,7 +35,7 @@ use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, megabytes_per_second, offers_retry,
     percent, phase_text, play_state, remaining_text,
 };
-use super::remove_install::RemoveInstall;
+use super::remove_install;
 use crate::art;
 use crate::games::{Games, JobKind, region_code, region_name};
 use crate::i18n::{self, t, tf};
@@ -50,7 +50,6 @@ const POST_LIST_REM: f32 = 9.;
 const SOCIAL_ICON_REM: f32 = 1.5;
 const QR_REM: f32 = 8.;
 const SHEET_REM: f32 = 28.;
-const DIALOG_REM: f32 = 30.;
 const POST_KINDS: [PostKind; 3] = [PostKind::Activity, PostKind::Announce, PostKind::Info];
 const PLAY_CLUSTER_REM: f32 = 16.;
 const PLAY_REASON_REM: f32 = 20.;
@@ -347,34 +346,7 @@ impl Home {
             return;
         };
 
-        let confirm = cx.new(|cx| RemoveInstall::new(install.clone(), self.games.clone(), cx));
-        let width = window.rem_size() * DIALOG_REM;
-        let title = tf("remove.title", &[("name", &install.name)]);
-        window.open_dialog(cx, move |dialog, _, _| {
-            let body = confirm.clone();
-            let remove = Button::new("remove-confirm")
-                .danger()
-                .label(t("remove.confirm"))
-                .on_click(move |_, window, cx| {
-                    body.update(cx, |body, cx| body.confirm(window, cx));
-                });
-            let cancel = Button::new("remove-cancel")
-                .label(t("remove.cancel"))
-                .on_click(|_, window, cx| window.close_dialog(cx));
-
-            dialog
-                .title(title.clone())
-                .w(width)
-                .child(confirm.clone())
-                .footer(
-                    h_flex()
-                        .w_full()
-                        .justify_end()
-                        .gap_2()
-                        .child(cancel)
-                        .child(remove),
-                )
-        });
+        remove_install::open(install, self.games.clone(), window, cx);
     }
 }
 

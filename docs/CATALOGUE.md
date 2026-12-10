@@ -199,18 +199,27 @@ lists every check nobody has run yet.
 - [ ] **GAME-7** Jobs start on a vanilla folder: the patch and placed mods are removed first.
   - [ ] **In-app (Linux):** with the client patch and a mod applied, start a repair; it starts
     only after the original `Astrolabe.dll` is back and the mod files are gone.
-- [ ] **GAME-8** Add an install: download a new one into a folder, or adopt an existing folder.
-  - [x] **In-app (Linux):** "Use an existing folder" on a game folder adds it with its region and
-    Home shows its installed version; nothing in the folder changes.
-  - [ ] **In-app (Linux):** "Download a new install" into a non-empty folder that isn't a game
-    folder shows the reason under the folder field and adds nothing.
-  - [ ] **In-app (Windows):** adopt an existing install; Home shows its version.
-  - [ ] **In-app (Linux):** "Download a new install" into an empty scratch folder adds it and
-    Home's play cluster counts the download.
-  - [ ] **In-app (Linux):** "Download a new install" into a folder that holds a game shows "This
-    folder already holds an install" and "Use this install" adopts it instead.
+- [ ] **GAME-8** Add an install: Collapse's install flow for the region on show: an install
+  another launcher left, the folder, the voice packs, then the size against the free space.
+  - [ ] **In-app (Linux):** with another launcher's install of the region on this computer, the
+    flow opens on "Existing Installation Detected!" naming its folder; "Use this install" adds it
+    and Home shows its installed version; nothing in the folder changes.
+  - [x] **In-app (Linux):** "Keep installing" moves on to "Locating Installation Folder", which
+    names the default directory under the data folder.
+  - [ ] **In-app (Linux):** "Locate directory" on a non-empty scratch folder that isn't a game
+    folder shows the reason in red and stays on the step.
+  - [ ] **In-app (Linux):** "Locate directory" on a scratch game folder goes to "Existing
+    Installation Detected!" for it, and "Use this install" adopts it.
+  - [ ] **In-app (Linux):** with every voice pack unticked, Next is disabled.
+  - [ ] **In-app (Linux):** on an empty scratch folder, "Ready to Install" shows the folder, the
+    packs, a required size that grows with each pack and the volume's free space; Install starts
+    the download and Home counts it (cancel within seconds).
+  - [x] **In-app (Linux):** on a volume with less free space than the download (a small tmpfs),
+    the title reads "Insufficient Disk Space", both figures show and Install is disabled.
   - [ ] **In-app (Linux):** add the same folder twice, once through a symlink; the second time
     says "That folder is already in the install list" and adds nothing.
+  - [ ] **In-app (Windows):** adopt an existing HoYoPlay install through the flow; Home shows its
+    version.
   - [ ] **In-app (Linux):** remove the newest install, add another; `compass.toml` gives it a new
     id, not the removed one's.
 - [ ] **GAME-9** Detect installs: finds the installs other launchers know about and lists the new ones.
@@ -219,21 +228,24 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
   - [ ] **In-app (Linux):** with every detected install already listed, Detect installs says "No
     new installs found".
-- [ ] **GAME-10** Remove install: forgets it, and deletes the folder only when asked.
-  - [x] **In-app (Linux):** Remove install… with the box unticked drops it from `compass.toml`
+- [ ] **GAME-10** Remove install: Collapse's "Uninstalling Game" dialog; forgets the install, and
+  deletes the folder only when asked.
+  - [x] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on an
+    accent strip, naming the folder, with Cancel and Uninstall pills.
+  - [x] **In-app (Linux):** Uninstall with the box unticked drops it from `compass.toml`
     and the folder stays.
-  - [x] **In-app (Linux):** tick "Also delete the game folder"; the description turns into the
+  - [ ] **In-app (Linux):** tick "Also delete the game folder"; the description turns into the
     red warning naming the folder.
-  - [x] **In-app (Linux):** tick the box on a folder that isn't a game folder; Remove shows the
+  - [ ] **In-app (Linux):** tick the box on a folder that isn't a game folder; Uninstall shows the
     reason in the dialog, stays open and keeps the install.
-  - [x] **In-app (Linux):** tick the box on a scratch game folder that also holds `notes.txt` and
-    `MyMods/`; the dialog lists both as staying, and after Remove only they are left.
-  - [x] **In-app (Linux):** tick the box on an install added through a symlinked folder; Remove
+  - [ ] **In-app (Linux):** tick the box on a scratch game folder that also holds `notes.txt` and
+    `MyMods/`; the dialog lists both as staying, and after Uninstall only they are left.
+  - [ ] **In-app (Linux):** tick the box on an install added through a symlinked folder; Uninstall
     refuses and nothing is deleted.
   - [ ] **In-app (Linux):** while the delete runs, the play cluster shows the install as being
     removed and no job or Play can start on it.
   - [ ] **In-app (Linux):** tick "Also delete its Wine prefix" on an install whose prefix is under
-    `<data>/prefixes`; the prefix folder is gone after Remove. A prefix elsewhere offers no box.
+    `<data>/prefixes`; the prefix folder is gone after Uninstall. A prefix elsewhere offers no box.
 - [ ] **GAME-11** Game settings: text and voice language, window mode and resolution, written where the game reads them.
   - [ ] **In-app (Linux):** on a scratch copy with its own prefix, open Game settings; the four
     values match the game's own settings menu.
@@ -242,15 +254,20 @@ lists every check nobody has run yet.
     other setting is as it was.
   - [ ] **In-app (Linux):** each of the 15 text languages and 4 voices, picked here, is the one
     the game shows.
-  - [ ] **In-app (Linux):** while the game runs, every control is disabled with "Close the game
-    to change its settings.", and `user.reg` doesn't change.
+  - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"
+    instead of its controls, and `user.reg` doesn't change.
+  - [ ] **In-app (Linux):** with no install in the region on show, Game Settings shows "You can't
+    use this feature as the selected region isn't installed!".
+  - [ ] **In-app (Linux):** type `-screen-width 1280 -screen-height 720` under Start-up Arguments
+    and press Enter; `compass.toml` lists both pairs in `launch_args` and the game opens at
+    1280 x 720.
   - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "The game hasn't
     saved its settings yet" with Retry; after one launch, Retry shows the four values.
   - [ ] **In-app (Linux):** change a setting in the game, close it; the page shows the new value
     without a restart (pressing Retry is fine if `wineserver` hadn't saved yet).
   - [ ] **In-app (Linux):** with `WINEPREFIX=<prefix>/pfx wineserver -p` running, a pick shows
     the Wine-still-running message and `user.reg` doesn't change.
-  - [ ] **In-app (Linux):** point Launch options at another prefix; the page reads and writes that
+  - [ ] **In-app (Linux):** point the Runner section at another prefix; the page reads and writes that
     prefix's `user.reg` without a restart.
   - [ ] **In-app (Linux):** set Windowed at 1280 x 720 here after the game last ran fullscreen at
     another size; the game opens with these values, not the mode its own menu last saved
@@ -258,6 +275,18 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same as the first two checks, against the registry.
   - [ ] **In-app (Windows):** on a CN or Bilibili install, the values read from
     `HKCU\Software\miHoYo\原神`.
+- [ ] **GAME-12** Game Repair page: a full check repairs the install, with Collapse's progress
+  columns and the files that couldn't be fetched.
+  - [ ] **In-app (Linux):** on a scratch install, Full Check shows the phase as the status, speed
+    and percent under Step Progress, and part, sizes and time left under Total Progress; Cancel
+    stops it and the status returns to the hint.
+  - [ ] **In-app (Linux):** a repair started from Home shows its progress here too, and Full Check
+    stays disabled while an update runs.
+  - [ ] **In-app (Linux):** after a repair finishes, the status reads "Repair Completed!".
+  - [ ] **In-app (Linux):** with the network cut mid-download, the status counts the files that
+    couldn't be repaired and the table lists each with its error.
+  - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"; with
+    no install in the region on show, the not-installed message.
 
 ### LINUX: runners and launching
 
@@ -285,14 +314,14 @@ lists every check nobody has run yet.
     gamescope window.
   - [ ] **In-app (Linux):** with MangoHud on, its overlay shows in game.
   - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
-- [ ] **LINUX-4** Launch options sheet: runner, prefix and wrappers per install.
-  - [x] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
+- [ ] **LINUX-4** Runner section of Game Settings: runner, prefix and wrappers per install.
+  - [ ] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
     saves it to `compass.toml` and Home's "Choose a runner…" turns into Play.
-  - [x] **In-app (Linux):** Download latest GE-Proton shows its percentage, then the new runner
+  - [ ] **In-app (Linux):** Download latest GE-Proton shows its percentage, then the new runner
     is listed as "(downloaded)", selected and saved.
-  - [x] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
+  - [ ] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
     "<binary> isn't installed".
-  - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the sheet
+  - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section
     says it was saved by a newer version and saving another install keeps the table unchanged.
 
 ### OS: Open Shen modes, server, terminal

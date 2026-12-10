@@ -398,6 +398,7 @@ pub(crate) const TEXT_BADGE: Rems = rems(0.625);
 pub(crate) const TEXT_CAPTION: Rems = rems(0.75);
 pub(crate) const TEXT_BODY: Rems = rems(0.875);
 pub(crate) const TEXT_DIALOG_TITLE: Rems = rems(1.);
+pub(crate) const TEXT_BODY_LARGE: Rems = rems(1.125);
 pub(crate) const TEXT_SUBTITLE: Rems = rems(1.25);
 pub(crate) const TEXT_TITLE_LARGE: Rems = rems(2.5);
 
@@ -484,6 +485,11 @@ pub(crate) const DIALOG_TITLE_PAD_Y: Pixels = px(12.);
 pub(crate) const DIALOG_PAD_Y: Pixels = px(20.);
 pub(crate) const CARD_PAD: Pixels = px(16.);
 pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
+/// Game Repair's bottom band: the status line, the progress columns and the buttons.
+pub(crate) const REPAIR_BAND: Pixels = px(124.);
+pub(crate) const REPAIR_STEP_COLUMN: Pixels = px(230.);
+pub(crate) const REPAIR_TITLE_ROW: Pixels = px(80.);
+pub(crate) const REPAIR_ROW: Pixels = px(40.);
 /// How far the art grows on each side when a page leaves Home.
 pub(crate) const ART_ZOOM: Pixels = px(64.);
 /// How far the accent pill rises under the pointer.

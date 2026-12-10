@@ -1,27 +1,30 @@
-//! The Game settings page: the game's languages, window mode and resolution, saved as picked.
+//! The Game Settings page: the game's own settings, start-up arguments and, on Linux, the runner.
 
 use std::path::PathBuf;
 
 use compass_core::game::{self, GameError, GameSettings, Resolution, WindowMode};
 use compass_core::hyp::Language;
 use compass_core::settings::{Install, InstallId};
-use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, v_flex};
+use gpui_kit::component::{Disableable as _, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, FontWeight, Role, SharedString, Subscription, Task, Window, div, text,
+    AnyElement, App, Entity, FontWeight, Role, SharedString, Subscription, Task, Text, Window, div,
+    text,
 };
 use tracing::warn;
 
 use super::add_install::voice_pack_name;
+use super::components::PillButton;
 use super::errors::game_error_text;
-use super::field;
+use super::launch_options::LaunchOptions;
+use super::repair::game_running;
+use super::tokens;
 use crate::games::{Games, prefixes_dir};
 use crate::i18n::{Locale, t};
 use crate::store::SettingsStore;
-
-const WINDOW_MODES: [WindowMode; 2] = [WindowMode::Fullscreen, WindowMode::Windowed];
 
 /// Offered besides whatever the game saved.
 const RESOLUTIONS: [Resolution; 8] = [
@@ -36,6 +39,12 @@ const RESOLUTIONS: [Resolution; 8] = [
 ];
 
 type Choices = Entity<SelectState<Vec<SharedString>>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Saving {
+    Idle,
+    Busy,
+}
 
 enum Load {
     Reading,
@@ -55,9 +64,12 @@ pub(crate) struct GameSettingsPage {
     save_error: Option<String>,
     text_language: Choices,
     voice_language: Choices,
-    window_mode: Choices,
+    window_mode: Option<WindowMode>,
     resolution: Choices,
     resolutions: Vec<Resolution>,
+    launch_args: Entity<InputState>,
+    /// The Linux runner section; `None` on Windows.
+    runner: Option<Entity<LaunchOptions>>,
     reading: Option<Task<()>>,
     writing: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -74,11 +86,18 @@ impl GameSettingsPage {
         let text_names = Locale::ALL.map(|locale| SharedString::from(locale.native_name()));
         let voice_names =
             game::VoicePack::ALL.map(|pack| SharedString::from(voice_pack_name(pack)));
-        let mode_names = WINDOW_MODES.map(|mode| SharedString::from(window_mode_name(mode)));
         let text_language = cx.new(|cx| SelectState::new(text_names.to_vec(), None, window, cx));
         let voice_language = cx.new(|cx| SelectState::new(voice_names.to_vec(), None, window, cx));
-        let window_mode = cx.new(|cx| SelectState::new(mode_names.to_vec(), None, window, cx));
         let resolution = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let typed_args = install.launch_args.join(" ");
+        let launch_args = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("game_settings.args_placeholder"))
+                .default_value(typed_args)
+        });
+        let runner = (!cfg!(windows)).then(|| {
+            cx.new(|cx| LaunchOptions::new(install.id.clone(), store.clone(), window, cx))
+        });
 
         let subscriptions = vec![
             cx.subscribe_in(&text_language, window, |this, _, event, window, cx| {
@@ -107,17 +126,11 @@ impl GameSettingsPage {
                     cx,
                 );
             }),
-            cx.subscribe_in(&window_mode, window, |this, _, event, window, cx| {
-                let window_mode = confirmed(event).and_then(|name| {
-                    WINDOW_MODES
-                        .into_iter()
-                        .find(|mode| window_mode_name(*mode) == name)
-                });
-                this.save(
-                    GameSettings { window_mode, ..GameSettings::default() },
-                    window,
-                    cx,
-                );
+            cx.subscribe(&launch_args, |this, input, event, cx| {
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    let args = split_args(&input.read(cx).value());
+                    this.save_launch_args(args, cx);
+                }
             }),
             cx.subscribe_in(&resolution, window, |this, _, event, window, cx| {
                 let resolution = confirmed(event).and_then(|name| {
@@ -154,9 +167,11 @@ impl GameSettingsPage {
             save_error: None,
             text_language,
             voice_language,
-            window_mode,
+            window_mode: None,
             resolution,
             resolutions: Vec::new(),
+            launch_args,
+            runner,
             reading: None,
             writing: None,
             _subscriptions: subscriptions,
@@ -232,9 +247,6 @@ impl GameSettingsPage {
         let voice = settings
             .voice_language
             .and_then(|voice| game::VoicePack::ALL.iter().position(|pack| *pack == voice));
-        let mode = settings
-            .window_mode
-            .and_then(|mode| WINDOW_MODES.iter().position(|known| *known == mode));
         self.resolutions = resolution_choices(settings.resolution);
         let resolution = settings
             .resolution
@@ -248,7 +260,7 @@ impl GameSettingsPage {
 
         select(&self.text_language, text, window, cx);
         select(&self.voice_language, voice, window, cx);
-        select(&self.window_mode, mode, window, cx);
+        self.window_mode = settings.window_mode;
         self.resolution.update(cx, |state, cx| {
             state.set_items(labels, window, cx);
         });
@@ -288,150 +300,260 @@ impl GameSettingsPage {
         }));
     }
 
+    fn save_launch_args(&self, args: Vec<String>, cx: &mut App) {
+        let id = self.id.clone();
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(install) = installs.iter_mut().find(|install| install.id == id) {
+                        install.launch_args = args;
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
+    /// Game Resolution and Language Settings, Collapse's first two sections that apply here.
     fn render_settings(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let running = self.games.read(cx).is_running(&self.id);
-        let disabled = running || self.saving;
-        let choice = |id: &'static str, state: &Choices, label: String| {
-            let control = Select::new(state)
-                .placeholder(t("game_settings.unknown"))
-                .accessibility_label(label.clone())
-                .disabled(disabled)
-                .w_full()
-                .into_any_element();
-            field(id, label, None, control, cx)
+        let saving = if self.saving {
+            Saving::Busy
+        } else {
+            Saving::Idle
         };
+        let fullscreen = Checkbox::new("game-fullscreen")
+            .label(t("game_settings.fullscreen"))
+            .checked(self.window_mode == Some(WindowMode::Fullscreen))
+            .indeterminate(self.window_mode.is_none())
+            .disabled(self.saving)
+            .on_click(cx.listener(|this, on: &bool, window, cx| {
+                let window_mode = Some(if *on {
+                    WindowMode::Fullscreen
+                } else {
+                    WindowMode::Windowed
+                });
+                this.save(
+                    GameSettings { window_mode, ..GameSettings::default() },
+                    window,
+                    cx,
+                );
+            }));
 
         v_flex()
-            .gap_4()
-            .child(choice(
-                "game-text-language",
-                &self.text_language,
-                t("game_settings.text_language"),
-            ))
-            .child(choice(
-                "game-voice-language",
-                &self.voice_language,
-                t("game_settings.voice_language"),
-            ))
-            .child(choice(
-                "game-window-mode",
-                &self.window_mode,
-                t("game_settings.window_mode"),
-            ))
-            .child(choice(
+            .gap(tokens::PAGE_MARGIN_X)
+            .child(section(
                 "game-resolution",
-                &self.resolution,
-                t("game_settings.resolution"),
+                t("game_settings.section_resolution"),
+                v_flex()
+                    .gap(tokens::CARD_PAD)
+                    .child(fullscreen)
+                    .child(combo(
+                        "game-resolution-combo",
+                        &self.resolution,
+                        t("game_settings.resolution"),
+                        saving,
+                    )),
             ))
-            .when(running, |el| {
-                el.child(
-                    div()
-                        .id("game-settings-running")
-                        .role(Role::Status)
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(text!(t("game_settings.running"))),
-                )
-            })
-            .when(self.saving, |el| {
-                el.child(
-                    div()
-                        .id("game-settings-saving")
-                        .role(Role::Status)
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(text!(t("game_settings.saving"))),
-                )
-            })
-            .when_some(self.save_error.clone(), |el, error| {
-                el.child(
-                    div()
-                        .id("game-settings-error")
-                        .role(Role::Alert)
-                        .text_xs()
-                        .text_color(cx.theme().danger)
-                        .child(text!(error)),
-                )
-            })
+            .child(section(
+                "game-languages",
+                t("game_settings.section_languages"),
+                v_flex()
+                    .gap(tokens::CARD_PAD)
+                    .child(help(t("game_settings.description"), cx))
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(tokens::CARD_PAD)
+                            .child(combo(
+                                "game-voice-language",
+                                &self.voice_language,
+                                t("game_settings.voice_language"),
+                                saving,
+                            ))
+                            .child(combo(
+                                "game-text-language",
+                                &self.text_language,
+                                t("game_settings.text_language"),
+                                saving,
+                            )),
+                    ),
+            ))
             .into_any_element()
+    }
+
+    fn render_load(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let palette = tokens::palette(cx);
+        let (id, message, role, colour) = match &self.load {
+            Load::Ready => return self.render_settings(cx),
+            Load::Reading => (
+                "game-settings-reading",
+                t("game_settings.reading"),
+                Role::Status,
+                palette.text_secondary,
+            ),
+            Load::NotSaved => (
+                "game-settings-not-saved",
+                t("game_settings.no_settings"),
+                Role::Status,
+                palette.text_secondary,
+            ),
+            Load::Failed(reason) => (
+                "game-settings-failed",
+                reason.clone(),
+                Role::Alert,
+                palette.critical,
+            ),
+        };
+        let retry = matches!(self.load, Load::NotSaved | Load::Failed(_)).then(|| {
+            PillButton::standard("game-settings-retry", t("home.retry")).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.load = Load::Reading;
+                    this.read(window, cx);
+                },
+            ))
+        });
+
+        v_flex()
+            .gap(tokens::BUTTON_GAP)
+            .items_start()
+            .child(
+                div()
+                    .id(id)
+                    .role(role)
+                    .text_size(tokens::TEXT_BODY)
+                    .text_color(colour)
+                    .child(text!(message)),
+            )
+            .children(retry)
+            .into_any_element()
+    }
+
+    fn render_advanced(&self, cx: &Context<'_, Self>) -> AnyElement {
+        section(
+            "game-advanced",
+            t("game_settings.section_advanced"),
+            v_flex()
+                .gap(tokens::BUTTON_GAP)
+                .child(
+                    div()
+                        .text_size(tokens::TEXT_BODY)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t("game_settings.args")),
+                )
+                .child(
+                    div()
+                        .max_w(tokens::DIALOG_MAX)
+                        .child(Input::new(&self.launch_args).aria_label(t("game_settings.args"))),
+                )
+                .child(help(t("game_settings.args_help"), cx)),
+        )
     }
 }
 
 impl Render for GameSettingsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let title = t("page.game_settings");
-        let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
+        if self.games.read(cx).is_running(&self.id) {
+            return game_running(cx);
+        }
 
-        let body = match &self.load {
-            Load::Ready => self.render_settings(cx),
-            Load::Reading => status("game-settings-reading", t("game_settings.reading"), cx),
-            Load::NotSaved => v_flex()
-                .gap_2()
-                .items_start()
-                .child(status(
-                    "game-settings-not-saved",
-                    t("game_settings.no_settings"),
-                    cx,
-                ))
-                .child(retry_button(cx))
-                .into_any_element(),
-            Load::Failed(reason) => v_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    div()
-                        .id("game-settings-failed")
-                        .role(Role::Alert)
-                        .text_sm()
-                        .text_color(danger)
-                        .child(text!(reason.clone())),
-                )
-                .child(retry_button(cx))
-                .into_any_element(),
+        let palette = tokens::palette(cx);
+        let title = t("nav.game_settings");
+        let status = if let Some(error) = self.save_error.clone() {
+            Some(("game-settings-error", Role::Alert, palette.critical, error))
+        } else if self.saving {
+            let saving = t("game_settings.saving");
+            Some((
+                "game-settings-saving",
+                Role::Status,
+                palette.text_secondary,
+                saving,
+            ))
+        } else {
+            None
         };
 
         v_flex()
             .id("game-settings")
             .size_full()
             .overflow_y_scroll()
-            .gap_4()
+            .pb(tokens::PAGE_MARGIN_X)
+            .gap(tokens::PAGE_MARGIN_X)
             .child(
                 div()
                     .id("game-settings-title")
                     .role(Role::Heading)
                     .aria_level(1)
                     .aria_label(title.clone())
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
+                    .text_size(tokens::TEXT_TITLE_LARGE)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(text!(t("game_settings.description"))),
-            )
-            .child(body)
+            .child(self.render_load(cx))
+            .when_some(status, |el, (id, role, colour, message)| {
+                el.child(
+                    div()
+                        .id(id)
+                        .role(role)
+                        .text_size(tokens::TEXT_BODY)
+                        .text_color(colour)
+                        .child(text!(message)),
+                )
+            })
+            .child(self.render_advanced(cx))
+            .when_some(self.runner.clone(), |el, runner| {
+                el.child(section(
+                    "game-runner",
+                    t("launch_options.runner_label"),
+                    runner,
+                ))
+            })
+            .into_any_element()
     }
 }
 
-fn retry_button(cx: &Context<'_, GameSettingsPage>) -> Button {
-    Button::new("game-settings-retry")
-        .label(t("home.retry"))
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.load = Load::Reading;
-            this.read(window, cx);
-        }))
+/// A Collapse settings section: its 20 px header, then the controls.
+fn section(id: &'static str, title: String, body: impl IntoElement) -> AnyElement {
+    v_flex()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(title.clone())
+        .gap(tokens::PAGE_TITLE_GAP)
+        .child(
+            div()
+                .text_size(tokens::TEXT_SUBTITLE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(body)
+        .into_any_element()
 }
 
-fn status(id: &'static str, message: String, cx: &App) -> AnyElement {
-    div()
+/// A labelled combo box at Collapse's settings width and radius, disabled while saving.
+fn combo(id: &'static str, state: &Choices, label: String, saving: Saving) -> AnyElement {
+    v_flex()
         .id(id)
-        .role(Role::Status)
-        .text_sm()
-        .text_color(cx.theme().muted_foreground)
-        .child(text!(message))
+        .gap(tokens::BUTTON_GAP)
+        .child(
+            div()
+                .text_size(tokens::TEXT_BODY)
+                .child(Text::new_inaccessible(label.clone().into())),
+        )
+        .child(
+            Select::new(state)
+                .placeholder(t("game_settings.unknown"))
+                .accessibility_label(label)
+                .disabled(saving == Saving::Busy)
+                .w(tokens::COMBO_MIN_WIDTH)
+                .rounded(tokens::RADIUS_FIELD),
+        )
         .into_any_element()
+}
+
+fn help(message: String, cx: &App) -> impl IntoElement {
+    div()
+        .text_size(tokens::TEXT_CAPTION)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text!(message))
 }
 
 fn confirmed(event: &SelectEvent<Vec<SharedString>>) -> Option<&str> {
@@ -447,15 +569,13 @@ fn select(state: &Choices, index: Option<usize>, window: &mut Window, cx: &mut A
     });
 }
 
-fn window_mode_name(mode: WindowMode) -> String {
-    match mode {
-        WindowMode::Fullscreen => t("game_settings.fullscreen"),
-        WindowMode::Windowed => t("game_settings.windowed"),
-    }
+fn resolution_name(resolution: Resolution) -> SharedString {
+    format!("{}x{}", resolution.width, resolution.height).into()
 }
 
-fn resolution_name(resolution: Resolution) -> SharedString {
-    format!("{} × {}", resolution.width, resolution.height).into()
+/// The arguments the game starts with, typed as one line split at whitespace.
+fn split_args(typed: &str) -> Vec<String> {
+    typed.split_whitespace().map(str::to_owned).collect()
 }
 
 /// The offered resolutions, with the saved one added in size order when it isn't among them.

@@ -51,7 +51,6 @@ impl ToggleSwitch {
         self
     }
 
-    #[expect(dead_code, reason = "no switch is disabled yet")]
     pub(crate) fn disabled(mut self) -> Self {
         self.disabled = true;
         self

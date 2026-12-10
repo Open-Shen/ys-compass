@@ -1,20 +1,23 @@
-//! The body of the Remove install dialog: what goes, what stays, and the opt-in to delete.
+//! Collapse's uninstall dialog: what goes, what stays, and the opt-in to delete the files.
 
 use std::path::{Path, PathBuf};
 
 use compass_core::game::{self, GameError};
 use compass_core::settings::Install;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, Role, Window, div, text};
+use gpui_kit::{AnyElement, App, Entity, Role, Window, div, text};
 
+use super::components::{PillButton, dialog_shell};
 use super::errors::game_error_text;
+use super::tokens;
 use crate::games::{Games, PrefixRemoval, Removal, prefixes_dir};
 use crate::i18n::{t, tf, tp};
 
 /// Entries named in the dialog before the rest are counted.
 const KEPT_SHOWN: usize = 6;
+const DIALOG_REM: f32 = 32.;
 
 /// What deleting would do to the folder, read off the UI thread when the dialog opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +29,7 @@ struct Scan {
     prefix: Option<PathBuf>,
 }
 
-pub(crate) struct RemoveInstall {
+struct RemoveInstall {
     install: Install,
     games: Entity<Games>,
     removal: Removal,
@@ -36,7 +39,7 @@ pub(crate) struct RemoveInstall {
 }
 
 impl RemoveInstall {
-    pub(crate) fn new(install: Install, games: Entity<Games>, cx: &mut Context<'_, Self>) -> Self {
+    fn new(install: Install, games: Entity<Games>, cx: &mut Context<'_, Self>) -> Self {
         let folder = install.folder.clone();
         let prefix = own_prefix(&install, games.read(cx).data_dir(cx));
         let scanned = cx.background_spawn(async move {
@@ -64,7 +67,7 @@ impl RemoveInstall {
     }
 
     /// Removes the install and closes the dialog, or says why it can't and stays open.
-    pub(crate) fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let refusal = match (&self.removal, &self.scan) {
             (Removal::ListOnly, _) => None,
             (Removal::DeleteFolder, None) => Some(t("remove.checking")),
@@ -89,10 +92,10 @@ impl RemoveInstall {
     }
 
     fn delete_warning(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
+        let palette = tokens::palette(cx);
         let Some(scan) = &self.scan else {
             return div()
-                .text_color(theme.muted_foreground)
+                .text_color(palette.text_secondary)
                 .child(text!(t("remove.checking")))
                 .into_any_element();
         };
@@ -101,8 +104,8 @@ impl RemoveInstall {
         let mut warning = v_flex()
             .id("remove-warning")
             .role(Role::Alert)
-            .gap_2()
-            .text_color(theme.danger)
+            .gap(tokens::BUTTON_GAP)
+            .text_color(palette.critical)
             .child(text!(tf("remove.delete_warning", &[("folder", &folder)])));
 
         if let Some(refusal) = &scan.refusal {
@@ -178,20 +181,26 @@ fn scan(folder: &Path) -> Scan {
 
 impl Render for RemoveInstall {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let palette = tokens::palette(cx);
         let deleting = self.removal == Removal::DeleteFolder;
+        let folder = self.install.folder.display().to_string();
         let body = if deleting {
             self.delete_warning(cx)
         } else {
-            let folder = self.install.folder.display().to_string();
             div()
                 .id("remove-description")
+                .text_color(palette.text_secondary)
                 .child(text!(tf("remove.description", &[("folder", &folder)])))
                 .into_any_element()
         };
 
         v_flex()
-            .gap_3()
-            .child(div().text_sm().child(body))
+            .gap(tokens::CARD_PAD)
+            .child(div().id("remove-message").child(text!(tf(
+                "remove.uninstall_message",
+                &[("folder", &folder)]
+            ))))
+            .child(body)
             .child(
                 Checkbox::new("remove-delete-folder")
                     .label(t("remove.delete_folder"))
@@ -229,12 +238,40 @@ impl Render for RemoveInstall {
                     div()
                         .id("remove-error")
                         .role(Role::Alert)
-                        .text_xs()
-                        .text_color(cx.theme().danger)
+                        .text_color(palette.critical)
                         .child(text!(error)),
                 )
             })
     }
+}
+
+/// Opens the uninstall dialog over the window.
+pub(crate) fn open(install: Install, games: Entity<Games>, window: &mut Window, cx: &mut App) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+
+    let title = tf("remove.uninstall_title", &[("name", &install.name)]);
+    let body = cx.new(|cx| RemoveInstall::new(install, games, cx));
+    let width = window.rem_size() * DIALOG_REM;
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let confirm = body.clone();
+        let buttons = h_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(
+                PillButton::standard("remove-cancel", t("remove.cancel"))
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            )
+            .child(
+                PillButton::accent("remove-confirm", t("remove.uninstall"))
+                    .compact()
+                    .on_click(move |_, window, cx| {
+                        confirm.update(cx, |body, cx| body.confirm(window, cx));
+                    }),
+            );
+
+        dialog_shell(dialog.w(width), title.clone(), body.clone(), buttons, cx)
+    });
 }
 
 #[cfg(test)]

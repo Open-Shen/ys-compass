@@ -710,7 +710,7 @@ fn add_found(settings: &mut Settings, found: Vec<(PathBuf, Region, Option<PathBu
 /// The games `find_games` sees that aren't listed yet, by canonical folder.
 ///
 /// Each comes with the Wine prefix the launcher that installed it used, when it says.
-fn unlisted_games(listed: &[PathBuf]) -> Vec<(PathBuf, Region, Option<PathBuf>)> {
+pub(crate) fn unlisted_games(listed: &[PathBuf]) -> Vec<(PathBuf, Region, Option<PathBuf>)> {
     let mut found: Vec<(PathBuf, Region, Option<PathBuf>)> = Vec::new();
     for candidate in open_shen_install::detect::find_games() {
         let install = match game::Install::open(&candidate.game_dir) {

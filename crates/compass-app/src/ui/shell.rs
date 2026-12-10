@@ -28,6 +28,7 @@ use super::game_settings::GameSettingsPage;
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::notifications::{self, Inbox};
+use super::repair::{self, RepairPage};
 use super::{add_install, theme, tokens};
 use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
 use crate::i18n::{t, tf, tp};
@@ -90,6 +91,7 @@ pub(crate) struct Shell {
     inbox: Entity<Inbox>,
     home: Option<Entity<Home>>,
     game_settings: Option<Entity<GameSettingsPage>>,
+    repair: Option<Entity<RepairPage>>,
     launcher_settings: Option<Entity<LauncherSettings>>,
     page: Page,
     /// The pages Back returns to, most recent last.
@@ -178,6 +180,7 @@ impl Shell {
             inbox: cx.new(|_| Inbox::default()),
             home: None,
             game_settings: None,
+            repair: None,
             launcher_settings: None,
             page: Page::Launcher,
             history: Vec::new(),
@@ -208,6 +211,7 @@ impl Shell {
         let Some(install) = region_install(&settings.installs, region).cloned() else {
             self.home = None;
             self.game_settings = None;
+            self.repair = None;
             self._home = None;
             self.sync_art(window, cx);
             return;
@@ -225,6 +229,8 @@ impl Shell {
         let (store, games) = (self.store.clone(), self.games.clone());
         let page = cx.new(|cx| GameSettingsPage::new(&install, &store, games.clone(), window, cx));
         self.game_settings = Some(page);
+        self.repair =
+            Some(cx.new(|cx| RepairPage::new(&install, store.clone(), games.clone(), cx)));
         let home = cx.new(|cx| Home::new(&install, store, games, window, cx));
         self._home = Some(cx.observe_in(&home, window, |this, _, window, cx| {
             this.sync_art(window, cx);
@@ -535,11 +541,12 @@ impl Shell {
     fn render_page(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         match (self.page, &self.home, &self.game_settings) {
             (Page::Launcher, Some(home), _) => home.clone().into_any_element(),
-            (Page::Launcher | Page::GameSettings, None, _) | (Page::GameSettings, _, None) => div()
+            (Page::Launcher, None, _) => div()
                 .size_full()
                 .p(tokens::PAGE_MARGIN_X)
                 .child(no_installs(cx, &self.games))
                 .into_any_element(),
+            (Page::GameSettings, _, None) => repair::not_installed(cx),
             // The page draws its own title.
             (Page::GameSettings, _, Some(page)) => div()
                 .size_full()
@@ -547,7 +554,10 @@ impl Shell {
                 .px(tokens::PAGE_MARGIN_X)
                 .child(page.clone())
                 .into_any_element(),
-            (Page::GameRepair, ..) => sub_page(Page::GameRepair, placeholder(cx)),
+            (Page::GameRepair, ..) => match &self.repair {
+                Some(page) => page.clone().into_any_element(),
+                None => repair::not_installed(cx),
+            },
             (Page::AppSettings, ..) => div()
                 .size_full()
                 .children(self.launcher_settings.clone())
@@ -690,44 +700,6 @@ fn band_button(
         .size(tokens::BELL)
         .rounded(tokens::pill(tokens::BELL))
         .child(Icon::new(glyph).with_size(tokens::ICON))
-}
-
-/// A sub-page: its title over a scrolling body.
-fn sub_page(page: Page, body: impl IntoElement) -> AnyElement {
-    v_flex()
-        .size_full()
-        .pt(tokens::PAGE_MARGIN_TOP)
-        .gap(tokens::PAGE_TITLE_GAP)
-        .child(
-            div()
-                .id("page-title")
-                .role(Role::Heading)
-                .aria_level(1)
-                .px(tokens::PAGE_MARGIN_X)
-                .text_size(tokens::TEXT_TITLE_LARGE)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(page.label()),
-        )
-        .child(
-            div()
-                .id("page-body")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .px(tokens::PAGE_MARGIN_X)
-                .pb(tokens::PAGE_MARGIN_X)
-                .child(body),
-        )
-        .into_any_element()
-}
-
-fn placeholder(cx: &App) -> impl IntoElement {
-    div()
-        .id("placeholder")
-        .role(Role::Status)
-        .text_size(tokens::TEXT_BODY)
-        .text_color(tokens::palette(cx).text_secondary)
-        .child(text!(t("page.placeholder")))
 }
 
 /// The wordmark and version badge, a plain label rather than a button.
