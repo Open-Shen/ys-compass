@@ -170,3 +170,7 @@ Source issues:
 
 - home.loading_background, home.video_pause, home.video_play, settings.app_background, settings.custom_background, settings.ffmpeg_*, settings.force_static_background, settings.keep_video_playing, settings.select, settings.use_ffmpeg, settings.video_background: taken from Collapse's own translations where it has them; tr-tr, and the force-static, keep-playing and FFmpeg strings in de-de, es-es, fr-fr, it-it, ko-kr, pt-pt, ru-ru, th-th, vi-vn and zh-tw (English in Collapse's files) are ours and need review.
 - settings.keep_video_playing: Collapse's English is "Keep Play Video When Unfocused"; translations should read as "keep the video playing while the window is unfocused".
+
+## Every locale: backgrounds, review fixes
+
+- settings.path_not_utf8: ours in every locale. Shown when a picked file or folder's name can't be written to the settings file; it should tell the user to rename the file or folder, not that it's broken.

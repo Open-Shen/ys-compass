@@ -282,6 +282,7 @@
   "settings.keep_video_playing": "Wiedergabe bei Fokusverlust fortsetzen",
   "settings.language": "Sprache",
   "settings.open_folder": "Ordner öffnen",
+  "settings.path_not_utf8": "Dieser Pfad enthält Zeichen, die nicht gespeichert werden können. Benenne ihn um und wähle ihn erneut.",
   "settings.quit": "YS Compass beenden",
   "settings.reduced_motion": "Bewegung reduzieren",
   "settings.reduced_motion_description": "Wenn aus, gilt die Systemeinstellung",

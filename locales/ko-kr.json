@@ -282,6 +282,7 @@
   "settings.keep_video_playing": "창이 비활성화되어도 비디오 계속 재생",
   "settings.language": "언어",
   "settings.open_folder": "폴더 열기",
+  "settings.path_not_utf8": "이 경로에는 저장할 수 없는 문자가 있습니다. 이름을 바꾼 뒤 다시 선택하세요.",
   "settings.quit": "YS Compass 종료",
   "settings.reduced_motion": "동작 줄이기",
   "settings.reduced_motion_description": "끄면 시스템 설정을 따릅니다",

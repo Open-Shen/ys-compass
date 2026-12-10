@@ -282,6 +282,7 @@
   "settings.keep_video_playing": "ウィンドウが非アクティブ時も動画を再生し続ける",
   "settings.language": "言語",
   "settings.open_folder": "フォルダーを開く",
+  "settings.path_not_utf8": "このパスには保存できない文字が含まれています。名前を変更してから、もう一度選択してください。",
   "settings.quit": "YS Compass を終了",
   "settings.reduced_motion": "モーションを減らす",
   "settings.reduced_motion_description": "オフの場合はシステム設定に従います",

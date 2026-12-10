@@ -282,6 +282,7 @@
   "settings.keep_video_playing": "Continuar a reproduzir o vídeo sem foco",
   "settings.language": "Idioma",
   "settings.open_folder": "Abrir pasta",
+  "settings.path_not_utf8": "Este caminho tem caracteres que não podem ser guardados. Muda-lhe o nome e escolhe-o novamente.",
   "settings.quit": "Sair do YS Compass",
   "settings.reduced_motion": "Reduzir movimento",
   "settings.reduced_motion_description": "Desativado segue a configuração do sistema",

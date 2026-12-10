@@ -282,6 +282,7 @@
   "settings.keep_video_playing": "失去焦点时继续播放视频",
   "settings.language": "语言",
   "settings.open_folder": "打开文件夹",
+  "settings.path_not_utf8": "此路径包含无法保存的字符。请重命名后重新选择。",
   "settings.quit": "退出 YS Compass",
   "settings.reduced_motion": "减少动态效果",
   "settings.reduced_motion_description": "关闭时跟随系统设置",

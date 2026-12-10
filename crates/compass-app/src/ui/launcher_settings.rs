@@ -7,7 +7,8 @@ use compass_core::compat::{Runner, list_runners};
 use compass_core::settings::{
     Appearance, BackgroundSettings, CloseBehaviour, Launcher, WindowSize,
 };
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, PathPromptOptions, Pixels, Role, SharedString, Size,
@@ -200,7 +201,7 @@ impl LauncherSettings {
         let select = settings.custom.then(|| {
             let pick = PillButton::accent("select-background", t("settings.select"))
                 .glyph(Glyph::Image)
-                .on_click(cx.listener(|this, _, _, cx| this.pick_background(cx)));
+                .on_click(cx.listener(|this, _, window, cx| this.pick_background(window, cx)));
             let path = settings.custom_path.as_deref().unwrap_or(Path::new(""));
 
             h_flex()
@@ -254,7 +255,7 @@ impl LauncherSettings {
             (t("settings.ffmpeg_not_installed"), palette.critical)
         };
         let locate = PillButton::standard("locate-ffmpeg", t("settings.ffmpeg_locate"))
-            .on_click(cx.listener(|this, _, _, cx| this.locate_ffmpeg(cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.locate_ffmpeg(window, cx)));
 
         v_flex()
             .items_start()
@@ -277,7 +278,7 @@ impl LauncherSettings {
             .child(locate)
     }
 
-    fn pick_background(&mut self, cx: &mut Context<'_, Self>) {
+    fn pick_background(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.pick_path(
             PathPromptOptions {
                 files: true,
@@ -286,11 +287,12 @@ impl LauncherSettings {
                 prompt: None,
             },
             |launcher, path| launcher.background_mut().custom_path = Some(path),
+            window,
             cx,
         );
     }
 
-    fn locate_ffmpeg(&mut self, cx: &mut Context<'_, Self>) {
+    fn locate_ffmpeg(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.pick_path(
             PathPromptOptions {
                 files: false,
@@ -299,6 +301,7 @@ impl LauncherSettings {
                 prompt: Some(t("settings.ffmpeg_locate_prompt").into()),
             },
             |launcher, path| launcher.background_mut().ffmpeg_path = Some(path),
+            window,
             cx,
         );
     }
@@ -308,11 +311,12 @@ impl LauncherSettings {
         &mut self,
         options: PathPromptOptions,
         apply: fn(&mut Launcher, PathBuf),
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let picked = cx.prompt_for_paths(options);
         let store = self.store.clone();
-        self.pick = Some(cx.spawn(async move |_, cx| {
+        self.pick = Some(cx.spawn_in(window, async move |_, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
@@ -320,7 +324,14 @@ impl LauncherSettings {
                 return;
             };
 
-            cx.update(|cx| save(&store, |launcher| apply(launcher, path), cx));
+            cx.update(|window, cx| {
+                if storable(&path) {
+                    save(&store, |launcher| apply(launcher, path), cx);
+                } else {
+                    window.push_notification(Notification::error(t("settings.path_not_utf8")), cx);
+                }
+            })
+            .ok();
         }));
     }
 
@@ -540,6 +551,11 @@ fn path_text(path: &Path, cx: &App) -> Div {
         .child(text!(path.display().to_string()))
 }
 
+/// Can `compass.toml` hold this path? TOML is UTF-8, so a Latin-1 name would fail every save.
+pub(crate) fn storable(path: &Path) -> bool {
+    path.to_str().is_some()
+}
+
 /// The profile the window is drawn at, Small when a small display turned a saved Normal down.
 fn shown_size(viewport: Size<Pixels>) -> WindowSize {
     match WindowProfile::drawn(viewport) {
@@ -553,6 +569,18 @@ mod tests {
     use gpui_kit::{px, size};
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_isnt_utf8_is_refused() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let latin1 = Path::new(OsStr::from_bytes(b"/home/me/caf\xe9.png"));
+
+        assert!(!storable(latin1), "Latin-1");
+        assert!(storable(Path::new("/home/me/café.png")), "UTF-8");
+    }
 
     #[test]
     fn the_radio_shows_the_size_the_window_opened_at() {
