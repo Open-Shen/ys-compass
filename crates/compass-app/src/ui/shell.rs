@@ -111,10 +111,7 @@ impl Shell {
         ];
 
         let (show_sender, mut show_receiver) = mpsc::channel(1);
-        let data_dir = store.read(cx).data_dir().to_owned();
-        let listener = runtime::spawn(cx, async move {
-            crate::instance::listen(&data_dir, show_sender).await;
-        });
+        let listener = runtime::spawn(cx, crate::instance::listen(show_sender));
         let show = cx.spawn_in(window, async move |_, cx| {
             while show_receiver.recv().await.is_some() {
                 info!("a second launch asked for the window");
