@@ -112,7 +112,11 @@ impl Shell {
 
                 let relabel = this.applied.language != launcher.language;
                 this.applied = launcher;
-                this.sync_region_select(relabel, window, cx);
+                if relabel {
+                    this.relabel_region_select(window, cx);
+                }
+
+                this.sync_region_select(window, cx);
                 this.sync_home(window, cx);
                 cx.notify();
             }),
@@ -196,23 +200,23 @@ impl Shell {
         shell
     }
 
-    /// Points the select at the saved region, renaming its items after a language change.
-    fn sync_region_select(
-        &mut self,
-        relabel: bool,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn relabel_region_select(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let region = self.region;
+        self.region_select.update(cx, |select, cx| {
+            select.set_items(region_names(), window, cx);
+            select.set_selected_index(region_index(region), window, cx);
+        });
+    }
+
+    /// Points the select at the saved region when it changed.
+    fn sync_region_select(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let region = selected_region(&self.store.read(cx).settings().launcher);
-        if region == self.region && !relabel {
+        if region == self.region {
             return;
         }
 
         self.region = region;
         self.region_select.update(cx, |select, cx| {
-            if relabel {
-                select.set_items(region_names(), window, cx);
-            }
             select.set_selected_index(region_index(region), window, cx);
         });
     }
