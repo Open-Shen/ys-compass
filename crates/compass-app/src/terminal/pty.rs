@@ -10,8 +10,16 @@ use alacritty_terminal::event::{OnResize, WindowSize};
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite};
 use polling::{Event, PollMode, Poller};
 #[cfg(windows)]
+use tracing::warn;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{
     CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, FALSE, HANDLE,
+};
+#[cfg(windows)]
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject,
 };
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
@@ -148,6 +156,8 @@ const KILLED_EXIT_CODE: u32 = 137;
 #[derive(Debug)]
 pub(super) struct ChildProcess {
     process: HANDLE,
+    /// Kills the process when its last handle closes, which a Compass crash does too.
+    job: Option<HANDLE>,
 }
 
 #[cfg(windows)]
@@ -172,7 +182,13 @@ impl ChildProcess {
             return Err(io::Error::last_os_error());
         }
 
-        Ok(Self { process })
+        let job = kill_on_close_job(process)
+            .inspect_err(|error| {
+                warn!("the server outlives a Compass crash: no job object: {error}");
+            })
+            .ok();
+
+        Ok(Self { process, job })
     }
 
     pub(super) fn kill(&self) {
@@ -188,9 +204,45 @@ unsafe impl Send for ChildProcess {}
 #[cfg(windows)]
 impl Drop for ChildProcess {
     fn drop(&mut self) {
-        // SAFETY: we opened `process` and nothing uses it after this.
-        unsafe { CloseHandle(self.process) };
+        for handle in self.job.into_iter().chain([self.process]) {
+            // SAFETY: we opened each handle and nothing uses it after this.
+            unsafe { CloseHandle(handle) };
+        }
     }
+}
+
+/// A new job that kills `process` once the job's last handle closes.
+#[cfg(windows)]
+fn kill_on_close_job(process: HANDLE) -> io::Result<HANDLE> {
+    // SAFETY: no attributes and no name ask for a fresh anonymous job.
+    let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
+    if job.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    let size =
+        u32::try_from(size_of_val(&limits)).expect("the limits struct is a few hundred bytes");
+    // SAFETY: `limits` is the struct this class reads, alive for the whole call.
+    let limited = unsafe {
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size,
+        )
+    };
+    // SAFETY: both handles are open.
+    let assigned = limited != FALSE && unsafe { AssignProcessToJobObject(job, process) } != FALSE;
+    if !assigned {
+        let error = io::Error::last_os_error();
+        // SAFETY: we just opened `job`, and nothing else holds it.
+        unsafe { CloseHandle(job) };
+        return Err(error);
+    }
+
+    Ok(job)
 }
 
 #[cfg(test)]
