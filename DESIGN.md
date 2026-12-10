@@ -4,7 +4,7 @@ System: Tasteful
 Deal: palette=blueprint type=space radius=sharp density=regular signature=numeral-display layout=board. As dealt; the board's tile column becomes the install switcher HoYoPlay users already know, and the navy ground sits well under game art. Four exceptions to the board archetype are listed under "Shell".
 Rebuild: `design.py deal --kind game --name 'YS Compass' --palette blueprint --type space --radius sharp --density regular --signature numeral-display --layout board`
 Theme file: `themes/theme.json` (`YS Compass Light`, `YS Compass Dark`), loaded by `crates/compass-app/src/ui/theme.rs`. High contrast: `themes/theme-contrast.json`. Dark-first: `START_MODE` is `Some(ThemeMode::Dark)`.
-Fonts: copied to `assets/fonts` with `design.py fonts`, `OFL.txt` kept per family. `check --fonts` passes; `--src` runs once `add_fonts` exists. Weights the pairing lacks: Space Grotesk has no 600, so the display line is 700; Space Mono is 400 and 700 only, so a mono 500 draws Regular.
+Fonts: copied to `assets/fonts` with `design.py fonts`, `OFL.txt` kept per family. `check --fonts --src` passes. Weights the pairing lacks: Space Grotesk has no 600, so the display line is 700; Space Mono is 400 and 700 only, so a mono 500 draws Regular.
 
 ## Task
 
@@ -115,23 +115,21 @@ Exceptions: the background art and the HoYoverse images (banners, icons, QR code
 
 ## Platform notes
 
-Windows: client-drawn `TitleBar` with the system caption buttons; the game needs administrator rights, so Play raises the UAC prompt. Linux: client-drawn `TitleBar`, Hyprland resize workaround lifted from the installer; Wayland raises the window only with an activation token. Modifier display follows the platform (`Ctrl` on both). Inactive windows dim the title bar only.
-Run on: not yet. Not verified on: Windows, Linux.
+Windows: client-drawn `TitleBar` with the system caption buttons; the game needs administrator rights, so Play raises the UAC prompt. Linux: client-drawn `TitleBar`, no resize workaround (Hyprland honours the requested and minimum sizes); Wayland raises the window only with an activation token, which GPUI 0.3.15 can't take, so a second launch doesn't focus it. Modifier display follows the platform (`Ctrl` on both). Inactive windows dim the title bar only.
+Run on: Linux (Hyprland), with `design.py check` and `lint` passing. Not verified on: Windows.
 
 ## Squint test
 
-Shots: `.gpui-taste/shots/`. Missing shots and why: nothing is built yet; every question below is "not seen".
-1. Eye lands first on: not seen
-2. Accent fills on screen: not seen
-3. Distinct greys: not seen
-4. Signature visible at: not seen
-5. Layout recognisable without colour: not seen
-6. Could it be the previous deal or an admin template: not seen
-7. Dark keeps the hierarchy: not seen
-8. At minimum size: not seen
+Shots: `.gpui-taste/shots/`, light and dark at the default and minimum size, with and without an install. Missing shots and why: Windows, not run.
+1. Eye lands first on: the empty state, or the play panel once an install exists
+2. Accent fills on screen: none at rest (Play and Detect installs are disabled); the accent shows only on the tab underline and the focus ring
+3. Distinct greys: about five
+4. Signature visible at: not present yet; phase 0 has no installed version to show
+5. Layout recognisable without colour: yes, the board's switcher column and focus pane
+6. Could it be the previous deal or an admin template: the navy and yellow keep it off the admin-template look, but the empty screen feels a bit generic
+7. Dark keeps the hierarchy: yes
+8. At minimum size: the rail and the play cluster stay usable
 
 ## Kept warnings
-
-`design.py check themes/theme.json --fonts assets/fonts` warns that font registration wasn't verified, because no `.rs` file calls `add_fonts(` yet. It clears in phase 0.
 
 The runtime UI font override for the seven non-Latin locales ("Type") is a deviation `design.py check` can't see, because it reads the theme file and not the loader.
