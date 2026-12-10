@@ -312,6 +312,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** type `-screen-width 1280 -screen-height 720` under Start-up Arguments
     and press Enter; `compass.toml` lists both pairs in `launch_args` and the game opens at
     1280 x 720.
+  - [x] **In-app (Linux):** type `-popupwindow` under Start-up Arguments and Tab away;
+    `compass.toml` saves `launch_args = ["-popupwindow"]`.
   - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "The game hasn't
     saved its settings yet" with Retry; after one launch, Retry shows the four values.
   - [ ] **In-app (Linux):** change a setting in the game, close it; the page shows the new value
@@ -379,6 +381,8 @@ lists every check nobody has run yet.
     "<binary> isn't installed".
   - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section
     says it was saved by a newer version and saving another install keeps the table unchanged.
+  - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
+    Tab away; the key is gone.
 
 ### OS: Open Shen modes, server, terminal
 

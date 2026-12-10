@@ -7,17 +7,16 @@ use compass_core::hyp::Language;
 use compass_core::openshen::{AddressError, ServerAddress};
 use compass_core::settings::{Install, InstallId};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, FontWeight, Role, SharedString, Subscription, Task, Text, Window, div,
-    text,
+    AnyElement, App, Entity, FontWeight, Role, SharedString, Subscription, Task, Window, div, text,
 };
 use tracing::warn;
 
 use super::add_install::voice_pack_name;
-use super::components::{ComboBox, PillButton};
+use super::components::{ComboBox, PillButton, TextBox, labelled, section};
 use super::errors::game_error_text;
 use super::launch_options::LaunchOptions;
 use super::repair::game_running;
@@ -95,16 +94,14 @@ impl GameSettingsPage {
         });
 
         let subscriptions = vec![
-            cx.subscribe(&launch_args, |this, input, event, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let args = split_args(&input.read(cx).value());
-                    this.save_launch_args(args, cx);
+            cx.subscribe(&launch_args, |this, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.save_launch_args(cx);
                 }
             }),
-            cx.subscribe(&hosted_address, |this, input, event, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let typed = input.read(cx).value();
-                    this.save_hosted_address(&typed, cx);
+            cx.subscribe(&hosted_address, |this, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.save_hosted_address(cx);
                 }
             }),
             cx.observe_in(&games, window, |this, games, window, cx| {
@@ -245,7 +242,8 @@ impl GameSettingsPage {
         }));
     }
 
-    fn save_launch_args(&self, args: Vec<String>, cx: &mut App) {
+    fn save_launch_args(&mut self, cx: &mut Context<'_, Self>) {
+        let args = split_args(&self.launch_args.read(cx).value());
         let id = self.id.clone();
         self.store.update(cx, |store, cx| {
             store.update_installs(
@@ -260,8 +258,9 @@ impl GameSettingsPage {
     }
 
     /// Saves the address as the launch sends it, or shows why it can't be one.
-    fn save_hosted_address(&mut self, typed: &str, cx: &mut Context<'_, Self>) {
-        let Ok(address) = hosted_address(typed) else {
+    fn save_hosted_address(&mut self, cx: &mut Context<'_, Self>) {
+        let typed = self.hosted_address.read(cx).value();
+        let Ok(address) = hosted_address(&typed) else {
             self.address_error = Some(t("game_settings.hosted_invalid"));
             cx.notify();
             return;
@@ -306,15 +305,7 @@ impl GameSettingsPage {
         .placeholder(t("game_settings.unknown"))
         .when(self.saving, ComboBox::disabled);
 
-        v_flex()
-            .gap(tokens::BUTTON_GAP)
-            .child(
-                div()
-                    .text_size(tokens::TEXT_BODY)
-                    .child(Text::new_inaccessible(label.into())),
-            )
-            .child(combo)
-            .into_any_element()
+        labelled(label, combo).into_any_element()
     }
 
     /// Game Resolution and Language Settings, Collapse's first two sections that apply here.
@@ -382,28 +373,23 @@ impl GameSettingsPage {
 
         v_flex()
             .gap(tokens::PAGE_MARGIN_X)
-            .child(section(
-                "game-resolution",
-                t("game_settings.section_resolution"),
-                v_flex()
-                    .gap(tokens::CARD_PAD)
+            .child(
+                section("game-resolution", t("game_settings.section_resolution"))
                     .child(fullscreen)
                     .child(resolution),
-            ))
-            .child(section(
-                "game-languages",
-                t("game_settings.section_languages"),
-                v_flex()
-                    .gap(tokens::CARD_PAD)
+            )
+            .child(
+                section("game-languages", t("game_settings.section_languages"))
                     .child(help(t("game_settings.description"), cx))
                     .child(
                         h_flex()
+                            .w_full()
                             .flex_wrap()
                             .gap(tokens::CARD_PAD)
                             .child(voice)
                             .child(text),
                     ),
-            ))
+            )
             .into_any_element()
     }
 
@@ -466,43 +452,41 @@ impl GameSettingsPage {
             None => help(t("game_settings.hosted_help"), cx).into_any_element(),
         };
 
-        section(
-            "game-server",
-            t("game_settings.section_server"),
-            v_flex()
-                .gap(tokens::BUTTON_GAP)
-                .child(
-                    div()
-                        .text_size(tokens::TEXT_BODY)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("game_settings.hosted_address")),
-                )
-                .child(div().max_w(tokens::DIALOG_MAX).child(
-                    Input::new(&self.hosted_address).aria_label(t("game_settings.hosted_address")),
-                ))
-                .child(note),
-        )
+        let page = cx.entity().downgrade();
+        let address = TextBox::new(&self.hosted_address, t("game_settings.hosted_address"))
+            .on_commit(move |_, cx| {
+                page.update(cx, Self::save_hosted_address).ok();
+            });
+
+        section("game-server", t("game_settings.section_server"))
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(tokens::DIALOG_MAX)
+                    .gap(tokens::BUTTON_GAP)
+                    .child(address)
+                    .child(note),
+            )
+            .into_any_element()
     }
 
     fn render_advanced(&self, cx: &Context<'_, Self>) -> AnyElement {
-        section(
-            "game-advanced",
-            t("game_settings.section_advanced"),
-            v_flex()
-                .gap(tokens::BUTTON_GAP)
-                .child(
-                    div()
-                        .text_size(tokens::TEXT_BODY)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("game_settings.args")),
-                )
-                .child(
-                    div()
-                        .max_w(tokens::DIALOG_MAX)
-                        .child(Input::new(&self.launch_args).aria_label(t("game_settings.args"))),
-                )
-                .child(help(t("game_settings.args_help"), cx)),
-        )
+        let page = cx.entity().downgrade();
+        let args =
+            TextBox::new(&self.launch_args, t("game_settings.args")).on_commit(move |_, cx| {
+                page.update(cx, Self::save_launch_args).ok();
+            });
+
+        section("game-advanced", t("game_settings.section_advanced"))
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(tokens::DIALOG_MAX)
+                    .gap(tokens::BUTTON_GAP)
+                    .child(args)
+                    .child(help(t("game_settings.args_help"), cx)),
+            )
+            .into_any_element()
     }
 }
 
@@ -558,27 +542,13 @@ impl Render for GameSettingsPage {
             .child(self.render_server(cx))
             .child(self.render_advanced(cx))
             .when_some(self.runner.clone(), |el, runner| {
-                el.child(section("game-runner", t("launch_options.title"), runner))
+                el.child(
+                    section("game-runner", t("launch_options.title"))
+                        .child(div().w_full().child(runner)),
+                )
             })
             .into_any_element()
     }
-}
-
-/// A Collapse settings section: its 20 px header, then the controls.
-fn section(id: &'static str, title: String, body: impl IntoElement) -> AnyElement {
-    v_flex()
-        .id(id)
-        .role(Role::Group)
-        .aria_label(title.clone())
-        .gap(tokens::PAGE_TITLE_GAP)
-        .child(
-            div()
-                .text_size(tokens::TEXT_SUBTITLE)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .child(body)
-        .into_any_element()
 }
 
 fn help(message: String, cx: &App) -> impl IntoElement {

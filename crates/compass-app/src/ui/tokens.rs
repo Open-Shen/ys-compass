@@ -504,7 +504,6 @@ pub(crate) const SHEET_WIDTH: Pixels = px(608.);
 pub(crate) const SHEET_DIM: f32 = 0.3;
 pub(crate) const PAGE_MARGIN_X: Pixels = px(32.);
 pub(crate) const PAGE_MARGIN_TOP: Pixels = px(40.);
-pub(crate) const PAGE_TITLE_GAP: Pixels = px(16.);
 /// App Settings' right-hand column.
 pub(crate) const ABOUT_COLUMN: Pixels = px(360.);
 pub(crate) const SECTION_GAP: Pixels = px(16.);

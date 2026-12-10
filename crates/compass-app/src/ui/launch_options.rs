@@ -6,14 +6,14 @@ use compass_core::compat::{
     LinuxOptions, Runner, RunnerSource, below_floor, find_on_path, list_runners,
 };
 use compass_core::settings::{InstallId, Lenient};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, Role, SharedString, Subscription, Task, Text, Window, div, text,
+    AnyElement, App, Entity, Role, SharedString, Subscription, Task, Window, div, text,
 };
 
-use super::components::{ComboBox, PillButton, ProgressBar, ToggleSwitch};
+use super::components::{ComboBox, PillButton, ProgressBar, TextBox, ToggleSwitch, labelled};
 use super::play::percent;
 use super::tokens;
 use crate::games::{Games, RunnerDownload, prefixes_dir, runners_dir};
@@ -90,15 +90,9 @@ impl LaunchOptions {
                 .default_value(typed)
         });
         let subscriptions = vec![
-            cx.subscribe(&prefix, |this, prefix, event, cx| {
-                if !matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    return;
-                }
-
-                let typed = prefix.read(cx).value().trim().to_owned();
-                let chosen = (!typed.is_empty()).then(|| PathBuf::from(typed));
-                if chosen != linux_options(&this.store, &this.id, cx).prefix {
-                    this.save(move |options| options.prefix = chosen, cx);
+            cx.subscribe(&prefix, |this, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.save_prefix(cx);
                 }
             }),
             cx.observe_in(&games, window, |this, games, window, cx| {
@@ -148,6 +142,14 @@ impl LaunchOptions {
                 cx,
             );
         });
+    }
+
+    fn save_prefix(&mut self, cx: &mut Context<'_, Self>) {
+        let typed = self.prefix.read(cx).value().trim().to_owned();
+        let chosen = (!typed.is_empty()).then(|| PathBuf::from(typed));
+        if chosen != linux_options(&self.store, &self.id, cx).prefix {
+            self.save(move |options| options.prefix = chosen, cx);
+        }
     }
 
     fn list_runners(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -241,51 +243,36 @@ impl Render for LaunchOptions {
                 let missing = (!found)
                     .then(|| tf("launch_options.not_found", &[("binary", &wrapper.binary())]));
 
-                labelled(wrapper.binary(), wrapper.label(), missing, toggle, cx)
+                with_help(wrapper.binary(), wrapper.label(), missing, toggle, cx)
             });
 
         v_flex()
             .gap(tokens::CARD_PAD)
             .child(self.runner_section(cx))
-            .child(labelled(
-                "launch-prefix",
-                t("launch_options.prefix"),
-                Some(t("launch_options.prefix_description")),
-                div()
-                    .max_w(tokens::DIALOG_MAX)
-                    .child(Input::new(&self.prefix).aria_label(t("launch_options.prefix"))),
-                cx,
-            ))
+            .child(self.prefix_field(cx))
             .children(wrappers)
             .into_any_element()
     }
 }
 
 /// A control under its label, with a help line below it when there is one.
-fn labelled(
+fn with_help(
     id: &str,
     label: String,
     help: Option<String>,
     control: impl IntoElement,
     cx: &App,
 ) -> AnyElement {
-    v_flex()
-        .gap(tokens::BUTTON_GAP)
-        .child(
-            div()
-                .text_size(tokens::TEXT_BODY)
-                .child(Text::new_inaccessible(label.into())),
-        )
-        .child(control)
-        .when_some(help, |el, help| {
-            el.child(
-                div()
-                    .text_size(tokens::TEXT_CAPTION)
-                    .text_color(tokens::palette(cx).text_secondary)
-                    .child(text!(id = SharedString::from(format!("{id}-help")), help)),
-            )
-        })
+    labelled(label, control)
+        .when_some(help, |el, text| el.child(self::help(id, text, cx)))
         .into_any_element()
+}
+
+fn help(id: &str, text: String, cx: &App) -> impl IntoElement {
+    div()
+        .text_size(tokens::TEXT_CAPTION)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text!(id = SharedString::from(format!("{id}-help")), text))
 }
 
 impl LaunchOptions {
@@ -297,6 +284,24 @@ impl LaunchOptions {
             .iter()
             .find(|install| install.id == self.id)
             .is_some_and(|install| install.linux.known().is_none())
+    }
+
+    fn prefix_field(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let this = cx.entity().downgrade();
+        let prefix =
+            TextBox::new(&self.prefix, t("launch_options.prefix")).on_commit(move |_, cx| {
+                this.update(cx, Self::save_prefix).ok();
+            });
+
+        v_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(div().max_w(tokens::DIALOG_MAX).child(prefix))
+            .child(help(
+                "launch-prefix",
+                t("launch_options.prefix_description"),
+                cx,
+            ))
+            .into_any_element()
     }
 
     fn runner_section(&self, cx: &Context<'_, Self>) -> AnyElement {
@@ -358,7 +363,7 @@ impl LaunchOptions {
 
         v_flex()
             .gap(tokens::BUTTON_GAP)
-            .child(labelled(
+            .child(with_help(
                 "launch-runner",
                 t("launch_options.runner_label"),
                 Some(t("launch_options.runner_description")),
