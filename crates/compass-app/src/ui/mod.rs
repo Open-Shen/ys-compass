@@ -11,6 +11,7 @@ mod launcher_settings;
 mod notifications;
 mod play;
 mod remove_install;
+mod repair;
 mod shell;
 mod theme;
 mod tokens;
