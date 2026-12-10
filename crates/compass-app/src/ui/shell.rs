@@ -467,9 +467,13 @@ fn home(install: &Install, cx: &App) -> impl IntoElement {
             .border_color(theme.border)
             .rounded(theme.radius)
     };
+
     let label = tf(
         "home.install_label",
-        &[("region", &install.region), ("mode", &install.server_mode)],
+        &[
+            ("region", &region_name(&install.region)),
+            ("mode", &server_mode_name(&install.server_mode)),
+        ],
     );
 
     v_flex().size_full().justify_end().child(
@@ -530,6 +534,27 @@ fn home(install: &Install, cx: &App) -> impl IntoElement {
                     ),
             ),
     )
+}
+
+/// The region in the UI language, or as saved when Compass doesn't know it.
+fn region_name(region: &str) -> String {
+    match region {
+        "global" => t("region.global"),
+        "cn" => t("region.cn"),
+        "bilibili" => t("region.bilibili"),
+        unknown => unknown.to_owned(),
+    }
+}
+
+/// The server mode in the UI language, or as saved when Compass doesn't know it.
+fn server_mode_name(mode: &str) -> String {
+    match mode {
+        "official" => t("server_mode.official"),
+        "offline" => t("server_mode.offline"),
+        "hosted" => t("server_mode.hosted"),
+        "local" => t("server_mode.local"),
+        unknown => unknown.to_owned(),
+    }
 }
 
 fn placeholder_page(page: Page, body_key: &str, cx: &App) -> impl IntoElement {
