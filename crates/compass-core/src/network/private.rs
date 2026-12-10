@@ -1,5 +1,6 @@
 //! Private network addresses, read from `tailscale` and `zerotier-cli`.
 
+use std::io;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
@@ -8,17 +9,44 @@ use tokio::time::timeout;
 use tracing::debug;
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(5);
+/// Windows ships `zerotier-cli` as a batch file.
+const ZEROTIER_CLI: &str = if cfg!(windows) {
+    "zerotier-cli.bat"
+} else {
+    "zerotier-cli"
+};
+
+/// What `zerotier-cli listnetworks` said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ZeroTier {
+    NotInstalled,
+    /// It ran and failed: on Linux it needs root or a copy of ZeroTier's `authtoken.secret`.
+    Unavailable,
+    /// This machine's addresses on every network listed as joined.
+    Joined(Vec<Ipv4Addr>),
+}
+
+/// Why a tool gave no output to parse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ToolError {
+    NotFound,
+    Failed,
+}
 
 /// This machine's Tailscale address, or None when Tailscale isn't installed or connected.
 pub async fn tailscale_ip() -> Option<Ipv4Addr> {
-    parse_tailscale_ip(&run("tailscale", &["ip", "-4"]).await?)
+    parse_tailscale_ip(&run("tailscale", &["ip", "-4"]).await.ok()?)
 }
 
-/// This machine's addresses on every network `zerotier-cli` lists as joined.
-pub async fn zerotier_ips() -> Vec<Ipv4Addr> {
-    match run("zerotier-cli", &["listnetworks"]).await {
-        Some(stdout) => parse_zerotier_networks(&stdout),
-        None => Vec::new(),
+pub async fn zerotier() -> ZeroTier {
+    zerotier_from(run(ZEROTIER_CLI, &["listnetworks"]).await)
+}
+
+fn zerotier_from(listed: Result<String, ToolError>) -> ZeroTier {
+    match listed {
+        Ok(stdout) => ZeroTier::Joined(parse_zerotier_networks(&stdout)),
+        Err(ToolError::NotFound) => ZeroTier::NotInstalled,
+        Err(ToolError::Failed) => ZeroTier::Unavailable,
     }
 }
 
@@ -46,7 +74,7 @@ pub fn parse_zerotier_networks(stdout: &str) -> Vec<Ipv4Addr> {
     addresses
 }
 
-async fn run(program: &str, args: &[&str]) -> Option<String> {
+async fn run(program: &str, args: &[&str]) -> Result<String, ToolError> {
     let mut command = Command::new(program);
     command.args(args).kill_on_drop(true);
     // CREATE_NO_WINDOW, or each call flashes a console over the launcher.
@@ -57,19 +85,23 @@ async fn run(program: &str, args: &[&str]) -> Option<String> {
         Ok(Ok(output)) if output.status.success() => output,
         Ok(Ok(output)) => {
             debug!("{program} exited with {}", output.status);
-            return None;
+            return Err(ToolError::Failed);
+        }
+        Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => {
+            debug!("{program} isn't installed: {error}");
+            return Err(ToolError::NotFound);
         }
         Ok(Err(error)) => {
             debug!("{program} didn't run: {error}");
-            return None;
+            return Err(ToolError::Failed);
         }
         Err(_) => {
             debug!("{program} took longer than {TOOL_TIMEOUT:?}");
-            return None;
+            return Err(ToolError::Failed);
         }
     };
 
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]
@@ -83,6 +115,19 @@ mod tests {
             Some(Ipv4Addr::new(100, 101, 102, 103))
         );
         assert_eq!(parse_tailscale_ip(""), None);
+    }
+
+    #[test]
+    fn a_zerotier_cli_that_fails_reads_as_unavailable_not_as_no_networks() {
+        assert_eq!(zerotier_from(Err(ToolError::Failed)), ZeroTier::Unavailable);
+        assert_eq!(
+            zerotier_from(Err(ToolError::NotFound)),
+            ZeroTier::NotInstalled
+        );
+        assert_eq!(
+            zerotier_from(Ok(String::new())),
+            ZeroTier::Joined(Vec::new())
+        );
     }
 
     #[test]
