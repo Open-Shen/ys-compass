@@ -7,8 +7,7 @@ use compass_core::hyp::Language;
 use compass_core::settings::{Install, InstallId};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{Disableable as _, IndexPath, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, Role, SharedString, Subscription, Task, Text, Window, div,
@@ -17,7 +16,7 @@ use gpui_kit::{
 use tracing::warn;
 
 use super::add_install::voice_pack_name;
-use super::components::PillButton;
+use super::components::{ComboBox, PillButton};
 use super::errors::game_error_text;
 use super::launch_options::LaunchOptions;
 use super::repair::game_running;
@@ -38,14 +37,6 @@ const RESOLUTIONS: [Resolution; 8] = [
     Resolution { width: 3840, height: 2160 },
 ];
 
-type Choices = Entity<SelectState<Vec<SharedString>>>;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Saving {
-    Idle,
-    Busy,
-}
-
 enum Load {
     Reading,
     NotSaved,
@@ -62,10 +53,11 @@ pub(crate) struct GameSettingsPage {
     load: Load,
     saving: bool,
     save_error: Option<String>,
-    text_language: Choices,
-    voice_language: Choices,
+    /// Indexes into `Locale::ALL`, `VoicePack::ALL` and `resolutions`, as the game last saved.
+    text_language: Option<usize>,
+    voice_language: Option<usize>,
     window_mode: Option<WindowMode>,
-    resolution: Choices,
+    resolution: Option<usize>,
     resolutions: Vec<Resolution>,
     launch_args: Entity<InputState>,
     /// The Linux runner section; `None` on Windows.
@@ -83,12 +75,6 @@ impl GameSettingsPage {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let text_names = Locale::ALL.map(|locale| SharedString::from(locale.native_name()));
-        let voice_names =
-            game::VoicePack::ALL.map(|pack| SharedString::from(voice_pack_name(pack)));
-        let text_language = cx.new(|cx| SelectState::new(text_names.to_vec(), None, window, cx));
-        let voice_language = cx.new(|cx| SelectState::new(voice_names.to_vec(), None, window, cx));
-        let resolution = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let typed_args = join_args(&install.launch_args);
         let launch_args = cx.new(|cx| {
             InputState::new(window, cx)
@@ -101,50 +87,11 @@ impl GameSettingsPage {
         });
 
         let subscriptions = vec![
-            cx.subscribe_in(&text_language, window, |this, _, event, window, cx| {
-                let text_language = confirmed(event)
-                    .and_then(|name| {
-                        Locale::ALL
-                            .iter()
-                            .find(|locale| locale.native_name() == name)
-                    })
-                    .and_then(|locale| locale.code().parse::<Language>().ok());
-                this.save(
-                    GameSettings { text_language, ..GameSettings::default() },
-                    window,
-                    cx,
-                );
-            }),
-            cx.subscribe_in(&voice_language, window, |this, _, event, window, cx| {
-                let voice_language = confirmed(event).and_then(|name| {
-                    game::VoicePack::ALL
-                        .into_iter()
-                        .find(|pack| voice_pack_name(*pack) == name)
-                });
-                this.save(
-                    GameSettings { voice_language, ..GameSettings::default() },
-                    window,
-                    cx,
-                );
-            }),
             cx.subscribe(&launch_args, |this, input, event, cx| {
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     let args = split_args(&input.read(cx).value());
                     this.save_launch_args(args, cx);
                 }
-            }),
-            cx.subscribe_in(&resolution, window, |this, _, event, window, cx| {
-                let resolution = confirmed(event).and_then(|name| {
-                    this.resolutions
-                        .iter()
-                        .find(|resolution| resolution_name(**resolution) == name)
-                        .copied()
-                });
-                this.save(
-                    GameSettings { resolution, ..GameSettings::default() },
-                    window,
-                    cx,
-                );
             }),
             cx.observe_in(&games, window, |this, games, window, cx| {
                 let playing = games.read(cx).is_playing(&this.id);
@@ -166,10 +113,10 @@ impl GameSettingsPage {
             load: Load::Reading,
             saving: false,
             save_error: None,
-            text_language,
-            voice_language,
+            text_language: None,
+            voice_language: None,
             window_mode: None,
-            resolution,
+            resolution: None,
             resolutions: Vec::new(),
             launch_args,
             runner,
@@ -214,17 +161,11 @@ impl GameSettingsPage {
 
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
-            this.update_in(cx, |this, window, cx| this.show(read, window, cx))
-                .ok();
+            this.update(cx, |this, cx| this.show(read, cx)).ok();
         }));
     }
 
-    fn show(
-        &mut self,
-        read: Result<GameSettings, GameError>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn show(&mut self, read: Result<GameSettings, GameError>, cx: &mut Context<'_, Self>) {
         let settings = match read {
             Ok(settings) => settings,
             Err(GameError::NoSettings) => {
@@ -240,32 +181,19 @@ impl GameSettingsPage {
             }
         };
 
-        let text = settings.text_language.and_then(|language| {
+        self.text_language = settings.text_language.and_then(|language| {
             Locale::ALL
                 .iter()
                 .position(|locale| locale.code() == language.code())
         });
-        let voice = settings
+        self.voice_language = settings
             .voice_language
             .and_then(|voice| game::VoicePack::ALL.iter().position(|pack| *pack == voice));
         self.resolutions = resolution_choices(settings.resolution);
-        let resolution = settings
+        self.resolution = settings
             .resolution
             .and_then(|current| self.resolutions.iter().position(|known| *known == current));
-        let labels = self
-            .resolutions
-            .iter()
-            .copied()
-            .map(resolution_name)
-            .collect();
-
-        select(&self.text_language, text, window, cx);
-        select(&self.voice_language, voice, window, cx);
         self.window_mode = settings.window_mode;
-        self.resolution.update(cx, |state, cx| {
-            state.set_items(labels, window, cx);
-        });
-        select(&self.resolution, resolution, window, cx);
 
         self.load = Load::Ready;
         cx.notify();
@@ -315,13 +243,86 @@ impl GameSettingsPage {
         });
     }
 
+    /// A labelled combo whose pick is saved as the `GameSettings` that `change` builds.
+    fn combo(
+        &self,
+        id: &'static str,
+        label: String,
+        options: Vec<SharedString>,
+        selected: Option<usize>,
+        change: fn(&Self, usize) -> GameSettings,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let page = cx.entity().downgrade();
+        let combo = ComboBox::new(
+            id,
+            label.clone(),
+            options,
+            selected,
+            move |index, window, cx| {
+                page.update(cx, |page, cx| page.save(change(page, index), window, cx))
+                    .ok();
+            },
+        )
+        .placeholder(t("game_settings.unknown"))
+        .when(self.saving, ComboBox::disabled);
+
+        v_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(
+                div()
+                    .text_size(tokens::TEXT_BODY)
+                    .child(Text::new_inaccessible(label.into())),
+            )
+            .child(combo)
+            .into_any_element()
+    }
+
     /// Game Resolution and Language Settings, Collapse's first two sections that apply here.
     fn render_settings(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let saving = if self.saving {
-            Saving::Busy
-        } else {
-            Saving::Idle
-        };
+        let resolution = self.combo(
+            "game-resolution-combo",
+            t("game_settings.resolution"),
+            self.resolutions
+                .iter()
+                .copied()
+                .map(resolution_name)
+                .collect(),
+            self.resolution,
+            |page, index| GameSettings {
+                resolution: page.resolutions.get(index).copied(),
+                ..GameSettings::default()
+            },
+            cx,
+        );
+        let voice = self.combo(
+            "game-voice-language",
+            t("game_settings.voice_language"),
+            game::VoicePack::ALL
+                .map(|pack| SharedString::from(voice_pack_name(pack)))
+                .to_vec(),
+            self.voice_language,
+            |_, index| GameSettings {
+                voice_language: game::VoicePack::ALL.get(index).copied(),
+                ..GameSettings::default()
+            },
+            cx,
+        );
+        let text = self.combo(
+            "game-text-language",
+            t("game_settings.text_language"),
+            Locale::ALL
+                .map(|locale| SharedString::from(locale.native_name()))
+                .to_vec(),
+            self.text_language,
+            |_, index| GameSettings {
+                text_language: Locale::ALL
+                    .get(index)
+                    .and_then(|locale| locale.code().parse::<Language>().ok()),
+                ..GameSettings::default()
+            },
+            cx,
+        );
         let fullscreen = Checkbox::new("game-fullscreen")
             .label(t("game_settings.fullscreen"))
             .checked(self.window_mode == Some(WindowMode::Fullscreen))
@@ -348,12 +349,7 @@ impl GameSettingsPage {
                 v_flex()
                     .gap(tokens::CARD_PAD)
                     .child(fullscreen)
-                    .child(combo(
-                        "game-resolution-combo",
-                        &self.resolution,
-                        t("game_settings.resolution"),
-                        saving,
-                    )),
+                    .child(resolution),
             ))
             .child(section(
                 "game-languages",
@@ -365,18 +361,8 @@ impl GameSettingsPage {
                         h_flex()
                             .flex_wrap()
                             .gap(tokens::CARD_PAD)
-                            .child(combo(
-                                "game-voice-language",
-                                &self.voice_language,
-                                t("game_settings.voice_language"),
-                                saving,
-                            ))
-                            .child(combo(
-                                "game-text-language",
-                                &self.text_language,
-                                t("game_settings.text_language"),
-                                saving,
-                            )),
+                            .child(voice)
+                            .child(text),
                     ),
             ))
             .into_any_element()
@@ -525,45 +511,11 @@ fn section(id: &'static str, title: String, body: impl IntoElement) -> AnyElemen
         .into_any_element()
 }
 
-/// A labelled combo box at Collapse's settings width and radius, disabled while saving.
-fn combo(id: &'static str, state: &Choices, label: String, saving: Saving) -> AnyElement {
-    v_flex()
-        .id(id)
-        .gap(tokens::BUTTON_GAP)
-        .child(
-            div()
-                .text_size(tokens::TEXT_BODY)
-                .child(Text::new_inaccessible(label.clone().into())),
-        )
-        .child(
-            Select::new(state)
-                .placeholder(t("game_settings.unknown"))
-                .accessibility_label(label)
-                .disabled(saving == Saving::Busy)
-                .w(tokens::COMBO_MIN_WIDTH)
-                .rounded(tokens::RADIUS_FIELD),
-        )
-        .into_any_element()
-}
-
 fn help(message: String, cx: &App) -> impl IntoElement {
     div()
         .text_size(tokens::TEXT_CAPTION)
         .text_color(tokens::palette(cx).text_secondary)
         .child(text!(message))
-}
-
-fn confirmed(event: &SelectEvent<Vec<SharedString>>) -> Option<&str> {
-    match event {
-        SelectEvent::Confirm(Some(name)) => Some(name.as_ref()),
-        SelectEvent::Confirm(None) => None,
-    }
-}
-
-fn select(state: &Choices, index: Option<usize>, window: &mut Window, cx: &mut App) {
-    state.update(cx, |state, cx| {
-        state.set_selected_index(index.map(IndexPath::new), window, cx);
-    });
 }
 
 fn resolution_name(resolution: Resolution) -> SharedString {

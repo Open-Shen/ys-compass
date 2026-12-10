@@ -103,6 +103,8 @@ lists every check nobody has run yet.
     Window Size radio reads Small; picking Normal keeps the window inside the work area.
   - [ ] **In-app (Linux):** the language and close combos open their menus under the field, the
     picked item ticked; the language menu scrolls.
+  - [ ] **In-app (Linux):** in dark and light, the App Settings combos, Game Settings' resolution
+    and language combos and the runner picker all draw the same filled field with a thin stroke.
   - [ ] **In-app (Linux):** Tab reaches every combo, radio, switch and button on the page, Enter
     and Space press them, and the ring shows on keyboard focus only.
   - [ ] **In-app (Linux):** Linux Runners lists the runners Game Settings offers; Open folder

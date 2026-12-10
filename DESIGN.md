@@ -69,7 +69,8 @@ Collapse's order: App Language (combo), App Behaviour (close combo, Quit), App T
 (Default/Light/Dark radios, then High contrast and Reduce motion switches), Window Size
 (Normal/Small radios), App Data Folder (path, Open
 folder), and on Linux, Linux Runners. About holds the name and version, the licence line and the
-not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide.
+not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide, in WinUI's
+control fill with a 1px stroke; Game Settings and the runner picker use the same combo.
 
 ## Values copied
 

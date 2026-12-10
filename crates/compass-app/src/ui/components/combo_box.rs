@@ -1,4 +1,4 @@
-//! The combo box on Collapse's settings pages: a glass field with the pick and a chevron.
+//! The combo box on Collapse's settings pages: the stock control fill and stroke, and a chevron.
 
 use std::rc::Rc;
 
@@ -19,6 +19,8 @@ pub(crate) struct ComboBox {
     options: Vec<SharedString>,
     selected: Option<usize>,
     on_pick: OnPick,
+    placeholder: SharedString,
+    disabled: bool,
 }
 
 impl ComboBox {
@@ -36,7 +38,20 @@ impl ComboBox {
             options,
             selected,
             on_pick: Rc::new(on_pick),
+            placeholder: SharedString::default(),
+            disabled: false,
         }
+    }
+
+    /// Shown, dimmed, while nothing is picked.
+    pub(crate) fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    pub(crate) fn disabled(mut self) -> Self {
+        self.disabled = true;
+        self
     }
 }
 
@@ -44,16 +59,15 @@ impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = tokens::palette(cx);
         let fills = Fills {
-            rest: palette.combo,
-            hover: palette.combo_hover,
-            pressed: palette.combo_pressed,
-            disabled: palette.combo_disabled,
+            rest: palette.control,
+            hover: palette.control_hover,
+            pressed: palette.control_pressed,
+            disabled: palette.control_disabled,
         };
         let value = self
             .selected
-            .and_then(|index| self.options.get(index).cloned())
-            .unwrap_or_default();
-        let disabled = self.options.is_empty();
+            .and_then(|index| self.options.get(index).cloned());
+        let disabled = self.disabled || self.options.is_empty();
 
         let field = Press {
             role: Role::ComboBox,
@@ -70,11 +84,18 @@ impl RenderOnce for ComboBox {
         .gap(tokens::BUTTON_GAP)
         .justify_between()
         .rounded(tokens::RADIUS_FIELD)
-        .shadow(tokens::shadow_z8())
+        .border_1()
+        .border_color(palette.stroke)
         .text_size(tokens::TEXT_BODY)
-        .child(div().min_w_0().truncate().child(value.clone()))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .when(value.is_none(), |el| el.text_color(palette.text_secondary))
+                .child(value.clone().unwrap_or(self.placeholder)),
+        )
         .child(Icon::new(Glyph::ChevronDown).with_size(tokens::ICON_SMALL))
-        .aria_value(value);
+        .aria_value(value.unwrap_or_default());
 
         if disabled {
             return field.a11y_disabled(true).into_any_element();

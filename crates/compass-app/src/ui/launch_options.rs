@@ -7,14 +7,13 @@ use compass_core::compat::{
 };
 use compass_core::settings::{InstallId, Lenient};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{IndexPath, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Entity, Role, SharedString, Subscription, Task, Text, Window, div, text,
 };
 
-use super::components::{PillButton, ProgressBar, ToggleSwitch};
+use super::components::{ComboBox, PillButton, ProgressBar, ToggleSwitch};
 use super::play::percent;
 use super::tokens;
 use crate::games::{Games, RunnerDownload, prefixes_dir, runners_dir};
@@ -61,7 +60,6 @@ pub(crate) struct LaunchOptions {
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     runners: Option<Vec<Runner>>,
-    runner_select: Entity<SelectState<Vec<SharedString>>>,
     prefix: Entity<InputState>,
     /// The download as last drawn, so the runner list is read again once it ends.
     download: RunnerDownload,
@@ -91,22 +89,7 @@ impl LaunchOptions {
                 .placeholder(default_prefix.display().to_string())
                 .default_value(typed)
         });
-        let runner_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
-
         let subscriptions = vec![
-            cx.subscribe(&runner_select, |this, _, event: &SelectEvent<_>, cx| {
-                let SelectEvent::Confirm(Some(label)) = event else {
-                    return;
-                };
-                let picked = this
-                    .runners
-                    .iter()
-                    .flatten()
-                    .find(|runner| runner_label(runner) == *label);
-                if let Some(id) = picked.map(Runner::id) {
-                    this.save(move |options| options.runner = Some(id), cx);
-                }
-            }),
             cx.subscribe(&prefix, |this, prefix, event, cx| {
                 if !matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     return;
@@ -138,7 +121,6 @@ impl LaunchOptions {
             store,
             games,
             runners: None,
-            runner_select,
             prefix,
             download,
             found,
@@ -173,33 +155,12 @@ impl LaunchOptions {
         let listed = cx.background_spawn(async move { list_runners(&dir) });
         self.tasks.push(cx.spawn_in(window, async move |this, cx| {
             let runners = listed.await;
-            this.update_in(cx, |this, window, cx| {
-                this.show_runners(runners, window, cx);
+            this.update(cx, |this, cx| {
+                this.runners = Some(runners);
+                cx.notify();
             })
             .ok();
         }));
-    }
-
-    fn show_runners(
-        &mut self,
-        runners: Vec<Runner>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let current = linux_options(&self.store, &self.id, cx).runner;
-        let labels: Vec<SharedString> = runners.iter().map(runner_label).collect();
-        let selected = runners
-            .iter()
-            .position(|runner| Some(runner.id()) == current)
-            .map(IndexPath::new);
-
-        self.runner_select.update(cx, |select, cx| {
-            select.set_items(labels, window, cx);
-            select.set_selected_index(selected, window, cx);
-        });
-
-        self.runners = Some(runners);
-        cx.notify();
     }
 }
 
@@ -340,15 +301,32 @@ impl LaunchOptions {
 
     fn runner_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let palette = tokens::palette(cx);
-        let select = Select::new(&self.runner_select)
-            .placeholder(if self.runners.is_some() {
-                t("launch_options.runner_placeholder")
-            } else {
-                t("launch_options.runners_loading")
-            })
-            .accessibility_label(t("launch_options.runner_label"))
-            .w(tokens::DIALOG_MAX)
-            .rounded(tokens::RADIUS_FIELD);
+        let runners = self.runners.clone().unwrap_or_default();
+        let current = linux_options(&self.store, &self.id, cx).runner;
+        let selected = runners
+            .iter()
+            .position(|runner| Some(runner.id()) == current);
+        let this = cx.entity().downgrade();
+        let select = ComboBox::new(
+            "runner",
+            t("launch_options.runner_label"),
+            runners.iter().map(runner_label).collect(),
+            selected,
+            move |index, _, cx| {
+                let Some(id) = runners.get(index).map(Runner::id) else {
+                    return;
+                };
+                this.update(cx, |this, cx| {
+                    this.save(move |options| options.runner = Some(id), cx);
+                })
+                .ok();
+            },
+        )
+        .placeholder(if self.runners.is_some() {
+            t("launch_options.runner_placeholder")
+        } else {
+            t("launch_options.runners_loading")
+        });
 
         let download = match self.download {
             RunnerDownload::Running(current, total) => v_flex()
