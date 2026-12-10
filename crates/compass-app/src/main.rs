@@ -114,6 +114,7 @@ fn load_settings(path: &Path) -> Result<Settings> {
     let error = match Settings::load(path) {
         Ok(Some(mut settings)) => {
             check_language(&mut settings.launcher);
+            games::settle_region(&mut settings);
             return Ok(settings);
         }
         Ok(None) => return Ok(first_start_settings()),

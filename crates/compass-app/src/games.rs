@@ -751,6 +751,23 @@ pub(crate) fn selected_region(launcher: &Launcher) -> Region {
     launcher.region.known().copied().unwrap_or(Region::Global)
 }
 
+/// Shows Global when the saved region is missing or unreadable, unless only another region has an install.
+pub(crate) fn settle_region(settings: &mut Settings) {
+    if settings.launcher.region.known().is_some() {
+        return;
+    }
+
+    let first = settings
+        .installs
+        .iter()
+        .find_map(|install| install.region.known().copied());
+    let region = match first {
+        Some(region) if region_install(&settings.installs, Region::Global).is_none() => region,
+        _ => Region::Global,
+    };
+    settings.launcher.region = Lenient::Known(region);
+}
+
 /// The region's install: the first one listed for it, so any later ones stay in the file unused.
 pub(crate) fn region_install(installs: &[Install], region: Region) -> Option<&Install> {
     installs
@@ -1063,6 +1080,47 @@ mod tests {
             Region::Cn,
             "first one shown"
         );
+    }
+
+    #[test]
+    fn an_unreadable_shown_region_settles_on_a_region_with_an_install() {
+        let settled = |installs: Vec<Install>| {
+            let mut settings = Settings { installs, ..Settings::default() };
+            settings.launcher.region = serde_json::from_str("\"atlantis\"").expect("any string");
+            settle_region(&mut settings);
+            settings.launcher.region
+        };
+
+        assert_eq!(
+            settled(vec![
+                listed_in("cn-1", Region::Cn),
+                listed_in("b-2", Region::Bilibili)
+            ]),
+            Lenient::Known(Region::Cn),
+            "first install's region"
+        );
+        assert_eq!(
+            settled(vec![
+                listed_in("cn-1", Region::Cn),
+                listed_in("global-2", Region::Global)
+            ]),
+            Lenient::Known(Region::Global),
+            "Global has one"
+        );
+        assert_eq!(settled(Vec::new()), Lenient::Known(Region::Global), "none");
+    }
+
+    #[test]
+    fn a_saved_shown_region_is_kept_even_without_an_install() {
+        let mut settings = Settings {
+            installs: vec![listed_in("cn-1", Region::Cn)],
+            ..Settings::default()
+        };
+        settings.launcher.region = Lenient::Known(Region::Bilibili);
+
+        settle_region(&mut settings);
+
+        assert_eq!(settings.launcher.region, Lenient::Known(Region::Bilibili));
     }
 
     #[test]
