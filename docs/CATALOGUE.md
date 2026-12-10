@@ -22,29 +22,45 @@ lists every check nobody has run yet.
 
 ### APP: shell, settings, locales
 
-- [x] **APP-1** Window: Kit title bar with the page tabs, the region select and the focus pane.
+- [x] **APP-1** Window: fixed 1280x720 client-drawn shell: the art behind everything, the top
+  band, the navigation rail and the current page.
   - Removed from the UI on `feat/collapse-design`: the install switcher, its icon rail, its
     folder-gone badge and Ctrl+1 to Ctrl+9. Their checks are deleted here.
-  - [ ] **In-app (Linux):** start with no `compass.toml`; the window opens at 80 by 45 rem in dark
-    mode, showing "Add an install" with Detect installs and Download… enabled.
-  - [ ] **In-app (Linux):** shrink the window to its 60 by 36 rem minimum; nothing is clipped.
-  - [ ] **In-app (Linux):** with an install added to `compass.toml` by hand, the page tabs (Home,
-    Game settings) appear and Home shows the news and play panels.
+  - [x] **In-app (Linux):** start with an install listed; the window opens at 1280 by 720 with no
+    system title bar, the art filling it behind the band, the rail and Home.
+  - [x] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
+    version, "Genshin Impact" joined to the region combo, the bell, and the minimize and close
+    pill, in dark and light.
+  - [x] **In-app (Linux):** Ctrl+, opens App Settings: the art zooms in under a smoke layer, the
+    rail marks App Settings and Back turns enabled.
+  - [ ] **In-app (Linux):** Back returns to the Launcher; the art zooms back out and the smoke
+    fades.
+  - [ ] **In-app (Linux):** with reduced motion on, leaving Home swaps the art and smoke at once,
+    with no zoom.
+  - [ ] **In-app (Linux):** drag the bare top band; the window moves. A press on a band control
+    doesn't move it, and a double click doesn't maximise.
+  - [ ] **In-app (Linux):** hover the rail; a glass strip slides in. The menu button opens the
+    labelled pane over the page; picking an item or pressing outside it closes the pane.
+  - [ ] **In-app (Linux):** Tab goes through the top band, then the rail, then the page; Enter
+    and Space press each control, and the focus ring shows on keyboard focus only.
+  - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "When the window
+    closes" set to Minimize; close turns red under the pointer.
+  - [ ] **In-app (Linux):** Game Repair shows its placeholder; Game Settings shows the game
+    settings, or "Add an install" when the region has no install.
+  - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher page shows "Add an install"
+    with Detect installs and Download… enabled.
   - [ ] **In-app (Linux):** the Add an install dialog's Detect installs tab runs a detection,
     closes the dialog and reports the result as a notification.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's play button has
     focus.
   - [ ] **In-app (Linux):** on Home, Enter runs the play button's action without a click first.
-  - [x] **In-app (Linux):** after a failed install, the bell lists it with the install's name and
-    its age; Clear all empties the list and the empty text shows.
+  - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
+    the notifications sheet under the band, listing it with the install's name and its age; Clear
+    all empties the list and the empty text shows.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
     newest first.
-  - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 80 by 45 rem in
-    dark mode with Kit's caption buttons, showing "Add an install" with Detect installs and
-    Download… enabled.
-  - [ ] **In-app (Windows):** shrink the window to its 60 by 36 rem minimum; nothing is clipped.
-  - [ ] **In-app (Windows):** with an install added to `compass.toml` by hand, the page tabs
-    appear and Home shows the news and play panels.
+  - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 1280 by 720 with
+    the band as its title bar: dragging the band moves it, and minimize and close work.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
     dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
@@ -53,7 +69,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same.
   - [x] **In-app (Linux):** start a second Compass while the first is still starting; it waits
     for the socket, the first logs "a second launch asked for the window", and the second exits 0.
-- [x] **APP-3** Launcher settings: `Ctrl+,` or the gear opens grouped rows that save as they change.
+- [x] **APP-3** App Settings: `Ctrl+,` or the rail opens the page of grouped rows that save as
+  they change.
   - [ ] **In-app (Linux):** change each row; `compass.toml` changes after each one, and the window
     follows the theme, high contrast and language at once.
   - [ ] **In-app (Linux):** Open folder opens the data folder in the file manager.
@@ -62,10 +79,10 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** type `12a` in the speed limit and Tab away; the field shows "Enter a
     whole number, or leave it empty for no limit" in red and `compass.toml` keeps the old limit.
     `2500` then Enter, or Escape, saves it.
-  - [ ] **In-app (Linux):** Ctrl+Q quits, with or without the settings dialog open, and so does
-    "Quit YS Compass" at the foot of launcher settings.
+  - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Quit YS Compass" at the foot
+    of App Settings.
   - [ ] **In-app (Windows):** same.
-  - [x] **In-app (Linux):** with the data folder read-only, toggle High contrast; the theme
+  - [ ] **In-app (Linux):** with the data folder read-only, toggle High contrast; the theme
     follows and a "Couldn't save settings" notification appears.
 - [x] **APP-4** Data folder: `ys-compass-data` beside the binary with a `portable` file, otherwise
   the platform folder.
@@ -82,9 +99,9 @@ lists every check nobody has run yet.
     list still draws every native name.
   - [ ] **In-app (Linux):** pick each of the 14 translated languages in turn; Home and Settings
     show no English and no text clipped out of its button or label.
-- [ ] **APP-6** Region select: Global, Mainland China or Bilibili, each with at most one install;
+- [ ] **APP-6** Region selector: Global, Mainland China or Bilibili, each with at most one install;
   the region's install is the one Home shows, and the pick is saved as `launcher.region`.
-  - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; the focus pane shows
+  - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; the Launcher page shows
     "Add an install" with Detect installs and Download…, and `compass.toml` reads `region = "cn"`.
     Pick Global again; Home returns with its play button.
   - [ ] **In-app (Linux):** with a Global install, "Use an existing folder" on a second Global game
@@ -92,8 +109,13 @@ lists every check nobody has run yet.
     install" with Global picked.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
     and after a setting changes both are still in the file.
-  - [ ] **In-app (Linux):** switch the language; the select's region names follow it.
+  - [ ] **In-app (Linux):** switch the language; the combo's region names follow it.
   - [ ] **In-app (Windows):** same as the first.
+- [x] **APP-7** Accent: taken from the background art's dominant colour, lifted for dark and
+  darkened for light, with a fallback until the art is read.
+  - [x] **In-app (Linux):** with the art loaded, the nav indicator takes the art's tone, light in
+    dark mode and deep in light mode.
+  - [ ] **In-app (Linux):** pick a region whose art differs; the accent changes once it loads.
 
 ### GAME: installs and jobs
 
@@ -326,8 +348,6 @@ lists every check nobody has run yet.
     announced as it changes.
   - [ ] **In-app (Linux):** in 日本語, Home's news, social and play panels draw every label in the
     system face without clipping.
-  - [ ] **In-app (Linux):** at the 60 by 36 rem minimum, the news, social and play panels fit
-    without overlapping the title bar.
   - [ ] **In-app (Linux):** offline, the news panel shows "Couldn't load news" with Retry, and
     the last background still shows.
   - [ ] **In-app (Windows):** same as the first check.
