@@ -88,7 +88,8 @@ active with its address, or failed with the reason).
   renewal. A router that only takes permanent mappings gets one, with a warning. `unmap` removes
   each mapping the router lists as pointing at this machine; callers must `unmap().await`, and
   `Drop` only warns, the lease bounding the leak.
-- `frp::frpc_toml` writes the config with the admin web server on `127.0.0.1:7400`, locked by
+- `frp::frpc_toml` writes the config with the admin web server on a loopback port that
+  `frp::free_admin_port` finds free at each start (frp's own example uses 7400), locked by
   user `compass` and a random password, because frpc only tells the public address through
   `frpc status`, never in its log. `frpc status -c frpc.toml` reads the password from the same
   file. `parse_frpc_status` reads that table. Remote ports equal the local ones.
@@ -97,6 +98,8 @@ active with its address, or failed with the reason).
   tunnel that carries UDP, the HTTP port one that carries TCP.
 - `private`: `tailscale ip -4`, and `zerotier()`, which tells not installed, unavailable and the
   joined networks apart.
+- `agents::installed` finds the newest complete install without GitHub, so a start with the
+  agent already there works offline; only a missing agent goes on to the next step.
 - `agents::release` fetches frp's latest release or playit's pinned one; `agents::install` puts
   the tool in `<data>/bin/<tool>/<version>/` through the staging folder above, frp unpacked with
   the system `tar` (bsdtar reads the zip on Windows 10 1803 and newer). Downloads go through
@@ -117,8 +120,10 @@ tools' documented formats, not captured. In-app checks: UPnP on a real router; f
 ## Limits
 
 Port mapping assumes a router that answers UPnP and a firewall that allows the mapping. When
-either refuses, the page can only report the failure. Everything here assumes one Local server per
-machine, which is all Open Shen's default ports allow anyway.
+either refuses, the page can only report the failure. With UPnP the server hands out the router's
+public address, so the host's own client may need the router to support NAT loopback (hairpin)
+to join through it; joining as `127.0.0.1` always works. Everything here assumes one Local server
+per machine, which is all Open Shen's default ports allow anyway.
 
 ## Network page build
 
@@ -140,20 +145,36 @@ machine, which is all Open Shen's default ports allow anyway.
   `ServerPage::ready()` gives the install and bound ports while the server is Ready.
 - `ui::network::NetworkPage` observes the Server page: a run starts when the server turns Ready
   and stops as soon as it leaves Ready (Stop sends the keys, so the agents stop while the server
-  saves). The method and the frp fields are locked while the server runs.
+  saves). The method, the frp fields and the new-accounts switch are locked from the press of
+  Start until the server has fully stopped (`ServerPage::busy()`).
+- `open-shen.toml` binds `127.0.0.1` for frp and playit as well as Local only; only the direct
+  methods bind `0.0.0.0`. The raised per-address limits stay with the tunnels, since every
+  tunnelled player arrives from `127.0.0.1`.
+- "Let new players create an account" is the install's `allow_new_accounts`, shown for every
+  method but Local only (which always creates accounts), off by default.
+- A `[network]` table a newer version wrote (`Lenient::Unknown`) makes the page read-only, with
+  a note; it never writes over it.
+- Tailscale and ZeroTier are detected when the Network tab opens, never at launch.
 - frpc and playit run in a `Terminal`, which is the log panel and gives them the server's
   kill-on-quit, PTY hangup and Windows job object. `Terminal::recent_text(lines)` hands playit's
   recent output to `parse_playit_output`; frpc is polled with `frp::status` every 2 s.
-  `frpc.toml` (owner-only, fresh admin password each start) and playit's secret, unless the
-  settings name another path, live in `<data>/network/`.
+  `frpc.toml` (owner-only, fresh admin password and port each start) and playit's secret, unless
+  the settings name another path, live in `<data>/network/`. On Unix the folder is tightened to
+  0700 and both files to 0600, including ones an earlier version left wider. Once playit is
+  reachable it stays so until it exits, since its tunnel lines scroll out of the read window.
+- Copy buttons announce "Copied" through one hidden live region; each LAN address has its own.
 - Advertised values: once a run is active, `advertise(reach.game, bound)` is compared with the
   running install's `ServerSettings`. When they differ they're saved and the page asks for a
   restart, since the running server's dispatch already holds the old address. Addresses stay put
   between runs (the LAN address, a claimed playit tunnel, the frps host), so this is a first-run
   step, not every run.
-- A new UPnP mapping waits for the previous run's unmap, so a quick restart can't remove it.
-- Firewall: on Windows one button runs `netsh` through `ShellExecuteW` with `runas` (one UAC
-  prompt for both rules, each deleted by name first so repeats don't stack). On Linux the page
+- Each UPnP run is one tokio task, held in an app global rather than by the run: it waits for the
+  previous run's task, maps, then unmaps once the run drops its stop sender. A stop mid-map lets
+  the map finish and then unmaps, and quitting waits up to 5 s for the last unmap.
+- Firewall: on Windows one button runs System32's `cmd.exe`, by full path from
+  `GetSystemDirectoryW` and with that folder as its working directory, through `ShellExecuteW`
+  with `runas` (one UAC prompt for both rules, each deleted by name first so repeats don't
+  stack). The rules are scoped to the server binary with `program=`, any profile. On Linux the page
   shows the `firewall-cmd` and `ufw` lines with Copy. Shown for the direct methods only; frpc and
   playit reach the server on loopback.
 
