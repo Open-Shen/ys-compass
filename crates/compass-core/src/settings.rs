@@ -76,6 +76,8 @@ pub struct Launcher {
     pub next_install_number: u32,
     /// The sha256 of the last `open-shen.toml` Compass wrote, shared by every install.
     pub server_config_sha256: Option<String>,
+    /// The region whose install the launcher shows.
+    pub region: Lenient<Region>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -91,6 +93,7 @@ impl Default for Launcher {
             close: CloseBehaviour::default(),
             next_install_number: 0,
             server_config_sha256: None,
+            region: Lenient::Known(Region::Global),
             extra: toml::Table::new(),
         }
     }
@@ -467,6 +470,7 @@ mod tests {
                 close: CloseBehaviour::Minimize,
                 next_install_number: 3,
                 server_config_sha256: Some("ab12".to_owned()),
+                region: Lenient::Known(Region::Bilibili),
                 extra: toml::Table::new(),
             },
             installs: vec![Install {
