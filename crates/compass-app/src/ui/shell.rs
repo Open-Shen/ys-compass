@@ -242,6 +242,14 @@ impl Shell {
     fn follow_installs(&mut self, count: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.selected = follow_selection(self.selected, self.install_count, count);
         self.install_count = count;
+
+        let installs = &self.store.read(cx).settings().installs;
+        let id = self
+            .selected
+            .and_then(|index| installs.get(index))
+            .map(|install| install.id.clone());
+        self.server
+            .update(cx, |server, _| server.select_install(id));
         self.sync_home(window, cx);
     }
 
