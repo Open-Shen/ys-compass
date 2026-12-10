@@ -3,9 +3,12 @@
 use std::rc::Rc;
 
 use gpui_kit::component::Selectable;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, Interactivity, SharedString, Stateful, StyleRefinement, Window};
+use gpui_kit::{App, Div, Interactivity, SharedString, Stateful, StyleRefinement, Window, div};
+
+use crate::ui::tokens;
 
 pub(crate) type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -53,7 +56,7 @@ impl RenderOnce for MenuTrigger {
 
 impl DropdownMenu for MenuTrigger {}
 
-/// One checkable item per option, with the `selected` one ticked.
+/// One item per option, the `selected` one filled and marked with the accent pill.
 pub(crate) fn choice_menu(
     mut menu: PopupMenu,
     options: &[SharedString],
@@ -62,11 +65,42 @@ pub(crate) fn choice_menu(
 ) -> PopupMenu {
     for (index, option) in options.iter().enumerate() {
         let on_pick = Rc::clone(on_pick);
+        let label = option.clone();
+        let picked = index == selected;
         menu = menu.item(
-            PopupMenuItem::new(option.clone())
-                .checked(index == selected)
+            PopupMenuItem::element(move |_, cx| choice_row(label.clone(), picked, cx))
+                .accessibility_label(option.clone())
                 .on_click(move |_, window, cx| on_pick(index, window, cx)),
         );
     }
     menu
+}
+
+/// One option, reaching over Kit's item padding so the picked fill covers the whole item.
+fn choice_row(label: SharedString, picked: bool, cx: &App) -> Div {
+    let palette = tokens::palette(cx);
+    let indicator = div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .w(tokens::NAV_INDICATOR.width)
+                .h(tokens::NAV_INDICATOR.height)
+                .rounded(tokens::pill(tokens::NAV_INDICATOR.width))
+                .bg(tokens::accent(cx)),
+        );
+
+    h_flex()
+        .relative()
+        .flex_1()
+        .h(tokens::MENU_ITEM_HEIGHT)
+        .mx(-tokens::MENU_ITEM_INSET)
+        .px(tokens::MENU_ITEM_INSET)
+        .rounded(tokens::RADIUS_CONTROL)
+        .when(picked, |el| el.bg(palette.choice_selected).child(indicator))
+        .child(label)
 }

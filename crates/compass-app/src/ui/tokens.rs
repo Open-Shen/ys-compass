@@ -92,6 +92,8 @@ pub(crate) struct Palette {
     pub(crate) nav_selected_hover: Hsla,
     pub(crate) nav_selected_pressed: Hsla,
     pub(crate) nav_disabled: Hsla,
+    /// The picked row of a combo's menu.
+    pub(crate) choice_selected: Hsla,
     pub(crate) notification_panel: Hsla,
     pub(crate) info_bar: Hsla,
     pub(crate) carousel: Hsla,
@@ -155,6 +157,7 @@ pub(crate) const DARK: Palette = Palette {
     nav_selected_hover: rgba(0x0000_0055),
     nav_selected_pressed: rgba(0x0000_0033),
     nav_disabled: rgba(0x0000_000A),
+    choice_selected: rgba(0xFFFF_FF0F),
     notification_panel: rgba(0x2222_22DD),
     info_bar: rgba(0x3333_33FF),
     carousel: rgba(0x1111_11FF),
@@ -213,6 +216,7 @@ pub(crate) const LIGHT: Palette = Palette {
     nav_selected_hover: rgba(0xFFFF_FF55),
     nav_selected_pressed: rgba(0xFFFF_FF44),
     nav_disabled: rgba(0xFFFF_FF22),
+    choice_selected: rgba(0x0000_0009),
     notification_panel: rgba(0xFFFF_FFE0),
     info_bar: rgba(0xFFFF_FFCC),
     carousel: rgba(0xEEEE_EEFF),
@@ -479,6 +483,9 @@ pub(crate) const SECTION_GAP: Pixels = px(16.);
 pub(crate) const LABEL_GAP: Pixels = px(10.);
 pub(crate) const COMBO_MIN_WIDTH: Pixels = px(256.);
 pub(crate) const COMBO_MENU_MAX: Pixels = px(400.);
+/// Kit's popup menu item: its height and side padding, which a full-width row reaches over.
+pub(crate) const MENU_ITEM_HEIGHT: Rems = rems(1.625);
+pub(crate) const MENU_ITEM_INSET: Rems = rems(0.5);
 pub(crate) const RADIO: Pixels = px(20.);
 pub(crate) const RADIO_DOT: Pixels = px(10.);
 pub(crate) const RADIO_COLUMN_GAP: Pixels = px(32.);

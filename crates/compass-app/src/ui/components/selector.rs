@@ -105,8 +105,13 @@ impl RenderOnce for SelectorPill {
             let selected = self.selected;
             let on_pick = self.on_pick;
             MenuTrigger::new(combo)
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                    choice_menu(menu, &options, selected, &on_pick)
+                .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
+                    choice_menu(
+                        menu.min_w(tokens::REGION_COMBO_MIN),
+                        &options,
+                        selected,
+                        &on_pick,
+                    )
                 })
                 .into_any_element()
         };
