@@ -171,6 +171,7 @@
   "mods.empty_description": "모드 파일을 추가하면 Compass가 사본을 보관하며, 어떤 설치에서든 켤 수 있습니다.",
   "mods.empty_title": "아직 모드가 없습니다",
   "mods.error_bad_name": "{name}은(는) 단순한 파일 이름이 아닙니다.",
+  "mods.error_game_folder": "해당 폴더는 게임 폴더이거나, 게임 폴더를 포함하거나, 게임 폴더 안에 있습니다. 먼저 모드를 전용 폴더로 옮기세요.",
   "mods.error_holds_library": "해당 폴더에는 Compass의 모드 라이브러리가 들어 있습니다.",
   "mods.error_missing_file": "모드에 {file} 파일이 없습니다.",
   "mods.error_other": "모드를 추가하지 못했습니다: {error}",

@@ -171,6 +171,7 @@
   "mods.empty_description": "Add a mod's file and Compass keeps a copy, ready to turn on for any install.",
   "mods.empty_title": "No mods yet",
   "mods.error_bad_name": "{name} isn't a plain file name.",
+  "mods.error_game_folder": "That folder is, holds or sits inside a game folder. Put the mod in a folder of its own first.",
   "mods.error_holds_library": "That folder holds Compass's own mod library.",
   "mods.error_missing_file": "The mod has no file {file}.",
   "mods.error_other": "Couldn't add the mod: {error}",

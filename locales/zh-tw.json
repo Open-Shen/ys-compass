@@ -171,6 +171,7 @@
   "mods.empty_description": "新增模組檔案後，Compass 會保留一份副本，可隨時為任何安裝開啟。",
   "mods.empty_title": "尚無模組",
   "mods.error_bad_name": "{name} 不是單純的檔案名稱。",
+  "mods.error_game_folder": "該資料夾是遊戲資料夾、包含遊戲資料夾或位於遊戲資料夾內。請先把模組放到獨立的資料夾中。",
   "mods.error_holds_library": "該資料夾包含 Compass 自己的模組庫。",
   "mods.error_missing_file": "此模組中沒有檔案 {file}。",
   "mods.error_other": "無法新增模組：{error}",

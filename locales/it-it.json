@@ -171,6 +171,7 @@
   "mods.empty_description": "Aggiungi il file di una mod e Compass ne tiene una copia, pronta da attivare per qualsiasi installazione.",
   "mods.empty_title": "Ancora nessuna mod",
   "mods.error_bad_name": "{name} non è un semplice nome di file.",
+  "mods.error_game_folder": "Quella cartella è una cartella del gioco, ne contiene una o si trova in una. Metti prima la mod in una cartella tutta sua.",
   "mods.error_holds_library": "Quella cartella contiene la libreria delle mod di Compass.",
   "mods.error_missing_file": "La mod non ha il file {file}.",
   "mods.error_other": "Impossibile aggiungere la mod: {error}",

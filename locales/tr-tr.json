@@ -171,6 +171,7 @@
   "mods.empty_description": "Bir modun dosyasını ekleyin; Compass bir kopyasını tutar ve mod herhangi bir kurulumda açılmaya hazır olur.",
   "mods.empty_title": "Henüz mod yok",
   "mods.error_bad_name": "{name} düz bir dosya adı değil.",
+  "mods.error_game_folder": "Bu klasör bir oyun klasörü, bir oyun klasörü içeriyor ya da birinin içinde. Önce modu kendi klasörüne taşı.",
   "mods.error_holds_library": "Bu klasör Compass'ın kendi mod kitaplığını içeriyor.",
   "mods.error_missing_file": "Modda {file} adlı dosya yok.",
   "mods.error_other": "Mod eklenemedi: {error}",

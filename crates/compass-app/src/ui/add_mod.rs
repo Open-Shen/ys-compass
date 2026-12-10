@@ -102,15 +102,17 @@ fn error_text(error: &ModsError) -> String {
         ModsError::MissingFile(file) => tf("mods.error_missing_file", &[("file", file)]),
         ModsError::Symlink(path) => tf("mods.error_symlink", &[("path", &path.display())]),
         ModsError::SourceHoldsLibrary(_) => t("mods.error_holds_library"),
+        ModsError::SourceOverlapsGame(_) => t("mods.error_game_folder"),
         ModsError::ReservedName(name) => tf("mods.error_reserved", &[("name", name)]),
         ModsError::BadPath(name) => tf("mods.error_bad_name", &[("name", name)]),
         other => tf("mods.error_other", &[("error", other)]),
     }
 }
 
-/// What a new mod must keep clear of: every id an install enables.
+/// What a new mod must keep clear of: every game folder, and every id an install enables.
 #[derive(Clone)]
 pub(super) struct Taken {
+    pub(super) game_dirs: Vec<PathBuf>,
     pub(super) enabled: Vec<ModId>,
 }
 
@@ -223,8 +225,9 @@ impl AddMod {
         };
 
         let (library, taken) = (self.library.clone(), self.taken.clone());
-        let added =
-            cx.background_spawn(async move { library.add(&source, manifest, &taken.enabled) });
+        let added = cx.background_spawn(async move {
+            library.add(&source, manifest, &taken.game_dirs, &taken.enabled)
+        });
         self.adding = true;
         self.error = None;
         cx.notify();

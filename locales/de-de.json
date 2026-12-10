@@ -171,6 +171,7 @@
   "mods.empty_description": "Die Datei eines Mods hinzufügen, und Compass behält eine Kopie, bereit zum Aktivieren für jede Installation.",
   "mods.empty_title": "Noch keine Mods",
   "mods.error_bad_name": "{name} ist kein einfacher Dateiname.",
+  "mods.error_game_folder": "Dieser Ordner ist ein Spielordner, enthält einen oder liegt in einem. Lege den Mod zuerst in einen eigenen Ordner.",
   "mods.error_holds_library": "Dieser Ordner enthält die Mod-Bibliothek von Compass.",
   "mods.error_missing_file": "Der Mod enthält keine Datei {file}.",
   "mods.error_other": "Mod konnte nicht hinzugefügt werden: {error}",

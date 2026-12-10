@@ -171,6 +171,7 @@
   "mods.empty_description": "Thêm tệp của một mod và Compass sẽ giữ một bản sao, sẵn sàng bật cho bất kỳ bản cài đặt nào.",
   "mods.empty_title": "Chưa có mod nào",
   "mods.error_bad_name": "{name} không phải là tên tệp đơn thuần.",
+  "mods.error_game_folder": "Thư mục đó là, chứa hoặc nằm trong một thư mục game. Hãy chuyển mod vào một thư mục riêng trước.",
   "mods.error_holds_library": "Thư mục đó chứa thư viện mod của chính Compass.",
   "mods.error_missing_file": "Mod không có tệp {file}.",
   "mods.error_other": "Không thêm được mod: {error}",

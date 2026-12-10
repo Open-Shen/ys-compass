@@ -171,6 +171,7 @@
   "mods.empty_description": "添加模组文件后，Compass 会保留一份副本，可随时为任何安装开启。",
   "mods.empty_title": "暂无模组",
   "mods.error_bad_name": "{name} 不是普通的文件名。",
+  "mods.error_game_folder": "该文件夹是游戏文件夹、包含游戏文件夹或位于游戏文件夹内。请先把模组放到单独的文件夹中。",
   "mods.error_holds_library": "该文件夹包含 Compass 自己的模组库。",
   "mods.error_missing_file": "该模组中没有文件 {file}。",
   "mods.error_other": "无法添加模组：{error}",

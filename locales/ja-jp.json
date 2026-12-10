@@ -171,6 +171,7 @@
   "mods.empty_description": "Mod のファイルを追加すると Compass がコピーを保管し、どのインストールでもオンにできるようになります。",
   "mods.empty_title": "Mod はまだありません",
   "mods.error_bad_name": "{name} は単純なファイル名ではありません。",
+  "mods.error_game_folder": "そのフォルダーはゲームフォルダーそのものか、ゲームフォルダーを含むか、その中にあります。先に Mod を専用のフォルダーに移してください。",
   "mods.error_holds_library": "そのフォルダーには Compass 自身の Mod ライブラリがあります。",
   "mods.error_missing_file": "この Mod にはファイル {file} がありません。",
   "mods.error_other": "Mod を追加できませんでした：{error}",

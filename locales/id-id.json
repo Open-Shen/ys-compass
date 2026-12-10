@@ -171,6 +171,7 @@
   "mods.empty_description": "Tambahkan file mod dan Compass akan menyimpan salinannya, siap diaktifkan untuk instalasi mana pun.",
   "mods.empty_title": "Belum ada mod",
   "mods.error_bad_name": "{name} bukan nama file biasa.",
+  "mods.error_game_folder": "Folder itu adalah folder game, berisi folder game, atau berada di dalamnya. Pindahkan mod ke foldernya sendiri dulu.",
   "mods.error_holds_library": "Folder itu berisi pustaka mod milik Compass sendiri.",
   "mods.error_missing_file": "Mod ini tidak memiliki file {file}.",
   "mods.error_other": "Gagal menambahkan mod: {error}",

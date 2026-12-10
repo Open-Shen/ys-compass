@@ -171,6 +171,7 @@
   "mods.empty_description": "เพิ่มไฟล์ม็อด แล้ว Compass จะเก็บสำเนาไว้ พร้อมเปิดใช้กับการติดตั้งใดก็ได้",
   "mods.empty_title": "ยังไม่มีม็อด",
   "mods.error_bad_name": "{name} ไม่ใช่ชื่อไฟล์ธรรมดา",
+  "mods.error_game_folder": "โฟลเดอร์นั้นเป็นโฟลเดอร์เกม มีโฟลเดอร์เกมอยู่ข้างใน หรืออยู่ในโฟลเดอร์เกม ย้ายม็อดไปไว้ในโฟลเดอร์ของมันเองก่อน",
   "mods.error_holds_library": "โฟลเดอร์นั้นมีคลังม็อดของ Compass อยู่",
   "mods.error_missing_file": "ม็อดนี้ไม่มีไฟล์ {file}",
   "mods.error_other": "เพิ่มม็อดไม่สำเร็จ: {error}",

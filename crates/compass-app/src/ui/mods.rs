@@ -274,6 +274,10 @@ impl ModsPage {
         );
         let installs = &self.store.read(cx).settings().installs;
         let taken = add_mod::Taken {
+            game_dirs: installs
+                .iter()
+                .map(|install| install.folder.clone())
+                .collect(),
             enabled: installs
                 .iter()
                 .filter_map(|install| install.mods.known())
