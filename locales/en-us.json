@@ -173,7 +173,7 @@
   "launch.no_runner": "No runner is picked for this install.",
   "launch.not_built": "Launching isn't available on this platform yet.",
   "launch.not_saved": "Couldn't save the launcher settings, so nothing in the game folder was changed.",
-  "launch.patch_failed": "Couldn't put the client patch in place: {error}",
+  "launch.patch_failed": "Couldn't put the client patch in place. The log has the details.",
   "launch.prefix_failed": "Couldn't set up the Wine prefix. Pick another runner in Launch options; the log has the details.",
   "launch.restore_failed": "Couldn't put all of the game's own files back. Compass tries again before the next launch or job.",
   "launch.runner_gone": "The runner picked for this install is gone. Pick another in Launch options.",

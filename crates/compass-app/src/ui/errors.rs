@@ -60,7 +60,7 @@ fn files_error_text(error: &LaunchFilesError) -> String {
         LaunchFilesError::Game(error) => game_error_text(error),
         LaunchFilesError::Mods(ModsError::GameRunning(_)) => t("job.error_game_running"),
         LaunchFilesError::NotSaved => t("launch.not_saved"),
-        LaunchFilesError::Patch(error) => tf("launch.patch_failed", &[("error", error)]),
+        LaunchFilesError::Patch(_) => t("launch.patch_failed"),
         LaunchFilesError::Mods(_) | LaunchFilesError::PatchConfig(_) | LaunchFilesError::Io(_) => {
             t("launch.files_failed")
         }

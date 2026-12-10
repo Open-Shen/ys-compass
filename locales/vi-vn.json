@@ -173,7 +173,7 @@
   "launch.no_runner": "Chưa chọn trình chạy cho bản cài đặt này.",
   "launch.not_built": "Chưa hỗ trợ khởi chạy trên nền tảng này.",
   "launch.not_saved": "Không lưu được cài đặt trình khởi chạy nên thư mục trò chơi không bị thay đổi gì.",
-  "launch.patch_failed": "Không đặt được bản vá máy khách vào chỗ: {error}",
+  "launch.patch_failed": "Không đặt được bản vá máy khách vào chỗ. Chi tiết có trong nhật ký.",
   "launch.prefix_failed": "Không thiết lập được Wine prefix. Hãy chọn trình chạy khác trong Tùy chọn khởi chạy; nhật ký có chi tiết.",
   "launch.restore_failed": "Không trả lại được toàn bộ tệp gốc của trò chơi. Compass sẽ thử lại trước lần khởi chạy hoặc tác vụ tiếp theo.",
   "launch.runner_gone": "Trình chạy đã chọn cho bản cài đặt này không còn nữa. Hãy chọn trình chạy khác trong Tùy chọn khởi chạy.",

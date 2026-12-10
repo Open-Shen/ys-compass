@@ -173,7 +173,7 @@
   "launch.no_runner": "Nessun runner scelto per questa installazione.",
   "launch.not_built": "L'avvio non è ancora disponibile su questa piattaforma.",
   "launch.not_saved": "Impossibile salvare le impostazioni del launcher, quindi nella cartella del gioco non è cambiato nulla.",
-  "launch.patch_failed": "Impossibile mettere a posto la patch del client: {error}",
+  "launch.patch_failed": "Impossibile inserire la patch del client. Il registro ha i dettagli.",
   "launch.prefix_failed": "Impossibile configurare il prefisso Wine. Scegli un altro runner in Opzioni di avvio; i dettagli sono nel log.",
   "launch.restore_failed": "Impossibile rimettere a posto tutti i file originali del gioco. Compass riproverà prima del prossimo avvio o attività.",
   "launch.runner_gone": "Il runner scelto per questa installazione non c'è più. Scegline un altro in Opzioni di avvio.",

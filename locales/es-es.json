@@ -173,7 +173,7 @@
   "launch.no_runner": "No hay ningún runner elegido para esta instalación.",
   "launch.not_built": "El inicio aún no está disponible en esta plataforma.",
   "launch.not_saved": "No se pudieron guardar los ajustes del launcher, así que no se cambió nada en la carpeta del juego.",
-  "launch.patch_failed": "No se pudo colocar el parche del cliente: {error}",
+  "launch.patch_failed": "No se pudo colocar el parche del cliente. El registro tiene los detalles.",
   "launch.prefix_failed": "No se pudo configurar el prefijo de Wine. Elige otro runner en Opciones de inicio; el registro tiene los detalles.",
   "launch.restore_failed": "No se pudieron restaurar todos los archivos originales del juego. Compass lo intentará de nuevo antes del próximo inicio o tarea.",
   "launch.runner_gone": "El runner elegido para esta instalación ya no existe. Elige otro en Opciones de inicio.",

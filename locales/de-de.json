@@ -173,7 +173,7 @@
   "launch.no_runner": "Für diese Installation ist kein Runner ausgewählt.",
   "launch.not_built": "Starten ist auf dieser Plattform noch nicht verfügbar.",
   "launch.not_saved": "Die Launcher-Einstellungen konnten nicht gespeichert werden, daher wurde im Spielordner nichts geändert.",
-  "launch.patch_failed": "Der Client-Patch konnte nicht eingesetzt werden: {error}",
+  "launch.patch_failed": "Der Client-Patch konnte nicht eingesetzt werden. Details stehen im Protokoll.",
   "launch.prefix_failed": "Das Wine-Präfix konnte nicht eingerichtet werden. In den Startoptionen einen anderen Runner auswählen; Details stehen im Protokoll.",
   "launch.restore_failed": "Nicht alle Originaldateien des Spiels konnten zurückgelegt werden. Compass versucht es vor dem nächsten Start oder Auftrag erneut.",
   "launch.runner_gone": "Der für diese Installation ausgewählte Runner ist nicht mehr vorhanden. In den Startoptionen einen anderen auswählen.",

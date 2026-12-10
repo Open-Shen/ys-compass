@@ -173,7 +173,7 @@
   "launch.no_runner": "此安装尚未选择运行器。",
   "launch.not_built": "此平台暂不支持启动游戏。",
   "launch.not_saved": "无法保存启动器设置，因此游戏文件夹未作任何更改。",
-  "launch.patch_failed": "无法放置客户端补丁：{error}",
+  "launch.patch_failed": "无法放置客户端补丁。详细信息请查看日志。",
   "launch.prefix_failed": "无法设置 Wine 前缀。请在启动选项中选择其他运行器；详情见日志。",
   "launch.restore_failed": "未能还原所有游戏原始文件。Compass 会在下次启动或任务前重试。",
   "launch.runner_gone": "此安装所选的运行器已不存在。请在启动选项中另选一个。",

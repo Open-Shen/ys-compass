@@ -173,7 +173,7 @@
   "launch.no_runner": "此安裝尚未選擇執行器。",
   "launch.not_built": "此平台目前尚不支援啟動遊戲。",
   "launch.not_saved": "無法儲存啟動器設定，因此遊戲資料夾未作任何變更。",
-  "launch.patch_failed": "無法放置用戶端修補程式：{error}",
+  "launch.patch_failed": "無法放置用戶端修補程式。詳細資訊請查看記錄。",
   "launch.prefix_failed": "無法設定 Wine 前綴。請在啟動選項中選擇其他執行器；詳細資訊請見記錄檔。",
   "launch.restore_failed": "未能還原所有遊戲原始檔案。Compass 會在下次啟動或工作前重試。",
   "launch.runner_gone": "此安裝所選的執行器已不存在。請在啟動選項中另選一個。",

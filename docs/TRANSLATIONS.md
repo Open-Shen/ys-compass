@@ -236,7 +236,7 @@ Source issues:
 
 - game_settings.hosted_address, game_settings.hosted_help, game_settings.hosted_invalid, game_settings.section_server, launch.*, launch_gate.accept: ours in every locale. `host[:port]`, `http://` and the example address stay as written; the help and the error must say the scheme is left out and the port is optional.
 - launch_gate.cancel: copied from add.cancel. The dialog's title and text are mods.ban_title and mods.ban_description, shared with the Mods page.
-- launch.patch_failed: `{error}` is the installer library's English reason (a second original found, a folder that links out); only the sentence around it is translated.
+- launch.patch_failed: a fixed sentence now, ending like launch.files_failed; the installer library's English reason goes to the log only.
 - launch.restore_failed: says the game's own files will be put back later; it must not read as the game being broken.
 
 ## Every locale: the Mods page in Collapse's style

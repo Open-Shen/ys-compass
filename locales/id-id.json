@@ -173,7 +173,7 @@
   "launch.no_runner": "Belum ada runner yang dipilih untuk instalasi ini.",
   "launch.not_built": "Peluncuran belum tersedia di platform ini.",
   "launch.not_saved": "Gagal menyimpan pengaturan launcher, jadi tidak ada yang diubah di folder game.",
-  "launch.patch_failed": "Gagal memasang patch klien: {error}",
+  "launch.patch_failed": "Gagal memasang patch klien. Detailnya ada di log.",
   "launch.prefix_failed": "Gagal menyiapkan prefix Wine. Pilih runner lain di Opsi peluncuran; detailnya ada di log.",
   "launch.restore_failed": "Tidak semua file asli game bisa dikembalikan. Compass mencoba lagi sebelum peluncuran atau tugas berikutnya.",
   "launch.runner_gone": "Runner yang dipilih untuk instalasi ini sudah tidak ada. Pilih yang lain di Opsi peluncuran.",
