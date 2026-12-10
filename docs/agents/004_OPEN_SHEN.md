@@ -96,7 +96,8 @@ as the session leader of its own PTY. Before the spawn Compass test-binds every 
 config names (HTTP and admin on TCP, the game on UDP) and refuses to start, naming the port, when
 one is taken. The server is ready when `/healthz` on the HTTP port answers.
 The `game serving tunnels at` log line is only a hint: it's logged before the gate, SDK and
-dispatch start. Play then launches the game with `--server 127.0.0.1:<http port>`.
+dispatch start. Play then launches the game with `--server` at the HTTP listener's address from
+`open-shen.toml` (see "Launch build").
 
 **Stop.** Open Shen saves every player before exiting on Ctrl+C at an empty prompt. On Linux
 Compass sends Ctrl+U (clear the line) then Ctrl+C into the PTY. On Windows, where the server has no
@@ -450,14 +451,14 @@ patched or modded where an official launch, HoYoPlay or a job would meet it.
 
 - `stage` refuses an Official launch (no client) while `AstrolabeOrig.dll` sits beside the exe,
   as `LaunchFilesError::LeftoverPatch`, after settling any record and before placing a mod. It's a
-  file check only; the command stays as before. `restore_leftover_patch(game, backup_root)` moves
-  that file back over `Plugins/Astrolabe.dll` with no record to go by.
+  file check only; the command stays as before. `restore_leftover_patch` moves that file back over
+  `Plugins/Astrolabe.dll` with no record to go by, only over a client it knows (round 3).
 - A stale backup: HoYoPlay updates a patched folder, so `Plugins/Astrolabe.dll` is the new
   original and the `AstrolabeOrig.dll` beside it the old one. `settle` sees it when the restore
-  leaves `AstrolabeOrig.dll` and its sha256 equals the backup in
-  `<data>/astrolabe/<install id>/<swap version>/`; it still cleans the mods, keeps the swap record
-  and returns `StaleBackup`. `discard_stale_backup` deletes that file (the backup keeps a copy),
-  removes the chainload entries and clears the record.
+  leaves `AstrolabeOrig.dll` and `config.ini`'s version differs from the swap's; it still cleans
+  the mods, keeps the swap record and returns `StaleBackup`. `discard_stale_backup` renames that
+  file aside (the backup in `<data>/astrolabe/<install id>/<swap version>/` keeps a copy), removes
+  the chainload entries and clears the record.
 - `PatchSwap.chainload` holds only the entries the patch's `config.toml` didn't list before the
   launch (`patch_config::unlisted_chainload`), so a user's own entry survives the settle.
 - `Placement::place` copies each mod to `<target>.compass-part`, then renames it into place, so a
@@ -480,11 +481,12 @@ patched or modded where an official launch, HoYoPlay or a job would meet it.
 - Removing an install and Change Game Location settle first; a failure other than the folder
   being gone keeps the install as it was and says why.
 - A launch that fails and then can't put the files back reports both.
-- A `LeftoverPatch` or `StaleBackup` refusal opens an Error dialog offering Restore Files or
-  Discard Backup, with Cancel as the accent.
+- A `LeftoverPatch` or `StaleBackup` refusal opens an Error dialog offering Restore files or
+  Discard backup, with Cancel as the accent.
 - Local server mode with the server stopped: Start Game starts the server for that install and
-  waits up to 120 s for `/healthz` (Home reads Starting), then plays; a server that fails, stops or
-  stays silent refuses with "The Local server didn't start" before any file moves.
+  waits for `/healthz` as long as the server page does (Home reads Starting), then plays; a server
+  that fails, stops or stays silent refuses with "The Local Server didn't start" before any file
+  moves.
 
 Unit tests: the leftover refusal (with and without mods), restoring it, the stale backup kept and
 discarded then patched again, a user's chainload entry kept, the part file on success, crash and

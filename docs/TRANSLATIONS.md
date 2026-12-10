@@ -258,10 +258,19 @@ Source issues:
 
 ## Every locale: launch safety
 
-- home.restoring, job.error_settling, launch.discard_backup, launch.leftover_patch, launch.leftover_title, launch.restore_files, launch.server_not_ready, launch.stale_backup, mods.companion_not_started, mods.companion_title, notify.relocate_failed, notify.remove_kept: ours in every locale. `AstrolabeOrig.dll` stays as written. "Restore" puts the game's own file back; "Discard" deletes an out-of-date copy, which Compass still keeps a backup of, so it must not read as losing data.
-- English only: home.restoring, launch.discard_backup, launch.leftover_title, launch.restore_files and mods.companion_title are Title Case as Collapse's buttons and headers are; the translations keep their own casing.
+- home.restoring, job.error_settling, launch.discard_backup, launch.leftover_patch, launch.leftover_title, launch.restore_files, launch.server_not_ready, launch.stale_backup, mods.companion_not_started, mods.companion_title, notify.relocate_failed, notify.remove_kept: ours in every locale. `AstrolabeOrig.dll` stays as written. "Restore" puts the game's own file back; "Discard" renames an out-of-date copy aside, which Compass still keeps a backup of, so it must not read as losing data.
+- English only: home.restoring, launch.leftover_title and mods.companion_title are Title Case as Collapse's buttons and headers are; the translations keep their own casing. launch.discard_backup and launch.restore_files are dialog buttons, sentence case in every locale (DESIGN.md).
 
 ## Every locale: Open Shen fixes
 
 - nav.server_running: read out after "Server" for the rail item's running dot; taken from main's titlebar.server_running, which said the same on the old title bar chip.
 - English only: network.idle_title, server_mode.local, server_mode.unknown and mods.empty_title moved to Title Case, and "Local Server" is spelled as the mode's name inside sentences (quit.description_server, server.error_no_install, server.missing_description). The translations keep their own casing.
+
+## Every locale: launch safety, round 3
+
+- job.error_settling_running, launch.folder_unreachable, launch.moved_aside, launch.server_in_use, launch.stale_title: ours in every locale. `Astrolabe.dll` and `AstrolabeOrig.dll` stay as written. launch.moved_aside: Compass renamed the file so the game isn't downgraded; "Repair" is the Game Repair job, as job.repair names it. launch.server_in_use: `{name}` is the other install's name.
+- launch.stale_title: the dialog for an `AstrolabeOrig.dll` an official update left behind; it's a title, so English is Title Case.
+- mods.error_other, mods.remove_failed: fixed sentences now, ending like launch.files_failed; the English reason goes to the log only.
+- notify.relocate_failed: Change Game Location only re-points the install, so the sentence says it still points at its old folder, never that files weren't moved.
+- id-id and tr-tr: home.restoring, launch.discard_backup, launch.leftover_title, launch.restore_files and mods.companion_title moved to sentence case, as those locales' other titles and buttons are. fr-fr and it-it: launch.stale_backup elides the article before `AstrolabeOrig.dll`.
+- English only: launch.server_not_ready spells "Local Server" as the mode's name.
