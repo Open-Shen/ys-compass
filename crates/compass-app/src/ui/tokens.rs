@@ -60,6 +60,7 @@ pub(crate) struct Palette {
     /// The news card on Home.
     pub(crate) card: Hsla,
     pub(crate) social_rail: Hsla,
+    pub(crate) social_pressed: Hsla,
     /// Quick Settings, Playtime and the other bottom pills, over a `control` button.
     pub(crate) pill: Hsla,
     /// The game and region selector.
@@ -131,6 +132,7 @@ pub(crate) const DARK: Palette = Palette {
     accent_disabled: rgba(0x2222_2277),
     card: rgba(0x3030_30EE),
     social_rail: rgba(0x2222_22E1),
+    social_pressed: rgba(0x0000_0077),
     pill: rgba(0x2222_22EE),
     combo: rgba(0x2222_2288),
     combo_hover: rgba(0x2222_22BB),
@@ -190,6 +192,7 @@ pub(crate) const LIGHT: Palette = Palette {
     accent_disabled: rgba(0xFFFF_FF88),
     card: rgba(0xFFFF_FFCC),
     social_rail: rgba(0xEEEE_EECC),
+    social_pressed: rgba(0xFFFF_FF77),
     pill: rgba(0xFFFF_FFAA),
     combo: rgba(0xFFFF_FFE0),
     combo_hover: rgba(0xFFFF_FFD0),
@@ -537,6 +540,9 @@ pub(crate) const PAGER_TOP: Pixels = px(18.);
 pub(crate) const PAGER_PAD: Size<Pixels> = size(px(10.), px(8.));
 pub(crate) const SOCIAL_TILE: Pixels = px(48.);
 pub(crate) const SOCIAL_ICON: Pixels = px(32.);
+/// The icon at 1.15x, lifted, under the pointer.
+pub(crate) const SOCIAL_ICON_HOVER: Pixels = px(36.8);
+pub(crate) const SOCIAL_LIFT: Pixels = px(2.);
 pub(crate) const SOCIAL_PAD: Pixels = px(4.);
 /// The rail overhangs the page margin to sit this far from the window's edge.
 pub(crate) const SOCIAL_EDGE: Pixels = px(8.);

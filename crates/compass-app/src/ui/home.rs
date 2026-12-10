@@ -1595,6 +1595,7 @@ fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement
     let clear = transparent_black();
     let media = social.media.clone();
     let name = social_name(&media);
+    let group = SharedString::from(format!("social-tile-{}", media.id));
     let icon = if dark {
         social.icon.clone()
     } else {
@@ -1609,7 +1610,7 @@ fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement
         fills: Fills {
             rest: clear,
             hover: palette.nav_selected_hover,
-            pressed: palette.nav_selected,
+            pressed: palette.social_pressed,
             disabled: clear,
         },
         text: Fills::text(palette),
@@ -1621,11 +1622,22 @@ fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement
         window,
         cx,
     )
+    .group(group.clone())
     .justify_center()
     .size(tokens::SOCIAL_TILE)
     .rounded(tokens::RADIUS_TILE)
     .tooltip(tooltip(name))
-    .child(img(icon).size(tokens::SOCIAL_ICON));
+    .child(
+        div()
+            .relative()
+            .size(tokens::SOCIAL_ICON)
+            .group_hover(group, |style| {
+                style
+                    .size(tokens::SOCIAL_ICON_HOVER)
+                    .top(-tokens::SOCIAL_LIFT)
+            })
+            .child(img(icon).size_full()),
+    );
 
     let qr = social.qr.clone();
     if qr.is_none() && media.links.len() < 2 {
