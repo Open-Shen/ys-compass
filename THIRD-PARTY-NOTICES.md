@@ -1,6 +1,6 @@
 # Third-party notices
 
-YS Compass bundles the font and icons below; their notices follow. It links against many more
+YS Compass bundles the fonts and icons below; their notices follow. It links against many more
 crates. A full dependency list, generated from `Cargo.lock`, ships with each release once the
 release workflow lands (phase 7 in `docs/agents/000_ROADMAP.md`).
 
@@ -13,6 +13,17 @@ beside the fonts in `assets/fonts/selawik/OFL.txt`.
 Copyright 2015, Microsoft Corporation (www.microsoft.com), with Reserved Font Name Selawik.
 All Rights Reserved. Selawik is a trademark of Microsoft Corporation in the United States
 and/or other countries.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+```
+
+## Space Mono
+
+The mono face in `assets/fonts/space-mono/`, under the SIL Open Font License 1.1. The full licence
+sits beside the fonts in `assets/fonts/space-mono/OFL.txt`.
+
+```
+Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 ```
