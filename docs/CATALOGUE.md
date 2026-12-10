@@ -37,6 +37,10 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** a new prefix gets its first run (`pfx/user.reg` appears), then the
     game starts under GE-Proton.
   - [ ] **In-app (Linux):** the game starts under Proton-CachyOS.
+  - [ ] **In-app (Linux):** GE-Proton10-26, whose manifest asks for sniper, starts the game through
+    the runtime's `_v2-entry-point`.
+  - [ ] **In-app (Linux):** GE-Proton 11, whose manifest asks for steamrt4, starts the game with
+    `proton` run on the host.
   - [ ] **In-app (Linux):** the game starts under system Wine.
 - [ ] **LINUX-3** Launch wrappers: gamemode, gamescope, MangoHud and a `%command%` template.
   - [ ] **In-app (Linux):** with gamemode on, `gamemoded` reports the game as registered.
@@ -59,11 +63,11 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** ReShade on official servers shows its overlay; `dxgi.dll` is gone
     from the game folder after the game exits.
   - [ ] **In-app (Linux):** ReShade on official servers under Proton shows its overlay.
-  - [ ] **In-app (Linux):** gi-dlss loads as `Astrolabe.dll` on official servers and through
-    `chainload` in an Open Shen mode.
+  - [ ] **In-app (Linux):** gi-dlss loads as `Astrolabe.dll` on official servers.
+  - [ ] **In-app (Linux):** gi-dlss loads through `chainload` in an Open Shen mode.
   - [ ] **In-app (Linux):** an fps unlocker starts as a companion in the game's prefix and the
     game reaches the unlocked frame rate.
-  - [ ] **In-app (Linux):** kill Compass while the game runs, restart it; the placed files are
-    removed before anything else touches the game folder.
+  - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
+    placed files are removed.
 
 ### UI: Home and the other screens
