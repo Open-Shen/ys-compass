@@ -16,11 +16,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, WeakEntity, Window, div, text};
 use tracing::debug;
 
+use super::add_install::DIALOG_REM;
 use super::field;
 use super::mods::{ModsPage, loads_on};
 use crate::i18n::{t, tf};
-
-const DIALOG_REM: f32 = 32.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {

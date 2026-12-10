@@ -22,7 +22,7 @@ use crate::games::{Games, JobKind, add_install, is_listed, region_name};
 use crate::i18n::t;
 use crate::store::SettingsStore;
 
-const DIALOG_REM: f32 = 32.;
+pub(super) const DIALOG_REM: f32 = 32.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
