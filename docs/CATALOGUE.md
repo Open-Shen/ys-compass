@@ -22,13 +22,21 @@ lists every check nobody has run yet.
 
 ### APP: shell, settings, locales
 
-- [x] **APP-1** Window: fixed 1280x720 client-drawn shell: the art behind everything, the top
-  band, the navigation rail and the current page.
-  - [x] **In-app (Linux):** start with an install listed; the window opens at 1280 by 720 with no
-    system title bar, the art filling it behind the band, the rail and Home.
-  - [x] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
+- [x] **APP-1** Window: fixed-size client-drawn shell: the art behind everything, the top band,
+  the navigation rail and the current page.
+  - [ ] **In-app (Linux):** start with an install listed; the window opens at the saved Window Size
+    (1280 by 720 by default) with no system title bar, the art covering it behind the band, the rail
+    and Home, cropped rather than stretched.
+  - [ ] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
     version, "Genshin Impact" joined to the region combo, the bell, and the minimize and close
     pill, in dark and light.
+  - [ ] **In-app (Linux):** in dark mode, open App Settings, Game Repair and Game Settings; the
+    band's pills, selector, bell and caption pill stay visible over the smoke.
+  - [ ] **In-app (Linux):** hover and press minimize, then close; the fill follows the pill's
+    rounded outer corners (minimize rounded on the left, close on the right), with no square edge.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** from App Settings, change the language or switch region with the
+    keyboard; focus stays on the page instead of jumping to the hidden Start Game.
   - [x] **In-app (Linux):** Ctrl+, opens App Settings: the art zooms in under a smoke layer, the
     rail marks App Settings and Back turns enabled.
   - [ ] **In-app (Linux):** Back returns to the Launcher; the art zooms back out and the smoke
@@ -49,9 +57,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
     with "Install Game"; Install Game opens the install flow and the chevron's "Locate an existing
     install" opens Locate Game.
-  - [ ] **In-app (Linux):** start with installs listed; the shown install's play button has
-    focus.
-  - [ ] **In-app (Linux):** on Home, Enter runs the play button's action without a click first.
+  - [ ] **In-app (Linux):** start with installs listed; the shown install's Start Game has focus.
+  - [ ] **In-app (Linux):** on Home, Enter runs Start Game's action without a click first.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
     the notifications sheet under the band, listing it with the install's name and its age; Clear
     all empties the list and the empty text shows.
@@ -130,19 +137,17 @@ lists every check nobody has run yet.
     without it, in Selawik.
 - [ ] **APP-6** Region selector: Global, Mainland China or Bilibili, each with at most one install;
   the region's install is the one Home shows, and the pick is saved as `launcher.region`.
-  - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; the Launcher page shows
-    "Add an install" with Detect installs and Download…, and `compass.toml` reads `region = "cn"`.
-    Pick Global again; Home returns with its play button.
-  - [ ] **In-app (Linux):** with a Global install, "Use an existing folder" on a second Global game
-    folder says "This region already has an install" and adds nothing; so does "Download a new
-    install" with Global picked.
+  - [ ] **In-app (Linux):** with only a Global install, pick Mainland China; Home shows Install
+    Game, and `compass.toml` reads `region = "cn"`. Pick Global again; Home returns with Start Game.
+  - [ ] **In-app (Linux):** with a Global install, Locate Game on a second Global game folder
+    re-points that install; `compass.toml` still lists one Global install.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
     and after a setting changes both are still in the file.
   - [ ] **In-app (Linux):** switch the language; the combo's region names follow it.
   - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
-    no `region` under `[launcher]`; Home shows that install, not "Add an install".
-  - [ ] **In-app (Linux):** with a Global install showing, add a Mainland China install by "Use an
-    existing folder"; the combo switches to Mainland China and Home shows it.
+    no `region` under `[launcher]`; Home shows that install, not Install Game.
+  - [ ] **In-app (Linux):** with a Global install showing, switch to Mainland China and locate a
+    scratch CN game folder; Home shows it under Mainland China.
   - [ ] **In-app (Linux):** switch to a region whose art differs; the old art and accent stay until
     the new art loads, with no flash of the fallback accent.
   - [ ] **In-app (Windows):** same as the first.
@@ -183,14 +188,14 @@ lists every check nobody has run yet.
     and the voice packs survive.
   - [ ] **In-app (Linux):** same, on a scratch copy.
 - [ ] **GAME-5** Launch on official servers, with Running while the game is up.
-  - [ ] **In-app (Windows):** press Play; the UAC prompt appears, the game starts, Running shows
+  - [ ] **In-app (Windows):** press Start Game; the UAC prompt appears, the game starts, Running shows
     until it exits and the session's length is reported.
-  - [ ] **In-app (Linux):** press Play through the install's runner; Running shows until the game
+  - [ ] **In-app (Linux):** press Start Game through the install's runner; Running shows until the game
     exits and the session's length is reported.
-  - [ ] **In-app (Windows):** on an install with environment variables, the install menu says
-    they're ignored on Windows and Play still starts the game.
-  - [ ] **In-app (Linux):** Play is disabled while an update runs on that install.
-  - [x] **In-app (Linux):** with the game running from another folder, a second install shows
+  - [ ] **In-app (Windows):** on an install with environment variables, Quick Settings says
+    they're ignored on Windows and Start Game still starts the game.
+  - [ ] **In-app (Linux):** Start Game is disabled while an update runs on that install.
+  - [ ] **In-app (Linux):** with the game running from another folder, a second install shows
     its own state ("Choose a Runner…"), not Running.
   - [ ] **In-app (Linux):** with the game running from another folder, a repair on a scratch
     install isn't refused as the game running.
@@ -251,12 +256,12 @@ lists every check nobody has run yet.
     `MyMods/`; the dialog lists both as staying, and after Uninstall only they are left.
   - [ ] **In-app (Linux):** tick the box on an install added through a symlinked folder; Uninstall
     refuses and nothing is deleted.
-  - [ ] **In-app (Linux):** while the delete runs, the play cluster shows the install as being
-    removed and no job or Play can start on it.
+  - [ ] **In-app (Linux):** while the delete runs, the Start button shows the install as being
+    removed and no job or Start Game can start on it.
   - [ ] **In-app (Linux):** tick "Also delete its Wine prefix" on an install whose prefix is under
     `<data>/prefixes`; the prefix folder is gone after Uninstall. A prefix elsewhere offers no box.
 - [ ] **GAME-11** Game settings: text and voice language, window mode and resolution, written where the game reads them.
-  - [ ] **In-app (Linux):** on a scratch copy with its own prefix, open Game settings; the four
+  - [ ] **In-app (Linux):** on a scratch copy with its own prefix, open Game Settings; the four
     values match the game's own settings menu.
   - [ ] **In-app (Linux):** pick Japanese text, Korean voice, Fullscreen and 1920 x 1080, start
     the game; it opens fullscreen at 1920 x 1080 with Japanese text and Korean voices, and every
@@ -276,7 +281,7 @@ lists every check nobody has run yet.
     without a restart (pressing Retry is fine if `wineserver` hadn't saved yet).
   - [ ] **In-app (Linux):** with `WINEPREFIX=<prefix>/pfx wineserver -p` running, a pick shows
     the Wine-still-running message and `user.reg` doesn't change.
-  - [ ] **In-app (Linux):** point the Runner section at another prefix; the page reads and writes that
+  - [ ] **In-app (Linux):** point the Launch Options section at another prefix; the page reads and writes that
     prefix's `user.reg` without a restart.
   - [ ] **In-app (Linux):** set Windowed at 1280 x 720 here after the game last ran fullscreen at
     another size; the game opens with these values, not the mode its own menu last saved
@@ -287,7 +292,7 @@ lists every check nobody has run yet.
 - [ ] **GAME-12** Game Repair page: a full check repairs the install, with Collapse's progress
   columns and the files that couldn't be fetched.
   - [ ] **In-app (Linux):** on a scratch install, Full Check shows the phase as the status, speed
-    and percent under Step Progress, and part, sizes and time left under Total Progress; Cancel
+    and percent under Per File Progress, and part, sizes and time left under Total Progress; Cancel
     stops it and the status returns to the hint.
   - [ ] **In-app (Linux):** a repair started from Home shows its progress here too, and Full Check
     stays disabled while an update runs.
@@ -314,8 +319,8 @@ lists every check nobody has run yet.
     (`<data>/steamrt/steamrt3/_v2-entry-point`).
   - [ ] **In-app (Linux):** GE-Proton 11 starts the game through steamrt4
     (`<data>/steamrt/steamrt4/_v2-entry-point`).
-  - [ ] **In-app (Linux):** the first Play with no runtime downloaded shows the runtime's GB
-    progress on Home; Cancel stops it, and a second install's Play waits for the first download.
+  - [ ] **In-app (Linux):** the first Start Game with no runtime downloaded shows the runtime's GB
+    progress on Home; Cancel stops it, and a second install's Start Game waits for the first download.
   - [ ] **In-app (Linux):** the game starts under system Wine.
 - [ ] **LINUX-3** Launch wrappers: gamemode, gamescope, MangoHud and a `%command%` template.
   - [ ] **In-app (Linux):** with gamemode on, `gamemoded` reports the game as registered.
@@ -323,9 +328,9 @@ lists every check nobody has run yet.
     gamescope window.
   - [ ] **In-app (Linux):** with MangoHud on, its overlay shows in game.
   - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
-- [ ] **LINUX-4** Runner section of Game Settings: runner, prefix and wrappers per install.
+- [ ] **LINUX-4** Launch Options section of Game Settings: runner, prefix and wrappers per install.
   - [ ] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
-    saves it to `compass.toml` and Home's "Choose a Runner…" turns into Play.
+    saves it to `compass.toml` and Home's "Choose a Runner…" turns into Start Game.
   - [ ] **In-app (Linux):** Download Latest GE-Proton shows its percentage, then the new runner
     is listed as "(downloaded)", selected and saved.
   - [ ] **In-app (Linux):** start Download Latest GE-Proton, then switch region and back, or
@@ -406,7 +411,7 @@ lists every check nobody has run yet.
 - [ ] **UI-1** Home: the region's art, a glass card with the banner carousel over the Events,
   Notices and Info posts, and the social rail on the right edge.
   - [ ] **In-app (Linux):** with an install selected, the card sits bottom left above the Start
-    button, 340 wide: banners on top with their pips, then the tabs and posts with dates in bold
+    button, 340 wide, each banner image clipped to the carousel's rounded corners: banners on top with their pips, then the tabs and posts with dates in bold
     accent; the social rail is centred on the right edge. Dark mode.
   - [ ] **In-app (Linux):** same in light mode; the social icons draw black on the light rail.
   - [ ] **In-app (Linux):** at Small, the card and Start are 280 wide with a 130 high carousel and
@@ -458,7 +463,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Repair Game opens the Game Repair page; Custom Start-up Arguments opens
     Game Settings.
   - [ ] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
-    accent title strip; Cancel closes it.
+    critical red title strip; Cancel closes it.
   - [ ] **In-app (Linux):** with no install for the region, the folder, repair, uninstall and
     start-up items are disabled.
   - [ ] **In-app (Windows):** same as the first two.
