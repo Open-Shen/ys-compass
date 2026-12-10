@@ -2,9 +2,9 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use open_shen_install::net::{self, Download, Release};
-use reqwest::header::USER_AGENT;
 use serde::Deserialize;
 use tokio::fs;
 use tokio::process::Command;
@@ -18,6 +18,8 @@ pub const FRP_CHECKSUMS: &str = "frp_sha256_checksums.txt";
 pub const PLAYIT_VERSION: &str = "0.15.26";
 /// GitHub's API refuses requests without one.
 const API_USER_AGENT: &str = "ys-compass";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -161,7 +163,7 @@ pub fn frp_checksum<'a>(checksums: &'a str, asset: &str) -> Option<&'a str> {
 }
 
 /// The latest frp release, or the pinned playit one.
-pub async fn release(client: &reqwest::Client, tool: Tool) -> Result<GithubRelease, AgentError> {
+pub async fn release(tool: Tool) -> Result<GithubRelease, AgentError> {
     let repository = tool.repository();
     let url = match tool {
         Tool::Frpc => format!("https://api.github.com/repos/{repository}/releases/latest"),
@@ -169,20 +171,25 @@ pub async fn release(client: &reqwest::Client, tool: Tool) -> Result<GithubRelea
             format!("https://api.github.com/repos/{repository}/releases/tags/v{PLAYIT_VERSION}")
         }
     };
-    let response = client
-        .get(url)
-        .header(USER_AGENT, API_USER_AGENT)
-        .send()
-        .await?;
+    let response = github()?.get(url).send().await?;
 
     Ok(response.error_for_status()?.json().await?)
+}
+
+fn github() -> Result<reqwest::Client, AgentError> {
+    let client = reqwest::Client::builder()
+        .user_agent(API_USER_AGENT)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
+        .build()?;
+
+    Ok(client)
 }
 
 /// Puts `tool` from `release` into `<data>/bin/<tool>/<version>/` and returns its binary.
 ///
 /// An already installed version is returned without a download.
 pub async fn install(
-    client: &reqwest::Client,
     data_dir: &Path,
     tool: Tool,
     release: &GithubRelease,
@@ -203,7 +210,7 @@ pub async fn install(
 
     let staging = tool_dir.join(format!("{version}.partial"));
     let staged_binary = binary_path(&staging, tool, version, platform);
-    let staged = stage(client, &staging, tool, release, platform, progress).await;
+    let staged = stage(&staging, tool, release, platform, progress).await;
     settle(staged, &staging, &staged_binary, &dir).await?;
 
     Ok(binary)
@@ -211,7 +218,6 @@ pub async fn install(
 
 /// Downloads and unpacks `tool` into an empty `staging` folder.
 async fn stage(
-    client: &reqwest::Client,
     staging: &Path,
     tool: Tool,
     release: &GithubRelease,
@@ -231,7 +237,10 @@ async fn stage(
     match tool {
         Tool::Frpc => {
             let checksums = release.asset(FRP_CHECKSUMS)?;
-            let checksums = client.get(&checksums.browser_download_url).send().await?;
+            let checksums = github()?
+                .get(&checksums.browser_download_url)
+                .send()
+                .await?;
             let checksums = checksums.error_for_status()?.text().await?;
             let sha256 = frp_checksum(&checksums, &name)
                 .ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
