@@ -261,7 +261,7 @@ API client yet, and players online needs one.
   (`Binary`, `Resources`) not on disk. `local::download(file, paths, progress)` fetches the
   manifest and the latest release of one file, and marks the binary executable on Unix, since
   autopatch serves a bare file.
-- The network method is `Method::LocalOnly` until the network settings land in `compass.toml`.
+- The network method comes from `settings.network`, written by the Network page (`005`).
 
 `compass-app::terminal` (`mod.rs`, `input.rs`, `render.rs`, `theme.rs`):
 

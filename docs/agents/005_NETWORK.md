@@ -119,3 +119,44 @@ tools' documented formats, not captured. In-app checks: UPnP on a real router; f
 Port mapping assumes a router that answers UPnP and a firewall that allows the mapping. When
 either refuses, the page can only report the failure. Everything here assumes one Local server per
 machine, which is all Open Shen's default ports allow anyway.
+
+## Network page build
+
+[12-10-2026] Design for the `feat/app-network` branch, beyond what the sections above say.
+
+`compass-core`:
+
+- `settings::Settings` gains `network: Lenient<NetworkSettings>`, so a method name a newer version
+  wrote keeps the table as it was instead of failing the whole file. One per machine, like the
+  server folder.
+- `lan::lan_address()` picks the private address on the interface the default route uses, else the
+  first private one, so a Docker or VPN bridge isn't advertised to LAN players.
+- `frp::status(frpc, config)` runs `frpc status -c` with a timeout and parses it.
+
+`compass-app`:
+
+- `runtime::RuntimeTask` is a `Future`, so a GPUI task awaits tokio work directly.
+- The Server page writes `open-shen.toml` with the saved method instead of `LocalOnly`.
+  `ServerPage::ready()` gives the install and bound ports while the server is Ready.
+- `ui::network::NetworkPage` observes the Server page: a run starts when the server turns Ready
+  and stops as soon as it leaves Ready (Stop sends the keys, so the agents stop while the server
+  saves). The method and the frp fields are locked while the server runs.
+- frpc and playit run in a `Terminal`, which is the log panel and gives them the server's
+  kill-on-quit, PTY hangup and Windows job object. `Terminal::recent_text(lines)` hands playit's
+  recent output to `parse_playit_output`; frpc is polled with `frp::status` every 2 s.
+  `frpc.toml` (owner-only, fresh admin password each start) and playit's secret, unless the
+  settings name another path, live in `<data>/network/`.
+- Advertised values: once a run is active, `advertise(reach.game, bound)` is compared with the
+  running install's `ServerSettings`. When they differ they're saved and the page asks for a
+  restart, since the running server's dispatch already holds the old address. Addresses stay put
+  between runs (the LAN address, a claimed playit tunnel, the frps host), so this is a first-run
+  step, not every run.
+- A new UPnP mapping waits for the previous run's unmap, so a quick restart can't remove it.
+- Firewall: on Windows one button runs `netsh` through `ShellExecuteW` with `runas` (one UAC
+  prompt for both rules, each deleted by name first so repeats don't stack). On Linux the page
+  shows the `firewall-cmd` and `ufw` lines with Copy. Shown for the direct methods only; frpc and
+  playit reach the server on loopback.
+
+Unit tests: the LAN address pick, the settings round trip with and without `[network]`, the frp
+and playit run states, the restart check, the firewall commands. In-app (catalogue NET-1 to
+NET-8): everything that maps, tunnels, detects, copies or raises a UAC prompt.
