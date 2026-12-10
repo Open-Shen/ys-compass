@@ -1,0 +1,37 @@
+//! Mods: the library in the data folder and placing them in the game folder for a launch.
+
+mod library;
+mod placement;
+
+use std::io;
+use std::path::PathBuf;
+
+pub use library::{
+    ChainloadDll, CompanionProgram, CompanionStart, Mod, ModId, ModLibrary, ModManifest, Preset,
+    ProxyDll,
+};
+pub use placement::{CompanionStep, FileCopy, InstallMods, Placement, Plan, Target, plan};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ModsError {
+    #[error("io: {0}")]
+    Io(#[from] io::Error),
+    #[error("mod.toml: {0}")]
+    Decode(#[from] toml::de::Error),
+    #[error("mod.toml: {0}")]
+    Encode(#[from] toml::ser::Error),
+    #[error("{0} names a path outside its mod folder")]
+    BadPath(String),
+    #[error("the mod has no file {0}")]
+    MissingFile(String),
+    #[error("{holder} already loads as {name}, so {other} can't")]
+    ProxyConflict {
+        name: String,
+        holder: String,
+        other: String,
+    },
+    #[error("{} already exists in the game folder", .0.display())]
+    Occupied(PathBuf),
+    #[error("{0} is running")]
+    GameRunning(String),
+}

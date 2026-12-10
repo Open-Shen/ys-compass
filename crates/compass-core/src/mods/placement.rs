@@ -1,0 +1,573 @@
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use fischl::utils::is_process_running;
+use serde::{Deserialize, Serialize};
+use tracing::debug;
+
+use super::ModsError;
+use super::library::{CompanionStart, Mod, ModId, ModManifest, ProxyDll};
+
+/// The client patch already is this proxy, so in Open Shen modes other proxies of it chainload.
+const ASTROLABE: &str = "Astrolabe.dll";
+
+/// Relative to the game folder, like the patch's `chainload` entries.
+const CHAINLOAD_DIR: &str = "mods";
+
+/// Which servers the launch goes to: the official ones, or any Open Shen mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Official,
+    OpenShen,
+}
+
+/// One file to put in the game folder, `to` relative to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileCopy {
+    pub from: PathBuf,
+    pub to: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompanionStep {
+    pub id: ModId,
+    pub exe: PathBuf,
+    pub args: Vec<String>,
+    pub start: CompanionStart,
+}
+
+/// What a launch does with the enabled mods.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub copies: Vec<FileCopy>,
+    /// Entries for the patch's `chainload` list: `mods/<id>/<file>`.
+    pub chainload: Vec<String>,
+    pub companions: Vec<CompanionStep>,
+    /// `name=n,b` for `WINEDLLOVERRIDES`, read only by the Linux launch.
+    pub dll_overrides: Vec<String>,
+    /// Mods with nothing that loads on this target, such as a chainload on official servers.
+    pub skipped: Vec<ModId>,
+}
+
+/// The paths a placement writes, persisted before it writes them so a crash is cleaned up.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Placement {
+    pub files: Vec<PathBuf>,
+    /// Folders the placement creates, outermost first.
+    pub dirs: Vec<PathBuf>,
+}
+
+/// The mods half of an install's settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InstallMods {
+    pub enabled: Vec<ModId>,
+    pub ban_risk_accepted: bool,
+    pub placement: Option<Placement>,
+}
+
+enum Dll<'a> {
+    Proxy(&'a ProxyDll),
+    Chainload(&'a str),
+}
+
+/// Decides where each mod goes for `target`.
+///
+/// Two proxies of one name are refused.
+pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
+    let mut plan = Plan::default();
+    let mut proxies: Vec<(String, &str)> = Vec::new();
+    for loaded in mods {
+        let manifest = &loaded.manifest;
+        let dll = dll_choice(manifest, target);
+        match dll {
+            Some(Dll::Proxy(proxy)) => {
+                let key = proxy.name.to_ascii_lowercase();
+                if let Some((_, holder)) = proxies.iter().find(|(seen, _)| *seen == key) {
+                    return Err(ModsError::ProxyConflict {
+                        name: proxy.name.clone(),
+                        holder: (*holder).to_owned(),
+                        other: manifest.name.clone(),
+                    });
+                }
+
+                proxies.push((key, &manifest.name));
+                plan.add_proxy(loaded, proxy);
+            }
+            Some(Dll::Chainload(file)) => plan.add_chainload(loaded, file),
+            None => {}
+        }
+
+        if let Some(companion) = &manifest.companion {
+            plan.companions.push(CompanionStep {
+                id: loaded.id.clone(),
+                exe: loaded.dir.join(&companion.exe),
+                args: companion.args.clone(),
+                start: companion.start,
+            });
+        } else if dll.is_none() {
+            plan.skipped.push(loaded.id.clone());
+        }
+    }
+
+    Ok(plan)
+}
+
+/// Official needs a proxy. Open Shen prefers the chainload, which an `Astrolabe.dll` proxy becomes.
+fn dll_choice(manifest: &ModManifest, target: Target) -> Option<Dll<'_>> {
+    match target {
+        Target::Official => manifest.proxy.as_ref().map(Dll::Proxy),
+        Target::OpenShen => {
+            if let Some(chainload) = &manifest.chainload {
+                return Some(Dll::Chainload(&chainload.file));
+            }
+
+            let proxy = manifest.proxy.as_ref()?;
+            if proxy.name.eq_ignore_ascii_case(ASTROLABE) {
+                Some(Dll::Chainload(&proxy.file))
+            } else {
+                Some(Dll::Proxy(proxy))
+            }
+        }
+    }
+}
+
+impl Plan {
+    fn add_proxy(&mut self, loaded: &Mod, proxy: &ProxyDll) {
+        let stem = match proxy.name.rsplit_once('.') {
+            Some((stem, extension)) if extension.eq_ignore_ascii_case("dll") => stem,
+            _ => &proxy.name,
+        };
+
+        self.copies.push(FileCopy {
+            from: loaded.dir.join(&proxy.file),
+            to: PathBuf::from(&proxy.name),
+        });
+        self.dll_overrides.push(format!("{stem}=n,b"));
+    }
+
+    /// Each mod gets its own folder under `mods/`, so two mods' files never collide.
+    fn add_chainload(&mut self, loaded: &Mod, file: &str) {
+        let name = Path::new(file).file_name().map_or_else(
+            || file.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let entry = format!("{CHAINLOAD_DIR}/{}/{name}", loaded.id);
+
+        self.copies.push(FileCopy {
+            from: loaded.dir.join(file),
+            to: PathBuf::from(&entry),
+        });
+        self.chainload.push(entry);
+    }
+
+    /// The record to persist before `place`.
+    ///
+    /// Refuses any target that already exists, so cleanup never deletes a game file.
+    pub fn placement(&self, game_dir: &Path) -> Result<Placement, ModsError> {
+        let mut placement = Placement::default();
+        for copy in &self.copies {
+            let target = game_dir.join(&copy.to);
+            if target.symlink_metadata().is_ok() {
+                return Err(ModsError::Occupied(target));
+            }
+
+            let mut missing = Vec::new();
+            let mut dir = target.parent();
+            while let Some(parent) = dir
+                && parent != game_dir
+                && !parent.exists()
+                && !placement.dirs.iter().any(|planned| planned == parent)
+            {
+                missing.push(parent.to_path_buf());
+                dir = parent.parent();
+            }
+
+            placement.dirs.extend(missing.into_iter().rev());
+            placement.files.push(target);
+        }
+
+        Ok(placement)
+    }
+
+    /// Copies the files in, after the caller has persisted `placement`'s record.
+    pub fn place(&self, game_dir: &Path, game_exe: &str) -> Result<(), ModsError> {
+        refuse_while_running(game_exe)?;
+
+        for copy in &self.copies {
+            let target = game_dir.join(&copy.to);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+
+            let mut source = File::open(&copy.from)?;
+            let mut dest = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)?;
+            io::copy(&mut source, &mut dest)?;
+        }
+
+        Ok(())
+    }
+}
+
+impl Placement {
+    /// Removes what a placement wrote, counting files already gone as removed.
+    pub fn clean(&self, game_exe: &str) -> Result<(), ModsError> {
+        refuse_while_running(game_exe)?;
+
+        for file in &self.files {
+            match fs::remove_file(file) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+
+        for dir in self.dirs.iter().rev() {
+            match fs::remove_dir(dir) {
+                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                    debug!("keeping {}, something else is in it", dir.display());
+                }
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn refuse_while_running(game_exe: &str) -> Result<(), ModsError> {
+    if is_process_running(game_exe) {
+        return Err(ModsError::GameRunning(game_exe.to_owned()));
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mods::library::{ChainloadDll, CompanionProgram, Preset};
+
+    const GAME_EXE: &str = "CompassTestGame.exe";
+
+    fn preset(id: &str, preset: Preset, file: &str) -> Mod {
+        Mod {
+            id: ModId(id.to_owned()),
+            dir: PathBuf::from("/data/mods").join(id),
+            manifest: preset.manifest(file),
+        }
+    }
+
+    fn proxy(id: &str, file: &str, name: &str) -> Mod {
+        Mod {
+            id: ModId(id.to_owned()),
+            dir: PathBuf::from("/data/mods").join(id),
+            manifest: ModManifest {
+                name: id.to_owned(),
+                proxy: Some(ProxyDll { file: file.to_owned(), name: name.to_owned() }),
+                chainload: None,
+                companion: None,
+            },
+        }
+    }
+
+    fn copy(from: &str, to: &str) -> FileCopy {
+        FileCopy { from: PathBuf::from(from), to: PathBuf::from(to) }
+    }
+
+    #[test]
+    fn reshade_on_official_servers_is_a_proxy_with_an_override() {
+        let mods = [preset("reshade", Preset::ReShade, "ReShade64.dll")];
+
+        let plan = plan(&mods, Target::Official).expect("plans");
+
+        assert_eq!(
+            plan.copies,
+            [copy("/data/mods/reshade/ReShade64.dll", "dxgi.dll")],
+            "copy"
+        );
+        assert_eq!(plan.dll_overrides, ["dxgi=n,b"], "override");
+        assert!(
+            plan.chainload.is_empty() && plan.skipped.is_empty(),
+            "nothing else"
+        );
+    }
+
+    #[test]
+    fn gi_dlss_is_a_proxy_on_official_and_a_chainload_in_open_shen() {
+        let mods = [preset("gi-dlss", Preset::GiDlss, "gi_dlss.dll")];
+
+        let official = plan(&mods, Target::Official).expect("plans");
+        let open_shen = plan(&mods, Target::OpenShen).expect("plans");
+
+        assert_eq!(
+            official.copies,
+            [copy("/data/mods/gi-dlss/gi_dlss.dll", "Astrolabe.dll")],
+            "official proxy"
+        );
+        assert_eq!(
+            official.dll_overrides,
+            ["Astrolabe=n,b"],
+            "official override"
+        );
+        assert_eq!(
+            open_shen.copies,
+            [copy(
+                "/data/mods/gi-dlss/gi_dlss.dll",
+                "mods/gi-dlss/gi_dlss.dll"
+            )],
+            "open shen copy"
+        );
+        assert_eq!(
+            open_shen.chainload,
+            ["mods/gi-dlss/gi_dlss.dll"],
+            "chainload entry"
+        );
+        assert!(
+            open_shen.dll_overrides.is_empty(),
+            "no override for a chainload"
+        );
+    }
+
+    #[test]
+    fn an_astrolabe_proxy_without_a_chainload_variant_chainloads_in_open_shen() {
+        let mods = [proxy("dlss", "x64/dlss.dll", "ASTROLABE.DLL")];
+
+        let plan = plan(&mods, Target::OpenShen).expect("plans");
+
+        assert_eq!(
+            plan.copies,
+            [copy("/data/mods/dlss/x64/dlss.dll", "mods/dlss/dlss.dll")],
+            "copy"
+        );
+        assert_eq!(plan.chainload, ["mods/dlss/dlss.dll"], "chainload entry");
+    }
+
+    #[test]
+    fn other_proxies_stay_proxies_in_open_shen() {
+        let mods = [preset("reshade", Preset::ReShade, "ReShade64.dll")];
+
+        let plan = plan(&mods, Target::OpenShen).expect("plans");
+
+        assert_eq!(
+            plan.copies,
+            [copy("/data/mods/reshade/ReShade64.dll", "dxgi.dll")],
+            "copy"
+        );
+        assert!(plan.chainload.is_empty(), "no chainload");
+    }
+
+    #[test]
+    fn a_chainload_only_mod_is_skipped_on_official_servers() {
+        let gm = Mod {
+            id: ModId("panel".to_owned()),
+            dir: PathBuf::from("/data/mods/panel"),
+            manifest: ModManifest {
+                name: "Panel".to_owned(),
+                proxy: None,
+                chainload: Some(ChainloadDll { file: "panel.dll".to_owned() }),
+                companion: None,
+            },
+        };
+
+        let plan = plan(&[gm], Target::Official).expect("plans");
+
+        assert!(plan.copies.is_empty(), "nothing copied");
+        assert_eq!(plan.skipped, [ModId("panel".to_owned())], "skipped");
+    }
+
+    #[test]
+    fn two_proxies_of_one_name_conflict_naming_the_holder() {
+        let mods = [
+            preset("reshade", Preset::ReShade, "ReShade64.dll"),
+            proxy("other", "other.dll", "DXGI.dll"),
+        ];
+
+        let refused = plan(&mods, Target::Official);
+
+        assert!(
+            matches!(
+                refused,
+                Err(ModsError::ProxyConflict { ref holder, ref other, .. })
+                    if holder == "ReShade" && other == "other"
+            ),
+            "conflict: {refused:?}"
+        );
+    }
+
+    #[test]
+    fn two_astrolabe_proxies_dont_conflict_in_open_shen() {
+        let mods = [
+            proxy("one", "one.dll", "Astrolabe.dll"),
+            proxy("two", "two.dll", "Astrolabe.dll"),
+        ];
+
+        assert!(plan(&mods, Target::Official).is_err(), "official conflict");
+        let open_shen = plan(&mods, Target::OpenShen).expect("both chainload");
+        assert_eq!(
+            open_shen.chainload,
+            ["mods/one/one.dll", "mods/two/two.dll"],
+            "entries"
+        );
+    }
+
+    #[test]
+    fn companions_start_from_the_library_on_every_target() {
+        let mut mods = [preset("unlocker", Preset::FpsUnlocker, "unlocker.exe")];
+        mods[0].manifest.companion = Some(CompanionProgram {
+            exe: "unlocker.exe".to_owned(),
+            args: vec!["-fps".to_owned()],
+            start: CompanionStart::Wrapping,
+        });
+
+        for target in [Target::Official, Target::OpenShen] {
+            let plan = plan(&mods, target).expect("plans");
+            assert_eq!(
+                plan.companions,
+                [CompanionStep {
+                    id: ModId("unlocker".to_owned()),
+                    exe: PathBuf::from("/data/mods/unlocker/unlocker.exe"),
+                    args: vec!["-fps".to_owned()],
+                    start: CompanionStart::Wrapping,
+                }],
+                "companion on {target:?}"
+            );
+            assert!(plan.skipped.is_empty(), "not skipped on {target:?}");
+        }
+    }
+
+    struct Game {
+        _temp: tempfile::TempDir,
+        dir: PathBuf,
+        plan: Plan,
+    }
+
+    fn game_with_two_mods() -> Game {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let library = temp.path().join("library");
+        let dir = temp.path().join("game");
+        fs::create_dir_all(&library).expect("library");
+        fs::create_dir_all(dir.join("mods/someone-else")).expect("game with a mods folder");
+        fs::write(library.join("ReShade64.dll"), "reshade").expect("reshade");
+        fs::write(library.join("gi_dlss.dll"), "dlss").expect("dlss");
+
+        let plan = Plan {
+            copies: vec![
+                FileCopy {
+                    from: library.join("ReShade64.dll"),
+                    to: PathBuf::from("dxgi.dll"),
+                },
+                FileCopy {
+                    from: library.join("gi_dlss.dll"),
+                    to: PathBuf::from("mods/gi-dlss/gi_dlss.dll"),
+                },
+            ],
+            ..Plan::default()
+        };
+
+        Game { _temp: temp, dir, plan }
+    }
+
+    #[test]
+    fn placing_records_every_path_and_cleaning_removes_them() {
+        let game = game_with_two_mods();
+
+        let placement = game.plan.placement(&game.dir).expect("record");
+        assert_eq!(
+            placement,
+            Placement {
+                files: vec![
+                    game.dir.join("dxgi.dll"),
+                    game.dir.join("mods/gi-dlss/gi_dlss.dll")
+                ],
+                dirs: vec![game.dir.join("mods/gi-dlss")],
+            },
+            "record lists files and only the folders it creates"
+        );
+
+        game.plan.place(&game.dir, GAME_EXE).expect("places");
+        assert_eq!(
+            fs::read_to_string(game.dir.join("dxgi.dll")).expect("placed"),
+            "reshade",
+            "proxy"
+        );
+        assert!(
+            game.dir.join("mods/gi-dlss/gi_dlss.dll").is_file(),
+            "chainload placed"
+        );
+
+        placement.clean(GAME_EXE).expect("cleans");
+        assert!(!game.dir.join("dxgi.dll").exists(), "proxy removed");
+        assert!(
+            !game.dir.join("mods/gi-dlss").exists(),
+            "created folder removed"
+        );
+        assert!(
+            game.dir.join("mods/someone-else").is_dir(),
+            "existing folders kept"
+        );
+    }
+
+    #[test]
+    fn a_target_that_already_exists_is_refused_before_anything_moves() {
+        let game = game_with_two_mods();
+        fs::write(game.dir.join("dxgi.dll"), "the game's own").expect("existing file");
+
+        let refused = game.plan.placement(&game.dir);
+
+        assert!(
+            matches!(refused, Err(ModsError::Occupied(_))),
+            "refused: {refused:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(game.dir.join("dxgi.dll")).expect("still there"),
+            "the game's own",
+            "untouched"
+        );
+    }
+
+    #[test]
+    fn a_recorded_placement_cut_short_by_a_crash_still_cleans_up() {
+        let game = game_with_two_mods();
+        let placement = game.plan.placement(&game.dir).expect("record");
+        fs::copy(&game.plan.copies[0].from, game.dir.join("dxgi.dll")).expect("first copy only");
+
+        placement.clean(GAME_EXE).expect("cleans what got placed");
+
+        assert!(!game.dir.join("dxgi.dll").exists(), "placed file removed");
+        assert!(
+            game.dir.join("mods/someone-else").is_dir(),
+            "existing folders kept"
+        );
+    }
+
+    #[test]
+    fn placing_and_cleaning_refuse_while_the_game_runs() {
+        let game = game_with_two_mods();
+        let placement = game.plan.placement(&game.dir).expect("record");
+        let current = std::env::current_exe().expect("test binary path");
+        let running = current
+            .file_name()
+            .expect("file name")
+            .to_string_lossy()
+            .into_owned();
+
+        let placed = game.plan.place(&game.dir, &running);
+        let cleaned = placement.clean(&running);
+
+        assert!(
+            matches!(placed, Err(ModsError::GameRunning(_))),
+            "place refused: {placed:?}"
+        );
+        assert!(
+            matches!(cleaned, Err(ModsError::GameRunning(_))),
+            "clean refused: {cleaned:?}"
+        );
+        assert!(!game.dir.join("dxgi.dll").exists(), "nothing placed");
+    }
+}
