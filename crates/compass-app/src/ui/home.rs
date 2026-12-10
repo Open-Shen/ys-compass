@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use compass_core::game::{self, GameError, Hold};
-use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region};
+use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialMedia};
 use compass_core::jobs::JobProgress;
 use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId};
@@ -26,6 +26,7 @@ use gpui_kit::{
     AnyElement, App, Div, Entity, FocusHandle, Hsla, ObjectFit, Role, SharedString, Subscription,
     Task, Window, div, img, rems, text,
 };
+use reqwest::Url;
 use tokio::sync::oneshot;
 
 use super::errors::job_failure_text;
@@ -1007,14 +1008,35 @@ fn post_row(post: &Post, muted: Hsla) -> AnyElement {
         .into_any_element()
 }
 
+/// The link's title, else the QR caption, else the site it points to.
+fn social_name(media: &SocialMedia) -> String {
+    let link = media.links.first();
+    if let Some(title) = link
+        .map(|link| &link.title)
+        .filter(|title| !title.is_empty())
+    {
+        return title.clone();
+    }
+
+    if !media.qr_desc.is_empty() {
+        return media.qr_desc.clone();
+    }
+
+    let site = link
+        .and_then(|link| Url::parse(&link.link).ok())
+        .and_then(|url| {
+            url.host_str()
+                .map(|host| host.trim_start_matches("www.").to_owned())
+        });
+    match site {
+        Some(site) => tf("home.social_link_site", &[("site", &site)]),
+        None => t("home.social_link"),
+    }
+}
+
 fn social_button(social: &Social) -> AnyElement {
     let media = social.media.clone();
-    let name = media
-        .links
-        .first()
-        .map(|link| link.title.clone())
-        .filter(|title| !title.is_empty())
-        .unwrap_or_else(|| media.qr_desc.clone());
+    let name = social_name(&media);
     let qr = social.qr.clone();
     let id = SharedString::from(format!("social-{}", media.id));
 
@@ -1095,6 +1117,8 @@ fn server_mode_name(mode: Option<ServerMode>) -> String {
 mod tests {
     use std::fs;
 
+    use compass_core::hyp::{Image, SocialLink};
+
     use super::*;
 
     #[test]
@@ -1110,6 +1134,45 @@ mod tests {
             "gone"
         );
         assert_eq!(read_disk(&file), (Disk::Missing, None), "a file");
+    }
+
+    fn media(title: &str, qr_desc: &str, link: &str) -> SocialMedia {
+        let links = vec![SocialLink { title: title.to_owned(), link: link.to_owned() }];
+        let icon = Image {
+            url: String::new(),
+            hover_url: String::new(),
+            link: String::new(),
+        };
+
+        SocialMedia {
+            id: "1".to_owned(),
+            icon,
+            qr_image: None,
+            qr_desc: qr_desc.to_owned(),
+            links,
+        }
+    }
+
+    #[test]
+    fn a_social_link_without_a_title_is_named_after_its_site() {
+        let link = "https://www.youtube.com/@genshin";
+
+        assert_eq!(
+            social_name(&media("YouTube", "Scan", link)),
+            "YouTube",
+            "title"
+        );
+        assert_eq!(
+            social_name(&media("", "Scan me", link)),
+            "Scan me",
+            "caption"
+        );
+        assert_eq!(
+            social_name(&media("", "", link)),
+            "Social link, youtube.com",
+            "site"
+        );
+        assert_eq!(social_name(&media("", "", "")), "Social link", "nothing");
     }
 
     #[test]

@@ -55,6 +55,8 @@
   "home.runtime_downloading": "Downloading the Steam Linux Runtime",
   "home.runtime_progress": "Steam Linux Runtime {done} of {total} GB",
   "home.social": "Community links",
+  "home.social_link": "Social link",
+  "home.social_link_site": "Social link, {site}",
   "home.starting": "Starting",
   "home.update": "Update",
   "home.version_unknown": "Unknown",
