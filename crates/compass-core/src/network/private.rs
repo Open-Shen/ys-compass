@@ -20,7 +20,7 @@ const ZEROTIER_CLI: &str = if cfg!(windows) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ZeroTier {
     NotInstalled,
-    /// It ran and failed: on Linux it needs root or a copy of ZeroTier's `authtoken.secret`.
+    /// It ran and failed: on Linux it needs root or a copy of the service's `authtoken.secret`.
     Unavailable,
     /// This machine's addresses on every network listed as joined.
     Joined(Vec<Ipv4Addr>),

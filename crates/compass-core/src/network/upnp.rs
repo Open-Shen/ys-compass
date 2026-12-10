@@ -191,8 +191,12 @@ fn is_ours(entry: &PortMappingEntry, local: SocketAddr) -> bool {
 }
 
 /// When to renew next: half the lease after a renewal, a minute after a failed one.
-fn renew_after(renewed: bool) -> Duration {
-    if renewed { RENEW_EVERY } else { RETRY_EVERY }
+fn renew_after(renewal: &Result<(), AddPortError>) -> Duration {
+    if renewal.is_ok() {
+        RENEW_EVERY
+    } else {
+        RETRY_EVERY
+    }
 }
 
 async fn renew_forever(gateway: Gateway<Tokio>, local_ip: IpAddr, ports: Ports) {
@@ -204,7 +208,7 @@ async fn renew_forever(gateway: Gateway<Tokio>, local_ip: IpAddr, ports: Ports) 
             warn!("renewing the port mappings failed, retrying in {RETRY_EVERY:?}: {error}");
         }
 
-        wait = renew_after(renewed.is_ok());
+        wait = renew_after(&renewed);
     }
 }
 
@@ -243,9 +247,9 @@ mod tests {
     #[test]
     fn a_failed_renewal_retries_with_time_to_spare_before_the_lease_ends() {
         let lease = Duration::from_secs(LEASE_SECS.into());
-        assert_eq!(renew_after(true), RENEW_EVERY);
+        assert_eq!(renew_after(&Ok(())), RENEW_EVERY);
         assert!(
-            RENEW_EVERY + renew_after(false) * 10 < lease,
+            RENEW_EVERY + renew_after(&Err(AddPortError::PortInUse)) * 10 < lease,
             "ten retries fit in the lease"
         );
     }
