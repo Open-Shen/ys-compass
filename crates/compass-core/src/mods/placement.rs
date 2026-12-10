@@ -257,7 +257,7 @@ mod tests {
 
     fn preset(id: &str, preset: Preset, file: &str) -> Mod {
         Mod {
-            id: ModId(id.to_owned()),
+            id: ModId::try_from(id.to_owned()).expect("valid id"),
             dir: PathBuf::from("/data/mods").join(id),
             manifest: preset.manifest(file),
         }
@@ -265,7 +265,7 @@ mod tests {
 
     fn proxy(id: &str, file: &str, name: &str) -> Mod {
         Mod {
-            id: ModId(id.to_owned()),
+            id: ModId::try_from(id.to_owned()).expect("valid id"),
             dir: PathBuf::from("/data/mods").join(id),
             manifest: ModManifest {
                 name: id.to_owned(),
@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn a_chainload_only_mod_is_skipped_on_official_servers() {
         let gm = Mod {
-            id: ModId("panel".to_owned()),
+            id: ModId::try_from("panel".to_owned()).expect("valid id"),
             dir: PathBuf::from("/data/mods/panel"),
             manifest: ModManifest {
                 name: "Panel".to_owned(),
@@ -378,7 +378,11 @@ mod tests {
         let plan = plan(&[gm], Target::Official).expect("plans");
 
         assert!(plan.copies.is_empty(), "nothing copied");
-        assert_eq!(plan.skipped, [ModId("panel".to_owned())], "skipped");
+        assert_eq!(
+            plan.skipped,
+            [ModId::try_from("panel".to_owned()).expect("valid id")],
+            "skipped"
+        );
     }
 
     #[test]
@@ -430,7 +434,7 @@ mod tests {
             assert_eq!(
                 plan.companions,
                 [CompanionStep {
-                    id: ModId("unlocker".to_owned()),
+                    id: ModId::try_from("unlocker".to_owned()).expect("valid id"),
                     exe: PathBuf::from("/data/mods/unlocker/unlocker.exe"),
                     args: vec!["-fps".to_owned()],
                     start: CompanionStart::Wrapping,

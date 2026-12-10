@@ -20,6 +20,8 @@ pub enum ModsError {
     Decode(#[from] toml::de::Error),
     #[error("mod.toml: {0}")]
     Encode(#[from] toml::ser::Error),
+    #[error("{0:?} isn't a mod folder name")]
+    BadId(String),
     #[error("{0} names a path outside its mod folder")]
     BadPath(String),
     #[error("the mod has no file {0}")]

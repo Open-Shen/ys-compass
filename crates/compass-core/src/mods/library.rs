@@ -10,10 +10,28 @@ use super::ModsError;
 
 const MANIFEST: &str = "mod.toml";
 
-/// A mod's folder name under `<data>/mods/`.
+/// A mod's folder name under `<data>/mods/`, checked to be exactly one name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ModId(pub(super) String);
+#[serde(try_from = "String", into = "String")]
+pub struct ModId(String);
+
+impl TryFrom<String> for ModId {
+    type Error = ModsError;
+
+    fn try_from(id: String) -> Result<Self, ModsError> {
+        if !is_bare_name(&id) {
+            return Err(ModsError::BadId(id));
+        }
+
+        Ok(Self(id))
+    }
+}
+
+impl From<ModId> for String {
+    fn from(id: ModId) -> Self {
+        id.0
+    }
+}
 
 impl ModId {
     pub fn as_str(&self) -> &str {
@@ -97,7 +115,7 @@ impl ModManifest {
         }
 
         if let Some(proxy) = &self.proxy
-            && !(stays_inside(&proxy.name) && Path::new(&proxy.name).components().count() == 1)
+            && !is_bare_name(&proxy.name)
         {
             return Err(ModsError::BadPath(proxy.name.clone()));
         }
@@ -111,6 +129,10 @@ fn stays_inside(path: &str) -> bool {
         && Path::new(path)
             .components()
             .all(|component| matches!(component, Component::Normal(_)))
+}
+
+fn is_bare_name(name: &str) -> bool {
+    stays_inside(name) && Path::new(name).components().count() == 1
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,7 +213,7 @@ impl ModLibrary {
                 continue;
             }
 
-            let id = ModId(entry.file_name().to_string_lossy().into_owned());
+            let id = ModId::try_from(entry.file_name().to_string_lossy().into_owned())?;
             match self.load(&id) {
                 Ok(loaded) => mods.push(loaded),
                 Err(error) => warn!("skipping mod {id}: {error}"),
@@ -407,6 +429,17 @@ mod tests {
             ),
             "file outside the folder"
         );
+    }
+
+    #[test]
+    fn mod_ids_that_arent_one_folder_name_are_refused() {
+        for bad in ["", ".", "..", "../x", "a/b", "/abs"] {
+            let parsed: Result<ModId, _> = serde_json::from_value(serde_json::json!(bad));
+            assert!(parsed.is_err(), "{bad:?} refused");
+        }
+
+        let parsed: ModId = serde_json::from_value(serde_json::json!("reshade")).expect("parses");
+        assert_eq!(parsed.as_str(), "reshade", "plain name kept");
     }
 
     #[test]
