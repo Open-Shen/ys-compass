@@ -1,14 +1,15 @@
 //! The Local server's `open-shen.toml`, written from `ServerSettings`.
 
 use std::fmt::Write as _;
-use std::net::IpAddr;
-use std::path::Path;
-use std::{fs, io};
+use std::fs::{self, File};
+use std::io::{self, Write as _};
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::{ServerSettings, is_host_name, to_hex};
-use crate::network::Method;
+use super::{DEFAULT_GAME_PORT, ServerSettings, is_host_name, to_hex};
+use crate::network::{Method, Ports};
 
 /// Read by `[[admin.tokens]] token_env`; the server refuses to start while it's unset.
 pub const ADMIN_TOKEN_ENV: &str = "OPEN_SHEN_ADMIN_TOKEN";
@@ -164,6 +165,7 @@ listen = "mem"
 /// Writes `contents` unless the file on disk differs from the version Compass last wrote.
 ///
 /// A missing file is always written. `last_sha256` is the hash a previous call returned.
+/// Store the new hash right away, or the next call takes Compass's own file as hand-edited.
 pub fn write_guarded(
     path: &Path,
     contents: &str,
@@ -181,9 +183,41 @@ pub fn write_guarded(
         Err(error) => return Err(error.into()),
     }
 
-    fs::write(path, contents)?;
+    replace(path, contents.as_bytes())?;
 
     Ok(WriteOutcome::Written { sha256 })
+}
+
+/// Writes a temp file beside `path` and renames it over, so a crash never leaves half a file.
+fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+
+    let written = File::create(&temp)
+        .and_then(|mut file| {
+            file.write_all(contents)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+
+    written
+}
+
+/// The HTTP and game ports `config_text` binds, for `/healthz` and `--server` once hand-edited.
+pub fn bound_ports(config_text: &str) -> Option<Ports> {
+    let table: toml::Table = config_text.parse().ok()?;
+    let port = |listen: &toml::Value| Some(listen.as_str()?.parse::<SocketAddr>().ok()?.port());
+    let http = port(table.get("sdk")?.get("http")?.get("listen")?)?;
+    let game = match table.get("gate").and_then(|gate| gate.get("listen")) {
+        Some(listen) => port(listen)?,
+        None => DEFAULT_GAME_PORT,
+    };
+
+    Some(Ports { http, game })
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -421,5 +455,47 @@ mod tests {
             write_guarded(&path, "a = 1\n", None).expect("guarded"),
             WriteOutcome::Written { sha256: sha256_hex(b"a = 1\n") }
         );
+    }
+
+    #[test]
+    fn write_guarded_replaces_the_file_instead_of_rewriting_it_in_place() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        let old = dir.path().join("old");
+        let WriteOutcome::Written { sha256 } =
+            write_guarded(&path, "a = 1\n", None).expect("first write")
+        else {
+            panic!("missing file not written")
+        };
+        fs::hard_link(&path, &old).expect("hard link");
+
+        write_guarded(&path, "a = 2\n", Some(&sha256)).expect("second write");
+        assert_eq!(fs::read_to_string(&path).expect("readable"), "a = 2\n");
+        assert_eq!(fs::read_to_string(&old).expect("readable"), "a = 1\n");
+        let names = fs::read_dir(dir.path()).expect("listable").count();
+        assert_eq!(names, 2, "a temp file was left behind");
+    }
+
+    #[test]
+    fn the_bound_ports_come_back_from_a_hand_edited_file() {
+        let edited = generate(&settings(), "res.zip")
+            .replace("127.0.0.1:8080", "0.0.0.0:9090")
+            .replace("127.0.0.1:22102", "[::]:23000");
+        assert_eq!(
+            bound_ports(&edited),
+            Some(Ports { http: 9090, game: 23000 })
+        );
+
+        let no_gate_listen = "[sdk.http]\nlisten = \"127.0.0.1:8081\"\n[gate]\n";
+        assert_eq!(
+            bound_ports(no_gate_listen),
+            Some(Ports { http: 8081, game: 22102 })
+        );
+        assert_eq!(
+            bound_ports("[gate]\nlisten = \"0.0.0.0:1\"\n"),
+            None,
+            "no HTTP listener"
+        );
+        assert_eq!(bound_ports("not toml ["), None);
     }
 }
