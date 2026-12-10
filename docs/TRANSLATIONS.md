@@ -235,7 +235,7 @@ Source issues:
 ## Every locale: launching in the Open Shen modes
 
 - game_settings.hosted_address, game_settings.hosted_help, game_settings.hosted_invalid, game_settings.section_server, launch.*, launch_gate.accept: ours in every locale. `host[:port]`, `http://` and the example address stay as written; the help and the error must say the scheme is left out and the port is optional.
-- launch_gate.title, launch_gate.body, launch_gate.cancel: copied from mods.ban_title, mods.ban_description and add.cancel, so the notice reads the same before a launch as on the Mods page.
+- launch_gate.cancel: copied from add.cancel. The dialog's title and text are mods.ban_title and mods.ban_description, shared with the Mods page.
 - launch.patch_failed: `{error}` is the installer library's English reason (a second original found, a folder that links out); only the sentence around it is translated.
 - launch.restore_failed: says the game's own files will be put back later; it must not read as the game being broken.
 

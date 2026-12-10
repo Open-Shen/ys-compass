@@ -53,8 +53,8 @@ pub(crate) fn play(
         dialog_shell(
             dialog.w(width),
             DialogTheme::Error,
-            t("launch_gate.title"),
-            div().child(text!(t("launch_gate.body"))),
+            t("mods.ban_title"),
+            div().child(text!(t("mods.ban_description"))),
             buttons,
             cx,
         )
