@@ -56,7 +56,7 @@ lists every check nobody has run yet.
     closes" set to Minimize; close turns red under the pointer.
   - [ ] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
-    region isn't installed!", and Quick Settings' Repair Game is disabled.
+    region isn't installed!", and Quick Settings hides Repair Game.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
     with "Install Game"; Install Game opens the install flow and Quick Settings' Change Game
     Location opens a folder picker.
@@ -489,8 +489,9 @@ lists every check nobody has run yet.
     Game Settings.
   - [x] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
     critical red title strip; Cancel closes it.
-  - [x] **In-app (Linux):** with no install for the region, the folder, repair, uninstall and
-    start-up items are disabled, and Locate Game stays enabled.
+  - [ ] **In-app (Linux):** with no install for the region, or one listed in an empty folder, Open
+    Game Folder and Open Screenshot Folder are disabled, Repair Game, Uninstall Game and the
+    Start-up section are hidden, and Change Game Location stays enabled.
   - [ ] **In-app (Windows):** same as the first two.
 - [ ] **UI-4** Backgrounds: cross-faded art switches, the accent cached per art file, the loading
   toast, and video backgrounds through the user's `ffmpeg`.

@@ -551,7 +551,9 @@ impl Render for Home {
                                     .gap(tokens::BUTTON_GAP)
                                     .child(Self::render_playtime(install.as_ref(), window, cx))
                                     .child(Self::render_quick_settings(
-                                        install.as_ref(),
+                                        install.as_ref().filter(|_| {
+                                            matches!(self.disk, Disk::Installed { .. })
+                                        }),
                                         state,
                                         window,
                                         cx,
@@ -987,21 +989,22 @@ impl Home {
             .into_any_element()
     }
 
+    /// Collapse's Quick Settings; `installed` is the install only while its game is on disk.
     fn render_quick_settings(
-        install: Option<&Install>,
+        installed: Option<&Install>,
         state: PlayState,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let home = cx.entity().downgrade();
         let actions = Rc::new(QuickActions {
-            folder: install.map(|install| install.folder.clone()),
+            folder: installed.map(|install| install.folder.clone()),
             can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
             busy: matches!(
                 state,
                 PlayState::Job | PlayState::Running | PlayState::Removing
             ),
-            env_ignored: cfg!(windows) && install.is_some_and(|install| !install.env.is_empty()),
+            env_ignored: cfg!(windows) && installed.is_some_and(|install| !install.env.is_empty()),
         });
         let pill = glass_pill(
             "quick-settings",
@@ -1204,6 +1207,7 @@ impl Home {
 
 /// What the Quick Settings flyout can offer for the install as it stands.
 struct QuickActions {
+    /// The game's folder, while the game is on disk.
     folder: Option<PathBuf>,
     can_repair: bool,
     busy: bool,
@@ -1270,20 +1274,20 @@ fn quick_settings_flyout(
         ))
         .child(flyout_title(t("home.game_installation")))
         .children(installation_buttons(actions, home, dismiss, window, cx))
-        .child(flyout_title(t("home.startup_args_group")))
-        .child(flyout_button(
-            "startup-args",
-            Glyph::Code,
-            t("home.startup_args"),
-            Emphasis::Accent,
-            installed.then(|| {
-                dismissing(dismiss, move |_, cx| {
-                    let _ = settings.update(cx, |_, cx| cx.emit(HomeEvent::OpenGameSettings));
-                })
-            }),
-            window,
-            cx,
-        ))
+        .when(installed, |el| {
+            el.child(flyout_title(t("home.startup_args_group")))
+                .child(flyout_button(
+                    "startup-args",
+                    Glyph::Code,
+                    t("home.startup_args"),
+                    Emphasis::Accent,
+                    Some(dismissing(dismiss, move |_, cx| {
+                        let _ = settings.update(cx, |_, cx| cx.emit(HomeEvent::OpenGameSettings));
+                    })),
+                    window,
+                    cx,
+                ))
+        })
         .when(actions.env_ignored, |el| {
             el.child(
                 div()
@@ -1302,17 +1306,38 @@ fn flyout_title(text: String) -> Div {
 }
 
 /// Repair, Uninstall and Change Game Location, the flyout's Game Installation group.
+///
+/// Repair and Uninstall are hidden, not disabled, until the game is on disk, as in Collapse.
 fn installation_buttons(
     actions: &QuickActions,
     home: &WeakEntity<Home>,
     dismiss: &Dismiss,
     window: &mut Window,
     cx: &mut App,
-) -> [AnyElement; 3] {
+) -> Vec<AnyElement> {
     let (repair, remove, relocate) = (home.clone(), home.clone(), home.clone());
-    let can_remove = actions.folder.is_some() && !actions.busy;
+    let installed = actions.folder.is_some();
+    let relocate = flyout_button(
+        "change-game-location",
+        Glyph::FolderOpen,
+        t("home.change_game_location"),
+        Emphasis::Standard,
+        (!actions.busy).then(|| {
+            dismissing(dismiss, move |window, cx| {
+                let _ = relocate.update(cx, |home, cx| {
+                    add_install::change_location(home.store.clone(), window, cx);
+                });
+            })
+        }),
+        window,
+        cx,
+    )
+    .into_any_element();
+    if !installed {
+        return vec![relocate];
+    }
 
-    [
+    vec![
         flyout_button(
             "repair-game",
             Glyph::Repair,
@@ -1332,7 +1357,7 @@ fn installation_buttons(
             Glyph::Delete,
             t("home.uninstall_game"),
             Emphasis::Standard,
-            can_remove.then(|| {
+            (!actions.busy).then(|| {
                 dismissing(dismiss, move |window, cx| {
                     let _ = remove.update(cx, |home, cx| home.open_remove(window, cx));
                 })
@@ -1341,22 +1366,7 @@ fn installation_buttons(
             cx,
         )
         .into_any_element(),
-        flyout_button(
-            "change-game-location",
-            Glyph::FolderOpen,
-            t("home.change_game_location"),
-            Emphasis::Standard,
-            (!actions.busy).then(|| {
-                dismissing(dismiss, move |window, cx| {
-                    let _ = relocate.update(cx, |home, cx| {
-                        add_install::change_location(home.store.clone(), window, cx);
-                    });
-                })
-            }),
-            window,
-            cx,
-        )
-        .into_any_element(),
+        relocate,
     ]
 }
 

@@ -216,6 +216,8 @@ Each one matches Collapse Launcher, the user's direction.
   flyout, 280 wide with 16 padding: section titles (Quick Settings, Game Installation, Start-up)
   over full-width radius-14 buttons, the first of each section in the accent. Game Installation
   holds Repair Game, Uninstall Game and Change Game Location (Font Awesome's solid folder-open).
+  Until the game is on disk, the folder buttons are disabled, and Repair, Uninstall and the whole
+  Start-up section are hidden.
 - Social rail: 64 wide, radius 16, 8 from the window edge, 28 under the band; 48 tiles with 32
   icons. It shows only the whole tiles that fit above the button bar and scrolls the rest. Hover
   grows an icon to 36.8 and lifts it 2; a press darkens the tile. Light mode draws a black copy of
