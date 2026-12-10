@@ -52,7 +52,7 @@ What collapses at the minimum window size (60 by 36 rem): below 64 rem of width 
 ## Signature
 
 Where `numeral-display` appears: one key figure per page, in Space Mono at `text_3xl`, label underneath in `muted_foreground`.
-- Home at rest: the installed version (`7.2.0`), labelled with the region and mode.
+- Home at rest: the installed version (`7.2.0`), labelled with the region and mode, plus `{hours} h played` once the install has a full hour.
 - Home during a job: the percentage, labelled with the phase and sizes (`Downloading 12.4 of 78.0 GB`).
 - Server: players online, labelled with uptime.
 - Network: the public port players connect to, labelled with the address.
@@ -63,7 +63,7 @@ Where it must not appear: tiles, posts, banners, table cells, badges, the termin
 UI face: DM Sans. Display face: Space Grotesk, weight 700 (it has no 600), used for: the page title, only on pages with no key figure (Mods and Game settings). Home, Server and Network carry a key figure instead and have no display title.
 Mono face: Space Mono, used for: the key figure, the terminal, versions, paths, ports and hashes.
 Ramp: caption `text_xs`, body `text_sm`, subtitle `text_base`, title `text_xl`, display `text_3xl`.
-Text colours used: `foreground`, `muted_foreground`, `primary` (links only). Weights used: 400, 500, 700.
+Text colours used: `foreground`, `muted_foreground`, `primary` (links only), `danger` (a failed job's reason, a missing folder and form errors). Weights used: 400, 500, 700.
 Script coverage: the bundled faces cover the Latin locales only. Russian, Vietnamese, Thai, both Chinese locales, Japanese and Korean (7 of the 15) have no glyphs in DM Sans. For those locales the loader overrides the theme's UI face with `.SystemUIFont` at runtime and keeps everything else, the mono key figure included (digits are Latin in every locale). A separate `--type system` theme isn't an option: the dealer vetoes the system face with `numeral-display`. Every text style also carries a `FontFallbacks` list of platform CJK, Thai and Cyrillic faces, so names in other scripts (a Chinese item name in the server console, say) still draw in a Latin locale.
 
 ## Icons
@@ -91,10 +91,10 @@ Exceptions: the background art and the HoYoverse images (banners, icons, QR code
 | Surface | Empty | Loading | Error | Read-only / offline | Disabled |
 | --- | --- | --- | --- | --- | --- |
 | Focus pane, no installs | "Add an install" with Detect installs and Download actions | detection running, with its progress | n/a | n/a | n/a |
-| Install switcher | "Add an install" tile with the add and detect actions | skeleton tiles while detection runs | a tile with a warning badge when its folder is gone | n/a | n/a |
+| Install switcher | "Add an install" tile with the add and detect actions | the Detect installs button spins while detection runs | a tile with a warning badge when its folder is gone | n/a | n/a |
 | Home background | the region's static art cached on disk; the palette ground if nothing is cached | the cached art while the new one loads | keeps the cached art, notification only | cached art, no pips | n/a |
 | News panel | "No news right now" | skeleton rows | "Couldn't load news. Retry" | cached posts with a "Last updated" caption | n/a |
-| Play cluster | Install… | job progress with pause and cancel | failed job with the reason and Retry | Play still works offline for an installed game; Install and Update are disabled with the reason | while another job holds the install, with the reason in a tooltip |
+| Play cluster | Install (it starts the download, no dialog) | job progress with cancel (fischl has no pause) | failed job with the reason and Retry | Play still works offline for an installed game; Install and Update are disabled with the reason | while another job holds the install, with the reason in a tooltip |
 | Server page | "The local server isn't running" with Start | terminal with the startup log | exit code and the last log lines, with Start | n/a | n/a |
 | Mods page | "No mods yet" with Add mod… | n/a | a row with the reason a mod can't load | n/a | n/a; mods that need Open Shen are shown only for installs in an Open Shen mode |
 
