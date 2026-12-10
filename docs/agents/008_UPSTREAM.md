@@ -22,11 +22,13 @@ files cite them.
 | 7 | openshen.net (autopatch API) | Serve the GM tools' `gm_overlay.dll` as its own stream, like the client | GM tools download (phase 4) | Not sent |
 | 8 | Open Shen (server) | Withdrawn: already supported. `[gate]` has `advertise_domain` and `advertise_port`, and `[sdk] gate_address` accepts `name:port` (`005`) | Nothing | Withdrawn |
 | 9 | Open Shen (client patch) | Build the offline edition: read the installer's registry keys and start the downloaded server. On Linux the patch runs inside Wine and the server is a native binary, so starting it needs a design of its own | Offline mode (phase 4) | Not built yet, per the human; not sent |
+| 10 | Open Shen (server) | Treat SIGHUP like SIGTERM (save, then exit), since a PTY hangs up the server when Compass dies; `shutdown.rs` handles only INT and TERM today | A Compass crash losing unsaved players (phase 4) | Not sent |
+| 11 | Open Shen installer | Expose the region of a given game folder, telling CN from Bilibili (`detect::region` is private and only knows Global vs China) | Compass dropping its own `config.ini` read (phase 1) | Not sent; the installer work is Compass's own (`fix/*` branches there) |
 
 ## Notes on the items
 
 Items 1 to 3 are done (table). Item 1 gives the Windows terminal colour and completion; item 2
 lines the installer's swap up with the patch; item 3 is the crate Compass now builds on.
 
-Items 4 to 7 and 9 are written down so whoever plans each phase can raise them with the right
+Items 4 to 7, 9 and 10 are written down so whoever plans each phase can raise them with the right
 owner; none has been sent, since the human scoped this session's messages to items 1 to 3.
