@@ -20,6 +20,7 @@ keys_dir = "resources/keys"
 regions = ["friends_1"]
 auto_create = false
 gate_address = "play.example.org:41022"
+login_failures_per_address = 1000
 
 [sdk.http]
 listen = "0.0.0.0:18080"
@@ -28,6 +29,7 @@ listen = "0.0.0.0:18080"
 url = "sqlite://data/accounts.db"
 
 [dispatch]
+cur_region_limit_per_minute = 1000
 
 [dispatch.regions.friends_1]
 title = "Open Shen"
@@ -37,6 +39,9 @@ accept_versions = ["7.2"]
 listen = "0.0.0.0:22202"
 advertise_domain = "play.example.org"
 advertise_port = 41022
+
+[gate.kcp]
+connects_per_second_per_ip = 500
 
 [node]
 

@@ -17,6 +17,10 @@ pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 90_000;
 
 /// The client version every dispatch region accepts, the one Open Shen targets.
 const ACCEPT_VERSION: &str = "7.2";
+/// Behind frp or playit every player comes from 127.0.0.1, so per-address limits are shared.
+const TUNNEL_LOGIN_FAILURES: u32 = 1000;
+const TUNNEL_CUR_REGION_LIMIT: u32 = 1000;
+const TUNNEL_CONNECTS_PER_SECOND: u32 = 500;
 const MULTI_SERVICES: [&str; 8] = [
     "mail",
     "social",
@@ -78,6 +82,14 @@ pub fn open_shen_toml(
         None => {}
     }
 
+    let (mut sdk_extra, mut dispatch_extra) = (String::new(), String::new());
+    if matches!(method, Method::Frp | Method::Playit) {
+        sdk_extra = format!("login_failures_per_address = {TUNNEL_LOGIN_FAILURES}\n");
+        dispatch_extra = format!("cur_region_limit_per_minute = {TUNNEL_CUR_REGION_LIMIT}\n");
+        gate_extra +=
+            &format!("\n[gate.kcp]\nconnects_per_second_per_ip = {TUNNEL_CONNECTS_PER_SECOND}\n");
+    }
+
     let services = MULTI_SERVICES.map(quote).join(", ");
     let resources = quote(&resources.to_string_lossy());
     let gate_address = quote(&settings.gate_address());
@@ -111,7 +123,7 @@ keys_dir = "resources/keys"
 regions = [{region_quoted}]
 auto_create = {auto_create}
 gate_address = {gate_address}
-
+{sdk_extra}
 [sdk.http]
 listen = "{bind}:{http_port}"
 
@@ -119,7 +131,7 @@ listen = "{bind}:{http_port}"
 url = "sqlite://data/accounts.db"
 
 [dispatch]
-
+{dispatch_extra}
 [dispatch.regions.{region}]
 title = "Open Shen"
 accept_versions = ["{ACCEPT_VERSION}"]
@@ -336,6 +348,26 @@ mod tests {
             matches!(result, Err(ConfigError::AdvertisePort)),
             "port 0 accepted"
         );
+    }
+
+    #[test]
+    fn a_tunnelled_server_raises_the_per_address_limits_every_player_shares() {
+        for method in [Method::Frp, Method::Playit, Method::Lan] {
+            let text = open_shen_toml(&settings(), Path::new("res.zip"), method).expect("valid");
+            let table: toml::Table = text.parse().expect("valid TOML");
+            let failures = table["sdk"].get("login_failures_per_address");
+            let connects = table["gate"]
+                .get("kcp")
+                .and_then(|kcp| kcp.get("connects_per_second_per_ip"));
+            if method == Method::Lan {
+                assert_eq!((failures, connects), (None, None), "Open Shen's defaults");
+            } else {
+                assert_eq!(failures.and_then(toml::Value::as_integer), Some(1000));
+                assert_eq!(connects.and_then(toml::Value::as_integer), Some(500));
+                let per_minute = table["dispatch"].get("cur_region_limit_per_minute");
+                assert_eq!(per_minute.and_then(toml::Value::as_integer), Some(1000));
+            }
+        }
     }
 
     #[test]
