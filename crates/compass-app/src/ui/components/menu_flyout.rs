@@ -68,18 +68,34 @@ pub(crate) fn choice_menu(
         let label = option.clone();
         let picked = index == selected;
         menu = menu.item(
-            PopupMenuItem::element(move |_, cx| choice_row(label.clone(), picked, cx))
-                .accessibility_label(option.clone())
-                .on_click(move |_, window, cx| on_pick(index, window, cx)),
+            PopupMenuItem::element(move |_, cx| {
+                choice_row(label.clone()).when(picked, |row| {
+                    row.bg(tokens::palette(cx).choice_selected)
+                        .child(picked_marker(cx))
+                })
+            })
+            .accessibility_label(option.clone())
+            .on_click(move |_, window, cx| on_pick(index, window, cx)),
         );
     }
     menu
 }
 
 /// One option, reaching over Kit's item padding so the picked fill covers the whole item.
-fn choice_row(label: SharedString, picked: bool, cx: &App) -> Div {
-    let palette = tokens::palette(cx);
-    let indicator = div()
+fn choice_row(label: SharedString) -> Div {
+    h_flex()
+        .relative()
+        .flex_1()
+        .h(tokens::MENU_ITEM_HEIGHT)
+        .mx(-tokens::MENU_ITEM_INSET)
+        .px(tokens::MENU_ITEM_INSET)
+        .rounded(tokens::RADIUS_CONTROL)
+        .child(label)
+}
+
+/// The accent pill on the picked row's left edge.
+fn picked_marker(cx: &App) -> Div {
+    div()
         .absolute()
         .left_0()
         .top_0()
@@ -92,15 +108,5 @@ fn choice_row(label: SharedString, picked: bool, cx: &App) -> Div {
                 .h(tokens::NAV_INDICATOR.height)
                 .rounded(tokens::pill(tokens::NAV_INDICATOR.width))
                 .bg(tokens::accent(cx)),
-        );
-
-    h_flex()
-        .relative()
-        .flex_1()
-        .h(tokens::MENU_ITEM_HEIGHT)
-        .mx(-tokens::MENU_ITEM_INSET)
-        .px(tokens::MENU_ITEM_INSET)
-        .rounded(tokens::RADIUS_CONTROL)
-        .when(picked, |el| el.bg(palette.choice_selected).child(indicator))
-        .child(label)
+        )
 }
