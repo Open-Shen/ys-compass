@@ -10,7 +10,7 @@ Fonts: copied to `assets/fonts` with `design.py fonts`, `OFL.txt` kept per famil
 
 - Primary task: start the game the way the user picked (official servers, or one of the Open Shen modes), getting it installed or up to date first when it isn't.
 - Object being viewed or changed: an install, meaning one game folder with its region, version, server mode and mods.
-- Actions that stay visible: the play button (which turns into install, update, resume or stop), the server mode picker beside it, and the install switcher.
+- Actions that stay visible: the play button (which turns into install, update, resume, or a disabled Running with its reason while the game runs), the server mode picker beside it, and the install switcher.
 - Information needed to decide: the installed version against the live one, whether a preload or update is waiting, whether the Open Shen client patch supports this version, download size and free disk space, and on the Server page whether the local server is up.
 - Keyboard path: `Ctrl+1` to `Ctrl+9` pick an install; Tab moves from the switcher to the page tabs to the page; on Home, the play button takes initial focus, so Enter plays. `Ctrl+,` opens launcher settings. While the terminal has focus, only Ctrl+Shift chords and Ctrl+Tab reach the app. A command palette on `Ctrl+K` comes in phase 7.
 
