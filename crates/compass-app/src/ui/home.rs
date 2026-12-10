@@ -1037,3 +1037,25 @@ fn server_mode_name(mode: Option<ServerMode>) -> String {
         None => t("server_mode.unknown"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn an_empty_folder_reads_as_empty_and_a_gone_one_as_missing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("file");
+        fs::write(&file, b"").expect("file");
+
+        assert_eq!(read_disk(dir.path()), (Disk::Empty, None), "empty");
+        assert_eq!(
+            read_disk(&dir.path().join("gone")),
+            (Disk::Missing, None),
+            "gone"
+        );
+        assert_eq!(read_disk(&file), (Disk::Missing, None), "a file");
+    }
+}
