@@ -1,18 +1,20 @@
 //! The Server page: download, start, watch and stop the Local server in its terminal.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::fs;
+use std::io;
 use std::ops::ControlFlow;
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use anyhow::Context as _;
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::ServerSettings;
-use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, Listener, WriteOutcome};
-use compass_core::openshen::local::{self, LocalError, ServerFile, ServerPaths};
+use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
+use compass_core::openshen::local::{self, DownloadFailure, LocalError, ServerFile, ServerPaths};
 use compass_core::openshen::readiness::{self, NotReady};
 use compass_core::openshen::stop::{Os, StopPlan};
 use compass_core::settings::InstallId;
@@ -348,7 +350,7 @@ impl ServerPage {
     fn launched(
         &mut self,
         install: InstallId,
-        launched: Result<(Prepared, Spawned)>,
+        launched: Result<(Prepared, Spawned), StartFailure>,
         cx: &mut Context<'_, Self>,
     ) {
         self.launching = None;
@@ -365,10 +367,10 @@ impl ServerPage {
                 self.phase = Phase::Starting;
                 self.ticker = Some(Self::tick_while_running(cx));
             }
-            Err(error) => {
-                warn!("couldn't start the Local server: {error:#}");
+            Err(failure) => {
+                warn!("couldn't start the Local server: {failure}");
                 self.focus_after_start = None;
-                self.phase = Phase::Failed(format!("{error:#}"));
+                self.phase = Phase::Failed(failure.describe());
             }
         }
 
@@ -643,8 +645,8 @@ impl ServerPage {
             .take()
             .is_some_and(|download| download.cancel.load(Ordering::Relaxed));
         if let Some(Err(error)) = result.filter(|_| !cancelled) {
-            warn!("couldn't download the Local server: {error}");
-            self.download_error = Some(error.to_string());
+            warn!("couldn't download the Local server: {error:?}");
+            self.download_error = Some(describe_download_failure(error.failure()));
         }
 
         self.check_files();
@@ -657,6 +659,54 @@ impl ServerPage {
         }
 
         cx.notify();
+    }
+}
+
+/// Why a start failed: `describe` for the page, `Display` with the details for the log.
+enum StartFailure {
+    Config(ConfigError),
+    PortBusy(Listener, u16),
+    Spawn(io::Error),
+    Other(anyhow::Error),
+}
+
+impl StartFailure {
+    fn describe(&self) -> String {
+        match self {
+            Self::Config(ConfigError::Region(region)) => {
+                tf("server.error_region", &[("region", region)])
+            }
+            Self::Config(ConfigError::AdvertiseHost(host)) => {
+                tf("server.error_advertise_host", &[("host", host)])
+            }
+            Self::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+            Self::PortBusy(listener, port) => tf(
+                "server.port_busy",
+                &[("port", port), ("listener", &listener_name(*listener))],
+            ),
+            Self::Spawn(_) => t("server.error_spawn"),
+            Self::Config(ConfigError::Io(_)) | Self::Other(_) => t("server.error_files"),
+        }
+    }
+}
+
+impl fmt::Display for StartFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Config(error) => write!(f, "{error}"),
+            Self::PortBusy(listener, port) => write!(f, "{listener:?} port {port} is in use"),
+            Self::Spawn(error) => write!(f, "spawn: {error}"),
+            Self::Other(error) => write!(f, "{error:#}"),
+        }
+    }
+}
+
+fn describe_download_failure(failure: DownloadFailure) -> String {
+    match failure {
+        DownloadFailure::Network => t("server.download_error_network"),
+        DownloadFailure::Damaged => t("server.download_error_damaged"),
+        DownloadFailure::NotExecutable => t("server.download_error_executable"),
+        DownloadFailure::Other => t("server.download_error_other"),
     }
 }
 
@@ -675,7 +725,7 @@ async fn launch(
     paths: ServerPaths,
     server: ServerSettings,
     last_sha256: Option<String>,
-) -> Result<(Prepared, Spawned)> {
+) -> Result<(Prepared, Spawned), StartFailure> {
     let prepared = cx
         .background_spawn({
             let (paths, server) = (paths.clone(), server.clone());
@@ -685,21 +735,25 @@ async fn launch(
 
     // Saved before the spawn, so a crash can't leave Compass's own file looking hand-edited.
     if let Some(sha256) = prepared.written.clone() {
-        let saving = page.update(cx, |page, cx| {
-            page.store.update(cx, |store, cx| {
-                store.update_launcher(|launcher| launcher.server_config_sha256 = Some(sha256), cx);
-                store.finish_saving(cx)
+        let saving = page
+            .update(cx, |page, cx| {
+                page.store.update(cx, |store, cx| {
+                    store.update_launcher(
+                        |launcher| launcher.server_config_sha256 = Some(sha256),
+                        cx,
+                    );
+                    store.finish_saving(cx)
+                })
             })
-        })?;
+            .map_err(StartFailure::Other)?;
         saving.await;
     }
 
     let command = server_command(&paths, server.admin_token);
     let spawned = cx
-        .background_spawn(async move {
-            Terminal::spawn(command).with_context(|| format!("start {}", paths.binary.display()))
-        })
-        .await?;
+        .background_spawn(async move { Terminal::spawn(command) })
+        .await
+        .map_err(StartFailure::Spawn)?;
 
     Ok((prepared, spawned))
 }
@@ -709,14 +763,18 @@ fn prepare(
     paths: &ServerPaths,
     server: &ServerSettings,
     last_sha256: Option<&str>,
-) -> Result<Prepared> {
+) -> Result<Prepared, StartFailure> {
     let config_path = paths.config();
-    let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)?;
+    let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)
+        .map_err(StartFailure::Config)?;
     fs::create_dir_all(&paths.working_dir)
-        .with_context(|| format!("create {}", paths.working_dir.display()))?;
+        .with_context(|| format!("create {}", paths.working_dir.display()))
+        .map_err(StartFailure::Other)?;
 
     let settings_ports = Ports { http: server.http_port, game: server.game_port };
-    let prepared = match config::write_guarded(&config_path, &generated, last_sha256)? {
+    let written = config::write_guarded(&config_path, &generated, last_sha256)
+        .map_err(StartFailure::Config)?;
+    let prepared = match written {
         WriteOutcome::Written { sha256 } => Prepared {
             config_text: generated,
             ports: settings_ports,
@@ -725,7 +783,8 @@ fn prepare(
         },
         WriteOutcome::HandEdited => {
             let text = fs::read_to_string(&config_path)
-                .with_context(|| format!("read {}", config_path.display()))?;
+                .with_context(|| format!("read {}", config_path.display()))
+                .map_err(StartFailure::Other)?;
             Prepared {
                 ports: config::bound_ports(&text).unwrap_or(settings_ports),
                 config_text: text,
@@ -737,13 +796,7 @@ fn prepare(
 
     if let Some((listener, addr)) = config::busy_listener(&config::listeners(&prepared.config_text))
     {
-        anyhow::bail!(tf(
-            "server.port_busy",
-            &[
-                ("port", &addr.port()),
-                ("listener", &listener_name(listener))
-            ]
-        ));
+        return Err(StartFailure::PortBusy(listener, addr.port()));
     }
 
     Ok(prepared)
@@ -877,7 +930,7 @@ impl ServerPage {
                     .role(Role::Alert)
                     .text_sm()
                     .text_color(theme.danger)
-                    .child(text!(tf("server.download_failed", &[("error", error)]))),
+                    .child(text!(error.clone())),
             );
         }
 
@@ -910,7 +963,7 @@ impl ServerPage {
                     .role(Role::Alert)
                     .text_sm()
                     .text_color(theme.danger)
-                    .child(text!(tf("server.start_failed", &[("error", reason)]))),
+                    .child(text!(reason.clone())),
             );
         }
         if self.keys_missing {
@@ -949,7 +1002,7 @@ impl ServerPage {
             notes.push(exit.describe());
         }
         if let Phase::Failed(reason) = &self.phase {
-            notes.push(tf("server.start_failed", &[("error", reason)]));
+            notes.push(reason.clone());
         }
 
         let summary = v_flex()
