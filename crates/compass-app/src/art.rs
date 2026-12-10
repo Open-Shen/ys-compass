@@ -1,0 +1,176 @@
+//! Launcher art cached under `cache/art/`, each file named by a hash of its URL.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use anyhow::{Result, bail};
+use sha2::{Digest as _, Sha256};
+
+const HASH_BYTES: usize = 8;
+
+/// Larger than any launcher image, small enough that a bad URL can't fill the disk.
+const MAX_IMAGE_BYTES: u64 = 20_000_000;
+
+static PARTIAL_COUNT: AtomicU64 = AtomicU64::new(0);
+
+/// A name no other write uses, so two fetches of one URL never share a file.
+fn partial_path(path: &Path) -> PathBuf {
+    let count = PARTIAL_COUNT.fetch_add(1, Ordering::Relaxed);
+    path.with_extension(format!("{}-{count}.part", std::process::id()))
+}
+
+/// `cache/art/` inside the data folder.
+pub(crate) fn art_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("cache").join("art")
+}
+
+/// 16 hex digits of the URL's SHA-256, then the URL's own extension.
+pub(crate) fn cache_name(url: &str) -> String {
+    let digest = Sha256::digest(url.as_bytes());
+    let mut hash = String::with_capacity(HASH_BYTES * 2);
+    for byte in &digest[..HASH_BYTES] {
+        write!(hash, "{byte:02x}").expect("writing to a String can't fail");
+    }
+
+    let file = url.split(['?', '#']).next().unwrap_or(url);
+    let extension = file
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(_, extension)| extension)
+        .filter(|extension| {
+            !extension.is_empty()
+                && extension.len() <= 4
+                && extension.chars().all(|c| c.is_ascii_alphanumeric())
+        })
+        .unwrap_or("img");
+
+    format!("{hash}.{extension}")
+}
+
+/// Downloads `url` into `dir`, unless an earlier run already did.
+pub(crate) async fn fetch(http: &reqwest::Client, dir: &Path, url: &str) -> Result<PathBuf> {
+    let path = dir.join(cache_name(url));
+    if tokio::fs::try_exists(&path).await? {
+        return Ok(path);
+    }
+
+    tokio::fs::create_dir_all(dir).await?;
+    let mut response = http.get(url).send().await?.error_for_status()?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_IMAGE_BYTES)
+    {
+        bail!("{url} is larger than {MAX_IMAGE_BYTES} bytes");
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() as u64 > MAX_IMAGE_BYTES {
+            bail!("{url} is larger than {MAX_IMAGE_BYTES} bytes");
+        }
+    }
+
+    // Written aside first, so a cut-short download never reads as cached.
+    let partial = partial_path(&path);
+    tokio::fs::write(&partial, &bytes).await?;
+    tokio::fs::rename(&partial, &path).await?;
+
+    Ok(path)
+}
+
+fn background_pointer(dir: &Path, region: &str, language: &str) -> PathBuf {
+    dir.join(format!("background-{region}-{language}"))
+}
+
+/// The background last shown for this region and language, if it's still cached.
+pub(crate) fn last_background(dir: &Path, region: &str, language: &str) -> Option<PathBuf> {
+    let name = fs::read_to_string(background_pointer(dir, region, language)).ok()?;
+    let path = dir.join(name.trim());
+
+    path.is_file().then_some(path)
+}
+
+pub(crate) fn remember_background(dir: &Path, region: &str, language: &str, image: &Path) {
+    let Some(name) = image.file_name() else {
+        return;
+    };
+
+    let pointer = background_pointer(dir, region, language);
+    if let Err(error) = fs::write(&pointer, name.to_string_lossy().as_bytes()) {
+        tracing::debug!(
+            "can't remember the background in {}: {error}",
+            pointer.display()
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extension(name: &str) -> Option<&str> {
+        Path::new(name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+    }
+
+    #[test]
+    fn every_partial_write_gets_its_own_file() {
+        let path = Path::new("/cache/art/abc.png");
+        assert_ne!(partial_path(path), partial_path(path));
+    }
+
+    #[test]
+    fn cache_names_hash_the_url_and_keep_its_extension() {
+        let name = cache_name("https://fastcdn.hoyoverse.com/a/b/poster.webp");
+
+        assert_eq!(name.len(), 16 + ".webp".len(), "{name}");
+        assert_eq!(extension(&name), Some("webp"), "{name}");
+        assert_ne!(
+            name,
+            cache_name("https://fastcdn.hoyoverse.com/a/c/poster.webp"),
+            "another URL, another name"
+        );
+    }
+
+    #[test]
+    fn a_query_or_an_odd_extension_never_reaches_the_file_name() {
+        assert!(
+            extension(&cache_name(
+                "https://x/poster.png?x-oss-process=image/resize"
+            )) == Some("png"),
+            "query dropped"
+        );
+        assert!(
+            extension(&cache_name("https://x/no-extension")) == Some("img"),
+            "no extension"
+        );
+        assert!(
+            extension(&cache_name("https://x/a.../b")) == Some("img"),
+            "dots in a folder"
+        );
+    }
+
+    #[test]
+    fn the_last_background_is_found_only_while_its_file_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("0123456789abcdef.webp");
+
+        remember_background(dir.path(), "global", "en-us", &image);
+        let before = last_background(dir.path(), "global", "en-us");
+        fs::write(&image, b"webp").unwrap();
+        let after = last_background(dir.path(), "global", "en-us");
+
+        assert_eq!(before, None, "pointer without the file");
+        assert_eq!(after, Some(image), "pointer and file");
+        assert_eq!(
+            last_background(dir.path(), "cn", "en-us"),
+            None,
+            "other region"
+        );
+    }
+}

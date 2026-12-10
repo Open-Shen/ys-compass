@@ -87,7 +87,7 @@ pub fn launch_elevated(spec: &LaunchSpec) -> Result<(), GameError> {
 
 /// Turns a canonical `\\?\C:\games` or `\\?\UNC\host\share` back into the form the shell takes.
 #[cfg(any(windows, test))]
-fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
+pub(super) fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
     use std::ffi::OsString;
 
     let Some(text) = path.to_str() else {
@@ -140,13 +140,13 @@ fn quote_windows_arg(arg: &str) -> String {
     quoted
 }
 
-/// Waits for `executable` to start, then for it to exit, reporting each change on `state`.
-pub async fn watch_game(executable: &str, state: &watch::Sender<GameState>) -> GameState {
-    let name = executable.to_owned();
+/// Waits for the install's game to start, then for it to exit, reporting each change on `state`.
+pub async fn watch_game(install: &Install, state: &watch::Sender<GameState>) -> GameState {
+    let install = install.clone();
     let probe = move || {
-        let name = name.clone();
+        let install = install.clone();
         async move {
-            tokio::task::spawn_blocking(move || fischl::utils::is_process_running(&name))
+            tokio::task::spawn_blocking(move || install.is_running())
                 .await
                 .unwrap_or(false)
         }

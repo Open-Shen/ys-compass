@@ -14,8 +14,12 @@ anyhow = { workspace = true }
 compass-core = { workspace = true }
 gpui-kit = { workspace = true }
 interprocess = { workspace = true }
+open-shen-install = { workspace = true }
+reqwest = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sys-locale = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
@@ -23,6 +27,9 @@ tracing-subscriber = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

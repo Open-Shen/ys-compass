@@ -80,12 +80,15 @@ pub struct Placement {
 }
 
 /// The mods half of an install's settings.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InstallMods {
     pub enabled: Vec<ModId>,
     pub ban_risk_accepted: bool,
     pub placement: Option<Placement>,
+    /// Keys a newer version wrote, kept for the save.
+    #[serde(flatten)]
+    pub extra: toml::Table,
 }
 
 enum Dll<'a> {

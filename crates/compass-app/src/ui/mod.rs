@@ -1,17 +1,26 @@
 //! The GPUI side: window, theme, views.
 
+mod add_install;
+mod errors;
+mod home;
+mod launch_options;
 mod launcher_settings;
+mod notifications;
+mod play;
+mod remove_install;
 mod shell;
 mod theme;
 
 use compass_core::settings::Launcher;
-use gpui_kit::component::TitleBar;
+use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
+use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, AppContext as _, Bounds, KeyBinding, QuitMode, Window, WindowBounds, WindowOptions,
-    open_window, size,
+    AnyElement, App, Bounds, KeyBinding, QuitMode, Role, Text, Window, WindowBounds, WindowOptions,
+    div, open_window, size,
 };
 
 use self::shell::{OpenLauncherSettings, Quit, SelectInstall, Shell};
+use crate::games::Games;
 use crate::i18n::{self, Locale};
 use crate::runtime::Runtime;
 use crate::store::SettingsStore;
@@ -33,17 +42,30 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
             theme::install_fonts(cx);
             theme::install_themes(cx);
             bind_keys(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
 
             let store = cx.new(|cx| {
                 cx.on_app_quit(SettingsStore::finish_saving).detach();
                 store
             });
+            let games = cx.new(|cx| {
+                cx.on_app_quit(Games::save_sessions).detach();
+                Games::new(store.clone())
+            });
             open_window(window_options(cx), cx, |window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
                 apply_launcher(&launcher, window, cx);
 
-                let shell = cx.new(|cx| Shell::new(store, window, cx));
+                let shell = cx.new(|cx| Shell::new(store, games, window, cx));
+                let (quitting, handle) = (shell.downgrade(), window.window_handle());
+                cx.on_action(move |_: &Quit, cx| {
+                    let asked = handle.update(cx, |_, window, cx| {
+                        quitting.update(cx, |shell, cx| shell.request_quit(window, cx))
+                    });
+                    if !matches!(asked, Ok(Ok(()))) {
+                        cx.quit();
+                    }
+                });
+
                 let weak = shell.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
                     weak.update(cx, |shell, cx| shell.should_close(window, cx))
@@ -95,4 +117,35 @@ fn window_options(cx: &App) -> WindowOptions {
         app_id: Some(APP_ID.to_owned()),
         ..TitleBar::window_options()
     }
+}
+
+/// A labelled control stacked over its description.
+fn field(
+    id: &'static str,
+    label: String,
+    description: Option<String>,
+    control: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+
+    v_flex()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(label.clone())
+        .when_some(description.clone(), |el, description| {
+            el.aria_description(description)
+        })
+        .gap_1()
+        .child(div().text_sm().child(Text::new_inaccessible(label.into())))
+        .child(control)
+        .when_some(description, |el, description| {
+            el.child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(Text::new_inaccessible(description.into())),
+            )
+        })
+        .into_any_element()
 }

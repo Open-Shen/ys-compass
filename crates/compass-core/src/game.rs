@@ -4,13 +4,14 @@ mod config_ini;
 mod install;
 mod launch;
 mod plan;
+mod process;
 mod version;
 mod voice;
 
 use std::io;
 use std::path::PathBuf;
 
-pub use install::{Install, PatchRecord};
+pub use install::{Entries, Install, PatchRecord, refuse_linked_folder, split_entries};
 pub use launch::{GameState, LaunchSpec, launch_elevated, watch_game};
 pub use plan::{Categorized, Hold, UpdatePlan, check_space, select_manifests, update_plan};
 pub use version::{BadVersion, Version};
@@ -28,6 +29,10 @@ pub enum GameError {
     RefusedFolder(PathBuf),
     #[error("{0} is a link, and jobs don't run on a game folder holding one")]
     Link(PathBuf),
+    #[error("{0} is reached through a link, so Compass won't delete it")]
+    LinkedFolder(PathBuf),
+    #[error("{0} holds files that aren't the game's")]
+    NotEmpty(PathBuf),
     #[error("can't write to {0}")]
     NotWritable(PathBuf),
     #[error("the build has no {0:?} manifest")]
