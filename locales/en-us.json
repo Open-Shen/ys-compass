@@ -37,8 +37,8 @@
   "settings.save_failed": "Couldn't save settings. Check that the data folder is writable.",
   "settings.speed_limit": "Download speed limit",
   "settings.speed_limit_description": "Leave empty for no limit",
+  "settings.speed_limit_invalid": "Enter a whole number, or leave it empty for no limit",
   "settings.speed_limit_unit": "kB/s",
-  "settings.speed_limit_unlimited": "Unlimited",
   "settings.title": "Launcher settings",
   "titlebar.launcher_settings": "Launcher settings",
   "titlebar.notifications": "Notifications"

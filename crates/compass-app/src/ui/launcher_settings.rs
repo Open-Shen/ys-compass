@@ -24,6 +24,7 @@ pub(crate) struct LauncherSettings {
     store: Entity<SettingsStore>,
     language: Entity<SelectState<Vec<SharedString>>>,
     speed_limit: Entity<InputState>,
+    speed_limit_invalid: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -46,11 +47,7 @@ impl LauncherSettings {
         let limit = launcher
             .download_speed_limit_kb
             .map_or_else(String::new, |kb| kb.to_string());
-        let speed_limit = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("settings.speed_limit_unlimited"))
-                .default_value(limit)
-        });
+        let speed_limit = cx.new(|cx| InputState::new(window, cx).default_value(limit));
 
         let subscriptions = vec![
             cx.subscribe(&language, |this, _, event, cx| {
@@ -67,12 +64,9 @@ impl LauncherSettings {
                     );
                 }
             }),
-            cx.subscribe(&speed_limit, |this, input, event, cx| {
-                if !matches!(event, InputEvent::Change) {
-                    return;
-                }
-                if let Ok(limit) = parse_speed_limit(&input.read(cx).value()) {
-                    this.save(|launcher| launcher.download_speed_limit_kb = limit, cx);
+            cx.subscribe(&speed_limit, |this, _, event, cx| {
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    this.commit_speed_limit(cx);
                 }
             }),
             cx.observe(&store, |_, _, cx| cx.notify()),
@@ -82,6 +76,7 @@ impl LauncherSettings {
             store,
             language,
             speed_limit,
+            speed_limit_invalid: false,
             _subscriptions: subscriptions,
         }
     }
@@ -90,9 +85,31 @@ impl LauncherSettings {
         self.store
             .update(cx, |store, cx| store.update_launcher(change, cx));
     }
+
+    /// Saves the typed limit, or flags the field when it isn't a whole number.
+    fn commit_speed_limit(&mut self, cx: &mut Context<'_, Self>) {
+        let parsed = parse_speed_limit(&self.speed_limit.read(cx).value());
+        self.speed_limit_invalid = parsed.is_err();
+        cx.notify();
+
+        let Ok(limit) = parsed else {
+            return;
+        };
+
+        if limit
+            != self
+                .store
+                .read(cx)
+                .settings()
+                .launcher
+                .download_speed_limit_kb
+        {
+            self.save(|launcher| launcher.download_speed_limit_kb = limit, cx);
+        }
+    }
 }
 
-/// The limit typed so far: empty or zero is no limit; anything but a whole number is an error.
+/// Reads the typed limit, where empty or zero means no limit.
 fn parse_speed_limit(text: &str) -> Result<Option<u32>, ParseIntError> {
     let text = text.trim();
     if text.is_empty() {
@@ -191,13 +208,26 @@ impl LauncherSettings {
         let limit = Input::new(&self.speed_limit)
             .suffix(text!(t("settings.speed_limit_unit")))
             .w(rems(10.));
+        let field =
+            v_flex()
+                .items_end()
+                .gap_1()
+                .child(limit)
+                .when(self.speed_limit_invalid, |el| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().danger)
+                            .child(text!(t("settings.speed_limit_invalid"))),
+                    )
+                });
 
         group(
             t("settings.group_downloads"),
             vec![row(
                 t("settings.speed_limit"),
                 Some(t("settings.speed_limit_description")),
-                limit.into_any_element(),
+                field.into_any_element(),
                 cx,
             )],
             cx,
@@ -300,7 +330,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_speed_limit_field_reads_empty_as_unlimited_and_skips_junk() {
+    fn the_speed_limit_field_reads_empty_as_unlimited_and_rejects_junk() {
         assert_eq!(parse_speed_limit(""), Ok(None), "empty is unlimited");
         assert_eq!(
             parse_speed_limit(" 2500 "),
@@ -308,6 +338,6 @@ mod tests {
             "a number is the limit"
         );
         assert_eq!(parse_speed_limit("0"), Ok(None), "zero is unlimited too");
-        assert!(parse_speed_limit("12a").is_err(), "junk is skipped");
+        assert!(parse_speed_limit("12a").is_err(), "junk is an error");
     }
 }
