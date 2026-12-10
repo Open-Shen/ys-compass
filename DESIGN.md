@@ -133,5 +133,3 @@ Shots: `.gpui-taste/shots/`, light and dark at the default and minimum size, wit
 ## Kept warnings
 
 The runtime UI font override for the seven non-Latin locales ("Type") is a deviation `design.py check` can't see, because it reads the theme file and not the loader.
-
-`all-muted` in `ui/server.rs`: the state line, the uptime figure and the terminal take `foreground` without an explicit `.text_color`, so only the captions are counted.
