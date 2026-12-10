@@ -6,7 +6,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use tracing::warn;
 
 pub const SETTINGS_FILE: &str = "compass.toml";
 
@@ -48,12 +49,14 @@ pub struct Settings {
 pub struct Launcher {
     /// One of the 15 game language codes, like `en-us`.
     pub language: String,
+    #[serde(deserialize_with = "or_default")]
     pub appearance: Appearance,
     pub high_contrast: bool,
     /// On forces reduced motion; off follows the OS.
     pub reduced_motion: bool,
     /// kB of 1000 bytes per second, fischl's unit; `None` is unlimited.
     pub download_speed_limit_kb: Option<u32>,
+    #[serde(deserialize_with = "or_default")]
     pub close: CloseBehaviour,
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -109,6 +112,20 @@ pub struct Install {
     pub env: BTreeMap<String, String>,
     #[serde(flatten)]
     pub extra: toml::Table,
+}
+
+/// Reads an enum, or its default when the value is one a newer version wrote.
+fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    let value = toml::Value::deserialize(deserializer)?;
+
+    Ok(T::deserialize(value).unwrap_or_else(|error| {
+        warn!("unknown settings value, using the default: {error}");
+        T::default()
+    }))
 }
 
 impl Settings {
@@ -372,6 +389,28 @@ mod tests {
             saved["future_table"]["key"].as_bool(),
             Some(true),
             "unknown table"
+        );
+    }
+
+    #[test]
+    fn an_unknown_enum_value_falls_back_to_its_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let text = r#"
+            [launcher]
+            language = "de-de"
+            appearance = "sepia"
+            close = "tray"
+        "#;
+        fs::write(&path, text).unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+
+        assert_eq!(launcher.appearance, Appearance::default(), "appearance");
+        assert_eq!(launcher.close, CloseBehaviour::default(), "close");
+        assert_eq!(
+            launcher.language, "de-de",
+            "the rest of the file still loads"
         );
     }
 
