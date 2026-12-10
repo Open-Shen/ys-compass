@@ -152,7 +152,8 @@ Each one matches Collapse Launcher, the user's direction.
 ```
 
 - Page frame 32, 8, 32, 32. Side panel 340 wide, 20 above the button bar; the card is radius 20
-  with the carousel inset 4 at radius 16 and 158 high, the news 100 high under it.
+  with the carousel inset 4 at radius 16 and 158 high, the news 100 high under it. At Small, as
+  Collapse's profile has it: 280 wide, 12 above the bar, carousel 130 and news 80; Start is 280.
 - Start: the accent pill, 340 by 41, label left, glyph right. Install Game splits off a round
   chevron whose flyout offers "Locate an existing install". During a job the label is
   Pause/Cancel and the card turns into the progress card: phase chip, percent, bar, sizes, part,

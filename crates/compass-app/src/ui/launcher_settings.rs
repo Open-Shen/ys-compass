@@ -387,11 +387,9 @@ fn path_text(path: &Path, cx: &App) -> Div {
 
 /// The profile the window is drawn at, Small when a small display turned a saved Normal down.
 fn shown_size(viewport: Size<Pixels>) -> WindowSize {
-    let normal = WindowProfile::Normal.size();
-    if viewport.width >= normal.width && viewport.height >= normal.height {
-        WindowSize::Normal
-    } else {
-        WindowSize::Small
+    match WindowProfile::drawn(viewport) {
+        WindowProfile::Normal => WindowSize::Normal,
+        WindowProfile::Small => WindowSize::Small,
     }
 }
 

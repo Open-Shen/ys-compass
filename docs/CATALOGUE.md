@@ -409,6 +409,9 @@ lists every check nobody has run yet.
     button, 340 wide: banners on top with their pips, then the tabs and posts with dates in bold
     accent; the social rail is centred on the right edge. Dark mode.
   - [ ] **In-app (Linux):** same in light mode; the social icons draw black on the light rail.
+  - [ ] **In-app (Linux):** at Small, the card and Start are 280 wide with a 130 high carousel and
+    80 high news; the social rail stays between the band and the button bar, scrolling if it has
+    more tiles than fit.
   - [ ] **In-app (Linux):** with the art cache emptied, the banners, posts and social rail show
     before every background has downloaded.
   - [ ] **In-app (Linux):** the banners advance every 10 s; a pip jumps to its banner.

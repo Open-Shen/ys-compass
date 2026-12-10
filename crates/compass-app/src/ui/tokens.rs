@@ -429,11 +429,49 @@ impl From<WindowSize> for WindowProfile {
     }
 }
 
+/// Home's side panel and Start button at one profile, as Collapse's `WindowSizeProp` has them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SidePanel {
+    pub(crate) width: Pixels,
+    /// The banners are 690x320, so 332 wide is 154 high; Collapse floors Normal at 158.
+    pub(crate) carousel: Pixels,
+    pub(crate) news: Pixels,
+    /// Between the panel and the button bar.
+    pub(crate) gap: Pixels,
+}
+
 impl WindowProfile {
     pub(crate) fn size(self) -> Size<Pixels> {
         match self {
             Self::Normal => size(px(1280.), px(720.)),
             Self::Small => size(px(1024.), px(576.)),
+        }
+    }
+
+    /// The profile a window of `viewport` is drawn at: Small whenever Normal doesn't fit.
+    pub(crate) fn drawn(viewport: Size<Pixels>) -> Self {
+        let normal = Self::Normal.size();
+        if viewport.width >= normal.width && viewport.height >= normal.height {
+            Self::Normal
+        } else {
+            Self::Small
+        }
+    }
+
+    pub(crate) const fn side_panel(self) -> SidePanel {
+        match self {
+            Self::Normal => SidePanel {
+                width: px(340.),
+                carousel: px(158.),
+                news: px(100.),
+                gap: px(20.),
+            },
+            Self::Small => SidePanel {
+                width: px(280.),
+                carousel: px(130.),
+                news: px(80.),
+                gap: px(12.),
+            },
         }
     }
 }
@@ -509,12 +547,7 @@ pub(crate) const ACCENT_LIFT: Pixels = px(4.);
 
 /// Home's geometry: the side panel, its carousel and news, the social rail, the pagers.
 pub(crate) const HOME_MARGIN_TOP: Pixels = px(8.);
-pub(crate) const SIDE_PANEL_WIDTH: Pixels = px(340.);
-pub(crate) const SIDE_PANEL_GAP: Pixels = px(20.);
 pub(crate) const CAROUSEL_INSET: Pixels = px(4.);
-/// The banners are 690x320, so 332 wide is 154 high; Collapse floors it at 158.
-pub(crate) const CAROUSEL_HEIGHT: Pixels = px(158.);
-pub(crate) const NEWS_HEIGHT: Pixels = px(100.);
 pub(crate) const NEWS_INSET: Pixels = px(12.);
 pub(crate) const NEWS_ROW_GAP: Pixels = px(4.);
 pub(crate) const PIP_MINI: Pixels = px(15.);

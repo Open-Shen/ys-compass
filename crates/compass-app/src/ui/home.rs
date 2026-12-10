@@ -14,8 +14,8 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, AnyElement, App, Div, Entity, EventEmitter, FocusHandle, FontWeight, ObjectFit, Rems,
-    Role, SharedString, Stateful, Subscription, Task, Text, WeakEntity, Window, div, img,
+    Anchor, AnyElement, App, Div, Entity, EventEmitter, FocusHandle, FontWeight, ObjectFit, Pixels,
+    Rems, Role, SharedString, Stateful, Subscription, Task, Text, WeakEntity, Window, div, img,
     transparent_black,
 };
 use reqwest::Url;
@@ -32,7 +32,7 @@ use super::play::{
     offers_retry, percent, phase_text, play_state, remaining_text,
 };
 use super::remove_install;
-use super::tokens;
+use super::tokens::{self, SidePanel, WindowProfile};
 use crate::art;
 use crate::games::{Games, JobKind, region_code};
 use crate::i18n::{self, t, tf};
@@ -457,10 +457,11 @@ impl Render for Home {
             .id
             .as_ref()
             .and_then(|id| self.games.read(cx).runtime_download(id));
+        let side = WindowProfile::drawn(window.viewport_size()).side_panel();
         let panel = match (job, runtime) {
             (Some((kind, progress)), _) => job_card(kind, progress, cx),
             (None, Some((current, total))) => runtime_card(current, total, cx),
-            (None, None) => self.render_news(window, cx),
+            (None, None) => self.render_news(side, window, cx),
         };
         let notice = self
             .notice(install.as_ref(), state, cx)
@@ -477,12 +478,18 @@ impl Render for Home {
                     .px(tokens::PAGE_MARGIN_X)
                     .pb(tokens::PAGE_MARGIN_X)
                     .child(div().flex_1().min_h_0())
-                    .child(div().mb(tokens::SIDE_PANEL_GAP).child(panel))
+                    .child(div().w(side.width).mb(side.gap).child(panel))
                     .child(
                         h_flex()
                             .h(tokens::BUTTON_HEIGHT)
                             .justify_between()
-                            .child(self.render_start(install.as_ref(), state, window, cx))
+                            .child(self.render_start(
+                                install.as_ref(),
+                                state,
+                                side.width,
+                                window,
+                                cx,
+                            ))
                             .child(
                                 h_flex()
                                     .gap(tokens::BUTTON_GAP)
@@ -571,7 +578,12 @@ impl Home {
     }
 
     /// The carousel over the Events, Notices and Info tabs, in one glass card.
-    fn render_news(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn render_news(
+        &self,
+        side: SidePanel,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let palette = tokens::palette(cx);
         let banners = match &self.news {
             Remote::Ready(news) if !news.banners.is_empty() => {
@@ -601,12 +613,12 @@ impl Home {
             .id("news")
             .role(Role::Region)
             .aria_label(t("home.news"))
-            .w(tokens::SIDE_PANEL_WIDTH)
+            .w_full()
             .p(tokens::CAROUSEL_INSET)
             .child(
                 div()
                     .relative()
-                    .h(tokens::CAROUSEL_HEIGHT)
+                    .h(side.carousel)
                     .rounded(tokens::RADIUS_PANEL)
                     .overflow_hidden()
                     .bg(palette.carousel)
@@ -614,7 +626,7 @@ impl Home {
             )
             .child(
                 v_flex()
-                    .h(tokens::NEWS_HEIGHT)
+                    .h(side.news)
                     .pt(tokens::BUTTON_GAP)
                     .px(tokens::NEWS_INSET)
                     .gap(tokens::BUTTON_GAP)
@@ -781,6 +793,7 @@ impl Home {
         &self,
         install: Option<&Install>,
         state: PlayState,
+        width: Pixels,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -796,14 +809,14 @@ impl Home {
         let button = |label: String, glyph: Glyph| {
             PillButton::accent("start", label)
                 .glyph(glyph)
-                .width(tokens::SIDE_PANEL_WIDTH)
+                .width(width)
                 .track_focus(&self.play_focus)
         };
 
         let start = match state {
             PlayState::Install { available } => {
                 let install = button(t("home.install_game"), Glyph::Download)
-                    .width(tokens::SIDE_PANEL_WIDTH - tokens::BUTTON_HEIGHT - tokens::BUTTON_GAP)
+                    .width(width - tokens::BUTTON_HEIGHT - tokens::BUTTON_GAP)
                     .when(listed && !available, PillButton::disabled)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if listed {
@@ -1021,8 +1034,11 @@ impl Home {
                 .right(tokens::SOCIAL_EDGE)
                 .justify_center()
                 .child(
+                    // Collapse's rail scrolls, hiding its bar, when the window is too short for it.
                     v_flex()
                         .id("social-rail")
+                        .max_h_full()
+                        .overflow_y_scroll()
                         .role(Role::Group)
                         .aria_label(t("home.social"))
                         .p(tokens::SOCIAL_PAD * 2.)
@@ -1353,7 +1369,7 @@ fn progress_card(
 
     glass_card(cx)
         .id("job-card")
-        .w(tokens::SIDE_PANEL_WIDTH)
+        .w_full()
         .p(tokens::CARD_PAD)
         .flex()
         .flex_col()
