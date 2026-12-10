@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::ServerSettings;
-use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, WriteOutcome};
+use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, Listener, WriteOutcome};
 use compass_core::openshen::local::{self, LocalError, ServerFile, ServerPaths};
 use compass_core::openshen::readiness::{self, NotReady};
 use compass_core::openshen::stop::{Os, StopPlan};
@@ -147,6 +147,14 @@ fn stop_offers(plan: &StopPlan, elapsed: Duration, line: ShutdownLine) -> StopOf
     StopOffers {
         another_ctrl_c: line == ShutdownLine::Missing && elapsed >= plan.confirm_wait,
         force_stop: elapsed >= plan.wait,
+    }
+}
+
+fn listener_name(listener: Listener) -> String {
+    match listener {
+        Listener::Http => t("server.listener_http"),
+        Listener::Game => t("server.listener_game"),
+        Listener::Admin => t("server.listener_admin"),
     }
 }
 
@@ -359,6 +367,16 @@ impl ServerPage {
                     (text, ports, true)
                 }
             };
+
+        if let Some((listener, addr)) = config::busy_listener(&config::listeners(&config_text)) {
+            anyhow::bail!(tf(
+                "server.port_busy",
+                &[
+                    ("port", &addr.port()),
+                    ("listener", &listener_name(listener))
+                ]
+            ));
+        }
 
         let command = Command {
             program: paths.binary.clone(),
