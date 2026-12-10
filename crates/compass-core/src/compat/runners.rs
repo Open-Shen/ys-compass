@@ -8,9 +8,6 @@ use tracing::{debug, warn};
 use super::launch::{LinuxOptions, find_on_path};
 use super::{CompatError, steam};
 
-/// Sniper's Steam app id, as a Proton's `toolmanifest.vdf` asks for it.
-const SNIPER_APP_ID: &str = "1628350";
-
 /// A download extracts into `<tag>.partial` and is renamed once it's whole.
 pub(super) const PARTIAL_SUFFIX: &str = ".partial";
 
@@ -64,33 +61,60 @@ pub enum RunnerSource {
     SystemWine,
 }
 
-/// Where Proton runs: inside the pinned sniper runtime, or straight on the host.
+/// A Steam Linux Runtime a Proton build can ask for in its `toolmanifest.vdf`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Runtime {
+pub enum SteamRuntime {
     Sniper,
-    Host,
+    Steamrt4,
 }
 
-impl Runtime {
-    fn of_proton(folder: &Path) -> Self {
+impl SteamRuntime {
+    pub const ALL: [Self; 2] = [Self::Sniper, Self::Steamrt4];
+
+    /// Also the runtime's folder name under the runtimes root.
+    pub const fn edition(self) -> &'static str {
+        match self {
+            Self::Sniper => "steamrt3",
+            Self::Steamrt4 => "steamrt4",
+        }
+    }
+
+    /// Pinned, so a Valve layout change lands only with a code change.
+    pub const fn version(self) -> &'static str {
+        match self {
+            Self::Sniper => "3.0.20261110.268881",
+            Self::Steamrt4 => "4.0.20261110.268882",
+        }
+    }
+
+    /// The Steam app id a `toolmanifest.vdf` names it by.
+    const fn app_id(self) -> &'static str {
+        match self {
+            Self::Sniper => "1628350",
+            Self::Steamrt4 => "4183110",
+        }
+    }
+
+    fn of_proton(folder: &Path) -> Option<Self> {
         let path = folder.join("toolmanifest.vdf");
         match fs::read_to_string(&path) {
             Ok(manifest) => Self::required_by(&manifest),
             Err(error) => {
                 debug!("no tool manifest at {}: {error}", path.display());
-                Self::Host
+                None
             }
         }
     }
 
-    /// Soldier and steamrt4 builds run on the host too, since only sniper is pinned.
-    fn required_by(manifest: &str) -> Self {
+    /// Soldier or no tool id at all means the host, since only these two are pinned.
+    fn required_by(manifest: &str) -> Option<Self> {
         let wanted = steam::vdf_values(manifest, "require_tool_appid");
-        if wanted.iter().any(|app_id| app_id.trim() == SNIPER_APP_ID) {
-            Self::Sniper
-        } else {
-            Self::Host
-        }
+
+        Self::ALL.into_iter().find(|runtime| {
+            wanted
+                .iter()
+                .any(|app_id| app_id.trim() == runtime.app_id())
+        })
     }
 }
 
@@ -102,7 +126,8 @@ pub struct Runner {
     pub name: String,
     pub path: PathBuf,
     pub source: RunnerSource,
-    pub runtime: Runtime,
+    /// `None` runs Proton straight on the host.
+    pub runtime: Option<SteamRuntime>,
 }
 
 impl Runner {
@@ -120,7 +145,7 @@ impl Runner {
         }
 
         let name = path.file_name()?.to_string_lossy().into_owned();
-        let runtime = Runtime::of_proton(&path);
+        let runtime = SteamRuntime::of_proton(&path);
 
         Some(Self { name, path, source, runtime })
     }
@@ -165,7 +190,7 @@ pub fn list_runners(runners_dir: &Path) -> Vec<Runner> {
             name: "System Wine".to_owned(),
             path: wine,
             source: RunnerSource::SystemWine,
-            runtime: Runtime::Host,
+            runtime: None,
         });
     }
 
@@ -389,19 +414,25 @@ mod tests {
     }
 
     #[test]
-    fn only_a_sniper_tool_manifest_runs_proton_in_the_runtime() {
+    fn tool_manifests_pick_the_steam_runtime_they_ask_for() {
         let sniper = include_str!("../../tests/fixtures/toolmanifest-ge10.vdf");
         let steamrt4 = include_str!("../../tests/fixtures/toolmanifest-ge11.vdf");
+        let soldier = "\"manifest\"\n{\n  \"require_tool_appid\" \"1391110\"\n}\n";
         let no_runtime = "\"manifest\"\n{\n  \"commandline\" \"/proton %verb%\"\n}\n";
 
-        assert_eq!(Runtime::required_by(sniper), Runtime::Sniper, "GE-Proton10");
-        assert_eq!(Runtime::required_by(steamrt4), Runtime::Host, "GE-Proton11");
         assert_eq!(
-            Runtime::required_by(no_runtime),
-            Runtime::Host,
-            "no tool id"
+            SteamRuntime::required_by(sniper),
+            Some(SteamRuntime::Sniper),
+            "GE-Proton10"
         );
-        assert_eq!(Runtime::required_by(""), Runtime::Host, "no manifest");
+        assert_eq!(
+            SteamRuntime::required_by(steamrt4),
+            Some(SteamRuntime::Steamrt4),
+            "GE-Proton11"
+        );
+        assert_eq!(SteamRuntime::required_by(soldier), None, "soldier");
+        assert_eq!(SteamRuntime::required_by(no_runtime), None, "no tool id");
+        assert_eq!(SteamRuntime::required_by(""), None, "no manifest");
     }
 
     #[test]
@@ -415,12 +446,16 @@ mod tests {
         )
         .expect("manifest");
 
-        let runtimes: Vec<Runtime> = downloaded_runners(runners_dir.path())
+        let runtimes: Vec<Option<SteamRuntime>> = downloaded_runners(runners_dir.path())
             .into_iter()
             .map(|runner| runner.runtime)
             .collect();
 
-        assert_eq!(runtimes, [Runtime::Sniper], "runtime from the manifest");
+        assert_eq!(
+            runtimes,
+            [Some(SteamRuntime::Sniper)],
+            "runtime from the manifest"
+        );
     }
 
     #[test]

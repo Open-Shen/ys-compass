@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::CompatError;
-use super::runners::{Runner, RunnerId, RunnerSource, Runtime};
+use super::runners::{Runner, RunnerId, RunnerSource};
 
 const ENTRY_POINT: &str = "_v2-entry-point";
 const VERB_WAIT: &str = "waitforexitandrun";
@@ -66,7 +66,8 @@ pub struct LaunchInput<'a> {
     pub args: &'a [String],
     pub runner: &'a Runner,
     pub prefix: &'a Path,
-    pub steamrt: &'a Path,
+    /// Holds one folder per runtime edition: `steamrt3/`, `steamrt4/`.
+    pub steamrt_root: &'a Path,
     pub wrappers: &'a Wrappers,
     /// `name=n,b` entries from the mods, merged after `lsteamclient=d`.
     pub dll_overrides: &'a [String],
@@ -112,7 +113,7 @@ impl LaunchCommand {
     }
 }
 
-/// The game's launch command: Proton inside the Steam Linux Runtime, or system Wine.
+/// The game's launch command: Proton in the runtime it asks for or on the host, or system Wine.
 pub fn launch_command(input: &LaunchInput<'_>) -> Result<LaunchCommand, CompatError> {
     let mut game = vec![game_path(input)];
     game.extend(input.args.iter().cloned());
@@ -232,12 +233,17 @@ fn game_path(input: &LaunchInput<'_>) -> String {
 
 fn proton_words(input: &LaunchInput<'_>, verb: &str, command: Vec<String>) -> Vec<String> {
     let mut words = match input.runner.runtime {
-        Runtime::Sniper => vec![
-            input.steamrt.join(ENTRY_POINT).display().to_string(),
+        Some(runtime) => vec![
+            input
+                .steamrt_root
+                .join(runtime.edition())
+                .join(ENTRY_POINT)
+                .display()
+                .to_string(),
             format!("--verb={verb}"),
             "--".to_owned(),
         ],
-        Runtime::Host => Vec::new(),
+        None => Vec::new(),
     };
 
     words.push(input.runner.path.join("proton").display().to_string());
@@ -354,6 +360,7 @@ fn shell_quote(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compat::SteamRuntime;
 
     struct Fixture {
         runner: Runner,
@@ -371,7 +378,7 @@ mod tests {
                 name: "GE-Proton10-26".to_owned(),
                 path: PathBuf::from("/data/runners/GE-Proton10-26"),
                 source: RunnerSource::Downloaded,
-                runtime: Runtime::Sniper,
+                runtime: Some(SteamRuntime::Sniper),
             })
         }
 
@@ -380,7 +387,7 @@ mod tests {
                 name: "System Wine".to_owned(),
                 path: PathBuf::from("/usr/bin/wine"),
                 source: RunnerSource::SystemWine,
-                runtime: Runtime::Host,
+                runtime: None,
             })
         }
 
@@ -403,7 +410,7 @@ mod tests {
                 args: &self.args,
                 runner: &self.runner,
                 prefix: Path::new("/data/prefixes/main"),
-                steamrt: Path::new("/data/steamrt"),
+                steamrt_root: Path::new("/data/steamrt"),
                 wrappers: &self.wrappers,
                 dll_overrides: &self.dll_overrides,
                 companion: self.companion,
@@ -421,7 +428,13 @@ mod tests {
     }
 
     fn entry_point() -> String {
-        shown("/data/steamrt", "_v2-entry-point")
+        entry_point_of("steamrt3")
+    }
+
+    fn entry_point_of(edition: &str) -> String {
+        let root = Path::new("/data/steamrt").join(edition);
+
+        root.join("_v2-entry-point").display().to_string()
     }
 
     fn proton_script() -> String {
@@ -481,12 +494,23 @@ mod tests {
     #[test]
     fn a_proton_that_wants_no_sniper_runs_without_the_runtime() {
         let mut fixture = Fixture::proton();
-        fixture.runner.runtime = Runtime::Host;
+        fixture.runner.runtime = None;
 
         let command = fixture.launch();
 
         assert_eq!(command.program, proton_script(), "program");
         assert_eq!(command.args, proton_args()[3..], "args");
+    }
+
+    #[test]
+    fn a_proton_that_wants_steamrt4_runs_in_its_own_runtime_folder() {
+        let mut fixture = Fixture::proton();
+        fixture.runner.runtime = Some(SteamRuntime::Steamrt4);
+
+        let command = fixture.launch();
+
+        assert_eq!(command.program, entry_point_of("steamrt4"), "program");
+        assert_eq!(command.args, proton_args(), "args");
     }
 
     #[test]

@@ -37,10 +37,10 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** a new prefix gets its first run (`pfx/user.reg` appears), then the
     game starts under GE-Proton.
   - [ ] **In-app (Linux):** the game starts under Proton-CachyOS.
-  - [ ] **In-app (Linux):** GE-Proton10-26, whose manifest asks for sniper, starts the game through
-    the runtime's `_v2-entry-point`.
-  - [ ] **In-app (Linux):** GE-Proton 11, whose manifest asks for steamrt4, starts the game with
-    `proton` run on the host.
+  - [ ] **In-app (Linux):** GE-Proton10-26 starts the game through sniper
+    (`<data>/steamrt/steamrt3/_v2-entry-point`).
+  - [ ] **In-app (Linux):** GE-Proton 11 starts the game through steamrt4
+    (`<data>/steamrt/steamrt4/_v2-entry-point`).
   - [ ] **In-app (Linux):** the game starts under system Wine.
 - [ ] **LINUX-3** Launch wrappers: gamemode, gamescope, MangoHud and a `%command%` template.
   - [ ] **In-app (Linux):** with gamemode on, `gamemoded` reports the game as registered.

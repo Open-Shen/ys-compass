@@ -7,13 +7,7 @@ use fischl::utils::github::{Asset, GithubRelease};
 use tracing::warn;
 
 use super::CompatError;
-use super::runners::{PARTIAL_SUFFIX, ProtonFamily};
-
-/// Pinned, so a Valve layout change lands only with a code change.
-pub const STEAMRT_VERSION: &str = "3.0.20261110.268881";
-
-/// Sniper, the runtime Proton 9 and later target.
-const STEAMRT_EDITION: &str = "steamrt3";
+use super::runners::{PARTIAL_SUFFIX, ProtonFamily, SteamRuntime};
 
 const ARCHIVE_SUFFIXES: [&str; 2] = [".tar.gz", ".tar.xz"];
 const CHECKSUM_SUFFIXES: [&str; 2] = [".sha512sum", ".sha256sum"];
@@ -161,24 +155,26 @@ async fn remove_dir_if_present(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Downloads the pinned Steam Linux Runtime into `dest`, unless it's already there.
+/// Downloads the pinned `runtime` into `<root>/<edition>/`, unless it's already there.
 pub async fn download_steamrt(
-    dest: &Path,
+    runtime: SteamRuntime,
+    root: &Path,
     progress: impl FnMut(u64, u64, u64, u64) + Send + Sync + 'static,
     extract_progress: impl Fn(u64, u64) + Send + Sync + 'static,
-) -> Result<(), CompatError> {
-    tokio::fs::create_dir_all(dest).await?;
+) -> Result<PathBuf, CompatError> {
+    let dest = root.join(runtime.edition());
+    tokio::fs::create_dir_all(&dest).await?;
     compat::download_steamrt(
-        dest.to_path_buf(),
-        dest.to_path_buf(),
-        STEAMRT_EDITION.to_owned(),
-        STEAMRT_VERSION.to_owned(),
+        dest.clone(),
+        dest.clone(),
+        runtime.edition().to_owned(),
+        runtime.version().to_owned(),
         progress,
         extract_progress,
     )
     .await?;
 
-    Ok(())
+    Ok(dest)
 }
 
 #[cfg(test)]

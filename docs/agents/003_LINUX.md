@@ -49,11 +49,12 @@ page (`002`).
 
 ## Launching
 
-Proton runs inside the Steam Linux Runtime (sniper), downloaded with fischl's `download_steamrt`,
-when its `toolmanifest.vdf` asks for sniper (`require_tool_appid` 1628350). Any other answer runs
-`<runner>/proton <verb> ...` straight on the host: no manifest, soldier (1391110), and steamrt4
-(4183110), which GE-Proton 11, Proton Experimental and CachyOS's `proton-cachyos-slr` package ask
-for. Only sniper is pinned. The command, after Twintail's `game_launch_manager.rs`:
+Proton runs inside the Steam Linux Runtime its `toolmanifest.vdf` asks for, downloaded with
+fischl's `download_steamrt`: sniper (`require_tool_appid` 1628350, edition `steamrt3`) for
+GE-Proton 10 and older, steamrt4 (4183110, `steamrt4`) for GE-Proton 11, Proton Experimental and
+CachyOS's `proton-cachyos-slr` package. Any other answer (soldier's 1391110, or no manifest) runs
+`<runner>/proton <verb> ...` straight on the host. The command, after Twintail's
+`game_launch_manager.rs`, with `<steamrt>` being `<steamrt root>/<edition>`:
 
 ```
 <steamrt>/_v2-entry-point --verb=<verb> -- <reaper> SteamLaunch AppId=0 -- <runner>/proton <verb> 'z:\<install folder>/<game exe>' <args>
@@ -123,7 +124,8 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
   every Steam root under `$HOME` (native, Flatpak and Snap), each library's
   `steamapps/common/Proton*`, each root's `compatibilitytools.d`, and
   `/usr/share/steam/compatibilitytools.d`, where distro packages (CachyOS's `proton-cachyos`)
-  install. Each runner's `toolmanifest.vdf` sets its `Runtime::{Sniper, Host}`. Listing is
+  install. Each runner's `toolmanifest.vdf` sets its `runtime`, a `SteamRuntime::{Sniper,
+  Steamrt4}` or `None` for the host. Listing is
   synchronous (disk reads only, with a small reader for Steam's text VDF), so the UI runs it off
   its main thread.
 - `RunnerId::{Downloaded(name), Steam(path), SystemWine}` is what an install stores.
@@ -141,9 +143,11 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
   A tag that can't be a folder name is refused as `UnsafeTag`. Both families' checksum files are
   `<hex>  <file name>`. The release is extracted into `<runners dir>/<tag>.partial/`, then
   renamed to `<tag>/`. Only x86_64 builds are offered: the game is x86_64.
-- The Steam Linux Runtime is pinned to sniper `3.0.20261110.268881` (`STEAMRT_VERSION`) and
-  downloaded into a folder the caller picks; the default is `<data>/steamrt/`.
-  `get_steamrt_version` isn't used, since the version moves only with a code change.
+- Both runtimes are pinned (`SteamRuntime::version`): sniper `3.0.20261110.268881` and steamrt4
+  `4.0.20261110.268882`, each its edition's `latest-container-runtime-public-beta` when pinned.
+  `download_steamrt(runtime, root)` puts each in `<root>/<edition>/` under a root the caller
+  picks; the default is `<data>/steamrt/`, and `LaunchInput::steamrt_root` points there.
+  `get_steamrt_version` isn't used, since the versions move only with a code change.
 - `LaunchInput` carries everything the builder reads; `launch_command`, `first_run_command` and
   `companion_command` turn it into `LaunchCommand { program, args, env, cwd }`, refusing an
   install folder or prefix with a `:` under Proton, since `STEAM_COMPAT_LIBRARY_PATHS` is
@@ -160,7 +164,8 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
   `<prefix>/pfx` like Proton, so `user.reg` is in the same place for both.
 - First run: `needs_first_run(prefix)` is true until `<prefix>/pfx/user.reg` exists.
   `first_run_command` is `<steamrt>/_v2-entry-point --verb=run -- <runner>/proton run wineboot`
-  with the launch environment, or `wine wineboot --init` for system Wine;
+  (no entry point on the host) with the launch environment, or `wine wineboot --init` for system
+  Wine;
   `LaunchCommand::run` waits for it and fails on a non-zero exit.
 - Companions run with the launch environment as `<runner>/proton run 'z:\<exe>' <args>`, outside
   the runtime, as Twintail does, or `wine <exe> <args>`.

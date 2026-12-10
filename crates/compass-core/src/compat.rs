@@ -9,15 +9,14 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitStatus;
 
-pub use catalogue::{
-    RunnerRelease, STEAMRT_VERSION, download_runner, download_steamrt, latest_release,
-};
+pub use catalogue::{RunnerRelease, download_runner, download_steamrt, latest_release};
 pub use launch::{
     Companion, LaunchCommand, LaunchInput, LinuxOptions, Wrappers, companion_command, find_on_path,
     first_run_command, launch_command, needs_first_run,
 };
 pub use runners::{
-    ProtonFamily, Runner, RunnerId, RunnerSource, Runtime, below_floor, delete_runner, list_runners,
+    ProtonFamily, Runner, RunnerId, RunnerSource, SteamRuntime, below_floor, delete_runner,
+    list_runners,
 };
 
 #[derive(Debug, thiserror::Error)]
