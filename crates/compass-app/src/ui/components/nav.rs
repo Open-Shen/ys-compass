@@ -8,7 +8,7 @@ use gpui_kit::component::{Icon, Sizable as _, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, Role, SharedString,
-    Stateful, Text, Window, div, transparent_black,
+    Stateful, Text, Window, div, linear_color_stop, linear_gradient, transparent_black,
 };
 
 use super::{Fills, Glyph, Press, tooltip};
@@ -157,9 +157,16 @@ impl RenderOnce for NavRail {
                     .w_full()
                     .opacity(strip)
                     .bg(palette.nav_pane)
+                    .rounded_r(tokens::RADIUS_OVERLAY)
+                    .shadow(tokens::shadow_z32())
                     .when(open, |el| {
-                        el.rounded_r(tokens::RADIUS_OVERLAY)
-                            .shadow(tokens::shadow_z32())
+                        el.child(div().size_full().rounded_r(tokens::RADIUS_OVERLAY).bg(
+                            linear_gradient(
+                                90.,
+                                linear_color_stop(palette.nav_pane_shade, 0.),
+                                linear_color_stop(palette.nav_pane_shade.opacity(0.), 0.15),
+                            ),
+                        ))
                     }),
             )
             .when_some(self.toggle, |el, (label, handler)| {
@@ -350,7 +357,7 @@ impl RenderOnce for NavItem {
     }
 }
 
-/// A section label in the open pane, a divider while collapsed.
+/// A section label in the open pane, hidden while collapsed.
 ///
 /// Plain text, since a tab list may only hold tabs.
 #[derive(IntoElement)]
@@ -374,12 +381,7 @@ impl RenderOnce for NavHeader {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = tokens::palette(cx);
         if !self.expanded {
-            return div()
-                .mx(tokens::NAV_ITEM_INSET)
-                .my(tokens::NAV_ITEM_GAP)
-                .h_px()
-                .bg(palette.divider)
-                .into_any_element();
+            return div().into_any_element();
         }
         div()
             .flex()

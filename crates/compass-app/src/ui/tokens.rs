@@ -87,6 +87,8 @@ pub(crate) struct Palette {
     pub(crate) toggle_active: Hsla,
     /// The nav rail's hover strip and its open pane.
     pub(crate) nav_pane: Hsla,
+    /// The open pane's left edge, fading out over its first 15%.
+    pub(crate) nav_pane_shade: Hsla,
     pub(crate) nav_hover: Hsla,
     pub(crate) nav_pressed: Hsla,
     pub(crate) nav_selected: Hsla,
@@ -155,6 +157,7 @@ pub(crate) const DARK: Palette = Palette {
     toggle: rgba(0x2222_22AA),
     toggle_active: rgba(0x2222_22DD),
     nav_pane: rgba(0x2222_22AA),
+    nav_pane_shade: rgba(0x0000_0040),
     nav_hover: rgba(0x0000_0022),
     nav_pressed: rgba(0x0000_0011),
     nav_selected: rgba(0x0000_0044),
@@ -218,6 +221,7 @@ pub(crate) const LIGHT: Palette = Palette {
     toggle: rgba(0xFFFF_FFA0),
     toggle_active: rgba(0xFFFF_FFE0),
     nav_pane: rgba(0xEEEE_EED0),
+    nav_pane_shade: rgba(0xFFFF_FF44),
     nav_hover: rgba(0xFFFF_FF66),
     nav_pressed: rgba(0xFFFF_FF44),
     nav_selected: rgba(0xFFFF_FF88),
