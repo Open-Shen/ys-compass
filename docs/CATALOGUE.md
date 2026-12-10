@@ -500,40 +500,46 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
     placed files are removed.
 - [x] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
-  install, the ban-risk notice, Add mod… and Remove.
-  - [ ] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
-    client patch row and "No mods yet" with Add mod….
-  - [ ] **In-app (Linux):** on an Official install, turning a mod on opens the ban-risk dialog;
-    Cancel leaves it off, Turn on anyway turns it on and shows the warning caption, and a second
+  install, the ban-risk notice, Add Mod… and Remove.
+  - [x] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
+    client patch row and "No mods yet" with Add Mod….
+  - [x] **In-app (Linux):** on an Official install, turning a mod on opens the ban-risk dialog;
+    Cancel leaves it off, Turn on anyway turns it on and shows the Ban Risk bar, and a second
     mod on the same install turns on without asking.
-  - [ ] **In-app (Linux):** with ReShade on, turning on a second `dxgi.dll` proxy leaves it off and
-    names ReShade under its row.
-  - [ ] **In-app (Linux):** add a chainload DLL with Other on an Official install; a notification
-    says where it shows, and it's listed on an install in an Open Shen mode.
+  - [x] **In-app (Linux):** with ReShade on, turning on a second `dxgi.dll` proxy leaves it off and
+    names ReShade in an Error bar under its row.
+  - [ ] **In-app (Linux):** add a chainload DLL with Other on an Official install; a Mod Added bar
+    on the page says where it shows, and it's listed on an install in an Open Shen mode.
   - [ ] **In-app (Linux):** add a mod with "Copy its whole folder" ticked; its library folder holds
     the folder's files and the toggle works.
-  - [ ] **In-app (Linux):** with the ReShade preset picked, the dialog shows the DXVK caveat.
-  - [ ] **In-app (Linux):** remove a mod enabled on two installs; it leaves the list and no
+  - [x] **In-app (Linux):** with the ReShade preset picked, the dialog shows the DXVK caveat.
+  - [x] **In-app (Linux):** remove a mod enabled on two installs; it leaves the list and no
     install's `enabled` in `compass.toml` names it.
-  - [ ] **In-app (Linux):** a Global install in an Open Shen mode shows the GM panel row with its
+  - [x] **In-app (Linux):** a Global install in an Open Shen mode shows the GM panel row with its
     toggle disabled; an Official one doesn't.
   - [ ] **In-app (Linux):** in 日本語, at the 60 by 36 rem minimum and in light mode, the page and
-    the Add a mod dialog draw without clipping.
-  - [ ] **In-app (Linux):** with the data folder read-only, remove a mod; a notification says it
-    wasn't removed and its library folder is still there.
-  - [ ] **In-app (Linux):** with one install's `mods` table set to a string in `compass.toml`,
+    the Add a Mod dialog draw without clipping.
+  - [x] **In-app (Linux):** with the data folder read-only, remove a mod; an Error bar on the page
+    says it wasn't removed and its library folder is still there.
+  - [x] **In-app (Linux):** with one install's `mods` table set to a string in `compass.toml`,
     Remove on any install shows the refusal, and that install's rows draw with every control
     disabled, the patch row included.
-  - [ ] **In-app (Linux):** turn a chainload-only mod on in an Open Shen mode, then switch the
+  - [x] **In-app (Linux):** turn a chainload-only mod on in an Open Shen mode, then switch the
     install to Official; the mod stays listed, muted, with the line saying it won't load, and its
     switch turns it off.
-  - [ ] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
-    shows "None of your mods load…" and Add mod…, not "No mods yet".
-  - [ ] **In-app (Linux):** while a folder of a few GB copies in, Cancel is disabled, the close
-    button is gone and Escape leaves the dialog open.
-  - [ ] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
+  - [x] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
+    shows "None of your mods load…" and Add Mod…, not "No mods yet".
+  - [ ] **In-app (Linux):** while a folder of a few GB copies in, Add mod and Cancel are disabled,
+    "Copying the mod…" shows, and Escape or a press outside leaves the dialog open.
+  - [x] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
     says a newer version set the mode.
   - [ ] **In-app (Windows):** same as the ban-risk check.
+  - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page shows the Mods title,
+    the Open Shen and Mod Library sections with 20px headers, each mod's name, caption, Collapse
+    switch and round Remove button, and no Kit-styled control.
+  - [x] **In-app (Linux):** the ban-risk and Remove dialogs are Collapse's Error dialog (red strip,
+    circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset radios, and
+    Other's name field, kind radios and Loads As field.
 
 ### UI: Home and the other screens
 
