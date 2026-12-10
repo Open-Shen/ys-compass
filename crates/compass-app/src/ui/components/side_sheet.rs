@@ -1,22 +1,72 @@
-//! Kit's sheet as Collapse's notification drawer: under the top band, flush to the right edge.
+//! Collapse's notification drawer: under the top band, flush to the right edge, over a soft dim.
 
-use gpui_kit::App;
-use gpui_kit::component::sheet::Sheet;
+use std::rc::Rc;
+
+use gpui_kit::base::FocusTrapElement as _;
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, App, FocusHandle, MouseButton, Window, div, linear_color_stop, linear_gradient,
+};
 
 use crate::ui::tokens;
 
-/// Styles a sheet that `window.open_sheet` built.
+/// The drawer, `shown` of the way in, holding `content`.
 ///
-/// The band offset comes from `Theme::sheet.margin_top`.
-pub(crate) fn side_sheet(sheet: Sheet, cx: &App) -> Sheet {
+/// A press on the dim or Escape inside the drawer calls `on_dismiss`.
+pub(crate) fn side_sheet(
+    shown: f32,
+    focus: &FocusHandle,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    content: AnyElement,
+    cx: &App,
+) -> impl IntoElement {
     let palette = tokens::palette(cx);
+    let on_press = Rc::new(on_dismiss);
+    let on_escape = Rc::clone(&on_press);
 
-    sheet
-        .size(tokens::SHEET_WIDTH)
+    let dim = div()
+        .id("notifications-dim")
+        .absolute()
+        .size_full()
+        .occlude()
+        .opacity(tokens::SHEET_DIM * shown)
+        .bg(linear_gradient(
+            90.,
+            linear_color_stop(palette.sheet_dim_start, 0.),
+            linear_color_stop(palette.sheet_dim_end, 0.6),
+        ))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| on_press(window, cx));
+
+    let drawer = v_flex()
+        .id("notifications-sheet")
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(-tokens::SHEET_WIDTH * (1. - shown))
+        .w(tokens::SHEET_WIDTH)
+        .p(tokens::CARD_PAD)
+        .occlude()
+        .track_focus(focus)
+        .on_key_down(move |event, window, cx| {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                on_escape(window, cx);
+            }
+        })
+        .rounded_l(tokens::RADIUS_OVERLAY)
         .bg(palette.notification_panel)
         .text_color(palette.text)
-        .border_color(palette.stroke)
-        .rounded_tl(tokens::RADIUS_OVERLAY)
-        .rounded_bl(tokens::RADIUS_OVERLAY)
+        .shadow(tokens::shadow_z32())
+        .child(content)
+        .focus_trap("notifications-trap", focus);
+
+    div()
+        .absolute()
+        .top(tokens::TOP_BAND)
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .child(dim)
+        .child(drawer)
 }

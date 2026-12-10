@@ -9,7 +9,6 @@ use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig, ThemeMode, Theme
 use gpui_kit::{App, FontFallbacks, SharedString, Window};
 
 use super::accent::{self, Mode, Rgb};
-use super::tokens;
 use crate::i18n::Locale;
 
 const THEME_SET: &str = include_str!("../../../../themes/theme.json");
@@ -116,7 +115,6 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.light_theme = light;
         theme.dark_theme = dark;
-        theme.sheet.margin_top = tokens::TOP_BAND;
     });
 
     match launcher.appearance {

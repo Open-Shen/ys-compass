@@ -96,6 +96,9 @@ pub(crate) struct Palette {
     /// The picked row of a combo's menu.
     pub(crate) choice_selected: Hsla,
     pub(crate) notification_panel: Hsla,
+    /// The notification drawer's dim, from its left edge to 60% across.
+    pub(crate) sheet_dim_start: Hsla,
+    pub(crate) sheet_dim_end: Hsla,
     pub(crate) info_bar: Hsla,
     pub(crate) carousel: Hsla,
     pub(crate) carousel_pips: Hsla,
@@ -161,6 +164,8 @@ pub(crate) const DARK: Palette = Palette {
     nav_disabled: rgba(0x0000_000A),
     choice_selected: rgba(0xFFFF_FF0F),
     notification_panel: rgba(0x2222_22DD),
+    sheet_dim_start: rgba(0x0000_007F),
+    sheet_dim_end: rgba(0x0000_00FF),
     info_bar: rgba(0x3333_33FF),
     carousel: rgba(0x1111_11FF),
     carousel_pips: rgba(0x3333_33EE),
@@ -221,6 +226,8 @@ pub(crate) const LIGHT: Palette = Palette {
     nav_disabled: rgba(0xFFFF_FF22),
     choice_selected: rgba(0x0000_0009),
     notification_panel: rgba(0xFFFF_FFE0),
+    sheet_dim_start: rgba(0xFFFF_FF7F),
+    sheet_dim_end: rgba(0xFFFF_FFFF),
     info_bar: rgba(0xFFFF_FFCC),
     carousel: rgba(0xEEEE_EEFF),
     carousel_pips: rgba(0xFFFF_FFDD),
@@ -477,6 +484,8 @@ pub(crate) const BELL_GAP: Pixels = px(18.);
 pub(crate) const BADGE_OFFSET: Pixels = px(-4.);
 pub(crate) const BADGE: Pixels = px(16.);
 pub(crate) const SHEET_WIDTH: Pixels = px(608.);
+/// The drawer's dim is its gradient at this opacity.
+pub(crate) const SHEET_DIM: f32 = 0.3;
 pub(crate) const PAGE_MARGIN_X: Pixels = px(32.);
 pub(crate) const PAGE_MARGIN_TOP: Pixels = px(40.);
 pub(crate) const PAGE_TITLE_GAP: Pixels = px(16.);

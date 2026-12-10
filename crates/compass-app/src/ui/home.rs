@@ -196,12 +196,12 @@ impl Home {
         home
     }
 
-    /// Focuses Start, unless a dialog or sheet holds focus.
+    /// Focuses Start, unless a dialog holds focus.
     pub(crate) fn focus_start(&self, window: &mut Window, cx: &mut App) {
         let focus = self.play_focus.clone();
         // Deferred: the first Home is built before Kit's root, which the dialog check reads.
         window.defer(cx, move |window, cx| {
-            if !window.has_active_dialog(cx) && !window.has_active_sheet(cx) {
+            if !window.has_active_dialog(cx) {
                 focus.focus(window, cx);
             }
         });

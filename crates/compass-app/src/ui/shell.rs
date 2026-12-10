@@ -108,6 +108,7 @@ pub(crate) struct Shell {
     /// Notifications since the sheet was last opened, for the bell's badge.
     unread: usize,
     inbox_open: bool,
+    inbox_focus: FocusHandle,
     /// The art drawn behind the pages, which the accent was last taken from.
     art: Option<PathBuf>,
     focus: FocusHandle,
@@ -145,7 +146,7 @@ impl Shell {
                 if let Some(name) = inbox_name(event) {
                     let text = event_text(event);
                     let severity = severity(event);
-                    if !this.inbox_shown(window, cx) {
+                    if !this.inbox_open {
                         this.unread += 1;
                     }
                     this.inbox.update(cx, |inbox, cx| {
@@ -197,6 +198,7 @@ impl Shell {
             nav_open: false,
             unread: 0,
             inbox_open: false,
+            inbox_focus: cx.focus_handle(),
             art: None,
             focus,
             applied,
@@ -257,7 +259,7 @@ impl Shell {
         ];
 
         // Only a Home on screen takes focus, or a rebuild behind a sub-page loses the user's place.
-        if self.page == Page::Launcher {
+        if self.page == Page::Launcher && !self.inbox_open {
             home.update(cx, |home, cx| home.focus_start(window, cx));
         }
 
@@ -318,31 +320,50 @@ impl Shell {
         }
     }
 
-    fn open_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.unread = 0;
-        self.inbox_open = true;
+    fn toggle_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.inbox_open = !self.inbox_open;
+        if self.inbox_open {
+            self.unread = 0;
+            self.inbox_focus.focus(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
+
         cx.notify();
-        let inbox = self.inbox.clone();
-        let shell = cx.entity().downgrade();
-        window.open_sheet(cx, move |sheet, _, cx| {
-            let shell = shell.clone();
-            side_sheet(sheet, cx)
-                .title(SharedString::from(t("titlebar.notifications")))
-                .child(notifications::panel(&inbox, cx))
-                .on_close(move |_, _, cx| {
-                    let _ = shell.update(cx, |this, cx| {
-                        this.inbox_open = false;
-                        cx.notify();
-                    });
-                })
-        });
     }
 
-    /// Is the notifications sheet open?
-    ///
-    /// Asks Kit too, in case the sheet closed without calling back.
-    fn inbox_shown(&self, window: &mut Window, cx: &mut App) -> bool {
-        self.inbox_open && window.has_active_sheet(cx)
+    fn render_notifications(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<impl IntoElement> {
+        let shown = transition(
+            "notifications",
+            if self.inbox_open { 1_f32 } else { 0. },
+            Transition::new(tokens::FADE).ease(tokens::fast_out_slow_in),
+            window,
+            cx,
+        );
+        if shown <= 0. {
+            return None;
+        }
+
+        let shell = cx.entity().downgrade();
+        let dismiss = move |window: &mut Window, cx: &mut App| {
+            let _ = shell.update(cx, |this, cx| {
+                if this.inbox_open {
+                    this.toggle_notifications(window, cx);
+                }
+            });
+        };
+
+        Some(side_sheet(
+            shown,
+            &self.inbox_focus,
+            dismiss,
+            notifications::panel(&self.inbox, cx),
+            cx,
+        ))
     }
 
     /// Answers the close button, minimizing instead when the launcher is set to.
@@ -502,7 +523,7 @@ impl Shell {
         let palette = tokens::palette(cx);
         let label = t("titlebar.notifications");
         let lift = self.band_lift(cx);
-        let fills = if self.inbox_shown(window, cx) {
+        let fills = if self.inbox_open {
             Fills::solid(palette.toggle_active)
         } else {
             Fills {
@@ -544,7 +565,8 @@ impl Shell {
                 )
             })
             .tooltip(tooltip(label))
-            .on_click(cx.listener(|this, _, window, cx| this.open_notifications(window, cx)))
+            .aria_expanded(self.inbox_open)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_notifications(window, cx)))
     }
 
     fn render_rail(&self, cx: &mut Context<'_, Self>) -> NavRail {
@@ -706,7 +728,8 @@ impl Render for Shell {
                                     .child(self.render_rail(cx)),
                             ),
                     ),
-            );
+            )
+            .children(self.render_notifications(window, cx));
         root.text_style().font_fallbacks = Some(theme::font_fallbacks());
 
         root
