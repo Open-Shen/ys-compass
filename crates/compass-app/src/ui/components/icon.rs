@@ -6,6 +6,16 @@ use anyhow::Result;
 use gpui_kit::assets::{Assets, IconNamed};
 use gpui_kit::{AssetSource, SharedString};
 
+/// The asset path of an icon under `assets/icons/`, and its bytes.
+macro_rules! icon {
+    ($file:literal) => {
+        (
+            concat!("icons/", $file),
+            include_bytes!(concat!("../../../../../assets/icons/", $file)),
+        )
+    };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Glyph {
     Back,
@@ -62,98 +72,29 @@ impl Glyph {
 
     const fn file(self) -> (&'static str, &'static [u8]) {
         match self {
-            Self::Back => (
-                "icons/fluent/arrow_left.svg",
-                include_bytes!("../../../../../assets/icons/fluent/arrow_left.svg"),
-            ),
-            Self::Menu => (
-                "icons/fluent/navigation.svg",
-                include_bytes!("../../../../../assets/icons/fluent/navigation.svg"),
-            ),
-            Self::Home => (
-                "icons/fluent/home.svg",
-                include_bytes!("../../../../../assets/icons/fluent/home.svg"),
-            ),
-            Self::Repair => (
-                "icons/fluent/wrench.svg",
-                include_bytes!("../../../../../assets/icons/fluent/wrench.svg"),
-            ),
-            Self::GameSettings => (
-                "icons/fluent/options.svg",
-                include_bytes!("../../../../../assets/icons/fluent/options.svg"),
-            ),
-            Self::AppSettings => (
-                "icons/fluent/settings.svg",
-                include_bytes!("../../../../../assets/icons/fluent/settings.svg"),
-            ),
-            Self::Minimize => (
-                "icons/fluent/subtract.svg",
-                include_bytes!("../../../../../assets/icons/fluent/subtract.svg"),
-            ),
-            Self::Close => (
-                "icons/fluent/dismiss.svg",
-                include_bytes!("../../../../../assets/icons/fluent/dismiss.svg"),
-            ),
-            Self::ChevronDown => (
-                "icons/fluent/chevron_down.svg",
-                include_bytes!("../../../../../assets/icons/fluent/chevron_down.svg"),
-            ),
-            Self::Info => (
-                "icons/fluent/info.svg",
-                include_bytes!("../../../../../assets/icons/fluent/info.svg"),
-            ),
-            Self::Bell => (
-                "icons/fontawesome/bell.svg",
-                include_bytes!("../../../../../assets/icons/fontawesome/bell.svg"),
-            ),
-            Self::ChevronLeft => (
-                "icons/fluent/chevron_left.svg",
-                include_bytes!("../../../../../assets/icons/fluent/chevron_left.svg"),
-            ),
-            Self::ChevronRight => (
-                "icons/fluent/chevron_right.svg",
-                include_bytes!("../../../../../assets/icons/fluent/chevron_right.svg"),
-            ),
-            Self::ChevronDoubleRight => (
-                "icons/fluent/chevron_double_right.svg",
-                include_bytes!("../../../../../assets/icons/fluent/chevron_double_right.svg"),
-            ),
-            Self::Download => (
-                "icons/fluent/arrow_download.svg",
-                include_bytes!("../../../../../assets/icons/fluent/arrow_download.svg"),
-            ),
-            Self::Sync => (
-                "icons/fluent/arrow_sync.svg",
-                include_bytes!("../../../../../assets/icons/fluent/arrow_sync.svg"),
-            ),
-            Self::Clock => (
-                "icons/fluent/clock.svg",
-                include_bytes!("../../../../../assets/icons/fluent/clock.svg"),
-            ),
-            Self::Folder => (
-                "icons/fluent/folder_open.svg",
-                include_bytes!("../../../../../assets/icons/fluent/folder_open.svg"),
-            ),
-            Self::Image => (
-                "icons/fluent/image.svg",
-                include_bytes!("../../../../../assets/icons/fluent/image.svg"),
-            ),
-            Self::Delete => (
-                "icons/fluent/delete.svg",
-                include_bytes!("../../../../../assets/icons/fluent/delete.svg"),
-            ),
-            Self::Code => (
-                "icons/fluent/code.svg",
-                include_bytes!("../../../../../assets/icons/fluent/code.svg"),
-            ),
-            Self::Pause => (
-                "icons/fontawesome/pause.svg",
-                include_bytes!("../../../../../assets/icons/fontawesome/pause.svg"),
-            ),
-            Self::Play => (
-                "icons/fontawesome/play.svg",
-                include_bytes!("../../../../../assets/icons/fontawesome/play.svg"),
-            ),
+            Self::Back => icon!("fluent/arrow_left.svg"),
+            Self::Menu => icon!("fluent/navigation.svg"),
+            Self::Home => icon!("fluent/home.svg"),
+            Self::Repair => icon!("fluent/wrench.svg"),
+            Self::GameSettings => icon!("fluent/options.svg"),
+            Self::AppSettings => icon!("fluent/settings.svg"),
+            Self::Minimize => icon!("fluent/subtract.svg"),
+            Self::Close => icon!("fluent/dismiss.svg"),
+            Self::ChevronDown => icon!("fluent/chevron_down.svg"),
+            Self::Info => icon!("fluent/info.svg"),
+            Self::Bell => icon!("fontawesome/bell.svg"),
+            Self::ChevronLeft => icon!("fluent/chevron_left.svg"),
+            Self::ChevronRight => icon!("fluent/chevron_right.svg"),
+            Self::ChevronDoubleRight => icon!("fluent/chevron_double_right.svg"),
+            Self::Download => icon!("fluent/arrow_download.svg"),
+            Self::Sync => icon!("fluent/arrow_sync.svg"),
+            Self::Clock => icon!("fluent/clock.svg"),
+            Self::Folder => icon!("fluent/folder_open.svg"),
+            Self::Image => icon!("fluent/image.svg"),
+            Self::Delete => icon!("fluent/delete.svg"),
+            Self::Code => icon!("fluent/code.svg"),
+            Self::Pause => icon!("fontawesome/pause.svg"),
+            Self::Play => icon!("fontawesome/play.svg"),
         }
     }
 }
