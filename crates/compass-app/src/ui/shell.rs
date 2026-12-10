@@ -9,27 +9,25 @@ use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, MouseButton,
-    ObjectFit, Role, SharedString, Stateful, Subscription, Task, Text, Window, WindowControlArea,
-    div, img, text, transparent_black,
+    ObjectFit, Role, SharedString, Stateful, Subscription, Task, Window, WindowControlArea, div,
+    img, text, transparent_black,
 };
 use tokio::sync::mpsc;
 use tracing::info;
 
 use super::accent::{self, ArtColour};
 use super::components::{
-    Fills, Glyph, NavHeader, NavItem, NavRail, PillButton, Press, SelectorPill, side_sheet, tooltip,
+    Fills, Glyph, NavHeader, NavItem, NavRail, Press, SelectorPill, side_sheet, tooltip,
 };
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::game_settings::GameSettingsPage;
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
-use super::notifications::{Inbox, age_text};
+use super::notifications::{self, Inbox};
 use super::{add_install, theme, tokens};
 use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
 use crate::i18n::{t, tf, tp};
@@ -302,7 +300,7 @@ impl Shell {
             let shell = shell.clone();
             side_sheet(sheet, cx)
                 .title(SharedString::from(t("titlebar.notifications")))
-                .child(notifications_panel(&inbox, cx))
+                .child(notifications::panel(&inbox, cx))
                 .on_close(move |_, _, cx| {
                     let _ = shell.update(cx, |this, cx| {
                         this.inbox_open = false;
@@ -550,17 +548,10 @@ impl Shell {
                 .child(page.clone())
                 .into_any_element(),
             (Page::GameRepair, ..) => sub_page(Page::GameRepair, placeholder(cx)),
-            (Page::AppSettings, ..) => {
-                let quit = PillButton::standard("quit", t("settings.quit"))
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx));
-                sub_page(
-                    Page::AppSettings,
-                    v_flex()
-                        .gap(tokens::PAGE_TITLE_GAP)
-                        .children(self.launcher_settings.clone())
-                        .child(h_flex().child(quit)),
-                )
-            }
+            (Page::AppSettings, ..) => div()
+                .size_full()
+                .children(self.launcher_settings.clone())
+                .into_any_element(),
         }
     }
 
@@ -961,86 +952,4 @@ fn inbox_name(event: &GamesEvent) -> Option<&str> {
         GamesEvent::JobEnded { name, .. } | GamesEvent::LaunchFailed { name, .. } => Some(name),
         GamesEvent::Detected { .. } | GamesEvent::RemoveFailed { .. } => None,
     }
-}
-
-fn notifications_panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let panel = v_flex().size_full().gap_2();
-    if inbox.read(cx).is_empty() {
-        return panel
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(text!(t("notifications.empty"))),
-            )
-            .into_any_element();
-    }
-
-    let rows = inbox.read(cx).entries().map(|entry| {
-        let age = age_text(entry.at.elapsed());
-        let label = tf(
-            "notifications.entry",
-            &[("text", &entry.text), ("age", &age)],
-        );
-
-        v_flex()
-            .id(("notification", entry.id))
-            .role(Role::ListItem)
-            .aria_label(label)
-            .gap_1()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(Text::new_inaccessible(entry.name.clone().into())),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(Text::new_inaccessible(age.into())),
-                    ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(Text::new_inaccessible(entry.text.clone().into())),
-            )
-    });
-    let clear = Button::new("notifications-clear")
-        .ghost()
-        .small()
-        .label(t("notifications.clear_all"))
-        .on_click({
-            let inbox = inbox.clone();
-            move |_, _, cx| {
-                inbox.update(cx, |inbox, cx| {
-                    inbox.clear();
-                    cx.notify();
-                });
-            }
-        });
-
-    panel
-        .child(
-            v_flex()
-                .id("notification-list")
-                .role(Role::List)
-                .aria_label(t("notifications.list"))
-                .flex_1()
-                .overflow_y_scroll()
-                .gap_3()
-                .children(rows),
-        )
-        .child(h_flex().justify_end().child(clear))
-        .into_any_element()
 }

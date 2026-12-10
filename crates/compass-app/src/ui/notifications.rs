@@ -1,8 +1,14 @@
-//! This session's finished and failed jobs and failed launches, for the title bar's popover.
+//! This session's finished and failed jobs and failed launches, for the notifications sheet.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App, Entity, FontWeight, Role, Text, div, text};
+
+use super::components::{Glyph, PillButton};
+use super::tokens;
 use crate::i18n::{t, tf};
 
 const SECS_PER_MINUTE: u64 = 60;
@@ -52,6 +58,105 @@ pub(crate) fn age_text(age: Duration) -> String {
         (0, minutes) => tf("notifications.minutes_ago", &[("minutes", &minutes)]),
         (hours, _) => tf("notifications.hours_ago", &[("hours", &hours)]),
     }
+}
+
+/// The sheet's body: Collapse's informational bars, newest first, over "Clear all".
+pub(crate) fn panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
+    let palette = tokens::palette(cx);
+    if inbox.read(cx).is_empty() {
+        return v_flex()
+            .size_full()
+            .justify_center()
+            .child(
+                div()
+                    .id("notifications-empty")
+                    .role(Role::Status)
+                    .w_full()
+                    .text_center()
+                    .text_size(tokens::TEXT_SUBTITLE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.text_tertiary)
+                    .child(text!(t("notifications.empty"))),
+            )
+            .into_any_element();
+    }
+
+    let rows = inbox.read(cx).entries().map(|entry| {
+        let age = age_text(entry.at.elapsed());
+        let label = tf(
+            "notifications.entry",
+            &[("text", &entry.text), ("age", &age)],
+        );
+
+        h_flex()
+            .id(("notification", entry.id))
+            .role(Role::ListItem)
+            .aria_label(label)
+            .items_start()
+            .gap(tokens::CONTROL_PAD_X)
+            .p(tokens::CARD_PAD)
+            .rounded(tokens::RADIUS_CONTROL)
+            .bg(palette.settings_card)
+            .border_1()
+            .border_color(palette.stroke)
+            .text_size(tokens::TEXT_BODY)
+            .child(
+                Icon::new(Glyph::Info)
+                    .with_size(tokens::ICON)
+                    .text_color(tokens::accent(cx)),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .gap(tokens::BUTTON_GAP)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(Text::new_inaccessible(entry.name.clone().into())),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(tokens::TEXT_CAPTION)
+                                    .text_color(palette.text_secondary)
+                                    .child(Text::new_inaccessible(age.into())),
+                            ),
+                    )
+                    .child(Text::new_inaccessible(entry.text.clone().into())),
+            )
+    });
+    let clear =
+        PillButton::standard("notifications-clear", t("notifications.clear_all")).on_click({
+            let inbox = inbox.clone();
+            move |_, _, cx| {
+                inbox.update(cx, |inbox, cx| {
+                    inbox.clear();
+                    cx.notify();
+                });
+            }
+        });
+
+    v_flex()
+        .size_full()
+        .gap(tokens::SECTION_GAP)
+        .child(
+            v_flex()
+                .id("notification-list")
+                .role(Role::List)
+                .aria_label(t("notifications.list"))
+                .flex_1()
+                .overflow_y_scroll()
+                .gap(tokens::BUTTON_GAP)
+                .children(rows),
+        )
+        .child(h_flex().justify_end().child(clear))
+        .into_any_element()
 }
 
 #[cfg(test)]

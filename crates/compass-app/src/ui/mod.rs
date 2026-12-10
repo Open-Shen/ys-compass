@@ -19,8 +19,8 @@ use compass_core::settings::Launcher;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, KeyBinding, Pixels, QuitMode, Role, Size, Text, Window, WindowBounds,
-    WindowDecorations, WindowOptions, div, open_window,
+    AnyElement, App, Bounds, Entity, KeyBinding, Pixels, QuitMode, Role, Size, Text, Window,
+    WindowBounds, WindowDecorations, WindowOptions, div, open_window,
 };
 
 use self::shell::{OpenLauncherSettings, Quit, Shell};
@@ -51,7 +51,7 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
                 cx.on_app_quit(Games::save_sessions).detach();
                 Games::new(store.clone())
             });
-            open_window(window_options(cx), cx, |window, cx| {
+            open_window(window_options(&store, cx), cx, |window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
                 apply_launcher(&launcher, window, cx);
 
@@ -106,12 +106,13 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Fixed size, with no system title bar since the top band is one.
-fn window_options(cx: &App) -> WindowOptions {
+/// The saved profile's size, with no system title bar since the top band is one.
+fn window_options(store: &Entity<SettingsStore>, cx: &App) -> WindowOptions {
+    let saved = WindowProfile::from(store.read(cx).settings().launcher.window_size);
     let work_area = cx
         .primary_display()
         .map(|display| display.visible_bounds().size);
-    let size = work_area.map_or(WindowProfile::Normal.size(), startup_size);
+    let size = work_area.map_or(saved.size(), |work_area| startup_size(saved, work_area));
 
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
@@ -122,11 +123,11 @@ fn window_options(cx: &App) -> WindowOptions {
     }
 }
 
-/// Normal when the work area holds it, else Small, shrunk to the work area if even that won't fit.
-fn startup_size(work_area: Size<Pixels>) -> Size<Pixels> {
-    let normal = WindowProfile::Normal.size();
-    if normal.width <= work_area.width && normal.height <= work_area.height {
-        normal
+/// The saved profile when the work area holds it, else Small, shrunk to the work area if needed.
+fn startup_size(saved: WindowProfile, work_area: Size<Pixels>) -> Size<Pixels> {
+    let wanted = saved.size();
+    if wanted.width <= work_area.width && wanted.height <= work_area.height {
+        wanted
     } else {
         WindowProfile::Small.size().min(&work_area)
     }
@@ -170,27 +171,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_window_opens_at_the_largest_profile_the_work_area_holds() {
+    fn the_window_opens_at_the_saved_profile_if_the_work_area_holds_it() {
         let normal = WindowProfile::Normal.size();
         let small = WindowProfile::Small.size();
 
-        assert_eq!(startup_size(size(px(1920.), px(1040.))), normal, "1080p");
-        assert_eq!(startup_size(normal), normal, "exactly Normal");
         assert_eq!(
-            startup_size(size(px(1097.), px(587.))),
+            startup_size(WindowProfile::Normal, size(px(1920.), px(1040.))),
+            normal,
+            "1080p"
+        );
+        assert_eq!(
+            startup_size(WindowProfile::Normal, normal),
+            normal,
+            "exactly Normal"
+        );
+        assert_eq!(
+            startup_size(WindowProfile::Normal, size(px(1097.), px(587.))),
             small,
             "1080p at 175%"
         );
-        assert_eq!(startup_size(size(px(1280.), px(700.))), small, "too short");
         assert_eq!(
-            startup_size(size(px(960.), px(500.))),
+            startup_size(WindowProfile::Normal, size(px(1280.), px(700.))),
+            small,
+            "too short"
+        );
+        assert_eq!(
+            startup_size(WindowProfile::Normal, size(px(960.), px(500.))),
             size(px(960.), px(500.)),
             "clamped"
         );
         assert_eq!(
-            startup_size(size(px(1000.), px(700.))),
+            startup_size(WindowProfile::Normal, size(px(1000.), px(700.))),
             size(px(1000.), px(576.)),
             "only the short side clamped"
+        );
+        assert_eq!(
+            startup_size(WindowProfile::Small, size(px(1920.), px(1040.))),
+            small,
+            "saved Small"
         );
     }
 }
