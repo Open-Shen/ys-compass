@@ -191,14 +191,7 @@ impl Shell {
 
     /// Selects a newly added install, keeps the selection in range after a removal.
     fn follow_installs(&mut self, count: usize, cx: &mut Context<'_, Self>) {
-        if count > self.install_count {
-            self.selected = Some(count - 1);
-        } else if count == 0 {
-            self.selected = None;
-        } else if self.selected.is_none_or(|index| index >= count) {
-            self.selected = Some(count - 1);
-        }
-
+        self.selected = follow_selection(self.selected, self.install_count, count);
         self.install_count = count;
         self.sync_home(cx);
     }
@@ -606,6 +599,16 @@ fn notification(event: &GamesEvent) -> Notification {
     }
 }
 
+/// The selection once the switcher goes from `before` installs to `count`.
+fn follow_selection(selected: Option<usize>, before: usize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    if count > before || selected.is_none_or(|index| index > last) {
+        return Some(last);
+    }
+
+    selected
+}
+
 fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let title = page.label();
@@ -629,4 +632,19 @@ fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
                 .text_color(theme.muted_foreground)
                 .child(text!(body)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_selection_follows_a_new_install_and_stays_in_range_after_a_removal() {
+        assert_eq!(follow_selection(None, 0, 1), Some(0), "first install");
+        assert_eq!(follow_selection(Some(0), 2, 3), Some(2), "added");
+        assert_eq!(follow_selection(Some(1), 2, 2), Some(1), "renamed");
+        assert_eq!(follow_selection(Some(0), 3, 2), Some(0), "another removed");
+        assert_eq!(follow_selection(Some(2), 3, 2), Some(1), "selected removed");
+        assert_eq!(follow_selection(Some(0), 1, 0), None, "none left");
+    }
 }
