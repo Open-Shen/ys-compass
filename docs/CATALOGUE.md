@@ -636,7 +636,7 @@ lists every check nobody has run yet.
     install's `enabled` in `compass.toml` names it.
   - [x] **In-app (Linux):** a Global install in an Open Shen mode shows the GM panel row with its
     toggle disabled; an Official one doesn't.
-  - [ ] **In-app (Linux):** in 日本語, at the 60 by 36 rem minimum and in light mode, the page and
+  - [ ] **In-app (Linux):** in 日本語, at Small and in light mode, the page and
     the Add a Mod dialog draw without clipping.
   - [x] **In-app (Linux):** with the data folder read-only, remove a mod; an Error bar on the page
     says it wasn't removed and its library folder is still there.
