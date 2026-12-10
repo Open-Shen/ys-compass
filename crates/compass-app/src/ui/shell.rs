@@ -153,7 +153,7 @@ impl Shell {
 
         let art_dir = art::art_dir(store.read(cx).data_dir());
         let backdrop = cx.new(|_| Backdrop::new(art_dir));
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe_in(&store, window, |this, store, window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
                 if super::look_changed(&this.applied, &launcher) {
@@ -184,19 +184,6 @@ impl Shell {
                 let message = Notification::error(t("settings.save_failed"));
                 window.push_notification(message, cx);
             }),
-            cx.observe_window_appearance(window, |this, window, cx| {
-                let launcher = this.store.read(cx).settings().launcher.clone();
-                if launcher.appearance == Appearance::System {
-                    theme::apply(&launcher, window, cx);
-                }
-            }),
-            cx.observe_window_activation(window, |this, window, cx| {
-                gpui_kit::base::apply_system_reduce_motion(cx);
-                // FFmpeg may have been installed while the window was away.
-                this.ffmpeg_stale = true;
-                this.sync_art(window, cx);
-                cx.notify();
-            }),
             // The accent changes in the frame its art lands in.
             cx.observe_in(&backdrop, window, |this, backdrop, window, cx| {
                 let playing = backdrop.read(cx).playing_video();
@@ -214,6 +201,7 @@ impl Shell {
                 cx.notify();
             }),
         ];
+        subscriptions.extend(Self::observe_window(window, cx));
 
         let (show_sender, mut show_receiver) = mpsc::channel(1);
         let listener = runtime::spawn(cx, crate::instance::listen(show_sender));
@@ -255,6 +243,25 @@ impl Shell {
         shell.sync_home(window, cx);
 
         shell
+    }
+
+    /// Follows the system appearance, and the window's focus for reduced motion and the art.
+    fn observe_window(window: &mut Window, cx: &mut Context<'_, Self>) -> Vec<Subscription> {
+        vec![
+            cx.observe_window_appearance(window, |this, window, cx| {
+                let launcher = this.store.read(cx).settings().launcher.clone();
+                if launcher.appearance == Appearance::System {
+                    theme::apply(&launcher, window, cx);
+                }
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                gpui_kit::base::apply_system_reduce_motion(cx);
+                // FFmpeg may have been installed while the window was away.
+                this.ffmpeg_stale = true;
+                this.sync_art(window, cx);
+                cx.notify();
+            }),
+        ]
     }
 
     /// Rebuilds Home and the install pages when the region, its install or the language changed.
