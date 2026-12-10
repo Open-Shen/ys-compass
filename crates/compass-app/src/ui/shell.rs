@@ -39,13 +39,14 @@ use crate::i18n::{t, tf, tp};
 use crate::news::BackgroundArt;
 use crate::runtime::{self, RuntimeTask};
 use crate::store::{SaveFailed, SettingsStore};
-use crate::video;
+use crate::video::{self, FrameSize};
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
 /// How long quitting waits for cancelled jobs to stop.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
 const QUIT_POLL: Duration = Duration::from_millis(100);
+const RESIZE_SETTLE: Duration = Duration::from_millis(250);
 /// How many Back steps are kept.
 const HISTORY_MAX: usize = 32;
 
@@ -99,6 +100,7 @@ struct ArtKey {
     settings: BackgroundSettings,
     ffmpeg: Option<PathBuf>,
     reduce_motion: bool,
+    size: FrameSize,
 }
 
 /// Home and the install pages are rebuilt when any of this changes, a re-located folder included.
@@ -130,6 +132,8 @@ pub(crate) struct Shell {
     backdrop: Entity<Backdrop>,
     /// What the backdrop was last told to show.
     art_key: Option<ArtKey>,
+    /// Re-syncs the art once a resize settles.
+    resized: Option<Task<()>>,
     /// Should `ffmpeg` be looked up again even if its located folder didn't change?
     ffmpeg_stale: bool,
     focus: FocusHandle,
@@ -232,6 +236,7 @@ impl Shell {
             inbox_focus: cx.focus_handle(),
             backdrop,
             art_key: None,
+            resized: None,
             ffmpeg_stale: true,
             focus,
             applied,
@@ -256,6 +261,13 @@ impl Shell {
             }),
             cx.observe_window_visibility(window, |this, _, window, cx| {
                 this.sync_art(window, cx);
+            }),
+            // A new size or scale restarts a video, so wait for the resize to settle first.
+            cx.observe_window_bounds(window, |this, window, cx| {
+                this.resized = Some(cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(RESIZE_SETTLE).await;
+                    this.update_in(cx, Self::sync_art).ok();
+                }));
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 gpui_kit::base::apply_system_reduce_motion(cx);
@@ -334,6 +346,12 @@ impl Shell {
             .background
             .get_or_default();
         self.find_ffmpeg(&settings, cx);
+        let viewport = window.viewport_size();
+        let scale = window.scale_factor();
+        let size = video::frame_size(
+            f32::from(viewport.width) * scale,
+            f32::from(viewport.height) * scale,
+        );
         let home = self.home.as_ref().map(|home| home.read(cx));
         let key = ArtKey {
             art: home.and_then(Home::background).cloned(),
@@ -341,6 +359,7 @@ impl Shell {
             settings,
             ffmpeg: backdrop::ffmpeg_status(cx).path,
             reduce_motion: cx.reduce_motion(),
+            size,
         };
         self.backdrop.update(cx, |backdrop, cx| {
             backdrop.set_window(window, &key.settings, cx);
@@ -352,15 +371,10 @@ impl Shell {
         let ffmpeg = key.ffmpeg.as_deref().filter(|_| !key.reduce_motion);
         let region = selected_region(&self.store.read(cx).settings().launcher);
         let wanted = backdrop::choose(key.art.as_ref(), &key.settings, ffmpeg, region);
-        let viewport = window.viewport_size();
-        let scale = window.scale_factor();
-        let size = video::frame_size(
-            f32::from(viewport.width) * scale,
-            f32::from(viewport.height) * scale,
-        );
         let posters = key.posters.clone();
-        self.backdrop
-            .update(cx, |backdrop, cx| backdrop.show(wanted, posters, size, cx));
+        self.backdrop.update(cx, |backdrop, cx| {
+            backdrop.show(wanted, posters, key.size, cx);
+        });
         self.art_key = Some(key);
     }
 

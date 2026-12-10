@@ -290,6 +290,7 @@ impl Backdrop {
         size: FrameSize,
         cx: &mut Context<'_, Self>,
     ) {
+        let resized = size != self.size;
         self.size = size;
         let wanted = wanted.filter(|next| self.wanted.as_ref() != Some(next));
         if let Some(next) = wanted.as_ref().filter(|next| self.holds_frame(next)) {
@@ -311,6 +312,15 @@ impl Backdrop {
                 self.showing = Showing::Wanted;
                 self.display(next, cx);
             }
+        } else if let Some(playing) = self
+            .on_screen()
+            .filter(|_| resized && self.player.is_some())
+            .cloned()
+        {
+            // Restarted, so the video is decoded at the window's new size.
+            self.player = None;
+            self.load = None;
+            self.display(playing, cx);
         }
 
         self.forget_others(&posters, cx);
