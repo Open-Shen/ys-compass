@@ -189,6 +189,7 @@
   "mods.patch": "Bản vá máy khách Open Shen",
   "mods.patch_off": "Không được nạp: bản cài đặt này chơi trên máy chủ chính thức.",
   "mods.patch_on": "Đã nạp cho chế độ {mode}.",
+  "mods.patch_unknown": "Một phiên bản Compass mới hơn đã đặt chế độ máy chủ của bản cài đặt này, nên không rõ bản vá có được nạp hay không.",
   "mods.remove_blocked": "Một phiên bản Compass mới hơn đã lưu các mod của một bản cài đặt, nên không thể xóa mod nào ở đây.",
   "mods.remove_confirm": "Xóa",
   "mods.remove_description": "Bản sao của mod sẽ bị xóa khỏi thư viện mod và không bản cài đặt nào nạp nó nữa.",

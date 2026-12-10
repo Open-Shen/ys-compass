@@ -372,7 +372,7 @@ impl Render for ModsPage {
             .any(|(loaded, loads)| *loads && enabled.contains(&loaded.id));
         let all_hidden = !self.mods.is_empty() && !listed.iter().any(|(_, loads)| *loads);
 
-        let mut rows = vec![patch_row(&install, target, cx)];
+        let mut rows = vec![patch_row(&install, cx)];
         if target == Target::OpenShen && install.region.known() == Some(&Region::Global) {
             rows.push(gm_row(cx));
         }
@@ -619,16 +619,14 @@ fn caption(id: &'static str, body: String, cx: &App) -> AnyElement {
 }
 
 /// The client patch isn't a toggle: the server mode decides it.
-fn patch_row(install: &Install, target: Target, cx: &App) -> AnyElement {
-    let body = match target {
-        Target::Official => t("mods.patch_off"),
-        Target::OpenShen => tf(
-            "mods.patch_on",
-            &[(
-                "mode",
-                &server_mode_name(install.server_mode.known().copied()),
-            )],
-        ),
+fn patch_row(install: &Install, cx: &App) -> AnyElement {
+    let mode = install.server_mode.known().copied();
+    let body = match mode {
+        None => t("mods.patch_unknown"),
+        Some(ServerMode::Official) => t("mods.patch_off"),
+        Some(ServerMode::Offline | ServerMode::Hosted | ServerMode::LocalServer) => {
+            tf("mods.patch_on", &[("mode", &server_mode_name(mode))])
+        }
     };
 
     mod_row(

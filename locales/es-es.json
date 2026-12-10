@@ -189,6 +189,7 @@
   "mods.patch": "Parche de cliente de Open Shen",
   "mods.patch_off": "No cargado: esta instalación juega en los servidores oficiales.",
   "mods.patch_on": "Cargado para el modo {mode}.",
+  "mods.patch_unknown": "Una versión más reciente de Compass fijó el modo de servidor de esta instalación, así que no se sabe si el parche se carga.",
   "mods.remove_blocked": "Una versión más reciente de Compass guardó los mods de una instalación, así que aquí no se puede eliminar ningún mod.",
   "mods.remove_confirm": "Eliminar",
   "mods.remove_description": "Su copia sale de la biblioteca de mods y ninguna instalación volverá a cargarlo.",

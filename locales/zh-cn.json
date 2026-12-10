@@ -189,6 +189,7 @@
   "mods.patch": "Open Shen 客户端补丁",
   "mods.patch_off": "未加载：此安装在官方服务器上游玩。",
   "mods.patch_on": "已在 {mode} 模式下加载。",
+  "mods.patch_unknown": "此安装的服务器模式由更新版本的 Compass 设置，因此无法确定补丁是否加载。",
   "mods.remove_blocked": "某个安装的模组由更新版本的 Compass 保存，因此无法在此移除模组。",
   "mods.remove_confirm": "移除",
   "mods.remove_description": "其副本将从模组库中删除，任何安装都不会再加载它。",

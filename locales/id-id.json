@@ -189,6 +189,7 @@
   "mods.patch": "Patch klien Open Shen",
   "mods.patch_off": "Tidak dimuat: instalasi ini bermain di server resmi.",
   "mods.patch_on": "Dimuat untuk mode {mode}.",
+  "mods.patch_unknown": "Mode server instalasi ini diatur oleh versi Compass yang lebih baru, jadi tidak diketahui apakah patch dimuat.",
   "mods.remove_blocked": "Mod sebuah instalasi disimpan oleh versi Compass yang lebih baru, jadi tidak ada mod yang bisa dihapus di sini.",
   "mods.remove_confirm": "Hapus",
   "mods.remove_description": "Salinannya keluar dari pustaka mod dan tidak ada instalasi yang akan memuatnya lagi.",

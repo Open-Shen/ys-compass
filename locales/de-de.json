@@ -189,6 +189,7 @@
   "mods.patch": "Open Shen-Client-Patch",
   "mods.patch_off": "Nicht geladen: Diese Installation spielt auf den offiziellen Servern.",
   "mods.patch_on": "Geladen im Modus {mode}.",
+  "mods.patch_unknown": "Eine neuere Version von Compass hat den Servermodus dieser Installation festgelegt, daher ist unbekannt, ob der Patch lädt.",
   "mods.remove_blocked": "Eine neuere Version von Compass hat die Mods einer Installation gespeichert, daher kann hier kein Mod entfernt werden.",
   "mods.remove_confirm": "Entfernen",
   "mods.remove_description": "Die Kopie verlässt die Mod-Bibliothek, und keine Installation lädt den Mod mehr.",
