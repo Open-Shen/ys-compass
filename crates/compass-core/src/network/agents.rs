@@ -175,13 +175,37 @@ pub async fn install(
         return Err(AgentError::BadVersion(release.tag_name.clone()));
     }
 
-    let dir = data_dir.join("bin").join(tool.folder()).join(version);
+    let tool_dir = data_dir.join("bin").join(tool.folder());
+    let dir = tool_dir.join(version);
     let binary = binary_path(&dir, tool, version, platform);
     if fs::try_exists(&binary).await? {
         return Ok(binary);
     }
 
-    fs::create_dir_all(&dir).await?;
+    let staging = tool_dir.join(format!("{version}.partial"));
+    let staged_binary = binary_path(&staging, tool, version, platform);
+    let staged = stage(client, &staging, tool, release, platform, progress).await;
+    settle(staged, &staging, &staged_binary, &dir).await?;
+
+    Ok(binary)
+}
+
+/// Downloads and unpacks `tool` into an empty `staging` folder.
+async fn stage(
+    client: &reqwest::Client,
+    staging: &Path,
+    tool: Tool,
+    release: &GithubRelease,
+    platform: Platform,
+    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
+) -> Result<(), AgentError> {
+    // A crash mid-install leaves this behind.
+    if fs::try_exists(staging).await? {
+        fs::remove_dir_all(staging).await?;
+    }
+    fs::create_dir_all(staging).await?;
+
+    let version = release.version();
     let name = asset_name(tool, version, platform);
     let asset = release.asset(&name)?;
     let url = &asset.browser_download_url;
@@ -193,9 +217,9 @@ pub async fn install(
             let sha256 = frp_checksum(&checksums, &name)
                 .ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
 
-            let archive = dir.join(&name);
+            let archive = staging.join(&name);
             download(url, &archive, sha256, asset.size, progress).await?;
-            extract(&archive, &dir).await?;
+            extract(&archive, staging).await?;
             fs::remove_file(&archive).await?;
         }
         Tool::Playit => {
@@ -205,17 +229,45 @@ pub async fn install(
                 .and_then(|digest| digest.strip_prefix("sha256:"));
             let sha256 = digest.ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
 
+            let binary = binary_path(staging, tool, version, platform);
             download(url, &binary, sha256, asset.size, progress).await?;
             #[cfg(unix)]
             make_executable(&binary)?;
         }
     }
 
-    if !fs::try_exists(&binary).await? {
-        return Err(AgentError::MissingAsset(binary.display().to_string()));
+    Ok(())
+}
+
+/// Moves `staging` into place as `dir` once `staged` is Ok and `staged_binary` exists.
+///
+/// Anything else removes `staging`, so a half-unpacked tool is never trusted later.
+async fn settle(
+    staged: Result<(), AgentError>,
+    staging: &Path,
+    staged_binary: &Path,
+    dir: &Path,
+) -> Result<(), AgentError> {
+    let settled = async {
+        staged?;
+        if !fs::try_exists(staged_binary).await? {
+            return Err(AgentError::MissingAsset(
+                staged_binary.display().to_string(),
+            ));
+        }
+        if fs::try_exists(dir).await? {
+            fs::remove_dir_all(dir).await?;
+        }
+
+        fs::rename(staging, dir).await?;
+        Ok(())
+    }
+    .await;
+    if settled.is_err() {
+        let _ = fs::remove_dir_all(staging).await;
     }
 
-    Ok(binary)
+    settled
 }
 
 /// Downloads `url` to `dest` through `open-shen-install`, checked against `sha256` and `size`.
@@ -318,6 +370,55 @@ mod tests {
                 "{asset:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_incomplete_install_leaves_nothing_behind() {
+        let data = tempfile::tempdir().expect("temp dir");
+        let (staging, dir) = (data.path().join("1.0.partial"), data.path().join("1.0"));
+        let staged_binary = staging.join("frpc");
+
+        std::fs::create_dir_all(&staging).expect("staging");
+        let failed = Err(AgentError::Extract("truncated".to_owned()));
+        let result = settle(failed, &staging, &staged_binary, &dir).await;
+        assert!(matches!(result, Err(AgentError::Extract(_))), "{result:?}");
+        assert!(
+            !staging.exists() && !dir.exists(),
+            "failed install left files"
+        );
+
+        std::fs::create_dir_all(&staging).expect("staging");
+        let result = settle(Ok(()), &staging, &staged_binary, &dir).await;
+        assert!(
+            matches!(result, Err(AgentError::MissingAsset(_))),
+            "{result:?}"
+        );
+        assert!(
+            !staging.exists() && !dir.exists(),
+            "binaryless install left files"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_complete_install_replaces_whatever_was_in_its_folder() {
+        let data = tempfile::tempdir().expect("temp dir");
+        let (staging, dir) = (data.path().join("1.0.partial"), data.path().join("1.0"));
+        std::fs::create_dir_all(&staging).expect("staging");
+        std::fs::write(staging.join("frpc"), "new").expect("binary");
+        std::fs::create_dir_all(&dir).expect("old folder");
+        std::fs::write(dir.join("half"), "old").expect("leftover");
+
+        settle(Ok(()), &staging, &staging.join("frpc"), &dir)
+            .await
+            .expect("settled");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("frpc")).expect("binary"),
+            "new"
+        );
+        assert!(
+            !dir.join("half").exists() && !staging.exists(),
+            "leftovers kept"
+        );
     }
 
     #[test]
