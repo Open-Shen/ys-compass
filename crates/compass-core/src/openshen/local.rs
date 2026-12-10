@@ -24,6 +24,38 @@ pub enum LocalError {
     Executable { path: PathBuf, source: io::Error },
 }
 
+/// What went wrong with a download, in the terms the UI explains it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DownloadFailure {
+    /// The autopatch server couldn't be reached or answered garbage.
+    Network,
+    /// The file arrived but didn't match the manifest, so it was deleted.
+    Damaged,
+    /// The binary landed but couldn't be made executable.
+    NotExecutable,
+    Other,
+}
+
+impl LocalError {
+    pub fn failure(&self) -> DownloadFailure {
+        use open_shen_install::Error;
+
+        match self {
+            Self::Executable { .. } => DownloadFailure::NotExecutable,
+            Self::Autopatch(AutopatchError::Install(error)) => match error {
+                Error::Request { .. } | Error::Parse { .. } | Error::Schema { .. } => {
+                    DownloadFailure::Network
+                }
+                Error::Size { .. } | Error::Checksum { .. } | Error::Empty { .. } => {
+                    DownloadFailure::Damaged
+                }
+                _ => DownloadFailure::Other,
+            },
+            Self::Autopatch(_) => DownloadFailure::Other,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerFile {
     Binary,
@@ -200,5 +232,36 @@ mod tests {
 
         assert_eq!(plain, [ServerFile::Binary], "no execute bit");
         assert_eq!(executable, [], "executable");
+    }
+
+    #[test]
+    fn download_failures_sort_into_what_the_page_can_explain() {
+        let install = |error| LocalError::Autopatch(AutopatchError::Install(error));
+        let url = || "https://autopatch.example/bin".to_owned();
+
+        assert_eq!(
+            install(open_shen_install::Error::Checksum { url: url() }).failure(),
+            DownloadFailure::Damaged,
+            "checksum"
+        );
+        assert_eq!(
+            install(open_shen_install::Error::Size { url: url(), got: 1, want: 2 }).failure(),
+            DownloadFailure::Damaged,
+            "size"
+        );
+        assert_eq!(
+            install(open_shen_install::Error::Cancelled).failure(),
+            DownloadFailure::Other,
+            "cancelled"
+        );
+        let executable = LocalError::Executable {
+            path: PathBuf::from("open-shen"),
+            source: io::Error::other("read-only"),
+        };
+        assert_eq!(
+            executable.failure(),
+            DownloadFailure::NotExecutable,
+            "chmod"
+        );
     }
 }
