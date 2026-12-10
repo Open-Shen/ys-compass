@@ -6,23 +6,21 @@ use compass_core::hyp::Region;
 use compass_core::mods::{InstallMods, Mod, ModId, ModLibrary, ModsError, Target, plan};
 use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId, Lenient};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, Role, SharedString, Subscription, Task, Window, div,
-    text,
+    AnyElement, App, Div, Entity, FontWeight, Role, SharedString, Subscription, Task, Text, Window,
+    div, text,
 };
 use tracing::warn;
 
+use super::add_install::DIALOG_REM;
 use super::add_mod;
+use super::components::{
+    DialogTheme, Glyph, InfoBar, PillButton, Severity, ToggleSwitch, dialog_shell,
+};
 use super::home::server_mode_name;
+use super::tokens;
 use crate::i18n::{t, tf};
 use crate::store::SettingsStore;
 
@@ -31,6 +29,13 @@ use crate::store::SettingsStore;
 struct Conflict {
     name: String,
     holder: String,
+}
+
+/// A message over the sections until it's closed or the install changes.
+struct Notice {
+    severity: Severity,
+    title: String,
+    message: String,
 }
 
 /// Official for the Official mode and for a mode this version can't read, so both get the notice.
@@ -75,9 +80,12 @@ pub(crate) struct ModsPage {
     install: Option<InstallId>,
     library: ModLibrary,
     mods: Vec<Mod>,
+    /// Has the library been listed once? Until then the page doesn't claim it's empty.
+    listed: bool,
     list_failed: bool,
     /// The mod a toggle left off, with the reason under its row.
     refused: Option<(ModId, String)>,
+    notice: Option<Notice>,
     listing: Option<Task<()>>,
     _store: Subscription,
 }
@@ -95,8 +103,10 @@ impl ModsPage {
             install,
             library,
             mods: Vec::new(),
+            listed: false,
             list_failed: false,
             refused: None,
+            notice: None,
             listing: None,
             _store: observed,
         };
@@ -109,6 +119,7 @@ impl ModsPage {
     pub(crate) fn select_install(&mut self, install: Option<InstallId>) {
         self.install = install;
         self.refused = None;
+        self.notice = None;
     }
 
     /// Lists the library again, off the UI thread.
@@ -118,6 +129,7 @@ impl ModsPage {
         self.listing = Some(cx.spawn(async move |page, cx| {
             let listed = listed.await;
             page.update(cx, |page, cx| {
+                page.listed = true;
                 page.list_failed = listed.is_err();
                 match listed {
                     Ok(mods) => page.mods = mods,
@@ -128,6 +140,22 @@ impl ModsPage {
             })
             .ok();
         }));
+    }
+
+    /// Shows `message` over the sections, replacing the last one.
+    pub(super) fn show_notice(
+        &mut self,
+        severity: Severity,
+        title: String,
+        message: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.notice = Some(Notice { severity, title, message });
+        cx.notify();
+    }
+
+    fn show_error(&mut self, message: String, cx: &mut Context<'_, Self>) {
+        self.show_notice(Severity::Error, t("mods.error_title"), message, cx);
     }
 
     fn install<'a>(&self, cx: &'a App) -> Option<&'a Install> {
@@ -184,15 +212,11 @@ impl ModsPage {
         cx: &mut Context<'_, Self>,
     ) {
         let store = self.store.clone();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        let width = window.rem_size() * DIALOG_REM;
+        window.open_dialog(cx, move |dialog, _, cx| {
             let (store, install, id) = (store.clone(), install.clone(), id.clone());
-            alert
-                .title(t("mods.ban_title"))
-                .description(t("mods.ban_description"))
-                .ok_text(t("mods.ban_confirm"))
-                .cancel_text(t("mods.cancel"))
-                .show_cancel(true)
-                .on_ok(move |_, _, cx| {
+            let accept = PillButton::standard("mods-ban-confirm", t("mods.ban_confirm")).on_click(
+                move |_, window, cx| {
                     change_mods(
                         &store,
                         &install,
@@ -202,37 +226,58 @@ impl ModsPage {
                         },
                         cx,
                     );
-                    true
-                })
+                    window.close_dialog(cx);
+                },
+            );
+            let body = div()
+                .id("mods-ban-description")
+                .child(text!(t("mods.ban_description")));
+
+            dialog_shell(
+                dialog.w(width),
+                DialogTheme::Error,
+                t("mods.ban_title"),
+                body,
+                dialog_buttons(accept, "mods-ban-cancel"),
+                cx,
+            )
         });
     }
 
     /// Refused while an install's `enabled` is unreadable, since the id couldn't leave it.
-    fn confirm_remove(&self, loaded: &Mod, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn confirm_remove(&mut self, loaded: &Mod, window: &mut Window, cx: &mut Context<'_, Self>) {
         let installs = &self.store.read(cx).settings().installs;
         let unreadable = installs
             .iter()
             .any(|install| matches!(install.mods, Lenient::Unknown(_)));
         if unreadable {
-            window.push_notification(Notification::error(t("mods.remove_blocked")), cx);
+            self.show_error(t("mods.remove_blocked"), cx);
             return;
         }
 
         let page = cx.entity().downgrade();
         let (id, name) = (loaded.id.clone(), loaded.manifest.name.clone());
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        let width = window.rem_size() * DIALOG_REM;
+        window.open_dialog(cx, move |dialog, _, cx| {
             let (page, id) = (page.clone(), id.clone());
-            alert
-                .title(tf("mods.remove_title", &[("name", &name)]))
-                .description(t("mods.remove_description"))
-                .ok_text(t("mods.remove_confirm"))
-                .cancel_text(t("mods.cancel"))
-                .show_cancel(true)
-                .on_ok(move |_, window, cx| {
+            let remove = PillButton::standard("mods-remove-confirm", t("mods.remove_confirm"))
+                .on_click(move |_, window, cx| {
                     page.update(cx, |page, cx| page.remove(id.clone(), window, cx))
                         .ok();
-                    true
-                })
+                    window.close_dialog(cx);
+                });
+            let body = div()
+                .id("mods-remove-description")
+                .child(text!(t("mods.remove_description")));
+
+            dialog_shell(
+                dialog.w(width),
+                DialogTheme::Error,
+                tf("mods.remove_title", &[("name", &name)]),
+                body,
+                dialog_buttons(remove, "mods-remove-cancel"),
+                cx,
+            )
         });
     }
 
@@ -272,9 +317,9 @@ impl ModsPage {
                 Err(tf("mods.remove_unsaved", &[("name", &name)]))
             };
 
-            page.update_in(cx, |page, window, cx| {
+            page.update(cx, |page, cx| {
                 if let Err(text) = removed {
-                    window.push_notification(Notification::error(text), cx);
+                    page.show_error(text, cx);
                 }
 
                 page.refresh(cx);
@@ -344,142 +389,122 @@ fn change_mods(
     });
 }
 
+/// A risky action, then Cancel as the accent default, as Collapse's uninstall dialog has them.
+fn dialog_buttons(action: PillButton, cancel_id: &'static str) -> Div {
+    h_flex().gap(tokens::BUTTON_GAP).child(action).child(
+        PillButton::accent(cancel_id, t("mods.cancel"))
+            .compact()
+            .on_click(|_, window, cx| window.close_dialog(cx)),
+    )
+}
+
 impl Render for ModsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let page = v_flex()
-            .id("mods-page")
-            .size_full()
-            .gap_4()
-            .overflow_y_scroll();
+        let page = div().id("mods-page").size_full().overflow_y_scroll();
         let Some(install) = self.install(cx).cloned() else {
             return page;
         };
 
         let target = target(install.server_mode.known().copied());
-        let (enabled, read_only) = match &install.mods {
-            Lenient::Known(mods) => (mods.enabled.as_slice(), false),
-            Lenient::Unknown(_) => (&[][..], true),
+        let enabled = match &install.mods {
+            Lenient::Known(mods) => mods.enabled.as_slice(),
+            Lenient::Unknown(_) => &[][..],
         };
-
-        let listed: Vec<(&Mod, bool)> = self
+        let any_enabled = self
             .mods
             .iter()
-            .map(|loaded| (loaded, loads_on(loaded, target)))
-            .filter(|(loaded, loads)| *loads || enabled.contains(&loaded.id))
-            .collect();
-        let any_enabled = listed
-            .iter()
-            .any(|(loaded, loads)| *loads && enabled.contains(&loaded.id));
-        let all_hidden = !self.mods.is_empty() && !listed.iter().any(|(_, loads)| *loads);
+            .any(|loaded| loads_on(loaded, target) && enabled.contains(&loaded.id));
 
-        let mut rows = vec![patch_row(&install, cx)];
-        if target == Target::OpenShen && install.region.known() == Some(&Region::Global) {
-            rows.push(gm_row(cx));
-        }
+        let sections = v_flex()
+            .gap(tokens::SECTION_GAP + tokens::BUTTON_GAP)
+            .child(page_title())
+            .when(target == Target::Official && any_enabled, |el| {
+                el.child(ban_warning())
+            })
+            .children(self.info_bars(&install, cx))
+            .child(open_shen_section(&install, target, cx))
+            .child(self.library_section(&install, target, cx));
 
-        for (loaded, _) in &listed {
-            rows.push(self.render_mod(loaded, install.mods.known(), target, cx));
-        }
-
-        let header = render_header().child(Self::add_button(cx));
-        let empty = (self.mods.is_empty() && !self.list_failed).then(Self::render_empty);
-        let theme = cx.theme();
-
-        page.child(header)
-            .when(read_only, |page| {
-                page.child(
-                    div()
-                        .id("mods-newer")
-                        .role(Role::Status)
-                        .text_sm()
-                        .child(text!(t("mods.newer_version"))),
-                )
-            })
-            .when(target == Target::Official && any_enabled, |page| {
-                page.child(
-                    h_flex()
-                        .id("mods-ban-warning")
-                        .role(Role::Status)
-                        .gap_2()
-                        .text_sm()
-                        .text_color(theme.warning)
-                        .child(IconName::TriangleAlert)
-                        .child(text!(t("mods.ban_warning"))),
-                )
-            })
-            .when(self.list_failed, |page| {
-                page.child(
-                    div()
-                        .id("mods-list-failed")
-                        .role(Role::Alert)
-                        .text_sm()
-                        .text_color(theme.danger)
-                        .child(text!(t("mods.list_failed"))),
-                )
-            })
-            .child(
-                v_flex()
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.secondary)
-                    .children(rows.into_iter().enumerate().map(|(index, row)| {
-                        div()
-                            .when(index > 0, |row| row.border_t_1().border_color(theme.border))
-                            .child(row)
-                    })),
-            )
-            .when(all_hidden, |page| {
-                page.child(
-                    div()
-                        .id("mods-all-hidden")
-                        .role(Role::Status)
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(text!(t("mods.all_hidden"))),
-                )
-            })
-            .children(empty)
+        page.child(sections)
     }
-}
-
-/// The title row; the page adds Add mod… to it.
-fn render_header() -> Div {
-    let title = t("nav.mods");
-
-    h_flex().justify_between().items_center().child(
-        div()
-            .id("mods-title")
-            .role(Role::Heading)
-            .aria_level(1)
-            .aria_label(title.clone())
-            .text_xl()
-            .font_weight(FontWeight::BOLD)
-            .child(title),
-    )
 }
 
 impl ModsPage {
-    fn add_button(cx: &mut Context<'_, Self>) -> Button {
-        Button::new("mods-add")
-            .icon(IconName::Plus)
-            .label(t("mods.add"))
-            .on_click(cx.listener(|page, _, window, cx| page.open_add(window, cx)))
+    /// An unreadable library or mods table, then the last notice.
+    fn info_bars(&self, install: &Install, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
+        let mut bars = Vec::new();
+        if self.list_failed {
+            let bar = InfoBar::new(
+                "mods-list-failed",
+                t("mods.error_title"),
+                t("mods.list_failed"),
+            )
+            .severity(Severity::Error);
+            bars.push(bar.into_any_element());
+        }
+
+        if matches!(install.mods, Lenient::Unknown(_)) {
+            let bar = InfoBar::new("mods-newer", t("mods.read_only"), t("mods.newer_version"));
+            bars.push(bar.into_any_element());
+        }
+
+        if let Some(notice) = &self.notice {
+            let bar = InfoBar::new("mods-notice", notice.title.clone(), notice.message.clone())
+                .severity(notice.severity)
+                .on_close(
+                    t("home.dismiss"),
+                    cx.listener(|page, _, _, cx| {
+                        page.notice = None;
+                        cx.notify();
+                    }),
+                );
+            bars.push(bar.into_any_element());
+        }
+
+        bars
     }
 
-    fn render_empty() -> AnyElement {
-        div()
-            .id("mods-empty")
-            .role(Role::Status)
-            .child(
-                Empty::new().header(
-                    EmptyHeader::new()
-                        .title(EmptyTitle::new().child(text!(t("mods.empty_title"))))
-                        .description(
-                            EmptyDescription::new().child(text!(t("mods.empty_description"))),
-                        ),
-                ),
-            )
-            .into_any_element()
+    /// Add Mod…, then the mods that load on `target` or are still enabled on this install.
+    fn library_section(
+        &self,
+        install: &Install,
+        target: Target,
+        cx: &mut Context<'_, Self>,
+    ) -> Div {
+        let mods = install.mods.known();
+        let enabled = mods.map_or(&[][..], |mods| mods.enabled.as_slice());
+        let listed: Vec<&Mod> = self
+            .mods
+            .iter()
+            .filter(|loaded| loads_on(loaded, target) || enabled.contains(&loaded.id))
+            .collect();
+        let all_hidden =
+            !self.mods.is_empty() && !listed.iter().any(|loaded| loads_on(loaded, target));
+        let empty = self.listed && self.mods.is_empty() && !self.list_failed;
+
+        let add = PillButton::standard("mods-add", t("mods.add"))
+            .on_click(cx.listener(|page, _, window, cx| page.open_add(window, cx)));
+        let rows: Vec<AnyElement> = listed
+            .into_iter()
+            .map(|loaded| self.render_mod(loaded, mods, target, cx))
+            .collect();
+
+        section("mods-library", t("mods.library"))
+            .child(add)
+            .when(empty, |el| el.child(render_empty(cx)))
+            .when(all_hidden, |el| {
+                el.child(note("mods-all-hidden", t("mods.all_hidden"), cx))
+            })
+            .when(!rows.is_empty(), |el| {
+                el.child(
+                    v_flex()
+                        .id("mods-list")
+                        .role(Role::List)
+                        .aria_label(t("mods.library"))
+                        .gap(tokens::SECTION_GAP)
+                        .children(rows),
+                )
+            })
     }
 
     /// Muted when nothing in it loads on `target`, read only when `mods` is a newer version's.
@@ -490,78 +515,96 @@ impl ModsPage {
         target: Target,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
+        let palette = tokens::palette(cx);
         let name = loaded.manifest.name.clone();
         let hidden = !loads_on(loaded, target);
+        let on = mods.is_some_and(|mods| mods.enabled.contains(&loaded.id));
+        let read_only = mods.is_none();
+        let page = cx.entity().downgrade();
+
+        let toggle_id = loaded.id.clone();
+        let toggle_page = page.clone();
+        let toggle = ToggleSwitch::new(
+            SharedString::from(format!("mod-toggle-{}", loaded.id)),
+            name.clone(),
+            move |on, window, cx| {
+                toggle_page
+                    .update(cx, |page, cx| {
+                        if on {
+                            page.enable(toggle_id.clone(), window, cx);
+                        } else {
+                            page.disable(&toggle_id, cx);
+                        }
+                    })
+                    .ok();
+            },
+        )
+        .state_text(t(if on {
+            "settings.enabled"
+        } else {
+            "settings.disabled"
+        }))
+        .when(on, ToggleSwitch::on)
+        .when(read_only, ToggleSwitch::disabled);
+
+        let removing = loaded.clone();
+        let remove = PillButton::icon(
+            SharedString::from(format!("mod-remove-{}", loaded.id)),
+            Glyph::Delete,
+            tf("mods.remove_tooltip", &[("name", &name)]),
+        )
+        .on_click(move |_, window, cx| {
+            page.update(cx, |page, cx| page.confirm_remove(&removing, window, cx))
+                .ok();
+        })
+        .when(read_only, PillButton::disabled);
+
         let refused = self
             .refused
             .as_ref()
             .filter(|(id, _)| *id == loaded.id)
-            .map(|(_, reason)| reason.clone());
-
-        let toggle_id = loaded.id.clone();
-        let toggle = Switch::new(SharedString::from(format!("mod-toggle-{}", loaded.id)))
-            .checked(mods.is_some_and(|mods| mods.enabled.contains(&loaded.id)))
-            .disabled(mods.is_none())
-            .accessibility_label(name.clone())
-            .on_click(cx.listener(move |page, on: &bool, window, cx| {
-                if *on {
-                    page.enable(toggle_id.clone(), window, cx);
-                } else {
-                    page.disable(&toggle_id, cx);
-                }
-            }));
-
-        let removing = loaded.clone();
-        let remove_label = tf("mods.remove_tooltip", &[("name", &name)]);
-        let remove = Button::new(SharedString::from(format!("mod-remove-{}", loaded.id)))
-            .ghost()
-            .small()
-            .icon(IconName::Delete)
-            .disabled(mods.is_none())
-            .accessibility_label(remove_label.clone())
-            .tooltip(remove_label)
-            .on_click(cx.listener(move |page, _, window, cx| {
-                page.confirm_remove(&removing, window, cx);
-            }));
-
-        let (danger, muted) = (cx.theme().danger, cx.theme().muted_foreground);
-        let detail = h_flex()
-            .gap_1()
-            .flex_wrap()
-            .children(kind_tags(loaded))
-            .when(hidden, |detail| {
-                detail.child(
-                    div()
-                        .id(SharedString::from(format!("mod-hidden-{}", loaded.id)))
-                        .text_xs()
-                        .child(text!(t("mods.hidden_enabled"))),
+            .map(|(_, reason)| {
+                InfoBar::new(
+                    SharedString::from(format!("mod-refused-{}", loaded.id)),
+                    t("mods.error_title"),
+                    reason.clone(),
                 )
-            })
-            .when_some(refused, |detail, reason| {
-                detail.child(
-                    div()
-                        .id(SharedString::from(format!("mod-refused-{}", loaded.id)))
-                        .role(Role::Alert)
-                        .text_xs()
-                        .text_color(danger)
-                        .child(text!(reason)),
-                )
+                .severity(Severity::Error)
             });
 
-        let row = mod_row(
-            name,
-            detail.into_any_element(),
-            h_flex().gap_2().child(toggle).child(remove),
-        );
-
-        div()
-            .when(hidden, |row| row.text_color(muted))
-            .child(row)
+        v_flex()
+            .id(SharedString::from(format!("mod-{}", loaded.id)))
+            .role(Role::ListItem)
+            .aria_label(name.clone())
+            .items_start()
+            .gap(tokens::LABEL_GAP)
+            .child(
+                v_flex()
+                    .gap(tokens::STATUS_GAP)
+                    .child(
+                        div()
+                            .text_size(tokens::TEXT_BODY)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(hidden, |el| el.text_color(palette.text_secondary))
+                            .child(Text::new_inaccessible(name.into())),
+                    )
+                    .child(caption(kinds_text(loaded), cx)),
+            )
+            .child(h_flex().gap(tokens::CARD_PAD).child(toggle).child(remove))
+            .when(hidden, |el| {
+                el.child(note(
+                    SharedString::from(format!("mod-hidden-{}", loaded.id)),
+                    t("mods.hidden_enabled"),
+                    cx,
+                ))
+            })
+            .children(refused)
             .into_any_element()
     }
 }
 
-fn kind_tags(loaded: &Mod) -> Vec<Tag> {
+/// The ways the mod loads, as one caption.
+fn kinds_text(loaded: &Mod) -> String {
     let manifest = &loaded.manifest;
     let proxy = manifest
         .proxy
@@ -580,73 +623,145 @@ fn kind_tags(loaded: &Mod) -> Vec<Tag> {
         .into_iter()
         .chain(chainload)
         .chain(companion)
-        .map(|label| Tag::secondary().small().child(label))
-        .collect()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
-/// A row: the name over its detail, the controls at the end.
-fn mod_row(name: String, detail: AnyElement, controls: impl IntoElement) -> AnyElement {
-    h_flex()
-        .justify_between()
-        .items_center()
-        .gap_4()
-        .px_3()
-        .py_2()
+fn ban_warning() -> InfoBar {
+    InfoBar::new(
+        "mods-ban-warning",
+        t("mods.ban_risk"),
+        t("mods.ban_warning"),
+    )
+    .severity(Severity::Warning)
+}
+
+fn page_title() -> impl IntoElement {
+    div()
+        .id("mods-title")
+        .role(Role::Heading)
+        .aria_level(1)
+        .text_size(tokens::TEXT_TITLE_LARGE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(t("nav.mods"))
+}
+
+/// Collapse's 20 px section header over its bare controls, as on App Settings.
+fn section(id: &'static str, title: String) -> Div {
+    let heading = div()
+        .id(id)
+        .role(Role::Heading)
+        .aria_level(2)
+        .aria_label(title.clone())
+        .text_size(tokens::TEXT_SUBTITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(Text::new_inaccessible(title.into()));
+
+    v_flex()
+        .items_start()
+        .gap(tokens::SECTION_GAP)
+        .child(heading)
+}
+
+fn caption(body: String, cx: &App) -> impl IntoElement {
+    div()
+        .text_size(tokens::TEXT_CAPTION)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text!(body))
+}
+
+/// A caption read out as a status, since it says why a row or the list looks as it does.
+fn note(id: impl Into<SharedString>, body: String, cx: &App) -> impl IntoElement {
+    div()
+        .id(id.into())
+        .role(Role::Status)
+        .text_size(tokens::TEXT_CAPTION)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text!(body))
+}
+
+/// A row's name over its caption, then its control, like a labelled setting.
+fn builtin_row(
+    id: &'static str,
+    name: String,
+    detail: String,
+    control: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(name.clone())
+        .items_start()
+        .gap(tokens::LABEL_GAP)
         .child(
             v_flex()
-                .gap_1()
-                .min_w_0()
+                .gap(tokens::STATUS_GAP)
                 .child(
                     div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(text!(name)),
+                        .text_size(tokens::TEXT_BODY)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(Text::new_inaccessible(name.into())),
                 )
-                .child(detail),
+                .child(note(SharedString::from(format!("{id}-state")), detail, cx)),
         )
-        .child(controls)
+        .children(control)
         .into_any_element()
 }
 
-fn caption(id: &'static str, body: String, cx: &App) -> AnyElement {
-    div()
-        .id(id)
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(text!(body))
-        .into_any_element()
-}
-
-/// The client patch isn't a toggle: the server mode decides it.
-fn patch_row(install: &Install, cx: &App) -> AnyElement {
+/// The client patch, which the server mode decides, and the GM panel on a Global Open Shen install.
+fn open_shen_section(install: &Install, target: Target, cx: &App) -> Div {
     let mode = install.server_mode.known().copied();
-    let body = match mode {
+    let patch = match mode {
         None => t("mods.patch_unknown"),
         Some(ServerMode::Official) => t("mods.patch_off"),
         Some(ServerMode::Offline | ServerMode::Hosted | ServerMode::LocalServer) => {
             tf("mods.patch_on", &[("mode", &server_mode_name(mode))])
         }
     };
+    let gm_panel = target == Target::OpenShen && install.region.known() == Some(&Region::Global);
 
-    mod_row(
-        t("mods.patch"),
-        caption("mods-patch-state", body, cx),
-        div(),
-    )
+    section("mods-open-shen", t("nav.open_shen"))
+        .child(builtin_row("mods-patch", t("mods.patch"), patch, None, cx))
+        .when(gm_panel, |el| el.child(gm_row(cx)))
 }
 
 /// Disabled until autopatch serves `gm_overlay.dll`.
 fn gm_row(cx: &App) -> AnyElement {
-    let toggle = Switch::new("mods-gm-toggle")
-        .checked(false)
-        .disabled(true)
-        .accessibility_label(t("mods.gm_panel"));
+    let toggle = ToggleSwitch::new("mods-gm-toggle", t("mods.gm_panel"), |_, _, _| {})
+        .state_text(t("settings.disabled"))
+        .disabled();
 
-    mod_row(
+    builtin_row(
+        "mods-gm",
         t("mods.gm_panel"),
-        caption("mods-gm-state", t("mods.gm_unavailable"), cx),
-        toggle,
+        t("mods.gm_unavailable"),
+        Some(toggle.into_any_element()),
+        cx,
     )
+}
+
+/// Collapse's faded empty text, as the notifications drawer has it.
+fn render_empty(cx: &App) -> AnyElement {
+    let palette = tokens::palette(cx);
+
+    v_flex()
+        .id("mods-empty")
+        .role(Role::Status)
+        .gap(tokens::STATUS_GAP)
+        .text_color(palette.text_secondary)
+        .child(
+            div()
+                .text_size(tokens::TEXT_BODY_LARGE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text!(t("mods.empty_title"))),
+        )
+        .child(
+            div()
+                .text_size(tokens::TEXT_BODY)
+                .child(text!(t("mods.empty_description"))),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

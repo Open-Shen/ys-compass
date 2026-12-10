@@ -238,3 +238,9 @@ Source issues:
 - launch_gate.title, launch_gate.body, launch_gate.cancel: copied from mods.ban_title, mods.ban_description and add.cancel, so the notice reads the same before a launch as on the Mods page.
 - launch.patch_failed: `{error}` is the installer library's English reason (a second original found, a folder that links out); only the sentence around it is translated.
 - launch.restore_failed: says the game's own files will be put back later; it must not read as the game being broken.
+
+## Every locale: the Mods page in Collapse's style
+
+- mods.added, mods.adding, mods.ban_risk, mods.error_title, mods.library, mods.read_only: ours in every locale. mods.added, mods.ban_risk, mods.error_title and mods.read_only are info bar titles, so they should stay a few words; mods.adding is the dialog's status while a copy runs; mods.library is a section header.
+- mods.ban_risk: the bar shows while mods are on for the official servers; it names a risk, not a ban that happened.
+- English only: mods.add, mods.add_title, mods.ban_title, mods.add_kind, mods.add_loads_as, mods.patch and mods.gm_panel moved to Collapse's Title Case. The translations keep their own casing.

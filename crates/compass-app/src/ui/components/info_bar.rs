@@ -17,6 +17,7 @@ type OnClose = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Severity {
     Informational,
+    Warning,
     Error,
 }
 
@@ -26,6 +27,12 @@ impl Severity {
         let palette = tokens::palette(cx);
         match self {
             Self::Informational => (Glyph::Info, tokens::accent(cx), palette.info_bar),
+            // Fluent's error circle is the "!" WinUI draws on a Warning bar.
+            Self::Warning => (
+                Glyph::ErrorCircle,
+                palette.caution,
+                palette.caution_background,
+            ),
             Self::Error => (
                 Glyph::ErrorCircle,
                 palette.critical,
