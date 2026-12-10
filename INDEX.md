@@ -13,6 +13,7 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 - `AGENTS.md`: Project instructions for every agent; `CLAUDE.md` imports it.
 - `DESIGN.md`: The visual design: the Tasteful deal, shell, Home layout, states, lexicon.
 - `PLAN.md`: Entry point to the plan files in `docs/agents/`.
+- `THIRD-PARTY-NOTICES.md`: Licence notices for `gpui_xterm` (MIT) and `alacritty_terminal` (Apache-2.0).
 - `assets/fonts/`: DM Sans, Space Grotesk and Space Mono, with their OFL licences, for embedding.
 - `docs/CATALOGUE.md`: Features and their in-app checks.
 - `docs/agents/`: Plan files: roadmap, architecture, game, Linux, Open Shen, network, mods, UI, upstream.
