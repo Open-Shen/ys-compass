@@ -1,3 +1,169 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-fn main() {}
+mod i18n;
+mod instance;
+mod logging;
+mod runtime;
+mod store;
+mod ui;
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, panic};
+
+use anyhow::{Context as _, Result};
+use compass_core::settings::{self, Launcher, SETTINGS_FILE, Settings};
+use tracing::{error, info, warn};
+
+use crate::i18n::Locale;
+use crate::runtime::Runtime;
+use crate::store::SettingsStore;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            error!("{error:#}");
+            show_fatal(&format!("YS Compass couldn't start: {error:#}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
+    let data_dir = settings::data_dir()?;
+    fs::create_dir_all(&data_dir)
+        .with_context(|| format!("create the data folder {}", data_dir.display()))?;
+    logging::init(&data_dir)?;
+    log_panics();
+
+    let Some(_lock) = instance::lock(&data_dir).context("lock the data folder")? else {
+        info!(
+            "Compass is already running for {}; asking it to show",
+            data_dir.display()
+        );
+        return instance::show_first(&data_dir).context("reach the running Compass");
+    };
+
+    info!("starting with data folder {}", data_dir.display());
+
+    let settings_path = data_dir.join(SETTINGS_FILE);
+    let settings = load_settings(&settings_path)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("compass-tokio")
+        .build()
+        .context("start the tokio runtime")?;
+
+    ui::run(
+        SettingsStore::new(data_dir, settings_path, settings),
+        Runtime(runtime.handle().clone()),
+    );
+
+    Ok(())
+}
+
+/// Sends panics to the log too, since a Windows release build has no stderr to print them on.
+fn log_panics() {
+    let print = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        error!("{info}");
+        print(info);
+    }));
+}
+
+#[cfg(windows)]
+fn show_fatal(message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, caption) = (wide(message), wide("YS Compass"));
+
+    // SAFETY: both buffers are NUL-terminated and outlive the call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_fatal(message: &str) {
+    eprintln!("{message}");
+}
+
+/// Falls back to English when the saved language isn't one of the 15.
+fn check_language(launcher: &mut Launcher) {
+    if Locale::from_code(&launcher.language).is_none() {
+        warn!("unknown language {:?}, using English", launcher.language);
+        Locale::default().code().clone_into(&mut launcher.language);
+    }
+}
+
+/// Loads the saved settings, or picks the system's language on the first start.
+///
+/// A file that won't parse is moved aside and the defaults are used.
+fn load_settings(path: &Path) -> Result<Settings> {
+    let error = match Settings::load(path) {
+        Ok(Some(mut settings)) => {
+            check_language(&mut settings.launcher);
+            return Ok(settings);
+        }
+        Ok(None) => return Ok(first_start_settings()),
+        Err(error) => error,
+    };
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let Some(kept) = settings::broken_file_backup(&error, now.as_secs()) else {
+        return Err(error).context("read the settings file");
+    };
+
+    // Kept aside, since the next save would otherwise wipe the install list.
+    warn!(
+        "{error}; starting from defaults and keeping the old file as {}",
+        kept.display()
+    );
+    fs::rename(path, &kept).context("keep the broken settings file")?;
+
+    Ok(Settings::default())
+}
+
+fn first_start_settings() -> Settings {
+    let mut settings = Settings::default();
+    let system = sys_locale::get_locale().and_then(|tag| Locale::from_system(&tag));
+    system
+        .unwrap_or_default()
+        .code()
+        .clone_into(&mut settings.launcher.language);
+
+    settings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_language_falls_back_to_english() {
+        let mut unknown = Launcher {
+            language: "xx-yy".to_owned(),
+            ..Launcher::default()
+        };
+        let mut known = Launcher {
+            language: "ja-jp".to_owned(),
+            ..Launcher::default()
+        };
+
+        check_language(&mut unknown);
+        check_language(&mut known);
+
+        assert_eq!(unknown.language, "en-us", "unknown code");
+        assert_eq!(known.language, "ja-jp", "one of the 15 stays");
+    }
+}

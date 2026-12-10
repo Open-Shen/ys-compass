@@ -16,4 +16,5 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 - `assets/fonts/`: DM Sans, Space Grotesk and Space Mono, with their OFL licences, for embedding.
 - `docs/CATALOGUE.md`: Features and their in-app checks.
 - `docs/agents/`: Plan files: roadmap, architecture, game, Linux, Open Shen, network, mods, UI, upstream.
+- `locales/`: UI strings, one flat JSON map per language; `en-us.json` is the fallback.
 - `themes/`: Kit `ThemeSet` files: `theme.json` and the high-contrast `theme-contrast.json`.
