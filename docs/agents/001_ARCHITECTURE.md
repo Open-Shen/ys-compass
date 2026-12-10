@@ -138,13 +138,30 @@ launch doesn't forward `XDG_ACTIVATION_TOKEN` until it can.
 
 ## Build and release
 
-- CI gate on every push: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D
-  warnings`, `cargo test --workspace`, on Windows and on Ubuntu 22.04 (the installer's glibc floor
-  and its package list for GPUI).
-- Release builds: `x86_64-pc-windows-msvc` with `windows_subsystem = "windows"` in release and an
-  icon and manifest through `winresource`; `x86_64-unknown-linux-gnu` as a bare binary plus an
-  AppImage. The installer's `scripts/appimage.sh` hardcodes the installer's name, so Compass keeps
-  its own copy with its own name. Assets are named for the autopatch stream (`000`, "Decisions").
+- CI gate on every push to `main` and every pull request (`.github/workflows/ci.yml`): `cargo fmt
+  --check` (workspace members only; `--all` would also format fischl and the installer), `cargo
+  clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, on
+  Windows and on Ubuntu 22.04 (the installer's glibc floor and its package list for GPUI).
+- Both workflows check Compass out to `ys-compass/` and `Open-Shen/installer` to
+  `open-shen-installer/` beside it, so the `../open-shen-installer` path dependency resolves. The
+  installer is checked out at the commit named in `.github/installer-rev`, which must be pushed
+  before CI can pass; bump that file with `Cargo.lock`. The checkout reads the `INSTALLER_TOKEN`
+  secret, a fine-grained token with read access to that repository's contents, and falls back to
+  `github.token` when it's unset (enough only while the installer is public).
+- Both workflows read with `contents: read`, keep no credentials in the checkouts, and pin every
+  action by commit; only the release job can write.
+- Release (`.github/workflows/release.yml`, on a `v*` tag): runs the `compass-core` and
+  `compass-app` tests, builds both targets on their own runners and attaches
+  `ys-compass-windows-x86.exe` and `ys-compass-linux-x86` to a GitHub release, plus
+  `ys-compass-linux-x86.AppImage` when `assets/icon/ys-compass.png` exists (`scripts/appimage.sh`
+  needs the icon; the job warns when it's missing). A tag with a `-` is a pre-release, and a re-run
+  replaces the assets of the existing release. No signing; `appimagetool` is a pinned release
+  checked against its sha256.
+- Release builds: `x86_64-pc-windows-msvc` with `windows_subsystem = "windows"` in release;
+  `x86_64-unknown-linux-gnu` as a bare binary plus an AppImage. The Windows icon and manifest
+  through `winresource` and the AppImage both wait on `assets/icon/`. The installer's
+  `scripts/appimage.sh` hardcodes the installer's name, so Compass keeps its own copy with its own
+  name. Assets are named for the autopatch stream (`000`, "Decisions").
 - Self-update (phase 7): read `/manifest/compass/<platform>` from autopatch, compare, download
   `/compass/<platform>/<version>`, check its sha256, swap with `self-replace`, restart. The
   installer's autopatch client in `open-shen-install` does the first three. The swap waits until
