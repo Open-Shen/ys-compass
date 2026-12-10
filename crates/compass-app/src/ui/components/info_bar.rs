@@ -1,11 +1,11 @@
-//! Fluent's informational bar, as Collapse shows a waiting preload: glyph, title, message, action.
+//! Fluent's info bar, as Collapse shows a waiting preload or a failure: glyph, title, message.
 
 use std::rc::Rc;
 
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, FontWeight, Role, SharedString, Text, Window, div,
+    AnyElement, App, ClickEvent, ElementId, FontWeight, Hsla, Role, SharedString, Text, Window, div,
 };
 
 use super::{Glyph, PillButton};
@@ -13,11 +13,34 @@ use crate::ui::tokens;
 
 type OnClose = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
+/// The info bar severities Compass uses, coloured as in Collapse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Severity {
+    Informational,
+    Error,
+}
+
+impl Severity {
+    /// The glyph and its colour, then the bar's fill.
+    pub(crate) fn look(self, cx: &App) -> (Glyph, Hsla, Hsla) {
+        let palette = tokens::palette(cx);
+        match self {
+            Self::Informational => (Glyph::Info, tokens::accent(cx), palette.info_bar),
+            Self::Error => (
+                Glyph::ErrorCircle,
+                palette.critical,
+                palette.critical_background,
+            ),
+        }
+    }
+}
+
 #[derive(IntoElement)]
 pub(crate) struct InfoBar {
     id: ElementId,
     title: SharedString,
     message: SharedString,
+    severity: Severity,
     action: Option<AnyElement>,
     close_label: SharedString,
     on_close: Option<OnClose>,
@@ -33,10 +56,16 @@ impl InfoBar {
             id: id.into(),
             title: title.into(),
             message: message.into(),
+            severity: Severity::Informational,
             action: None,
             close_label: SharedString::default(),
             on_close: None,
         }
+    }
+
+    pub(crate) fn severity(mut self, severity: Severity) -> Self {
+        self.severity = severity;
+        self
     }
 
     pub(crate) fn action(mut self, action: impl IntoElement) -> Self {
@@ -59,6 +88,7 @@ impl InfoBar {
 impl RenderOnce for InfoBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = tokens::palette(cx);
+        let (glyph, glyph_colour, fill) = self.severity.look(cx);
         let close = self.on_close.map(|on_close| {
             PillButton::icon("info-bar-close", Glyph::Close, self.close_label)
                 .on_click(move |event, window, cx| on_close(event, window, cx))
@@ -73,13 +103,13 @@ impl RenderOnce for InfoBar {
             .px(tokens::CARD_PAD)
             .py(tokens::BUTTON_GAP)
             .rounded(tokens::RADIUS_TILE)
-            .bg(palette.info_bar)
+            .bg(fill)
             .text_color(palette.text)
             .text_size(tokens::TEXT_BODY)
             .child(
-                Icon::new(Glyph::Info)
+                Icon::new(glyph)
                     .with_size(tokens::ICON)
-                    .text_color(tokens::accent(cx)),
+                    .text_color(glyph_colour),
             )
             .child(
                 h_flex()

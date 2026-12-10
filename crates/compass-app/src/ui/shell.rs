@@ -19,7 +19,7 @@ use tracing::info;
 
 use super::accent::{self, ArtColour};
 use super::components::{
-    Fills, Glyph, NavHeader, NavItem, NavRail, Press, SelectorPill, side_sheet, tooltip,
+    Fills, Glyph, NavHeader, NavItem, NavRail, Press, SelectorPill, Severity, side_sheet, tooltip,
 };
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::game_settings::GameSettingsPage;
@@ -144,11 +144,12 @@ impl Shell {
                 window.push_notification(notification(event), cx);
                 if let Some(name) = inbox_name(event) {
                     let text = event_text(event);
+                    let severity = severity(event);
                     if !this.inbox_shown(window, cx) {
                         this.unread += 1;
                     }
                     this.inbox.update(cx, |inbox, cx| {
-                        inbox.push(Instant::now(), name.to_owned(), text);
+                        inbox.push(Instant::now(), name.to_owned(), text, severity);
                         cx.notify();
                     });
                 }
@@ -912,6 +913,15 @@ fn event_text(event: &GamesEvent) -> String {
             "notify.remove_failed",
             &[("name", name), ("reason", &remove_error_text(error))],
         ),
+    }
+}
+
+fn severity(event: &GamesEvent) -> Severity {
+    match event {
+        GamesEvent::JobEnded { outcome: Outcome::Failed(_), .. }
+        | GamesEvent::LaunchFailed { .. }
+        | GamesEvent::RemoveFailed { .. } => Severity::Error,
+        GamesEvent::JobEnded { .. } | GamesEvent::Detected { .. } => Severity::Informational,
     }
 }
 

@@ -123,6 +123,8 @@ pub(crate) struct Palette {
     pub(crate) divider: Hsla,
     pub(crate) caution: Hsla,
     pub(crate) critical: Hsla,
+    /// Behind an Error info bar.
+    pub(crate) critical_background: Hsla,
     pub(crate) success: Hsla,
     /// The accent until the art's own colour is known.
     pub(crate) accent_fallback: Hsla,
@@ -189,6 +191,7 @@ pub(crate) const DARK: Palette = Palette {
     divider: rgba(0x0000_0019),
     caution: rgba(0xFCE1_00FF),
     critical: rgba(0xFF99_A4FF),
+    critical_background: rgba(0x4427_26FF),
     success: rgba(0x6CCB_5FFF),
     accent_fallback: rgba(0xFFD5_2AFF),
 };
@@ -254,6 +257,7 @@ pub(crate) const LIGHT: Palette = Palette {
     divider: rgba(0x0000_000F),
     caution: rgba(0x9D5D_00FF),
     critical: rgba(0xC42B_1CFF),
+    critical_background: rgba(0xFDE7_E9FF),
     success: rgba(0x0F7B_0FFF),
     accent_fallback: rgba(0x6937_58FF),
 };

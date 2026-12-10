@@ -56,7 +56,8 @@ lists every check nobody has run yet.
     the notifications sheet under the band, listing it with the install's name and its age; Clear
     all empties the list and the empty text shows.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
-    newest first, each as an informational bar with the glyph, the bold name, its age and text.
+    newest first, each with the bold name, its age and text: finished and cancelled ones behind
+    the accent info glyph, failures behind the red error glyph.
   - [ ] **In-app (Linux):** with nothing to show, the sheet centres "No notifications yet..." in
     large faded type.
   - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 1280 by 720 with
@@ -434,8 +435,8 @@ lists every check nobody has run yet.
     tooltip names the version.
   - [ ] **In-app (Linux):** an empty folder listed for the region shows "Install Game" with the
     chevron beside it.
-  - [ ] **In-app (Linux):** after a failed install, an info bar names the failure with Retry, and
-    Retry runs the install again.
+  - [ ] **In-app (Linux):** after a failed install, a red-tinted error info bar with the error
+    glyph names the failure with Retry, and Retry runs the install again.
   - [ ] **In-app (Linux):** an update interrupted on a scratch copy shows Resume, which finishes
     the patch.
   - [ ] **In-app (Linux):** while a preload is offered, its info bar shows Preload and closes with

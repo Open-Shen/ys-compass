@@ -23,8 +23,8 @@ use tokio::sync::oneshot;
 
 use super::add_install::{self, Entry};
 use super::components::{
-    Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, UnderlineTabs,
-    glass_card, tooltip,
+    Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, Severity,
+    UnderlineTabs, glass_card, tooltip,
 };
 use super::errors::job_failure_text;
 use super::play::{
@@ -519,7 +519,8 @@ impl Home {
         let bar = match notice {
             Notice::Failed { kind, text, retry } => {
                 let title = tf("home.job_failed_title", &[("job", &kind.label())]);
-                InfoBar::new("home-notice", title, text).when(retry, |bar| {
+                let bar = InfoBar::new("home-notice", title, text).severity(Severity::Error);
+                bar.when(retry, |bar| {
                     bar.action(
                         PillButton::standard("job-retry", t("home.retry"))
                             .on_click(cx.listener(move |this, _, _, cx| this.start_job(kind, cx))),

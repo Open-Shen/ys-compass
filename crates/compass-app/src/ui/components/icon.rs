@@ -41,12 +41,14 @@ pub(crate) enum Glyph {
     Code,
     Pause,
     Play,
+    /// The badge on a failure's info bar.
+    ErrorCircle,
     /// The Error dialog's title glyph, Font Awesome's solid circle-xmark as in Collapse.
     DialogError,
 }
 
 impl Glyph {
-    const ALL: [Self; 24] = [
+    const ALL: [Self; 25] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -70,6 +72,7 @@ impl Glyph {
         Self::Code,
         Self::Pause,
         Self::Play,
+        Self::ErrorCircle,
         Self::DialogError,
     ];
 
@@ -98,6 +101,7 @@ impl Glyph {
             Self::Code => icon!("fluent/code.svg"),
             Self::Pause => icon!("fontawesome/pause.svg"),
             Self::Play => icon!("fontawesome/play.svg"),
+            Self::ErrorCircle => icon!("fluent/error_circle.svg"),
             Self::DialogError => icon!("fontawesome/circle-xmark.svg"),
         }
     }

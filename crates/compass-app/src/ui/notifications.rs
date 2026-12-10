@@ -7,7 +7,7 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, FontWeight, Role, Text, div, text};
 
-use super::components::{Glyph, PillButton};
+use super::components::{PillButton, Severity};
 use super::tokens;
 use crate::i18n::{t, tf};
 
@@ -21,6 +21,7 @@ pub(crate) struct Entry {
     pub(crate) at: Instant,
     pub(crate) name: String,
     pub(crate) text: String,
+    pub(crate) severity: Severity,
 }
 
 #[derive(Debug, Default)]
@@ -30,10 +31,11 @@ pub(crate) struct Inbox {
 }
 
 impl Inbox {
-    pub(crate) fn push(&mut self, at: Instant, name: String, text: String) {
+    pub(crate) fn push(&mut self, at: Instant, name: String, text: String, severity: Severity) {
         let id = self.next_id;
         self.next_id += 1;
-        self.entries.push_front(Entry { id, at, name, text });
+        self.entries
+            .push_front(Entry { id, at, name, text, severity });
     }
 
     pub(crate) fn clear(&mut self) {
@@ -83,6 +85,7 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
 
     let rows = inbox.read(cx).entries().map(|entry| {
         let age = age_text(entry.at.elapsed());
+        let (glyph, glyph_colour, _) = entry.severity.look(cx);
         let label = tf(
             "notifications.entry",
             &[("text", &entry.text), ("age", &age)],
@@ -101,9 +104,9 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
             .border_color(palette.stroke)
             .text_size(tokens::TEXT_BODY)
             .child(
-                Icon::new(Glyph::Info)
+                Icon::new(glyph)
                     .with_size(tokens::ICON)
-                    .text_color(tokens::accent(cx)),
+                    .text_color(glyph_colour),
             )
             .child(
                 v_flex()
@@ -171,8 +174,8 @@ mod tests {
     fn the_newest_entry_comes_first_and_clear_all_empties_the_list() {
         let mut inbox = Inbox::default();
         let now = Instant::now();
-        inbox.push(now, "first".to_owned(), String::new());
-        inbox.push(now, "second".to_owned(), String::new());
+        inbox.push(now, "first".to_owned(), String::new(), Severity::Error);
+        inbox.push(now, "second".to_owned(), String::new(), Severity::Error);
 
         assert_eq!(names(&inbox), ["second", "first"], "newest first");
 
@@ -182,7 +185,7 @@ mod tests {
         inbox.clear();
         assert!(inbox.is_empty(), "cleared");
 
-        inbox.push(now, "third".to_owned(), String::new());
+        inbox.push(now, "third".to_owned(), String::new(), Severity::Error);
         let reused = inbox.entries().any(|entry| ids.contains(&entry.id));
         assert!(!reused, "ids aren't reused after a clear");
     }

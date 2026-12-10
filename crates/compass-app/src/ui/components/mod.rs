@@ -29,7 +29,7 @@ pub(crate) use self::combo_box::ComboBox;
 pub(crate) use self::dialog_shell::{DialogTheme, dialog_shell};
 pub(crate) use self::glass_card::glass_card;
 pub(crate) use self::icon::{AppAssets, Glyph};
-pub(crate) use self::info_bar::InfoBar;
+pub(crate) use self::info_bar::{InfoBar, Severity};
 pub(crate) use self::menu_flyout::{MenuTrigger, choice_menu};
 pub(crate) use self::nav::{NavHeader, NavItem, NavRail};
 pub(crate) use self::pill_button::PillButton;
