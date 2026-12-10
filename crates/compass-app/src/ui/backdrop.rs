@@ -215,10 +215,6 @@ impl Backdrop {
         self.loading
     }
 
-    pub(crate) fn has_art(&self) -> bool {
-        self.shown.is_some()
-    }
-
     /// Is a custom background on screen, rather than the region's art?
     pub(crate) fn showing_custom(&self) -> bool {
         self.wanted

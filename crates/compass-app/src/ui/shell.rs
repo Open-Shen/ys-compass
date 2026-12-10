@@ -826,7 +826,7 @@ impl Shell {
         let downloading =
             home.is_some_and(|home| home.backgrounds_pending() && home.background().is_none());
         let loading = self.page == Page::Launcher
-            && (backdrop.loading() || (downloading && !backdrop.has_art()));
+            && (backdrop.loading() || (downloading && !backdrop.showing_custom()));
         let shown = transition(
             "art-loading",
             if loading { 1_f32 } else { 0. },
