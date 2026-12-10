@@ -279,8 +279,10 @@ impl ServerPage {
         if !self.is_running() {
             return true;
         }
+
         // Quit from inside the settings dialog lands here, so the prompt replaces it.
         window.close_all_dialogs(cx);
+
         let page = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let page = page.clone();
@@ -494,6 +496,7 @@ impl ServerPage {
         let Some(session) = &self.session else {
             return;
         };
+
         let Some(stopping) = self.phase.stop(Instant::now()) else {
             return;
         };
@@ -973,6 +976,7 @@ impl ServerPage {
                     .child(text!(reason.clone())),
             );
         }
+
         if self.keys_missing {
             let folder = self.paths.working_dir.join(KEYS_DIR);
             content = content.child(div().text_xs().text_color(theme.muted_foreground).child(

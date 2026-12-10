@@ -280,11 +280,13 @@ impl Terminal {
         } else {
             CursorKeys::Normal
         };
+
         let Some(bytes) = input::key_bytes(keystroke, cursor_keys) else {
             return false;
         };
 
         self.send_input(bytes);
+
         true
     }
 
@@ -417,6 +419,7 @@ impl Terminal {
         if event.modifiers.shift && delta.x == px(0.) {
             delta = point(delta.y, px(0.));
         }
+
         self.scroll += delta;
 
         let lines = render::steps(self.scroll.y, layout.cell.height);
@@ -427,6 +430,7 @@ impl Terminal {
         if lines != 0 {
             self.term.lock().scroll_display(Scroll::Delta(lines));
         }
+
         if columns != 0 {
             let moved = isize::try_from(columns).unwrap_or(0);
             self.first_column = self.first_column.saturating_add_signed(-moved);

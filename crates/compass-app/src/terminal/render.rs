@@ -46,6 +46,7 @@ pub(super) fn measure(font: &Font, font_size: Pixels, window: &Window) -> Size<P
         underline: None,
         strikethrough: None,
     };
+
     let shaped = window
         .text_system()
         .shape_line("M".into(), font_size, &[run], None);
@@ -171,6 +172,7 @@ pub(super) fn frame<T: EventListener>(
             } else {
                 theme::resolve(fg, content.colors, contrast)
             };
+
         let mut background = theme::resolve(bg, content.colors, contrast);
 
         // A block cursor is drawn as the cell's background, with the glyph in the ground.
@@ -184,6 +186,7 @@ pub(super) fn frame<T: EventListener>(
                 Rect { row, column, width, color: background },
             );
         }
+
         if content
             .selection
             .is_some_and(|range| range.contains(indexed.point))
@@ -200,6 +203,7 @@ pub(super) fn frame<T: EventListener>(
         } else {
             cell.c
         };
+
         let flags = cell.flags & STYLE_FLAGS;
         push_glyph(
             &mut runs,
@@ -337,6 +341,7 @@ fn push_glyph(runs: &mut Vec<TextRunAt>, glyph: TextRunAt, width: usize) {
             && run.color == glyph.color
             && run.flags == glyph.flags
     });
+
     let (row, column, color, flags) = (glyph.row, glyph.column, glyph.color, glyph.flags);
     match runs.last_mut() {
         Some(run) if continues && width == 1 => run.text.push_str(&glyph.text),

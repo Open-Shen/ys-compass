@@ -49,6 +49,7 @@ pub(super) fn key_bytes(keystroke: &Keystroke, cursor_keys: CursorKeys) -> Optio
         "delete" => b"\x1b[3~",
         _ => &[],
     };
+
     if !special.is_empty() {
         return Some(special.to_vec());
     }
