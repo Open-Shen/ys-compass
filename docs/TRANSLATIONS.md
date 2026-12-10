@@ -14,6 +14,7 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server.error_region: "region name" here is Open Shen's config region, rendered as 区服名称 like the game regions; may need a distinct term.
 - job.phase_validating vs job.phase_verifying: 正在检查文件 / 正在校验; source distinction between the two is unclear.
 - Source: home.news vs home.posts_info: "News" heading over tabs including "Info" makes 新闻/资讯 close in meaning.
+- network.playit_claim, network.state_claim: 认领 for "claim", 代理 for agent; 代理 also means proxy, which frp uses elsewhere ({proxy}).
 
 ## zh-tw
 
@@ -26,6 +27,8 @@ The 14 non-English locales are machine translations; every one needs native revi
 - server.keys_missing: "stock keys" rendered as 隨附的金鑰; confirm meaning.
 - terminal.paste_description: 括號貼上模式 for bracketed paste, obscure to most users.
 - voice.*: 中文/英文/日文/韓文 assumed to match the zh-tw game's voice-language list; verify against the client.
+- network.error_files and tunnel keys: "tunnel" rendered 通道; 隧道 is also common in Taiwan networking docs.
+- network.playit_claim, network.state_claim: 認領 for "claim".
 
 ## fr-fr
 
@@ -49,6 +52,8 @@ Source issues:
 - job.sizes: "{phase} {done} of {total} GB" reads awkwardly without a separator after {phase}; kept the source shape.
 - home.social_link: "Social link" is vague; rendered "Réseau social".
 - installs.unavailable / home.news_unavailable / mods.unavailable: "lands" is an idiom (ships); translated as "becomes available".
+- network.playit_claim, network.state_claim: "revendiquer" for playit's "claim"; "associer" may read more natural.
+- network.frps_token: "Jeton" rather than "Token"; frp's docs and users mostly say "token".
 
 ## de-de
 
@@ -62,6 +67,8 @@ Source issues:
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous (does "Off" mean the toggle state?); rendered as "when off, the system setting applies".
 - remove.kept_more.one: "1 weiteres Element" adds a noun since the kept items' gender is unknown.
 - job.phase_*: infinitives ("Herunterladen") so they read in "{phase} {done} von {total} GB".
+- network.playit_claim, network.state_claim: "beanspruchen" for playit's "claim"; "zuordnen" or "verknüpfen" may read more natural.
+- network.method_upnp, network.error_upnp*: "Portweiterleitung" for port mapping; some routers say "Portfreigabe".
 
 ## es-es
 
@@ -75,6 +82,8 @@ Source issues:
 - terminal.paste_description: "pegado entre corchetes" is a literal rendering of "bracketed paste"; English term kept in parentheses.
 - format.percent: "{value} %" with a space, per RAE; drop the space if the app prefers.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous (does "Off" mean the toggle is off?); translated literally.
+- network.restart_needed: "anunciando" for "hands out" (the address given to clients); "facilitando" is an alternative.
+- network.playit_claim, network.state_claim: "reclamar" for playit's "claim"; unverified against playit's own Spanish wording (if any).
 
 ## pt-pt
 
@@ -88,6 +97,8 @@ Source issues:
 - server.exit_killed: "encerrado à força" for "killed" (process kill); reads slightly stronger than force stop.
 - terminal.paste_description: "colagem entre colchetes" is literal; English term "bracketed paste" kept in parentheses.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated literally.
+- Written in pt-BR like the rest of the file (baixar, arquivo, log).
+- network.playit_claim, network.state_claim: "reivindicar" for playit's "claim"; "vincular" may read more natural.
 
 ## ru-ru
 
@@ -104,6 +115,8 @@ Source issues:
 - server.exit_killed: "убит" is Linux jargon, chosen to differ from exit_forced.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; rendered as "when off, the system setting is used".
 - settings.speed_limit_unit: "КБ/с" (Russian unit convention) instead of "kB/s".
+- network.playit_claim, network.state_claim: "привязать" for "claim" (bind the agent to the account), not a literal translation.
+- network.log: "Журнал {tool}" puts the tool name in nominative after a noun; fine for Latin names, odd if {tool} ever becomes a Russian word.
 
 ## ja-jp
 
@@ -117,6 +130,8 @@ Source issues:
 - terminal.paste_description: ブラケットペースト is a technical calque; terminal users may know it, others won't.
 - server.keys_missing: 標準キー for "stock keys" is a guess at the meaning (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
+- network.playit_claim, network.state_claim: 登録 for "claim"; literal 申請/取得 read wrong, but 登録 loses the ownership nuance.
+- network.error_upnp_not_public: "public" rendered as グローバルアドレス (the usual JP term) rather than 公開アドレス.
 
 ## ko-kr
 
@@ -130,6 +145,8 @@ Source issues:
 - terminal.paste_description: 브래킷 붙여넣기 is a technical calque for bracketed paste.
 - server.keys_missing: 기본 키 for "stock keys" is a guess (default/bundled keys).
 - Source: home.offline says "Install and Update come back" without saying they are buttons; ambiguous in any language.
+- network.method_upnp and router keys: "router" rendered 공유기 (home-router term), not 라우터.
+- network.playit_claim, network.state_claim: 등록 for "claim".
 
 ## th-th
 
@@ -150,6 +167,8 @@ Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous (off = toggle off? or "Off" state follows system?).
 - job.phase_validating vs job.phase_verifying: two near-synonyms without context.
 - server_mode.hosted: no context for what "Hosted" means.
+- network.playit_claim, network.state_claim: "เคลม" transliteration for "claim".
+- network.restart_needed: "แจก" (hand out) for the address the server gives clients; may read too casual.
 
 ## vi-vn
 
@@ -166,6 +185,8 @@ Source issues:
 Source issues:
 - settings.reduced_motion_description: "Off follows your system setting" is ambiguous.
 - job.phase_validating vs job.phase_verifying: near-synonyms without context.
+- network.playit_claim, network.state_claim: "Nhận agent" keeps "agent" in English; "tác nhân" is the literal alternative.
+- network.restart_needed: "đưa ra" for "hands out"; "cung cấp" may be clearer.
 
 ## id-id
 
@@ -191,6 +212,8 @@ Source issues:
 - launch_options.prefix: "Wine prefix'i" kept as jargon; "runner" translated as "çalıştırıcı", which may be unfamiliar to Linux users.
 - job.speed / settings.speed_limit_unit: kept "MB/s" / "kB/s"; Turkish software often writes "MB/sn".
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; translated as "when off, follows your system setting".
+- network.error_download, error_exited, error_spawn, error_unsupported, log, state_downloading, restart_needed: restructured as "...: {placeholder}" so no case suffix attaches to a placeholder; reads stiff.
+- network.playit_claim, network.state_claim: "sahiplen" for "claim"; "ajan" for agent may read odd ("aracı" is the alternative).
 
 ## it-it
 
@@ -215,3 +238,4 @@ Source issues:
 - job.sizes: no separator after {phase}; kept source shape.
 - home.social_link: "Social link" is vague.
 - installs.unavailable / home.news_unavailable / mods.unavailable: "lands" idiom (ships) translated as "arrives".
+- network.playit_claim, network.state_claim: "rivendicare" for playit's "claim"; "associare" is the alternative.
