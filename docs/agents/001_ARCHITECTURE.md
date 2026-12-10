@@ -16,7 +16,7 @@ later phases build in.
 
 ```
 crates/
-  compass-app/     binary `ys-compass`: GPUI Kit views, theme, fonts, locales, actions, terminal
+  compass-app/     binary `ys-compass`: GPUI Kit views, theme, fonts, locales, actions
   compass-core/    no GPUI: hyp, game, compat, openshen, network, mods, settings, jobs
 ```
 
@@ -24,10 +24,8 @@ The split has one reason, and a new crate needs one too (`rust.md`): `compass-co
 everything testable without a window. The plan's unit tests (API parsing, build selection, launch
 commands, config writers) all live there, and `cargo test` on it never builds GPUI.
 
-The terminal (a GPUI element over `alacritty_terminal`, with its PTY) is `compass-app`'s
-`terminal` module: the Server page is its only consumer, so it doesn't earn a crate. Video
-backgrounds get their crate (or module) in phase 7, and only once a Genshin background actually
-ships video (`007`).
+Video backgrounds get their crate (or module) in phase 7, and only once a Genshin background
+actually ships video (`007`).
 
 `compass-core`'s modules map one to one onto plan files: `hyp` and `game` (`002`), `compat`
 (`003`, compiled on every OS so its pure parts are tested everywhere), `openshen` (`004`), `network` (`005`), `mods` (`006`), plus
@@ -46,7 +44,6 @@ Outside dependencies the plan commits to:
 | `tokio` | fischl needs it; so do the network and process code |
 | `reqwest` | Already pulled in by fischl; reuse it for the HoYoPlay API |
 | `serde`, `serde_json`, `toml` | API responses, settings, generated config files |
-| `alacritty_terminal = "0.26"` | Terminal state and its PTY (Unix PTY and ConPTY) |
 | `igd-next` | UPnP-IGD port mapping (`005`) |
 | `interprocess` | The single-instance local socket |
 | `reflink-copy` | Copying an install for an older version (`002`) |
