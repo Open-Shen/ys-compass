@@ -22,6 +22,8 @@ use crate::video::{self, FrameSize, Player};
 pub(crate) struct Wanted {
     pub(crate) source: Source,
     pub(crate) theme: Option<PathBuf>,
+    /// The region's art behind a custom background, shown when the custom file can't be.
+    pub(crate) fallback: Option<Box<Wanted>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +44,7 @@ pub(crate) fn choose(
     ffmpeg: Option<&Path>,
 ) -> Option<Wanted> {
     let ffmpeg = ffmpeg.filter(|_| settings.use_ffmpeg && !settings.force_static);
+    let region = art.map(|art| region_art(art, ffmpeg));
     let custom = settings.custom_path.as_ref().filter(|_| settings.custom);
     if let Some(custom) = custom {
         let source = if video::is_video(custom) {
@@ -54,11 +57,15 @@ pub(crate) fn choose(
             Some(Source::Still(custom.clone()))
         };
         if let Some(source) = source {
-            return Some(Wanted { source, theme: None });
+            let fallback = region.map(Box::new);
+            return Some(Wanted { source, theme: None, fallback });
         }
     }
 
-    let art = art?;
+    region
+}
+
+fn region_art(art: &BackgroundArt, ffmpeg: Option<&Path>) -> Wanted {
     let source = match (&art.video, ffmpeg) {
         (Some(file), Some(ffmpeg)) => Source::Video {
             file: file.clone(),
@@ -68,7 +75,7 @@ pub(crate) fn choose(
         _ => Source::Still(art.image.clone()),
     };
 
-    Some(Wanted { source, theme: art.theme.clone() })
+    Wanted { source, theme: art.theme.clone(), fallback: None }
 }
 
 /// Opacities of the outgoing and incoming layers this long into a cross-fade.
@@ -99,6 +106,10 @@ pub(crate) struct Backdrop {
     /// `cache/art/`, where accents are saved.
     cache_dir: PathBuf,
     wanted: Option<Wanted>,
+    /// The wanted custom background failed, so its fallback is what's shown.
+    fell_back: bool,
+    /// The window's size in device pixels, which a video is decoded at.
+    size: FrameSize,
     shown: Option<Layer>,
     /// The layer `shown` replaced, fading out under it.
     leaving: Option<Layer>,
@@ -122,6 +133,8 @@ impl Backdrop {
         Self {
             cache_dir,
             wanted: None,
+            fell_back: false,
+            size: video::frame_size(0., 0.),
             shown: None,
             leaving: None,
             landed: None,
@@ -153,6 +166,13 @@ impl Backdrop {
 
     pub(crate) fn has_art(&self) -> bool {
         self.shown.is_some()
+    }
+
+    /// Is a custom background on screen, rather than the region's art?
+    pub(crate) fn showing_custom(&self) -> bool {
+        self.wanted
+            .as_ref()
+            .is_some_and(|wanted| wanted.fallback.is_some() && !self.fell_back)
     }
 
     pub(crate) fn playing_video(&self) -> bool {
@@ -192,14 +212,22 @@ impl Backdrop {
         size: FrameSize,
         cx: &mut Context<'_, Self>,
     ) {
+        self.size = size;
         if let Some(next) = wanted.filter(|next| self.wanted.as_ref() != Some(next)) {
+            // A custom file that failed once isn't read again for every region art change.
+            let failed = self.fell_back
+                && self
+                    .wanted
+                    .as_ref()
+                    .is_some_and(|wanted| wanted.source == next.source);
             self.wanted = Some(next.clone());
             self.player = None;
             self.load = None;
-            match next.source {
-                Source::Still(path) => self.show_still(path, next.theme, cx),
-                Source::Video { file, ffmpeg, poster } => {
-                    self.play(&file, &ffmpeg, poster, next.theme, size, cx);
+            match next.fallback.clone().filter(|_| failed) {
+                Some(fallback) => self.display(*fallback, cx),
+                None => {
+                    self.fell_back = false;
+                    self.display(next, cx);
                 }
             }
         }
@@ -207,6 +235,15 @@ impl Backdrop {
         self.forget_others(&posters, cx);
         self.preload(posters, cx);
         cx.notify();
+    }
+
+    fn display(&mut self, wanted: Wanted, cx: &mut Context<'_, Self>) {
+        match wanted.source {
+            Source::Still(path) => self.show_still(path, wanted.theme, cx),
+            Source::Video { file, ffmpeg, poster } => {
+                self.play(&file, &ffmpeg, poster, wanted.theme, cx);
+            }
+        }
     }
 
     fn show_still(&mut self, path: PathBuf, theme: Option<PathBuf>, cx: &mut Context<'_, Self>) {
@@ -234,8 +271,7 @@ impl Backdrop {
                 }
                 Err(error) => {
                     warn!("can't show the background: {error:#}");
-                    this.loading = false;
-                    cx.notify();
+                    this.fail(cx);
                 }
             })
             .ok();
@@ -249,10 +285,9 @@ impl Backdrop {
         ffmpeg: &Path,
         poster: Option<PathBuf>,
         theme: Option<PathBuf>,
-        size: FrameSize,
         cx: &mut Context<'_, Self>,
     ) {
-        let (player, mut frames) = match Player::start(ffmpeg, file, size) {
+        let (player, mut frames) = match Player::start(ffmpeg, file, self.size) {
             Ok(started) => started,
             Err(error) => {
                 warn!("can't start {}: {error}", ffmpeg.display());
@@ -310,11 +345,26 @@ impl Backdrop {
         theme: Option<PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Some(poster) = poster {
-            self.show_still(poster, theme, cx);
-        } else {
-            self.loading = false;
-            cx.notify();
+        match poster {
+            Some(poster) => self.show_still(poster, theme, cx),
+            None => self.fail(cx),
+        }
+    }
+
+    /// Shows the custom background's fallback, once, when the custom file can't be shown.
+    fn fail(&mut self, cx: &mut Context<'_, Self>) {
+        self.loading = false;
+        let fallback = self
+            .wanted
+            .as_ref()
+            .and_then(|wanted| wanted.fallback.clone())
+            .filter(|_| !self.fell_back);
+        match fallback {
+            Some(fallback) => {
+                self.fell_back = true;
+                self.display(*fallback, cx);
+            }
+            None => cx.notify(),
         }
     }
 
@@ -541,8 +591,13 @@ mod tests {
 
         assert_eq!(
             pick(&custom("/me/bg.png"), None),
-            Some(Wanted { source: still("/me/bg.png"), theme: None }),
-            "image"
+            Some(Wanted {
+                source: still("/me/bg.png"),
+                theme: None,
+                fallback: choose(Some(&art(None)), &BackgroundSettings::default(), None)
+                    .map(Box::new),
+            }),
+            "image, over the region's art"
         );
         assert_eq!(
             pick(&custom("/me/bg.webm"), Some(ffmpeg())).map(|wanted| wanted.source),

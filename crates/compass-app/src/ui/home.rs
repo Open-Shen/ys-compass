@@ -1035,14 +1035,7 @@ impl Home {
             .then(|| self.render_video_controls(window, cx))
             .flatten();
         let palette = tokens::palette(cx);
-        let custom = self
-            .store
-            .read(cx)
-            .settings()
-            .launcher
-            .background
-            .known()
-            .is_some_and(|background| background.custom && background.custom_path.is_some());
+        let custom = self.backdrop.read(cx).showing_custom();
         let count = if custom { 0 } else { self.backgrounds.len() };
         let current = self.background;
         let names = (0..count)
