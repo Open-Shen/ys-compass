@@ -135,7 +135,7 @@ pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
     Ok(plan)
 }
 
-/// Official needs a proxy. Open Shen prefers the chainload, which an `Astrolabe.dll` proxy becomes.
+/// Open Shen prefers the chainload, which an `Astrolabe.dll` proxy also becomes.
 fn dll_choice(manifest: &ModManifest, target: Target) -> Option<Dll<'_>> {
     match target {
         Target::Official => manifest.proxy.as_ref().map(Dll::Proxy),
