@@ -156,6 +156,7 @@ impl AddInstall {
                 |settings| added = Some(add_install(settings, folder, region, voice_packs)),
                 cx,
             );
+
             added.expect("update_settings runs the change")
         });
 

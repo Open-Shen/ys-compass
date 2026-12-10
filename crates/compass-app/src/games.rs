@@ -377,6 +377,7 @@ impl Games {
                 _run: run,
             },
         );
+
         cx.notify();
 
         let (id, name) = (install.id.clone(), install.name.clone());
@@ -556,6 +557,7 @@ impl Games {
                         cx,
                     );
                 });
+
                 cx.emit(GamesEvent::Detected { added });
                 cx.notify();
             })

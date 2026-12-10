@@ -138,6 +138,7 @@ impl LaunchOptions {
             _subscriptions: subscriptions,
             tasks: Vec::new(),
         };
+
         sheet.list_runners(window, cx);
 
         sheet
@@ -189,6 +190,7 @@ impl LaunchOptions {
             select.set_items(labels, window, cx);
             select.set_selected_index(selected, window, cx);
         });
+
         self.runners = Some(runners);
         cx.notify();
     }
@@ -215,6 +217,7 @@ impl LaunchOptions {
             .await;
             done_sender.send(result).ok();
         });
+
         self.download = Download::Running { percent: 0., _run: run };
         cx.notify();
 
@@ -248,6 +251,7 @@ impl LaunchOptions {
                     }
                     Err(_) => Download::Idle,
                 };
+
                 cx.notify();
             })
             .ok();

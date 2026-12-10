@@ -142,6 +142,7 @@ impl Home {
             carousel_timer: None,
             _subscriptions: subscriptions,
         };
+
         home.read_disk(cx);
         home.fetch_branches(cx);
         home.fetch_news(cx);
