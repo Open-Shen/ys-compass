@@ -18,6 +18,10 @@ use crate::openshen::{ServerAddress, parse_host_port};
 use self::frp::FrpProxy;
 use self::playit::{PlayitTunnel, Protocol};
 
+/// Windows' process creation flag, or each tool we run flashes a console over the launcher.
+#[cfg(windows)]
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Method {

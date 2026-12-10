@@ -77,9 +77,8 @@ pub fn parse_zerotier_networks(stdout: &str) -> Vec<Ipv4Addr> {
 async fn run(program: &str, args: &[&str]) -> Result<String, ToolError> {
     let mut command = Command::new(program);
     command.args(args).kill_on_drop(true);
-    // CREATE_NO_WINDOW, or each call flashes a console over the launcher.
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
+    command.creation_flags(super::CREATE_NO_WINDOW);
 
     let output = match timeout(TOOL_TIMEOUT, command.output()).await {
         Ok(Ok(output)) if output.status.success() => output,

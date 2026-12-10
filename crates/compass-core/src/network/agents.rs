@@ -325,9 +325,8 @@ async fn extract(archive: &Path, into: &Path) -> Result<(), AgentError> {
         .arg("-C")
         .arg(into)
         .kill_on_drop(true);
-    // CREATE_NO_WINDOW, or tar flashes a console over the launcher.
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
+    command.creation_flags(super::CREATE_NO_WINDOW);
 
     let output = command.output().await?;
     if !output.status.success() {
