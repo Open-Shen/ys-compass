@@ -132,7 +132,7 @@ impl Shell {
                 }
 
                 this.applied = launcher;
-                this.follow_installs(store.read(cx).settings().installs.len(), cx);
+                this.follow_installs(store.read(cx).settings().installs.len(), window, cx);
                 cx.notify();
             }),
             cx.subscribe_in(&games, window, |_, _, event: &GamesEvent, window, cx| {
@@ -184,20 +184,20 @@ impl Shell {
             _listener: listener,
             install_count,
         };
-        shell.sync_home(cx);
+        shell.sync_home(window, cx);
 
         shell
     }
 
     /// Selects a newly added install, keeps the selection in range after a removal.
-    fn follow_installs(&mut self, count: usize, cx: &mut Context<'_, Self>) {
+    fn follow_installs(&mut self, count: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.selected = follow_selection(self.selected, self.install_count, count);
         self.install_count = count;
-        self.sync_home(cx);
+        self.sync_home(window, cx);
     }
 
     /// Rebuilds Home when the selected install or the language changed.
-    fn sync_home(&mut self, cx: &mut Context<'_, Self>) {
+    fn sync_home(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
         let Some(install) = self
             .selected
@@ -218,7 +218,7 @@ impl Shell {
         }
 
         let (store, games) = (self.store.clone(), self.games.clone());
-        self.home = Some(cx.new(|cx| Home::new(&install, store, games, cx)));
+        self.home = Some(cx.new(|cx| Home::new(&install, store, games, window, cx)));
     }
 
     fn open_add_install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -270,12 +270,12 @@ impl Shell {
     fn select_install(
         &mut self,
         action: &SelectInstall,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         if action.0 < self.store.read(cx).settings().installs.len() {
             self.selected = Some(action.0);
-            self.sync_home(cx);
+            self.sync_home(window, cx);
             cx.notify();
         }
     }

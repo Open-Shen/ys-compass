@@ -23,8 +23,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, Hsla, ObjectFit, Role, SharedString, Subscription, Task, Window,
-    div, img, rems, text,
+    AnyElement, App, Div, Entity, FocusHandle, Hsla, ObjectFit, Role, SharedString, Subscription,
+    Task, Window, div, img, rems, text,
 };
 use tokio::sync::oneshot;
 
@@ -73,6 +73,8 @@ pub(crate) struct Home {
     news: Remote<News>,
     background: Option<PathBuf>,
     post_tab: usize,
+    /// Shared by every button the primary slot shows, so focus survives a state change.
+    play_focus: FocusHandle,
     carousel: Entity<CarouselState>,
     job_was_running: bool,
     /// One task per kind of read, so a refresh replaces the one before it.
@@ -94,6 +96,7 @@ impl Home {
         install: &Install,
         store: Entity<SettingsStore>,
         games: Entity<Games>,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let language: Language = store
@@ -123,6 +126,11 @@ impl Home {
             }),
         ];
 
+        let play_focus = cx.focus_handle().tab_stop(true);
+        if !window.has_active_dialog(cx) && !window.has_active_sheet(cx) {
+            play_focus.focus(window, cx);
+        }
+
         let mut home = Self {
             id: install.id.clone(),
             store,
@@ -134,6 +142,7 @@ impl Home {
             news: Remote::Loading,
             background,
             post_tab: 0,
+            play_focus,
             carousel: cx.new(|_| CarouselState::new(0).with_looping(true)),
             job_was_running: false,
             disk_read: None,
@@ -763,7 +772,7 @@ impl Home {
                 })),
         };
 
-        button.into_any_element()
+        button.track_focus(&self.play_focus).into_any_element()
     }
 
     fn install_menu(&self, state: PlayState, cx: &Context<'_, Self>) -> AnyElement {
