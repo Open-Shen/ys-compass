@@ -58,7 +58,9 @@ lists every check nobody has run yet.
     the notifications sheet under the band, listing it with the install's name and its age; Clear
     all empties the list and the empty text shows.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
-    newest first.
+    newest first, each as an informational bar with the glyph, the bold name, its age and text.
+  - [ ] **In-app (Linux):** with nothing to show, the sheet centres "No notifications yet..." in
+    large faded type.
   - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 1280 by 720 with
     the band as its title bar: dragging the band moves it, and minimize and close work.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
@@ -69,21 +71,32 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same.
   - [x] **In-app (Linux):** start a second Compass while the first is still starting; it waits
     for the socket, the first logs "a second launch asked for the window", and the second exits 0.
-- [x] **APP-3** App Settings: `Ctrl+,` or the rail opens the page of grouped rows that save as
-  they change.
+- [x] **APP-3** App Settings: `Ctrl+,` or the rail opens Collapse's settings page, sections on the
+  left and About on the right, saving each change as it's made.
   - [ ] **In-app (Linux):** change each row; `compass.toml` changes after each one, and the window
     follows the theme, high contrast and language at once.
   - [ ] **In-app (Linux):** Open folder opens the data folder in the file manager.
   - [ ] **In-app (Linux):** with "When the window closes" set to Minimize, the close button
     minimizes instead of quitting.
-  - [x] **In-app (Linux):** type `12a` in the speed limit and Tab away; the field shows "Enter a
+  - [ ] **In-app (Linux):** type `12a` in the speed limit and Tab away; the field shows "Enter a
     whole number, or leave it empty for no limit" in red and `compass.toml` keeps the old limit.
     `2500` then Enter, or Escape, saves it.
-  - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Quit YS Compass" at the foot
-    of App Settings.
+  - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Quit YS Compass" under App
+    Behaviour.
   - [ ] **In-app (Windows):** same.
   - [ ] **In-app (Linux):** with the data folder read-only, toggle High contrast; the theme
     follows and a "Couldn't save settings" notification appears.
+  - [ ] **In-app (Linux):** pick Small under Window Size; the window shrinks to 1024 by 576 at
+    once, `compass.toml` reads `window_size = "small"`, and the next start opens at that size.
+    Normal returns it to 1280 by 720.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** the language and close combos open their menus under the field, the
+    picked item ticked; the language menu scrolls.
+  - [ ] **In-app (Linux):** Tab reaches every combo, radio, switch and button on the page, Enter
+    and Space press them, and the ring shows on keyboard focus only.
+  - [ ] **In-app (Linux):** Linux Runners lists the runners Game Settings offers; Open folder
+    opens the runners folder, creating it first. The section is absent on Windows.
+  - [ ] **In-app (Linux):** Read the licence opens the AGPL v3 page in the browser.
 - [x] **APP-4** Data folder: `ys-compass-data` beside the binary with a `portable` file, otherwise
   the platform folder.
   - [ ] **In-app (Windows):** with `portable` beside the exe, the data folder is created beside it;
