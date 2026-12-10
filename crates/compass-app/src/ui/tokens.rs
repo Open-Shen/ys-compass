@@ -122,6 +122,8 @@ pub(crate) struct Palette {
     pub(crate) critical_background: Hsla,
     /// Green status text, as on the `ffmpeg` row.
     pub(crate) success: Hsla,
+    /// A text box's fill while it has focus.
+    pub(crate) text_box_focused: Hsla,
 }
 
 pub(crate) const DARK: Palette = Palette {
@@ -185,6 +187,7 @@ pub(crate) const DARK: Palette = Palette {
     critical: rgba(0xFF99_A4FF),
     critical_background: rgba(0x4427_26FF),
     success: rgba(0x6CCB_5FFF),
+    text_box_focused: rgba(0x1E1E_1EB3),
 };
 
 pub(crate) const LIGHT: Palette = Palette {
@@ -248,6 +251,7 @@ pub(crate) const LIGHT: Palette = Palette {
     critical: rgba(0xC42B_1CFF),
     critical_background: rgba(0xFDE7_E9FF),
     success: rgba(0x0F7B_0FFF),
+    text_box_focused: rgba(0xFFFF_FFFF),
 };
 
 /// High contrast: opaque fills, full-strength text and solid strokes.
@@ -299,6 +303,7 @@ pub(crate) const CONTRAST_DARK: Palette = Palette {
     close_pressed: rgba(0xB000_00FF),
     stroke: rgba(0xFFFF_FFFF),
     stroke_strong: rgba(0xFFFF_FFFF),
+    text_box_focused: rgba(0x0000_00FF),
     ..DARK
 };
 
@@ -519,6 +524,9 @@ pub(crate) const BUTTON_PAD_X: Pixels = px(16.);
 pub(crate) const BUTTON_GAP: Pixels = px(8.);
 pub(crate) const CONTROL_HEIGHT: Pixels = px(32.);
 pub(crate) const CONTROL_PAD_X: Pixels = px(12.);
+/// A text box's bottom stroke, thicker while it has focus.
+pub(crate) const TEXT_BOX_EDGE: Pixels = px(1.);
+pub(crate) const TEXT_BOX_FOCUS_EDGE: Pixels = px(2.);
 pub(crate) const SWITCH: Size<Pixels> = size(px(40.), px(20.));
 pub(crate) const SWITCH_KNOB: Pixels = px(12.);
 pub(crate) const SWITCH_KNOB_HOVER: Pixels = px(14.);
