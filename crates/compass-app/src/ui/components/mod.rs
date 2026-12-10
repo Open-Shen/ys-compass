@@ -26,7 +26,7 @@ use gpui_kit::{
 };
 
 pub(crate) use self::combo_box::ComboBox;
-pub(crate) use self::dialog_shell::dialog_shell;
+pub(crate) use self::dialog_shell::{DialogTheme, dialog_shell};
 pub(crate) use self::glass_card::glass_card;
 pub(crate) use self::icon::{AppAssets, Glyph};
 pub(crate) use self::info_bar::InfoBar;

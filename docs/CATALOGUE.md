@@ -215,8 +215,9 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** on an empty scratch folder, "Ready to Install" shows the folder, the
     packs, a required size that grows with each pack and the volume's free space; Install starts
     the download and Home counts it (cancel within seconds).
-  - [x] **In-app (Linux):** on a volume with less free space than the download (a small tmpfs),
-    the title reads "Insufficient Disk Space", both figures show and Install is disabled.
+  - [ ] **In-app (Linux):** on a volume with less free space than the download (a small tmpfs),
+    the title reads "Insufficient Disk Space" on the critical red strip with the circle-xmark
+    glyph, both figures show and Install is disabled.
   - [ ] **In-app (Linux):** add the same folder twice, once through a symlink; the second time
     says "That folder is already in the install list" and adds nothing.
   - [ ] **In-app (Windows):** adopt an existing HoYoPlay install through the flow; Home shows its
@@ -236,8 +237,9 @@ lists every check nobody has run yet.
     and Home shows Start Game.
 - [ ] **GAME-10** Remove install: Collapse's "Uninstalling Game" dialog; forgets the install, and
   deletes the folder only when asked.
-  - [x] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on an
-    accent strip, naming the folder, with Cancel and Uninstall pills.
+  - [ ] **In-app (Linux):** Home's uninstall entry opens "Uninstalling Game: <name>" on the
+    critical red strip with the circle-xmark glyph, naming the folder, with Cancel and Uninstall
+    pills.
   - [x] **In-app (Linux):** Uninstall with the box unticked drops it from `compass.toml`
     and the folder stays.
   - [ ] **In-app (Linux):** tick "Also delete the game folder"; the description turns into the

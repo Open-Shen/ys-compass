@@ -490,6 +490,7 @@ pub(crate) const DIALOG_MAX: Pixels = px(640.);
 pub(crate) const DIALOG_PAD_X: Pixels = px(24.);
 pub(crate) const DIALOG_TITLE_PAD_Y: Pixels = px(12.);
 pub(crate) const DIALOG_PAD_Y: Pixels = px(20.);
+pub(crate) const DIALOG_GLYPH: Pixels = px(20.);
 pub(crate) const CARD_PAD: Pixels = px(16.);
 pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
 /// Game Repair's bottom band: the status line, the progress columns and the buttons.

@@ -9,7 +9,7 @@ use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, Role, Window, div, text};
 
-use super::components::{PillButton, dialog_shell};
+use super::components::{DialogTheme, PillButton, dialog_shell};
 use super::errors::game_error_text;
 use super::tokens;
 use crate::games::{Games, PrefixRemoval, Removal, prefixes_dir};
@@ -270,7 +270,14 @@ pub(crate) fn open(install: Install, games: Entity<Games>, window: &mut Window, 
                     }),
             );
 
-        dialog_shell(dialog.w(width), title.clone(), body.clone(), buttons, cx)
+        dialog_shell(
+            dialog.w(width),
+            DialogTheme::Error,
+            title.clone(),
+            body.clone(),
+            buttons,
+            cx,
+        )
     });
 }
 

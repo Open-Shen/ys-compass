@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use tokio::sync::oneshot;
 
-use super::components::{PillButton, dialog_shell};
+use super::components::{DialogTheme, PillButton, dialog_shell};
 use super::errors::game_error_text;
 use super::play::gigabytes;
 use super::tokens;
@@ -318,6 +318,16 @@ impl AddInstall {
             })
             .ok();
         }));
+    }
+
+    /// Collapse's "Insufficient Disk Space" is an Error dialog; every other step is plain.
+    fn theme(&self) -> DialogTheme {
+        match (&self.step, self.space) {
+            (Step::Confirm, Space::Known { needed, free: Some(free) }) if free < needed => {
+                DialogTheme::Error
+            }
+            _ => DialogTheme::Informational,
+        }
     }
 
     fn title(&self) -> String {
@@ -676,7 +686,14 @@ pub(crate) fn open(
     window.open_dialog(cx, move |dialog, _, cx| {
         let state = flow.read(cx);
         let (title, buttons) = (state.title(), state.buttons(&flow));
-        dialog_shell(dialog.w(width), title, flow.clone(), buttons, cx)
+        dialog_shell(
+            dialog.w(width),
+            state.theme(),
+            title,
+            flow.clone(),
+            buttons,
+            cx,
+        )
     });
 }
 
