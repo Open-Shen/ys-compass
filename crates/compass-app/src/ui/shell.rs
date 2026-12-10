@@ -1,0 +1,526 @@
+//! The window's one view: title bar with page tabs, the install switcher and the focus pane.
+
+use compass_core::settings::{Appearance, CloseBehaviour, Install};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, TitleBar,
+    WindowExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    Action, App, Div, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString, Subscription,
+    Task, Window, div, rems, text,
+};
+use tokio::sync::mpsc;
+use tracing::info;
+
+use super::launcher_settings::LauncherSettings;
+use super::theme;
+use crate::i18n::{t, tf};
+use crate::runtime::{self, RuntimeTask};
+use crate::store::SettingsStore;
+
+/// Below this window width, in rem, the switcher folds to an icon rail.
+const RAIL_BELOW_REM: f32 = 64.;
+const SWITCHER_REM: f32 = 12.;
+const SWITCHER_MIN_REM: f32 = 10.;
+const SWITCHER_MAX_REM: f32 = 14.;
+const RAIL_REM: f32 = 3.5;
+const NEWS_PANEL_REM: f32 = 24.;
+
+gpui_kit::actions!(compass, [OpenLauncherSettings]);
+
+/// Picks the install at this position in the switcher; `Ctrl+1` is 0.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = compass, no_json)]
+pub(crate) struct SelectInstall(pub(crate) usize);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SwitcherWidth {
+    Column,
+    Rail,
+}
+
+impl SwitcherWidth {
+    fn for_window(window: &Window) -> Self {
+        if window.viewport_size().width < window.rem_size() * RAIL_BELOW_REM {
+            Self::Rail
+        } else {
+            Self::Column
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Home,
+    Mods,
+    GameSettings,
+}
+
+impl Page {
+    const ALL: [Self; 3] = [Self::Home, Self::Mods, Self::GameSettings];
+
+    fn label(self) -> String {
+        match self {
+            Self::Home => t("page.home"),
+            Self::Mods => t("page.mods"),
+            Self::GameSettings => t("page.game_settings"),
+        }
+    }
+}
+
+pub(crate) struct Shell {
+    store: Entity<SettingsStore>,
+    selected: Option<usize>,
+    page: Page,
+    focus: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+    _show: Task<()>,
+    _listener: RuntimeTask<()>,
+}
+
+impl Shell {
+    pub(crate) fn new(
+        store: Entity<SettingsStore>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+
+        let subscriptions = vec![
+            cx.observe_in(&store, window, |_, store, window, cx| {
+                let launcher = store.read(cx).settings().launcher.clone();
+                super::apply_launcher(&launcher, window, cx);
+                cx.notify();
+            }),
+            cx.observe_window_appearance(window, |this, window, cx| {
+                let launcher = this.store.read(cx).settings().launcher.clone();
+                if launcher.appearance == Appearance::System {
+                    theme::apply(&launcher, window, cx);
+                }
+            }),
+            cx.observe_window_activation(window, |_, _, cx| {
+                gpui_kit::base::apply_system_reduce_motion(cx);
+                cx.notify();
+            }),
+        ];
+
+        let (show_sender, mut show_receiver) = mpsc::channel(1);
+        let data_dir = store.read(cx).data_dir().to_owned();
+        let listener = runtime::spawn(cx, async move {
+            crate::instance::listen(&data_dir, show_sender).await;
+        });
+        let show = cx.spawn_in(window, async move |_, cx| {
+            while show_receiver.recv().await.is_some() {
+                info!("a second launch asked for the window");
+                if cx.update(|window, _| window.activate_window()).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let selected = (!store.read(cx).settings().installs.is_empty()).then_some(0);
+        Self {
+            store,
+            selected,
+            page: Page::Home,
+            focus,
+            _subscriptions: subscriptions,
+            _show: show,
+            _listener: listener,
+        }
+    }
+
+    /// The window's close button; minimizes instead when the launcher is set to.
+    pub(crate) fn should_close(&self, window: &mut Window, cx: &App) -> bool {
+        match self.store.read(cx).settings().launcher.close {
+            CloseBehaviour::Quit => true,
+            CloseBehaviour::Minimize => {
+                window.minimize_window();
+                false
+            }
+        }
+    }
+
+    fn select_install(
+        &mut self,
+        action: &SelectInstall,
+        _: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if action.0 < self.store.read(cx).settings().installs.len() {
+            self.selected = Some(action.0);
+            cx.notify();
+        }
+    }
+
+    fn open_launcher_settings(
+        &mut self,
+        _: &OpenLauncherSettings,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+
+        let store = self.store.clone();
+        let panel = cx.new(|cx| LauncherSettings::new(store, window, cx));
+        let width = window.rem_size() * 36.;
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title(t("settings.title"))
+                .w(width)
+                .child(panel.clone())
+        });
+    }
+
+    fn render_title_bar(
+        &self,
+        width: SwitcherWidth,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> TitleBar {
+        let theme = cx.theme();
+        let title_color = if window.is_window_active() {
+            theme.foreground
+        } else {
+            theme.muted_foreground
+        };
+        let has_installs = self.selected.is_some();
+        let rail = width == SwitcherWidth::Rail;
+        let leading = if rail { RAIL_REM } else { SWITCHER_REM };
+        let page_index = Page::ALL
+            .iter()
+            .position(|page| *page == self.page)
+            .unwrap_or(0);
+
+        TitleBar::new()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .items_center()
+                    .child(
+                        div()
+                            .w(rems(leading))
+                            .flex_shrink_0()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(title_color)
+                            .when(!rail, |el| el.child(text!(t("app.title")))),
+                    )
+                    .when(has_installs, |el| {
+                        el.child(
+                            TabBar::new("pages")
+                                .underline()
+                                .selected_index(page_index)
+                                .children(Page::ALL.map(|page| Tab::new().label(page.label())))
+                                .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                    this.page = Page::ALL[*index];
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .pr_2()
+                    .child(
+                        Popover::new("notifications")
+                            .trigger(
+                                Button::new("notifications-button")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Bell)
+                                    .accessibility_label(t("titlebar.notifications"))
+                                    .tooltip(t("titlebar.notifications")),
+                            )
+                            .content(|_, _, cx| {
+                                div()
+                                    .w(rems(16.))
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(text!(t("notifications.empty")))
+                            }),
+                    )
+                    .child(
+                        Button::new("launcher-settings-button")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Settings)
+                            .accessibility_label(t("titlebar.launcher_settings"))
+                            .tooltip(t("titlebar.launcher_settings"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_launcher_settings(&OpenLauncherSettings, window, cx);
+                            })),
+                    ),
+            )
+    }
+
+    fn render_switcher(
+        &self,
+        installs: &[Install],
+        width: SwitcherWidth,
+        cx: &mut Context<'_, Self>,
+    ) -> Div {
+        let rail = width == SwitcherWidth::Rail;
+        let theme = cx.theme();
+        let column = v_flex()
+            .flex_shrink_0()
+            .h_full()
+            .gap_1()
+            .p_2()
+            .bg(theme.sidebar)
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .map(|el| {
+                if rail {
+                    el.w(rems(RAIL_REM)).items_center()
+                } else {
+                    el.w(rems(SWITCHER_REM))
+                        .min_w(rems(SWITCHER_MIN_REM))
+                        .max_w(rems(SWITCHER_MAX_REM))
+                }
+            });
+
+        if installs.is_empty() {
+            let add = Button::new("switcher-add-install")
+                .ghost()
+                .icon(IconName::Plus)
+                .disabled(true)
+                .tooltip(t("installs.unavailable"));
+            let add = if rail {
+                add.accessibility_label(t("installs.add"))
+            } else {
+                add.label(t("installs.add")).w_full()
+            };
+            return column.child(add);
+        }
+
+        column.children(installs.iter().enumerate().map(|(index, install)| {
+            let initial: String = install.name.chars().take(1).collect();
+            let tile = Button::new(SharedString::from(format!("install-{}", install.id.0)))
+                .ghost()
+                .selected(self.selected == Some(index))
+                .tooltip(install.name.clone())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.select_install(&SelectInstall(index), window, cx);
+                }));
+            if rail {
+                tile.label(initial)
+                    .accessibility_label(install.name.clone())
+            } else {
+                tile.label(install.name.clone()).w_full()
+            }
+        }))
+    }
+
+    fn render_focus_pane(&self, installs: &[Install], cx: &mut Context<'_, Self>) -> Div {
+        let pane = v_flex().flex_1().min_w(rems(40.)).h_full().p_4();
+        let Some(install) = self.selected.and_then(|index| installs.get(index)) else {
+            return pane.child(no_installs(cx));
+        };
+
+        match self.page {
+            Page::Home => pane.child(home(install, cx)),
+            Page::Mods => pane.child(placeholder_page(Page::Mods, "mods.unavailable", cx)),
+            Page::GameSettings => pane.child(placeholder_page(
+                Page::GameSettings,
+                "game_settings.unavailable",
+                cx,
+            )),
+        }
+    }
+}
+
+impl Focusable for Shell {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let width = SwitcherWidth::for_window(window);
+        let installs = self.store.read(cx).settings().installs.clone();
+
+        let mut root = v_flex()
+            .id("shell")
+            .key_context("Shell")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::select_install))
+            .on_action(cx.listener(Self::open_launcher_settings))
+            .size_full()
+            .bg(cx.theme().background)
+            .child(self.render_title_bar(width, window, cx))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_switcher(&installs, width, cx))
+                    .child(self.render_focus_pane(&installs, cx)),
+            );
+        root.text_style().font_fallbacks = Some(theme::font_fallbacks());
+
+        root
+    }
+}
+
+fn no_installs(cx: &App) -> impl IntoElement {
+    let title = t("installs.empty_title");
+    let description = t("installs.empty_description");
+
+    div()
+        .id("no-installs")
+        .role(Role::Status)
+        .aria_label(format!("{title} {description}"))
+        .flex()
+        .size_full()
+        .child(
+            Empty::new()
+                .header(
+                    EmptyHeader::new()
+                        .title(EmptyTitle::new().child(title))
+                        .description(EmptyDescription::new().child(description)),
+                )
+                .content(
+                    EmptyContent::new().child(
+                        v_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("detect-installs")
+                                            .primary()
+                                            .icon(IconName::Search)
+                                            .label(t("installs.detect"))
+                                            .disabled(true),
+                                    )
+                                    .child(
+                                        Button::new("download-install")
+                                            .label(t("installs.download"))
+                                            .disabled(true),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(t("installs.unavailable")),
+                            ),
+                    ),
+                ),
+        )
+}
+
+/// Home before game management: the news and play panels, solid, where the art will sit behind.
+fn home(install: &Install, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let panel = || {
+        v_flex()
+            .gap_2()
+            .p_4()
+            .bg(theme.secondary)
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius)
+    };
+    let label = tf(
+        "home.install_label",
+        &[("region", &install.region), ("mode", &install.server_mode)],
+    );
+
+    v_flex().size_full().justify_end().child(
+        h_flex()
+            .items_end()
+            .justify_between()
+            .gap_4()
+            .child(
+                panel()
+                    .w(rems(NEWS_PANEL_REM))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(text!(t("home.news"))),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(text!(t("home.news_unavailable"))),
+                    ),
+            )
+            .child(
+                panel()
+                    .items_end()
+                    .child(
+                        div()
+                            .text_base()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(text!(install.name.clone())),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(text!(label)),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("play")
+                                    .primary()
+                                    .large()
+                                    .label(t("home.play"))
+                                    .disabled(true)
+                                    .tooltip(t("installs.unavailable")),
+                            )
+                            .child(
+                                Button::new("install-options")
+                                    .large()
+                                    .icon(IconName::EllipsisVertical)
+                                    .accessibility_label(t("home.install_options"))
+                                    .tooltip(t("home.install_options"))
+                                    .disabled(true),
+                            ),
+                    ),
+            ),
+    )
+}
+
+fn placeholder_page(page: Page, body_key: &str, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let title = page.label();
+
+    v_flex()
+        .gap_2()
+        .child(
+            div()
+                .id("page-title")
+                .role(Role::Heading)
+                .aria_level(1)
+                .aria_label(title.clone())
+                .text_xl()
+                .font_family("Space Grotesk")
+                .font_weight(FontWeight::BOLD)
+                .child(title),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(text!(t(body_key))),
+        )
+}

@@ -1,0 +1,32 @@
+//! Tracing to a daily log file in the data folder, and to stderr in debug builds.
+
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context as _, Result};
+use tracing_appender::rolling::{RollingFileAppender, Rotation};
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
+use tracing_subscriber::{EnvFilter, fmt};
+
+const KEPT_LOG_FILES: usize = 7;
+
+pub(crate) fn init(data_dir: &Path) -> Result<()> {
+    let logs = data_dir.join("logs");
+    fs::create_dir_all(&logs).context("create the log folder")?;
+    let file = RollingFileAppender::builder()
+        .rotation(Rotation::DAILY)
+        .filename_prefix("compass")
+        .filename_suffix("log")
+        .max_log_files(KEPT_LOG_FILES)
+        .build(logs)
+        .context("open the log folder")?;
+    let stderr = cfg!(debug_assertions).then(|| fmt::layer().with_writer(std::io::stderr));
+
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with(fmt::layer().with_ansi(false).with_writer(file))
+        .with(stderr)
+        .try_init()
+        .context("install the log subscriber")
+}
