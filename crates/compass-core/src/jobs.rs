@@ -176,10 +176,8 @@ impl Drop for JobSlot {
 }
 
 async fn refuse_running(install: &Install) -> Result<(), JobError> {
-    let executable = install.region().executable();
-    let running =
-        tokio::task::spawn_blocking(move || fischl::utils::is_process_running(executable));
-    if running.await? {
+    let probed = install.clone();
+    if tokio::task::spawn_blocking(move || probed.is_running()).await? {
         return Err(JobError::GameRunning);
     }
 

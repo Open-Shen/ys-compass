@@ -4,6 +4,7 @@ mod config_ini;
 mod install;
 mod launch;
 mod plan;
+mod process;
 mod version;
 mod voice;
 

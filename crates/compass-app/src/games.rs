@@ -274,11 +274,10 @@ impl Games {
         let run = runtime::spawn(cx, async move {
             let result = async {
                 let game = open_or_prepare(launched.folder.clone(), None).await?;
-                let executable = game.region().executable();
                 launch(&launched, &game, &data_dir).await?;
-                info!("started {} from {}", executable, game.folder().display());
+                info!("started the game from {}", game.folder().display());
 
-                anyhow::Ok(watch_game(executable, &state_sender).await)
+                anyhow::Ok(watch_game(&game, &state_sender).await)
             }
             .await;
             done_sender.send(result).ok();
