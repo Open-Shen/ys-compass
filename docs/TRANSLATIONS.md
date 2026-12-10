@@ -225,3 +225,9 @@ Source issues:
 - home.change_game_location: Collapse's own translations where it has them; es-es, it-it, ko-kr, pt-pt, tr-tr and zh-tw are ours. It re-points the install at another folder and moves no files, so it must not read as "move".
 - settings.path_not_utf8: ours in every locale. Shown when a picked file or folder's name can't be written to the settings file; it should tell the user to rename the file or folder, not that it's broken.
 - settings.background_unsupported: ours in every locale. Names the formats Compass decodes (JPG, PNG, WebP) and video; keep the format names as they are.
+
+## Every locale: several installs and the Open Shen pages
+
+- installs.add, installs.picker: ours in every locale. The picker label names the band's install combo to screen readers; "Add an Install…" starts the install flow for a new install, not a download on its own.
+- nav.mods, nav.server, nav.network: taken from the old `page.*` strings, title-cased in English to match Collapse's rail. nav.open_shen is the project's name and stays untranslated.
+- server_mode.label, server_mode.offline_unavailable: ours in every locale. The reason sits under the disabled Offline item; it should read as "this client patch can't do it yet", not as an error.
