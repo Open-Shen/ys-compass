@@ -943,6 +943,14 @@ mod tests {
     }
 
     #[test]
+    fn region_codes_are_the_names_settings_save_regions_under() {
+        for region in Region::ALL {
+            let saved = serde_json::to_string(&region).expect("regions serialize");
+            assert_eq!(saved, format!("\"{}\"", region_code(region)), "{region:?}");
+        }
+    }
+
+    #[test]
     fn an_install_id_skips_every_number_already_listed() {
         let mut settings = Settings {
             installs: vec![listed("global-5"), listed("cn-2")],
