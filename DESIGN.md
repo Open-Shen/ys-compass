@@ -183,6 +183,10 @@ Each one matches Collapse Launcher, the user's direction.
   installs never share a folder; Collapse takes any folder but a system one.
 - The accent jumps to the new art's colour instead of animating, since re-applying the theme
   every frame isn't cheap; the pager also stays live while art loads.
+- The pager's "view more" menu: its audio and parallax switches have nothing behind them in
+  Compass, and saving the art files and copying frames to the clipboard are features of their own.
+- Quick Settings' Global - Miscellaneous panel: its show/hide switches need settings Compass lacks,
+  and the events panel's hover zoom, playtime sync, Create shortcut and Add to Steam don't exist.
 - On Home: the event sprite, the carousel's prev/next arrows and countdown ring, Community Tools,
   the side panel's hover zoom, playtime editing and sync, Files Clean-up, Move and Force Close
   (the core has no move or kill), and the job progress rings (a bar instead; the not-installed
