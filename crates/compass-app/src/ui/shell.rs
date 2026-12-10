@@ -27,6 +27,7 @@ use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::game_settings::GameSettingsPage;
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
+use super::mods::ModsPage;
 use super::notifications::{Inbox, age_text};
 use super::server::ServerPage;
 use super::{add_install, theme};
@@ -126,6 +127,7 @@ pub(crate) struct Shell {
     selected: Option<usize>,
     page: Page,
     server: Entity<ServerPage>,
+    mods: Entity<ModsPage>,
     /// The install whose server runs, kept so the shell redraws only when it changes.
     server_install: Option<InstallId>,
     focus: FocusHandle,
@@ -206,6 +208,7 @@ impl Shell {
         let applied = settings.launcher.clone();
         let install_count = settings.installs.len();
         let first_install = settings.installs.first().map(|install| install.id.clone());
+        let mods = cx.new(|cx| ModsPage::new(store.clone(), first_install.clone(), cx));
         let server = cx.new(|cx| ServerPage::new(store.clone(), first_install, cx));
         let mut subscriptions = subscriptions;
         subscriptions.push(cx.observe(&server, |this, server, cx| {
@@ -225,6 +228,7 @@ impl Shell {
             selected,
             page: Page::Home,
             server,
+            mods,
             server_install: None,
             focus,
             applied,
@@ -251,6 +255,8 @@ impl Shell {
             .selected
             .and_then(|index| installs.get(index))
             .map(|install| install.id.clone());
+        self.mods
+            .update(cx, |mods, _| mods.select_install(id.clone()));
         self.server
             .update(cx, |server, _| server.select_install(id));
         self.sync_home(window, cx);
@@ -397,6 +403,8 @@ impl Shell {
         }
 
         self.selected = Some(action.0);
+        self.mods
+            .update(cx, |mods, _| mods.select_install(Some(id.clone())));
         self.server
             .update(cx, |server, _| server.select_install(Some(id)));
         self.sync_home(window, cx);
@@ -655,9 +663,7 @@ impl Shell {
         match self.page {
             Page::Home => pane.child(home),
             Page::Server => pane.p_4().child(self.server.clone()),
-            Page::Mods => pane
-                .p_4()
-                .child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
+            Page::Mods => pane.p_4().child(self.mods.clone()),
             Page::GameSettings => pane.p_4().children(self.game_settings.clone()),
         }
     }
@@ -885,31 +891,6 @@ fn follow_selection(selected: Option<usize>, before: usize, count: usize) -> Opt
     }
 
     selected
-}
-
-fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let title = page.label();
-
-    v_flex()
-        .gap_2()
-        .child(
-            div()
-                .id("page-title")
-                .role(Role::Heading)
-                .aria_level(1)
-                .aria_label(title.clone())
-                .text_xl()
-                .font_family(theme::DISPLAY_FONT)
-                .font_weight(FontWeight::BOLD)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(text!(body)),
-        )
 }
 
 #[cfg(test)]

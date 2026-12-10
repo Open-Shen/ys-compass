@@ -1115,7 +1115,7 @@ fn banner_name(index: usize, count: usize) -> String {
     )
 }
 
-fn server_mode_name(mode: Option<ServerMode>) -> String {
+pub(super) fn server_mode_name(mode: Option<ServerMode>) -> String {
     match mode {
         Some(ServerMode::Official) => t("server_mode.official"),
         Some(ServerMode::Offline) => t("server_mode.offline"),

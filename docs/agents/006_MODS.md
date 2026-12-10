@@ -59,6 +59,11 @@ the game client, HoYoverse's terms forbid that, and an account can be banned for
 recorded in the install's entry; the Mods page keeps a `warning` caption on official installs with
 mods enabled. Open Shen modes show no notice.
 
+The dialog only meets a mod turned on while the mode is Official: one turned on in an Open Shen
+mode stays enabled when the install switches to Official. So placement, once the launch runs it
+(`002`), refuses an Official launch with any mod enabled while `ban_risk_accepted` is unset,
+naming the notice as the reason.
+
 ## Design
 
 `mods` is split into `library` (the folder, `mod.toml`, presets) and `placement` (the planner,
@@ -70,11 +75,13 @@ placing and cleanup).
   tables. Files are paths inside the mod's folder and may not climb out of it; a proxy `name` is a
   bare file name, never `AstrolabeOrig.dll` or `mods`, which Compass manages. Both are checked on
   add and on every load. A `ModId` is one folder name, checked when it's deserialised.
-- `ModLibrary::new(data_dir)` works on `<data>/mods/`. `add(source, manifest)` copies a file or a
-  folder's contents into `<data>/mods/<id>/`, where the id is the name in lowercase with runs of
-  other characters turned into `-`, plus `-2`, `-3` on a clash; a manifest naming a file the
-  source lacks is refused and nothing is left behind, as are a source holding the library and a
-  symlink inside a source folder. `list()` and `remove(id)` complete it.
+- `ModLibrary::new(data_dir)` works on `<data>/mods/`. `add(source, manifest, game_dirs, enabled)`
+  copies a file or a folder's contents into `<data>/mods/<id>/`, where the id is the name in
+  lowercase with runs of other characters turned into `-`, plus `-2`, `-3` on a clash with a
+  folder or with an id in `enabled`, so a mod a crash left listed never comes back under a new
+  mod's id; a manifest naming a file the source lacks is refused and nothing is left behind, as
+  are a source holding the library, a folder source that is, holds or sits inside one of
+  `game_dirs`, and a symlink inside a source folder. `list()` and `remove(id)` complete it.
 - `Preset::{ReShade, GiDlss, FpsUnlocker, Xxmi}.manifest(main_file)` fills the tables with the
   file the user picked: ReShade a `dxgi.dll` proxy, gi-dlss an `Astrolabe.dll` proxy plus a
   chainload of the same file, the fps unlocker a companion that wraps the game, XXMI a companion
@@ -114,3 +121,55 @@ in both modes; an fps unlocker as a companion on Linux; the notice shows once pe
 Whether HoYoverse's anti-cheat accepts a given proxy DLL changes with game versions, and Compass
 can't test it on the user's behalf. Under Proton, a `dxgi.dll` or `d3d11.dll` proxy collides with
 DXVK's own DLLs, so ReShade on Linux may need vkBasalt instead; the preset says so.
+
+A mod folder whose `mod.toml` no longer validates, as a remove that stopped halfway leaves, is
+logged and left out of the list, so the page can't remove it; it has to be deleted from
+`<data>/mods/` by hand.
+
+## Mods page
+
+[10-12-2026] Design for branch `feat/app-mods`, beyond the sections above and `DESIGN.md`.
+
+`ui::mods::ModsPage`, one entity owned by the shell like the Server page, pointed at the selected
+install. It lists `ModLibrary::list()` off the UI thread when it's created and after every add or
+remove. Every library call runs on the background executor.
+
+- Rows, top to bottom: the client patch, the GM panel, then the library. The patch row is no
+  toggle: it says whether the install's server mode loads it. It can't link to the mode picker
+  yet, since Home only labels the mode. The GM panel row shows only for Global installs in an
+  Open Shen mode (`004`), with its toggle disabled until autopatch serves it (`008`, item 7).
+- A library row: the name, a tag per way it loads, a `Switch` for this install and a remove
+  button. A mod with nothing that loads on the install's target (`plan` skips it) isn't shown, as
+  `DESIGN.md` asks; adding one on such an install says where it shows instead. One that's still
+  enabled there is listed anyway, muted, with its switch, its remove button and a line saying it
+  won't load, so it can be turned off.
+- Add mod… sits in the header whatever the list holds. "No mods yet" shows only for an empty
+  library; when every mod is hidden on this target, a line says so instead.
+- The target is Official for the Official mode and for a mode this version can't read, Open Shen
+  for the rest, so an unknown mode still gets the ban-risk notice.
+- Enabling runs `plan` on the would-be enabled set for both targets, so a later mode switch can't
+  turn two enabled mods into a conflict; a `ProxyConflict` leaves the mod off and shows the holder
+  under its row. On an Official target with `ban_risk_accepted` unset, an alert
+  asks first; accepting sets it and enables. The `warning` caption shows on an Official target
+  while any shown mod is enabled.
+- An install whose `mods` table a newer version wrote is shown read only, as launch options do:
+  every row is drawn, the patch row included, with its controls disabled. A server mode this
+  version can't read gets its own patch row text, since whether it loads the patch isn't known.
+- Add mod…: a dialog with the preset (the four, or Other), the file, and "Copy the whole folder",
+  which copies the file's folder and keeps the file as the main one. Other asks for a name and
+  how it loads: a proxy DLL (with the name the game loads, the file's name by default), a
+  chainload DLL, or a companion (with when it starts; no arguments). On Linux the ReShade preset
+  carries the DXVK caveat. Errors show in the dialog, which stays open until the copy ends:
+  Cancel, Escape and the close button do nothing while it runs. The page passes every install's
+  game folder and enabled ids to `add`.
+- Remove: an alert, then the id is dropped from every install's `enabled`, and the folder goes only
+  once that save has landed; a failed save aborts the remove with a notification. Remove is
+  refused while any install's `mods` table is one a newer version wrote, since its `enabled`
+  can't be cleaned.
+
+The page never places files: placement belongs to the launch (`002`), which isn't wired yet, so
+a game launched from Compass today runs unmodified whatever is enabled.
+
+Tests: the target per server mode, the conflict check on the would-be set and on both targets,
+whether a mod shows on a target, and the manifest Other builds; in core, the id that skips
+enabled ids and the game folder guard. The rest is in-app (MOD-3).

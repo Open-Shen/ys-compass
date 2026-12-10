@@ -32,6 +32,8 @@ pub enum ModsError {
     Symlink(PathBuf),
     #[error("{} holds the mod library", .0.display())]
     SourceHoldsLibrary(PathBuf),
+    #[error("{} is, holds or sits inside a game folder", .0.display())]
+    SourceOverlapsGame(PathBuf),
     #[error("the mod has no file {0}")]
     MissingFile(String),
     #[error("{holder} already loads as {name}, so {other} can't")]

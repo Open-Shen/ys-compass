@@ -1,11 +1,13 @@
 //! The GPUI side: window, theme, views.
 
 mod add_install;
+mod add_mod;
 mod errors;
 mod game_settings;
 mod home;
 mod launch_options;
 mod launcher_settings;
+mod mods;
 mod notifications;
 mod play;
 mod remove_install;

@@ -247,13 +247,30 @@ impl ModLibrary {
     }
 
     /// Copies a file, or a folder's contents, into a new mod folder and writes its `mod.toml`.
-    pub fn add(&self, source: &Path, manifest: ModManifest) -> Result<Mod, ModsError> {
+    pub fn add(
+        &self,
+        source: &Path,
+        manifest: ModManifest,
+        game_dirs: &[PathBuf],
+        enabled: &[ModId],
+    ) -> Result<Mod, ModsError> {
         fs::create_dir_all(&self.root)?;
-        if fs::canonicalize(&self.root)?.starts_with(fs::canonicalize(source)?) {
+        let canonical = fs::canonicalize(source)?;
+        if fs::canonicalize(&self.root)?.starts_with(&canonical) {
             return Err(ModsError::SourceHoldsLibrary(source.to_path_buf()));
         }
 
-        let id = self.free_id(&manifest.name);
+        if source.is_dir() {
+            let overlapped = game_dirs
+                .iter()
+                .filter_map(|game| fs::canonicalize(game).ok())
+                .find(|game| canonical.starts_with(game) || game.starts_with(&canonical));
+            if let Some(game) = overlapped {
+                return Err(ModsError::SourceOverlapsGame(game));
+            }
+        }
+
+        let id = self.free_id(&manifest.name, enabled);
         let dir = self.root.join(id.as_str());
         fs::create_dir(&dir)?;
 
@@ -278,8 +295,8 @@ impl ModLibrary {
         Ok(())
     }
 
-    /// The name in lowercase with other runs as `-`, then `-2`, `-3` until the folder is free.
-    fn free_id(&self, name: &str) -> ModId {
+    /// The name in lowercase with other runs as `-`, suffixed until no folder or install has it.
+    fn free_id(&self, name: &str, enabled: &[ModId]) -> ModId {
         let mut slug = String::new();
         for character in name.chars() {
             if character.is_ascii_alphanumeric() {
@@ -296,7 +313,9 @@ impl ModLibrary {
 
         let mut candidate = slug.to_owned();
         let mut suffix = 2;
-        while self.root.join(&candidate).exists() {
+        while self.root.join(&candidate).exists()
+            || enabled.iter().any(|id| id.as_str() == candidate)
+        {
             candidate = format!("{slug}-{suffix}");
             suffix += 1;
         }
@@ -369,7 +388,7 @@ mod tests {
 
         let added = setup
             .library
-            .add(&source, Preset::ReShade.manifest("ReShade64.dll"))
+            .add(&source, Preset::ReShade.manifest("ReShade64.dll"), &[], &[])
             .expect("added");
 
         assert_eq!(added.id.as_str(), "reshade", "id from the name");
@@ -392,7 +411,12 @@ mod tests {
 
         let added = setup
             .library
-            .add(&source, Preset::Xxmi.manifest("XXMI Launcher.exe"))
+            .add(
+                &source,
+                Preset::Xxmi.manifest("XXMI Launcher.exe"),
+                &[],
+                &[],
+            )
             .expect("added");
 
         assert!(
@@ -411,9 +435,10 @@ mod tests {
         fs::create_dir_all(setup.temp.path().join("data/mods")).expect("library");
         fs::write(setup.temp.path().join("a.exe"), "exe").expect("exe");
 
-        let refused = setup
-            .library
-            .add(setup.temp.path(), Preset::Xxmi.manifest("a.exe"));
+        let refused =
+            setup
+                .library
+                .add(setup.temp.path(), Preset::Xxmi.manifest("a.exe"), &[], &[]);
 
         assert!(
             matches!(refused, Err(ModsError::SourceHoldsLibrary(_))),
@@ -430,9 +455,12 @@ mod tests {
         fs::write(source.join("XXMI Launcher.exe"), "exe").expect("exe");
         std::os::unix::fs::symlink(&setup.downloads, source.join("loop")).expect("symlink");
 
-        let refused = setup
-            .library
-            .add(&source, Preset::Xxmi.manifest("XXMI Launcher.exe"));
+        let refused = setup.library.add(
+            &source,
+            Preset::Xxmi.manifest("XXMI Launcher.exe"),
+            &[],
+            &[],
+        );
 
         assert!(
             matches!(refused, Err(ModsError::Symlink(_))),
@@ -454,7 +482,7 @@ mod tests {
             let mut manifest = Preset::ReShade.manifest("a.dll");
             manifest.proxy = Some(ProxyDll { file: "a.dll".to_owned(), name: name.to_owned() });
 
-            let refused = setup.library.add(&source, manifest);
+            let refused = setup.library.add(&source, manifest, &[], &[]);
 
             assert!(
                 matches!(refused, Err(ModsError::ReservedName(_))),
@@ -471,7 +499,7 @@ mod tests {
 
         let refused = setup
             .library
-            .add(&source, Preset::GiDlss.manifest("gi_dlss.dll"));
+            .add(&source, Preset::GiDlss.manifest("gi_dlss.dll"), &[], &[]);
 
         assert!(
             matches!(refused, Err(ModsError::MissingFile(_))),
@@ -494,7 +522,7 @@ mod tests {
             name: "../evil.dll".to_owned(),
         });
 
-        let refused = setup.library.add(&source, climbing);
+        let refused = setup.library.add(&source, climbing, &[], &[]);
 
         assert!(
             matches!(refused, Err(ModsError::BadPath(_))),
@@ -504,7 +532,7 @@ mod tests {
             matches!(
                 setup
                     .library
-                    .add(&source, Preset::ReShade.manifest("../a.dll")),
+                    .add(&source, Preset::ReShade.manifest("../a.dll"), &[], &[]),
                 Err(ModsError::BadPath(_))
             ),
             "file outside the folder"
@@ -523,6 +551,66 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_is_holds_or_sits_in_a_game_folder_is_refused() {
+        let setup = setup();
+        let games = setup.temp.path().join("games");
+        let game = games.join("Genshin Impact");
+        fs::create_dir_all(game.join("ReShade")).expect("game folder");
+        fs::write(game.join("ReShade/ReShade64.dll"), "dll").expect("dll");
+        fs::write(game.join("ReShade64.dll"), "dll").expect("dll");
+        fs::write(games.join("ReShade64.dll"), "dll").expect("dll");
+        let game_dirs = [game.clone()];
+
+        for source in [&game, &games, &game.join("ReShade")] {
+            let refused = setup.library.add(
+                source,
+                Preset::ReShade.manifest("ReShade64.dll"),
+                &game_dirs,
+                &[],
+            );
+
+            assert!(
+                matches!(refused, Err(ModsError::SourceOverlapsGame(_))),
+                "{} refused: {refused:?}",
+                source.display()
+            );
+        }
+
+        assert!(
+            setup.library.list().expect("lists").is_empty(),
+            "no mod left behind"
+        );
+
+        let file = setup.library.add(
+            &game.join("ReShade64.dll"),
+            Preset::ReShade.manifest("ReShade64.dll"),
+            &game_dirs,
+            &[],
+        );
+        assert!(file.is_ok(), "a single file from the game folder: {file:?}");
+    }
+
+    #[test]
+    fn an_id_an_install_still_enables_is_never_handed_out() {
+        let setup = setup();
+        let source = setup.downloads.join("ReShade64.dll");
+        fs::write(&source, "dll").expect("source");
+        let enabled = [ModId("reshade".to_owned())];
+
+        let added = setup
+            .library
+            .add(
+                &source,
+                Preset::ReShade.manifest("ReShade64.dll"),
+                &[],
+                &enabled,
+            )
+            .expect("added");
+
+        assert_eq!(added.id.as_str(), "reshade-2");
+    }
+
+    #[test]
     fn a_name_clash_gets_a_numbered_id() {
         let setup = setup();
         let source = setup.downloads.join("ReShade64.dll");
@@ -530,10 +618,11 @@ mod tests {
 
         let first = setup
             .library
-            .add(&source, Preset::ReShade.manifest("ReShade64.dll"));
-        let second = setup
-            .library
-            .add(&source, Preset::ReShade.manifest("ReShade64.dll"));
+            .add(&source, Preset::ReShade.manifest("ReShade64.dll"), &[], &[]);
+        let second =
+            setup
+                .library
+                .add(&source, Preset::ReShade.manifest("ReShade64.dll"), &[], &[]);
 
         assert_eq!(first.expect("first").id.as_str(), "reshade", "first id");
         assert_eq!(
@@ -542,12 +631,12 @@ mod tests {
             "second id"
         );
         assert_eq!(
-            setup.library.free_id("FPS unlocker!").as_str(),
+            setup.library.free_id("FPS unlocker!", &[]).as_str(),
             "fps-unlocker",
             "slug"
         );
         assert_eq!(
-            setup.library.free_id("!!").as_str(),
+            setup.library.free_id("!!", &[]).as_str(),
             "mod",
             "nothing left to slug"
         );
