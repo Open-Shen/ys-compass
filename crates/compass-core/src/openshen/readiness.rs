@@ -59,7 +59,7 @@ pub fn is_ready_hint(line: &str) -> bool {
     line.contains("game serving tunnels at")
 }
 
-/// ConPTY breaks lines at the terminal width, so spawn the server at least this wide.
+/// `ConPTY` breaks lines at the terminal width, so spawn the server at least this wide.
 pub const MIN_PTY_COLUMNS: u16 = 200;
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';

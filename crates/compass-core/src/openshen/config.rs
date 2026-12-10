@@ -87,8 +87,10 @@ pub fn open_shen_toml(
     if matches!(method, Method::Frp | Method::Playit) {
         sdk_extra = format!("login_failures_per_address = {TUNNEL_LOGIN_FAILURES}\n");
         dispatch_extra = format!("cur_region_limit_per_minute = {TUNNEL_CUR_REGION_LIMIT}\n");
-        gate_extra +=
-            &format!("\n[gate.kcp]\nconnects_per_second_per_ip = {TUNNEL_CONNECTS_PER_SECOND}\n");
+        let _ = write!(
+            gate_extra,
+            "\n[gate.kcp]\nconnects_per_second_per_ip = {TUNNEL_CONNECTS_PER_SECOND}\n"
+        );
     }
 
     let services = MULTI_SERVICES.map(quote).join(", ");
