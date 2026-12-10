@@ -37,7 +37,9 @@ const FALLBACK_FACES: [&str; 14] = [
     "Droid Sans Fallback",
 ];
 
-/// Registers the bundled faces; call before the theme, which names them.
+/// Registers the bundled faces.
+///
+/// Call it before the theme, which names them.
 pub(crate) fn install_fonts(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
@@ -114,6 +116,7 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
         Appearance::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
     }
 
+    // After the mode change, which puts the theme's own face back.
     apply_ui_font(launcher, cx);
 
     let motion = if launcher.reduced_motion {
@@ -124,7 +127,7 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     set_reduce_motion_preference(motion, cx);
 }
 
-/// Swaps in the system face for scripts DM Sans lacks; rerun after mode changes reload it.
+/// Swaps in the system face for scripts DM Sans lacks.
 fn apply_ui_font(launcher: &Launcher, cx: &mut App) {
     let locale = Locale::from_code(&launcher.language).unwrap_or_default();
     if !locale.needs_system_font() {

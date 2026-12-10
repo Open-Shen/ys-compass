@@ -37,7 +37,7 @@ const SETTINGS_DIALOG_REM: f32 = 36.;
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
-/// Picks the install at this position in the switcher; `Ctrl+1` is 0.
+/// Picks the install at this position in the switcher, where `Ctrl+1` is 0.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = compass, no_json)]
 pub(crate) struct SelectInstall(pub(crate) usize);
@@ -151,7 +151,7 @@ impl Shell {
         }
     }
 
-    /// The window's close button; minimizes instead when the launcher is set to.
+    /// Answers the close button, minimizing instead when the launcher is set to.
     pub(crate) fn should_close(&self, window: &mut Window, cx: &App) -> bool {
         match self.store.read(cx).settings().launcher.close {
             CloseBehaviour::Quit => true,

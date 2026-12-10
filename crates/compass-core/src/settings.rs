@@ -54,9 +54,9 @@ pub struct Launcher {
     #[serde(deserialize_with = "or_default")]
     pub appearance: Appearance,
     pub high_contrast: bool,
-    /// On forces reduced motion; off follows the OS.
+    /// On forces reduced motion, off follows the OS.
     pub reduced_motion: bool,
-    /// kB of 1000 bytes per second, fischl's unit; `None` is unlimited.
+    /// kB of 1000 bytes per second, fischl's unit. `None` is unlimited.
     pub download_speed_limit_kb: Option<u32>,
     #[serde(deserialize_with = "or_default")]
     pub close: CloseBehaviour,
@@ -131,7 +131,9 @@ where
 }
 
 impl Settings {
-    /// Reads the settings file; `None` when it doesn't exist yet.
+    /// Reads the settings file.
+    ///
+    /// `None` when it doesn't exist yet.
     pub fn load(path: &Path) -> Result<Option<Self>, SettingsError> {
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
@@ -187,7 +189,7 @@ pub fn broken_file_backup(error: &SettingsError, unix_secs: u64) -> Option<PathB
     Some(path.with_extension(format!("toml.broken-{unix_secs}")))
 }
 
-/// Picks the data folder for the running binary.
+/// `ys-compass-data` beside the binary when a `portable` file sits there, else the platform folder.
 pub fn data_dir() -> Result<PathBuf, SettingsError> {
     let exe = env::current_exe().map_err(SettingsError::ExeDir)?;
     let Some(exe_dir) = exe.parent() else {

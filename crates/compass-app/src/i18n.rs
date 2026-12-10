@@ -9,7 +9,9 @@ const EN_US: &str = include_str!("../../../locales/en-us.json");
 static ENGLISH: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| parse(EN_US));
 static CHOSEN: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
 
-/// The game's 15 text languages; their codes are the launcher API's `language` values too.
+/// The game's 15 text languages.
+///
+/// Their codes are the launcher API's `language` values too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Locale {
     #[default]

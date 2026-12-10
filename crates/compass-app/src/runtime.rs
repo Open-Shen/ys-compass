@@ -8,7 +8,7 @@ pub(crate) struct Runtime(pub(crate) Handle);
 
 impl Global for Runtime {}
 
-/// Work on the tokio runtime; await it from a GPUI task, drop it to abort.
+/// Work on the tokio runtime, aborted when this is dropped.
 #[derive(Debug)]
 pub(crate) struct RuntimeTask<T>(JoinHandle<T>);
 
