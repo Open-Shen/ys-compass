@@ -350,7 +350,6 @@ impl Games {
                 .copied()
                 .collect();
 
-            // The client patch and placed mods come off here first, once they exist (`002`).
             runtime::spawn(cx, async move {
                 let result = async {
                     let game = open_or_prepare(folder, fresh).await?;
