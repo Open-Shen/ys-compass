@@ -533,6 +533,7 @@ pub(crate) const SOCIAL_BOTTOM: Pixels = px(16.);
 pub(crate) const RADIUS_QR: Pixels = px(5.);
 pub(crate) const QR: Pixels = px(128.);
 pub(crate) const FLYOUT_WIDTH: Pixels = px(240.);
+pub(crate) const QUICK_SETTINGS_WIDTH: Pixels = px(280.);
 pub(crate) const PRELOAD_TOP: Pixels = px(16.);
 pub(crate) const PRELOAD_RIGHT: Pixels = px(48.);
 

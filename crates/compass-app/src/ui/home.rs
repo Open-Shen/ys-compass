@@ -1,22 +1,24 @@
 //! Home: the region's art, banners, news and social links, and the Start button that runs the game.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use compass_core::game::{self, GameError, Hold};
 use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLink, SocialMedia};
 use compass_core::jobs::JobProgress;
 use compass_core::settings::{Install, InstallId};
+use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, AnyElement, App, Div, Entity, EventEmitter, FocusHandle, FontWeight, ObjectFit, Pixels,
-    Rems, Role, SharedString, Stateful, Subscription, Task, Text, WeakEntity, Window, div, img,
-    transparent_black,
+    Anchor, AnyElement, App, ClickEvent, Div, Entity, EventEmitter, FocusHandle, FontWeight,
+    ObjectFit, Pixels, Rems, Role, SharedString, Stateful, Subscription, Task, Text, WeakEntity,
+    Window, div, img, transparent_black,
 };
 use reqwest::Url;
 use tokio::sync::oneshot;
@@ -985,7 +987,7 @@ impl Home {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let home = cx.entity().downgrade();
-        let actions = QuickActions {
+        let actions = Rc::new(QuickActions {
             folder: install.map(|install| install.folder.clone()),
             can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
             can_remove: install.is_some()
@@ -994,7 +996,7 @@ impl Home {
                     PlayState::Job | PlayState::Running | PlayState::Removing
                 ),
             env_ignored: cfg!(windows) && install.is_some_and(|install| !install.env.is_empty()),
-        };
+        });
         let pill = glass_pill(
             "quick-settings",
             Glyph::AppSettings,
@@ -1003,9 +1005,16 @@ impl Home {
             cx,
         );
 
-        MenuTrigger::new(pill)
-            .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
-                quick_settings_menu(menu, &actions, &home)
+        Popover::new("quick-settings-flyout")
+            .anchor(Anchor::BottomRight)
+            .p(tokens::CARD_PAD)
+            .trigger(MenuTrigger::new(pill))
+            .content(move |_, window, cx| {
+                let popover = cx.entity().downgrade();
+                let dismiss: Dismiss = Rc::new(move |window, cx| {
+                    let _ = popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                });
+                quick_settings_flyout(&actions, &home, &dismiss, window, cx)
             })
             .into_any_element()
     }
@@ -1148,65 +1157,186 @@ struct QuickActions {
     env_ignored: bool,
 }
 
+type Dismiss = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Closes the flyout, then runs `action`.
+fn dismissing(
+    dismiss: &Dismiss,
+    action: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let dismiss = Rc::clone(dismiss);
+    move |_, window, cx| {
+        dismiss(window, cx);
+        action(window, cx);
+    }
+}
+
 /// Collapse's Quick Settings groups, minus what Compass doesn't do.
-fn quick_settings_menu(
-    menu: PopupMenu,
+fn quick_settings_flyout(
     actions: &QuickActions,
     home: &WeakEntity<Home>,
-) -> PopupMenu {
+    dismiss: &Dismiss,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let palette = tokens::palette(cx);
     let installed = actions.folder.is_some();
     let folder = actions.folder.clone().unwrap_or_default();
     let screenshots = folder.clone();
     let (repair, remove, settings) = (home.clone(), home.clone(), home.clone());
+    let title = |text: String| {
+        div()
+            .text_size(tokens::TEXT_BODY)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(text)
+    };
 
-    let menu = menu
-        .label(t("home.quick_settings"))
-        .item(
-            PopupMenuItem::new(t("home.open_game_folder"))
-                .icon(Icon::new(Glyph::Folder))
-                .disabled(!installed)
-                .on_click(move |_, _, cx| cx.open_with_system(&folder)),
-        )
-        .item(
-            PopupMenuItem::new(t("home.open_screenshots"))
-                .icon(Icon::new(Glyph::Image))
-                .disabled(!installed)
-                .on_click(move |_, _, cx| cx.open_with_system(&screenshots_folder(&screenshots))),
-        )
-        .separator()
-        .label(t("home.game_installation"))
-        .item(
-            PopupMenuItem::new(t("home.repair_game"))
-                .icon(Icon::new(Glyph::Repair))
-                .disabled(!actions.can_repair)
-                .on_click(move |_, _, cx| {
+    v_flex()
+        .w(tokens::QUICK_SETTINGS_WIDTH)
+        .gap(tokens::CARD_PAD)
+        .child(title(t("home.quick_settings")))
+        .child(flyout_button(
+            "open-game-folder",
+            Glyph::Folder,
+            t("home.open_game_folder"),
+            Emphasis::Accent,
+            installed.then(|| {
+                dismissing(dismiss, move |_, cx| {
+                    cx.open_with_system(&folder);
+                })
+            }),
+            window,
+            cx,
+        ))
+        .child(flyout_button(
+            "open-screenshots",
+            Glyph::Image,
+            t("home.open_screenshots"),
+            Emphasis::Standard,
+            installed.then(|| {
+                dismissing(dismiss, move |_, cx| {
+                    cx.open_with_system(&screenshots_folder(&screenshots));
+                })
+            }),
+            window,
+            cx,
+        ))
+        .child(title(t("home.game_installation")))
+        .child(flyout_button(
+            "repair-game",
+            Glyph::Repair,
+            t("home.repair_game"),
+            Emphasis::Accent,
+            actions.can_repair.then(|| {
+                dismissing(dismiss, move |_, cx| {
                     let _ = repair.update(cx, |_, cx| cx.emit(HomeEvent::OpenRepair));
-                }),
-        )
-        .item(
-            PopupMenuItem::new(t("home.uninstall_game"))
-                .icon(Icon::new(Glyph::Delete))
-                .disabled(!actions.can_remove)
-                .on_click(move |_, window, cx| {
+                })
+            }),
+            window,
+            cx,
+        ))
+        .child(flyout_button(
+            "uninstall-game",
+            Glyph::Delete,
+            t("home.uninstall_game"),
+            Emphasis::Standard,
+            actions.can_remove.then(|| {
+                dismissing(dismiss, move |window, cx| {
                     let _ = remove.update(cx, |home, cx| home.open_remove(window, cx));
-                }),
-        )
-        .separator()
-        .label(t("home.startup_args_group"))
-        .item(
-            PopupMenuItem::new(t("home.startup_args"))
-                .icon(Icon::new(Glyph::Code))
-                .disabled(!installed)
-                .on_click(move |_, _, cx| {
+                })
+            }),
+            window,
+            cx,
+        ))
+        .child(title(t("home.startup_args_group")))
+        .child(flyout_button(
+            "startup-args",
+            Glyph::Code,
+            t("home.startup_args"),
+            Emphasis::Accent,
+            installed.then(|| {
+                dismissing(dismiss, move |_, cx| {
                     let _ = settings.update(cx, |_, cx| cx.emit(HomeEvent::OpenGameSettings));
-                }),
-        );
+                })
+            }),
+            window,
+            cx,
+        ))
+        .when(actions.env_ignored, |el| {
+            el.child(
+                div()
+                    .text_size(tokens::TEXT_CAPTION)
+                    .text_color(palette.text_secondary)
+                    .child(t("home.env_ignored")),
+            )
+        })
+}
 
-    if actions.env_ignored {
-        menu.item(PopupMenuItem::label(t("home.env_ignored")))
-    } else {
-        menu
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Emphasis {
+    Accent,
+    Standard,
+}
+
+/// A full-width flyout button, its glyph and label on the left, disabled without `on_click`.
+fn flyout_button(
+    id: &'static str,
+    glyph: Glyph,
+    label: String,
+    emphasis: Emphasis,
+    on_click: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let palette = tokens::palette(cx);
+    let accent = tokens::accent(cx);
+    let enabled = on_click.is_some();
+    let (fills, text) = match emphasis {
+        Emphasis::Accent => (
+            Fills {
+                rest: accent,
+                hover: accent.opacity(0.9),
+                pressed: accent.opacity(0.8),
+                disabled: palette.accent_disabled,
+            },
+            Fills {
+                rest: palette.on_accent,
+                hover: palette.on_accent_hover,
+                pressed: palette.on_accent_pressed,
+                disabled: palette.on_accent_disabled,
+            },
+        ),
+        Emphasis::Standard => (
+            Fills {
+                rest: palette.control,
+                hover: palette.control_hover,
+                pressed: palette.control_pressed,
+                disabled: palette.control_disabled,
+            },
+            Fills::text(palette),
+        ),
+    };
+
+    Press {
+        role: Role::Button,
+        label: label.clone().into(),
+        fills,
+        text,
+        disabled: !enabled,
+        focus: None,
     }
+    .build(id, window, cx)
+    .w_full()
+    .h(tokens::CONTROL_HEIGHT)
+    .px(tokens::BUTTON_PAD_X)
+    .gap(tokens::BUTTON_GAP)
+    .rounded(tokens::RADIUS_FIELD)
+    .text_size(tokens::TEXT_BODY)
+    .font_weight(FontWeight::MEDIUM)
+    .child(Icon::new(glyph).with_size(tokens::ICON))
+    .child(Text::new_inaccessible(label.into()))
+    .when_some(on_click, StatefulInteractiveElement::on_click)
+    .a11y_disabled(!enabled)
 }
 
 /// `ScreenShot` inside the game folder, or the folder itself before the first screenshot.
