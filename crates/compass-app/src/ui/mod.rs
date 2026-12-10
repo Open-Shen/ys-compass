@@ -5,6 +5,7 @@ mod errors;
 mod home;
 mod launch_options;
 mod launcher_settings;
+mod notifications;
 mod play;
 mod remove_install;
 mod shell;

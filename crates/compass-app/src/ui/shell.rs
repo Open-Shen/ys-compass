@@ -14,8 +14,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Action, App, Div, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString, Subscription,
-    Task, Window, div, rems, text,
+    Action, AnyElement, App, Div, Entity, FocusHandle, Focusable, FontWeight, Role, SharedString,
+    Subscription, Task, Text, Window, div, rems, text,
 };
 use tokio::sync::mpsc;
 use tracing::info;
@@ -23,6 +23,7 @@ use tracing::info;
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::home::Home;
 use super::launcher_settings::LauncherSettings;
+use super::notifications::{Inbox, age_text};
 use super::{add_install, theme};
 use crate::games::{Games, GamesEvent, Outcome};
 use crate::i18n::{t, tf, tp};
@@ -36,6 +37,7 @@ const SWITCHER_MIN_REM: f32 = 10.;
 const SWITCHER_MAX_REM: f32 = 14.;
 const RAIL_REM: f32 = 3.5;
 const NOTIFICATIONS_PANEL_REM: f32 = 16.;
+const NOTIFICATIONS_LIST_REM: f32 = 20.;
 const FOCUS_PANE_MIN_REM: f32 = 40.;
 const SETTINGS_DIALOG_REM: f32 = 36.;
 
@@ -102,6 +104,7 @@ impl Page {
 pub(crate) struct Shell {
     store: Entity<SettingsStore>,
     games: Entity<Games>,
+    inbox: Entity<Inbox>,
     home: Option<Entity<Home>>,
     selected: Option<usize>,
     page: Page,
@@ -135,8 +138,15 @@ impl Shell {
                 this.follow_installs(store.read(cx).settings().installs.len(), window, cx);
                 cx.notify();
             }),
-            cx.subscribe_in(&games, window, |_, _, event: &GamesEvent, window, cx| {
+            cx.subscribe_in(&games, window, |this, _, event: &GamesEvent, window, cx| {
                 window.push_notification(notification(event), cx);
+                if let Some(name) = inbox_name(event) {
+                    let text = event_text(event);
+                    this.inbox.update(cx, |inbox, cx| {
+                        inbox.push(Instant::now(), name.to_owned(), text);
+                        cx.notify();
+                    });
+                }
             }),
             cx.observe(&games, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |_, _, _: &SaveFailed, window, cx| {
@@ -174,6 +184,7 @@ impl Shell {
         let mut shell = Self {
             store,
             games,
+            inbox: cx.new(|_| Inbox::default()),
             home: None,
             selected,
             page: Page::Home,
@@ -370,12 +381,9 @@ impl Shell {
                                     .accessibility_label(t("titlebar.notifications"))
                                     .tooltip(t("titlebar.notifications")),
                             )
-                            .content(|_, _, cx| {
-                                div()
-                                    .w(rems(NOTIFICATIONS_PANEL_REM))
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(text!(t("notifications.empty")))
+                            .content({
+                                let inbox = self.inbox.clone();
+                                move |_, _, cx| notifications_panel(&inbox, cx)
                             }),
                     )
                     .child(
@@ -566,37 +574,136 @@ fn no_installs(cx: &mut Context<'_, Shell>, games: &Entity<Games>) -> impl IntoE
 
 /// The finished, failed or refused work a notification reports.
 fn notification(event: &GamesEvent) -> Notification {
+    let text = event_text(event);
+    match event {
+        GamesEvent::JobEnded { outcome: Outcome::Done, .. } | GamesEvent::Detected { .. } => {
+            Notification::success(text)
+        }
+        GamesEvent::JobEnded { outcome: Outcome::Cancelled, .. } => Notification::info(text),
+        GamesEvent::JobEnded { outcome: Outcome::Failed(_), .. }
+        | GamesEvent::LaunchFailed { .. }
+        | GamesEvent::RemoveFailed { .. } => Notification::error(text),
+    }
+}
+
+fn event_text(event: &GamesEvent) -> String {
     match event {
         GamesEvent::JobEnded { name, kind, outcome } => {
             let job = kind.label();
             match outcome {
-                Outcome::Done => {
-                    Notification::success(tf("notify.job_done", &[("job", &job), ("name", name)]))
-                }
-                Outcome::Cancelled => {
-                    Notification::info(tf("notify.job_cancelled", &[("job", &job), ("name", name)]))
-                }
-                Outcome::Failed(failure) => Notification::error(tf(
+                Outcome::Done => tf("notify.job_done", &[("job", &job), ("name", name)]),
+                Outcome::Cancelled => tf("notify.job_cancelled", &[("job", &job), ("name", name)]),
+                Outcome::Failed(failure) => tf(
                     "notify.job_failed",
                     &[
                         ("job", &job),
                         ("name", name),
                         ("reason", &job_failure_text(failure)),
                     ],
-                )),
+                ),
             }
         }
-        GamesEvent::LaunchFailed { name, error } => Notification::error(tf(
+        GamesEvent::LaunchFailed { name, error } => tf(
             "notify.launch_failed",
             &[("name", name), ("reason", &launch_error_text(error))],
-        )),
-        GamesEvent::Detected { added: 0 } => Notification::info(t("notify.detected_none")),
-        GamesEvent::Detected { added } => Notification::success(tp("notify.detected", *added, &[])),
-        GamesEvent::RemoveFailed { name, error } => Notification::error(tf(
+        ),
+        GamesEvent::Detected { added: 0 } => t("notify.detected_none"),
+        GamesEvent::Detected { added } => tp("notify.detected", *added, &[]),
+        GamesEvent::RemoveFailed { name, error } => tf(
             "notify.remove_failed",
             &[("name", name), ("reason", &remove_error_text(error))],
-        )),
+        ),
     }
+}
+
+/// The install an event names, for the events the notifications popover keeps.
+fn inbox_name(event: &GamesEvent) -> Option<&str> {
+    match event {
+        GamesEvent::JobEnded { name, .. } | GamesEvent::LaunchFailed { name, .. } => Some(name),
+        GamesEvent::Detected { .. } | GamesEvent::RemoveFailed { .. } => None,
+    }
+}
+
+fn notifications_panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let panel = v_flex().w(rems(NOTIFICATIONS_PANEL_REM)).gap_2();
+    if inbox.read(cx).is_empty() {
+        return panel
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(text!(t("notifications.empty"))),
+            )
+            .into_any_element();
+    }
+
+    let rows = inbox.read(cx).entries().map(|entry| {
+        let age = age_text(entry.at.elapsed());
+        let label = tf(
+            "notifications.entry",
+            &[("text", &entry.text), ("age", &age)],
+        );
+
+        v_flex()
+            .id(("notification", entry.id))
+            .role(Role::ListItem)
+            .aria_label(label)
+            .gap_1()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(Text::new_inaccessible(entry.name.clone().into())),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(Text::new_inaccessible(age.into())),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(Text::new_inaccessible(entry.text.clone().into())),
+            )
+    });
+    let clear = Button::new("notifications-clear")
+        .ghost()
+        .small()
+        .label(t("notifications.clear_all"))
+        .on_click({
+            let inbox = inbox.clone();
+            move |_, _, cx| {
+                inbox.update(cx, |inbox, cx| {
+                    inbox.clear();
+                    cx.notify();
+                });
+            }
+        });
+
+    panel
+        .child(
+            v_flex()
+                .id("notification-list")
+                .role(Role::List)
+                .aria_label(t("notifications.list"))
+                .max_h(rems(NOTIFICATIONS_LIST_REM))
+                .overflow_y_scroll()
+                .gap_3()
+                .children(rows),
+        )
+        .child(h_flex().justify_end().child(clear))
+        .into_any_element()
 }
 
 /// The selection once the switcher goes from `before` installs to `count`.
