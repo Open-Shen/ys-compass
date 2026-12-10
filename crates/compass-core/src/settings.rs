@@ -153,7 +153,24 @@ impl Settings {
         file.sync_all().map_err(io_error)?;
         drop(file);
 
-        fs::rename(&temp, path).map_err(io_error)
+        if let Err(source) = fs::rename(&temp, path) {
+            fs::remove_file(&temp).ok();
+            return Err(io_error(source));
+        }
+
+        #[cfg(unix)]
+        sync_parent(path).map_err(io_error)?;
+
+        Ok(())
+    }
+}
+
+/// Flushes the rename itself, which `sync_all` on the file doesn't cover on Linux.
+#[cfg(unix)]
+fn sync_parent(path: &Path) -> io::Result<()> {
+    match path.parent() {
+        Some(dir) => fs::File::open(dir)?.sync_all(),
+        None => Ok(()),
     }
 }
 
@@ -411,6 +428,22 @@ mod tests {
         assert_eq!(
             launcher.language, "de-de",
             "the rest of the file still loads"
+        );
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("inside"), "").unwrap();
+
+        let saved = Settings::default().save(&path);
+
+        assert!(saved.is_err(), "can't rename a file over a folder");
+        assert!(
+            !dir.path().join("compass.toml.tmp").exists(),
+            "the temp file is removed"
         );
     }
 
