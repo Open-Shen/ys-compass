@@ -1,5 +1,12 @@
 //! frp: the `frpc.toml` Compass writes, and what `frpc status` reports back.
 
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use tokio::process::Command;
+use tokio::time::timeout;
+
 use crate::openshen::{AddressError, ServerAddress, parse_host_port};
 
 use super::{Ports, endpoint};
@@ -10,6 +17,7 @@ pub const DEFAULT_FRPS_PORT: u16 = 7000;
 /// frpc's admin API. `frpc status` reads it, and frpc tells the remote address nowhere else.
 pub const ADMIN_PORT: u16 = 7400;
 const ADMIN_USER: &str = "compass";
+const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One row of `frpc status`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +103,30 @@ pub fn parse_frpc_status(text: &str) -> Vec<FrpProxy> {
     }
 
     proxies
+}
+
+/// Asks the running frpc for its proxies through `frpc status -c config`.
+pub async fn status(frpc: &Path, config: &Path) -> io::Result<Vec<FrpProxy>> {
+    let mut command = Command::new(frpc);
+    command
+        .arg("status")
+        .arg("-c")
+        .arg(config)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(super::CREATE_NO_WINDOW);
+
+    let output = timeout(STATUS_TIMEOUT, command.output())
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    if !output.status.success() {
+        let status = output.status;
+        return Err(io::Error::other(format!(
+            "frpc status exited with {status}"
+        )));
+    }
+
+    Ok(parse_frpc_status(&String::from_utf8_lossy(&output.stdout)))
 }
 
 /// Where each column after `Name` starts in its table's header.
