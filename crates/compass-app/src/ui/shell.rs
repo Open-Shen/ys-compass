@@ -323,14 +323,17 @@ impl Shell {
         }
 
         column.children(installs.iter().enumerate().map(|(index, install)| {
+            let selected = self.selected == Some(index);
             let initial: String = install.name.chars().take(1).collect();
             let tile = Button::new(SharedString::from(format!("install-{}", install.id.0)))
                 .ghost()
-                .selected(self.selected == Some(index))
+                .selected(selected)
+                .toggled(selected)
                 .tooltip(install.name.clone())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.select_install(&SelectInstall(index), window, cx);
                 }));
+
             if rail {
                 tile.label(initial)
                     .accessibility_label(install.name.clone())
@@ -398,15 +401,14 @@ fn no_installs(cx: &App) -> impl IntoElement {
     div()
         .id("no-installs")
         .role(Role::Status)
-        .aria_label(format!("{title} {description}"))
         .flex()
         .size_full()
         .child(
             Empty::new()
                 .header(
                     EmptyHeader::new()
-                        .title(EmptyTitle::new().child(title))
-                        .description(EmptyDescription::new().child(description)),
+                        .title(EmptyTitle::new().child(text!(title)))
+                        .description(EmptyDescription::new().child(text!(description))),
                 )
                 .content(
                     EmptyContent::new().child(
@@ -433,7 +435,7 @@ fn no_installs(cx: &App) -> impl IntoElement {
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(t("installs.unavailable")),
+                                    .child(text!(t("installs.unavailable"))),
                             ),
                     ),
                 ),
