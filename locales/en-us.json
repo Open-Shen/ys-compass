@@ -98,5 +98,7 @@
   "terminal.paste_description": "The server didn't ask for bracketed paste, so each line runs as a command as soon as it lands.",
   "terminal.paste_title": "Paste text with line breaks?",
   "titlebar.launcher_settings": "Launcher settings",
-  "titlebar.notifications": "Notifications"
+  "titlebar.notifications": "Notifications",
+  "titlebar.server_running": "Server running",
+  "titlebar.server_running_tooltip": "The local server of {install} is running. Open its console."
 }

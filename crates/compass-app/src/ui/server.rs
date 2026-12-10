@@ -179,6 +179,8 @@ fn megabytes(bytes: u64) -> String {
 
 /// One run of the server, kept after it exits so its last log lines stay on screen.
 struct Session {
+    /// The install that started it, which Restart starts again whichever is shown.
+    install: InstallId,
     terminal: Entity<Terminal>,
     plan: StopPlan,
     ports: Ports,
@@ -253,6 +255,11 @@ impl ServerPage {
         self.phase.is_running()
     }
 
+    pub(crate) fn running_install(&self) -> Option<&InstallId> {
+        let session = self.session.as_ref().filter(|_| self.is_running())?;
+        Some(&session.install)
+    }
+
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
         if let Some(session) = &self.session {
             session.terminal.focus_handle(cx).focus(window, cx);
@@ -296,8 +303,7 @@ impl ServerPage {
         self.keys_missing = !self.paths.working_dir.join(KEYS_DIR).is_dir();
     }
 
-    fn server_settings(&self, cx: &App) -> Option<ServerSettings> {
-        let install = self.install.as_ref()?;
+    fn server_settings(&self, install: &InstallId, cx: &App) -> Option<ServerSettings> {
         let settings = self.store.read(cx).settings();
         let found = settings
             .installs
@@ -307,17 +313,19 @@ impl ServerPage {
         Some(found.server.clone())
     }
 
-    fn start(&mut self, cx: &mut Context<'_, Self>) {
+    fn start(&mut self, install: Option<InstallId>, cx: &mut Context<'_, Self>) {
         if self.is_running() {
             return;
         }
 
         self.check_files();
-        let Some(server) = self.server_settings(cx) else {
+        let Some((install, server)) = install
+            .and_then(|install| Some((install.clone(), self.server_settings(&install, cx)?)))
+        else {
             return;
         };
 
-        match self.launch(&server, cx) {
+        match self.launch(install, &server, cx) {
             Ok(session) => {
                 self.session = Some(session);
                 self.phase = Phase::Starting;
@@ -333,7 +341,12 @@ impl ServerPage {
     }
 
     /// Writes the config, spawns the server in a terminal and starts watching `/healthz`.
-    fn launch(&self, server: &ServerSettings, cx: &mut Context<'_, Self>) -> Result<Session> {
+    fn launch(
+        &self,
+        install: InstallId,
+        server: &ServerSettings,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<Session> {
         let paths = &self.paths;
         let config_path = paths.config();
         let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)?;
@@ -416,6 +429,7 @@ impl ServerPage {
         });
 
         Ok(Session {
+            install,
             terminal,
             plan: StopPlan::new(Os::CURRENT, &config_text),
             ports,
@@ -485,7 +499,10 @@ impl ServerPage {
                 cx.quit();
                 return;
             }
-            AfterStop::Restart => self.start(cx),
+            AfterStop::Restart => {
+                let install = self.session.as_ref().map(|session| session.install.clone());
+                self.start(install, cx);
+            }
             AfterStop::Nothing => {}
         }
 
@@ -797,7 +814,7 @@ impl ServerPage {
                 .icon(IconName::Play)
                 .label(t("server.start"))
                 .on_click(cx.listener(|page, _, window, cx| {
-                    page.start(cx);
+                    page.start(page.install.clone(), cx);
                     page.focus(window, cx);
                 })),
         );
@@ -983,7 +1000,7 @@ impl ServerPage {
                         .icon(IconName::Play)
                         .label(t("server.start"))
                         .on_click(cx.listener(|page, _, window, cx| {
-                            page.start(cx);
+                            page.start(page.install.clone(), cx);
                             page.focus(window, cx);
                         })),
                 );

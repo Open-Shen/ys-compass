@@ -1,6 +1,6 @@
 //! The window's one view: title bar with page tabs, the install switcher and the focus pane.
 
-use compass_core::settings::{Appearance, CloseBehaviour, Install, Launcher};
+use compass_core::settings::{Appearance, CloseBehaviour, Install, InstallId, Launcher};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::notification::Notification;
@@ -68,9 +68,11 @@ enum Page {
 }
 
 impl Page {
-    /// The tabs for `install`: Server only for the Local server mode.
-    fn for_install(install: Option<&Install>) -> Vec<Self> {
-        let local = install.is_some_and(runs_local_server);
+    /// The tabs for `install`: Server for the Local server mode, or while its server runs.
+    fn for_install(install: Option<&Install>, server_install: Option<&InstallId>) -> Vec<Self> {
+        let local = install.is_some_and(|install| {
+            runs_local_server(install) || server_install == Some(&install.id)
+        });
         [Self::Home, Self::Server, Self::Mods, Self::GameSettings]
             .into_iter()
             .filter(|page| *page != Self::Server || local)
@@ -92,6 +94,8 @@ pub(crate) struct Shell {
     selected: Option<usize>,
     page: Page,
     server: Entity<ServerPage>,
+    /// The install whose server runs, kept so the shell redraws only when it changes.
+    server_install: Option<InstallId>,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
@@ -151,12 +155,21 @@ impl Shell {
         let applied = settings.launcher.clone();
         let first_install = settings.installs.first().map(|install| install.id.clone());
         let server = cx.new(|cx| ServerPage::new(store.clone(), first_install, cx));
+        let mut subscriptions = subscriptions;
+        subscriptions.push(cx.observe(&server, |this, server, cx| {
+            let running = server.read(cx).running_install().cloned();
+            if running != this.server_install {
+                this.server_install = running;
+                cx.notify();
+            }
+        }));
 
         Self {
             store,
             selected,
             page: Page::Home,
             server,
+            server_install: None,
             focus,
             applied,
             _subscriptions: subscriptions,
@@ -200,7 +213,7 @@ impl Shell {
         };
 
         let id = install.id.clone();
-        if !Page::for_install(Some(install)).contains(&self.page) {
+        if !Page::for_install(Some(install), self.server_install.as_ref()).contains(&self.page) {
             self.page = Page::Home;
         }
         self.selected = Some(action.0);
@@ -252,7 +265,13 @@ impl Shell {
         let rail = width == SwitcherWidth::Rail;
         let leading = if rail { RAIL_REM } else { SWITCHER_REM };
         let installs = &self.store.read(cx).settings().installs;
-        let pages = Page::for_install(self.selected.and_then(|index| installs.get(index)));
+        let selected = self.selected.and_then(|index| installs.get(index));
+        let pages = Page::for_install(selected, self.server_install.as_ref());
+        let elsewhere = self
+            .server_install
+            .as_ref()
+            .filter(|running| selected.is_none_or(|install| &install.id != *running))
+            .and_then(|running| installs.iter().position(|install| &install.id == running));
         let page_index = pages
             .iter()
             .position(|page| *page == self.page)
@@ -299,6 +318,26 @@ impl Shell {
                 h_flex()
                     .gap_1()
                     .pr_2()
+                    .when_some(elsewhere, |el, index| {
+                        let name = installs[index].name.clone();
+                        el.child(
+                            Button::new("server-running")
+                                .ghost()
+                                .small()
+                                .icon(IconName::SquareTerminal)
+                                .label(t("titlebar.server_running"))
+                                .tooltip(tf(
+                                    "titlebar.server_running_tooltip",
+                                    &[("install", &name)],
+                                ))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.select_install(&SelectInstall(index), window, cx);
+                                    this.page = Page::Server;
+                                    this.server
+                                        .update(cx, |server, cx| server.focus(window, cx));
+                                })),
+                        )
+                    })
                     .child(
                         Popover::new("notifications")
                             .trigger(
@@ -658,20 +697,35 @@ mod tests {
         let without = vec![Page::Home, Page::Mods, Page::GameSettings];
 
         assert_eq!(
-            Page::for_install(Some(&install("local"))),
+            Page::for_install(Some(&install("local")), None),
             with_server,
             "local"
         );
         assert_eq!(
-            Page::for_install(Some(&install("local_server"))),
+            Page::for_install(Some(&install("local_server")), None),
             with_server,
             "serde name"
         );
         assert_eq!(
-            Page::for_install(Some(&install("official"))),
+            Page::for_install(Some(&install("official")), None),
             without,
             "official"
         );
-        assert_eq!(Page::for_install(None), without, "no install");
+        assert_eq!(Page::for_install(None, None), without, "no install");
+    }
+
+    #[test]
+    fn the_server_tab_stays_for_the_install_whose_server_runs() {
+        let switched = install("official");
+        let with_server = vec![Page::Home, Page::Server, Page::Mods, Page::GameSettings];
+
+        let pages = Page::for_install(Some(&switched), Some(&switched.id));
+        let elsewhere = Page::for_install(Some(&switched), Some(&InstallId("other".to_owned())));
+
+        assert_eq!(pages, with_server, "mode changed while running");
+        assert!(
+            !elsewhere.contains(&Page::Server),
+            "another install's server"
+        );
     }
 }
