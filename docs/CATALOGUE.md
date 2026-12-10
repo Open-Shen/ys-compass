@@ -28,6 +28,18 @@ lists every check nobody has run yet.
 
 ### OS: Open Shen modes, server, terminal
 
+- [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
+  stops the server so every player is saved.
+  - [ ] **In-app (Linux):** start the Local server; Play unlocks only after `/healthz` answers, and
+    a hand-edited `open-shen.toml` survives the next start unchanged.
+  - [ ] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
+    `shutdown requested` and the server exits 0.
+  - [ ] **In-app (Windows):** same Stop check under ConPTY, where only Ctrl+C is sent.
+- [ ] **OS-2** Autopatch downloads: the server binary, resources and client patch are fetched and
+  checked against the manifest's size and sha256.
+  - [ ] **In-app (Linux):** download the latest server binary; a corrupted `.part` is deleted and
+    the error names the hash mismatch.
+
 ### NET: network
 
 ### MOD: mods

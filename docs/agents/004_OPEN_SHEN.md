@@ -148,6 +148,43 @@ at `<game>/mods/gm_overlay.dll`, and adds `mods/gm_overlay.dll` to the patch's `
 the Mods page (`006`) is shown only for Global installs in an Open Shen mode. Autopatch doesn't
 serve it yet (`008`, item 7).
 
+## Core API
+
+`compass-core::openshen`, built ahead of the terminal and the swap (no UI, no PTY there):
+
+- `ServerMode` (`Official`, `Offline`, `Hosted`, `LocalServer`) with `patch_edition()`: none for
+  Official, `Edition::Offline` for Offline, `Edition::Patch` for the other two.
+- `ServerAddress`: `host[:port]`, trimmed, port 8080 by default, IPv6 only in brackets; refuses
+  whitespace, a scheme and anything but a host name or IP. Serialized as its string, so recent
+  address lists store what the user sees. `launch_args` builds `--server <host:port>` from it
+  (always with the port), `127.0.0.1:<http port>` for Local server, and nothing for Official and
+  Offline.
+- `ServerSettings`: region, HTTP and game ports, advertised domain and port, admin token (32
+  random bytes as hex, never in `Debug`). The integration task embeds it in the install settings.
+- `config::open_shen_toml(settings, resources)` is the one function that writes the file;
+  `config::write_guarded` writes it only over a file whose sha256 is the last one Compass wrote,
+  and returns the new hash to store. The admin token goes in through `OPEN_SHEN_ADMIN_TOKEN`,
+  which the server refuses to start without, so the spawn must always set it.
+- `stop::StopPlan::new(os, config_text)`: the bytes to send (Ctrl+U then Ctrl+C on Unix, Ctrl+C
+  alone on Windows, where a first Ctrl+C at a typed line only clears it), one more Ctrl+C if no
+  line ending in `shutdown requested` shows within 2 s, then the wait (the file's
+  `shutdown_timeout_ms`, 90 000 ms when unset or unreadable). Never a Ctrl+C after that line on
+  Compass's own initiative: it exits with 130 without saving. Force stop is the user's choice
+  after the wait, labelled as losing unsaved progress: Ctrl+C, 5 s, then kill. This follows
+  Open Shen's `docs/wiki/ADMINISTRATION.md`, "A program that hosts the server on Windows".
+- `readiness`: `wait_until_healthy` polls `/healthz` every 500 ms until a deadline;
+  `is_ready_hint` matches the startup log line and `is_shutdown_requested` the shutdown one.
+- `patch_config::set_chainload` adds or removes one `chainload` entry in the patch's
+  `config.toml` through `toml_edit`, leaving every other byte alone. Entries compare without case
+  and with `\` and `/` equal, so a hand-written `mods\gm_overlay.dll` isn't added twice.
+- `autopatch`: the four manifests and downloads from `https://autopatch.openshen.net`, and
+  `download_verified`, which writes to `<file>.part`, checks size and sha256, then renames. The
+  network module reuses it for the tunnel agents. Swappable for `open-shen-install`'s client once
+  that crate exists.
+
+Unit tests: everything under Tests below, plus the address parser, the stop plan, the chainload
+edit and the manifest fixture. `wait_until_healthy` and the downloads are in-app checks.
+
 ## Tests
 
 Unit tests: `open-shen.toml` generation (a golden file per mode), the hand-edit hash check, the

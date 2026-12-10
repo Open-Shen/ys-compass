@@ -1,0 +1,58 @@
+# Written by YS Compass. Edits made here stop Compass from rewriting this file.
+
+[server]
+region = "friends_1"
+shutdown_timeout_ms = 90000
+
+[metrics]
+enabled = false
+
+[broker]
+kind = "in_process"
+
+[resources]
+path = 'C:\Users\Player\AppData\Roaming\Open Shen\resources.zip'
+
+[crypto]
+keys_dir = "resources/keys"
+
+[sdk]
+regions = ["friends_1"]
+auto_create = true
+gate_address = "play.example.org:41022"
+
+[sdk.http]
+listen = "0.0.0.0:18080"
+
+[sdk.database]
+url = "sqlite://data/accounts.db"
+
+[dispatch]
+
+[dispatch.regions.friends_1]
+title = "Open Shen"
+accept_versions = ["7.2"]
+
+[gate]
+listen = "0.0.0.0:22202"
+advertise_domain = "play.example.org"
+advertise_port = 41022
+
+[node]
+
+[multi]
+services = ["mail", "social", "offline", "activity", "blueprint", "mp", "match", "gcg"]
+
+[admin]
+listen = "127.0.0.1:22400"
+
+[[admin.tokens]]
+name = "compass"
+token_env = "OPEN_SHEN_ADMIN_TOKEN"
+permissions = "*"
+
+[dbgate.database]
+url = "sqlite://data/region-friends_1.db"
+
+[game.tunnel]
+listen = "mem"
