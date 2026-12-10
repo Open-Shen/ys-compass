@@ -13,7 +13,7 @@ use super::library::{CompanionStart, Mod, ModId, ModManifest, ProxyDll};
 const ASTROLABE: &str = "Astrolabe.dll";
 
 /// Relative to the game folder, like the patch's `chainload` entries.
-const CHAINLOAD_DIR: &str = "mods";
+pub(super) const CHAINLOAD_DIR: &str = "mods";
 
 /// Which servers the launch goes to: the official ones, or any Open Shen mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

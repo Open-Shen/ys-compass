@@ -24,6 +24,12 @@ pub enum ModsError {
     BadId(String),
     #[error("{0} names a path outside its mod folder")]
     BadPath(String),
+    #[error("{0} is a name Compass manages")]
+    ReservedName(String),
+    #[error("{} is a symlink, which a mod can't hold", .0.display())]
+    Symlink(PathBuf),
+    #[error("{} holds the mod library", .0.display())]
+    SourceHoldsLibrary(PathBuf),
     #[error("the mod has no file {0}")]
     MissingFile(String),
     #[error("{holder} already loads as {name}, so {other} can't")]

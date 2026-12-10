@@ -7,8 +7,12 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use super::ModsError;
+use super::placement::CHAINLOAD_DIR;
 
 const MANIFEST: &str = "mod.toml";
+
+/// Open Shen's renamed original DLL, and the folder chainloads go in.
+const RESERVED_PROXY_NAMES: [&str; 2] = ["AstrolabeOrig.dll", CHAINLOAD_DIR];
 
 /// A mod's folder name under `<data>/mods/`, checked to be exactly one name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -114,10 +118,19 @@ impl ModManifest {
             }
         }
 
-        if let Some(proxy) = &self.proxy
-            && !is_bare_name(&proxy.name)
-        {
+        let Some(proxy) = &self.proxy else {
+            return Ok(());
+        };
+
+        if !is_bare_name(&proxy.name) {
             return Err(ModsError::BadPath(proxy.name.clone()));
+        }
+
+        let reserved = RESERVED_PROXY_NAMES
+            .iter()
+            .any(|name| proxy.name.eq_ignore_ascii_case(name));
+        if reserved {
+            return Err(ModsError::ReservedName(proxy.name.clone()));
         }
 
         Ok(())
@@ -236,6 +249,10 @@ impl ModLibrary {
     /// Copies a file, or a folder's contents, into a new mod folder and writes its `mod.toml`.
     pub fn add(&self, source: &Path, manifest: ModManifest) -> Result<Mod, ModsError> {
         fs::create_dir_all(&self.root)?;
+        if fs::canonicalize(&self.root)?.starts_with(fs::canonicalize(source)?) {
+            return Err(ModsError::SourceHoldsLibrary(source.to_path_buf()));
+        }
+
         let id = self.free_id(&manifest.name);
         let dir = self.root.join(id.as_str());
         fs::create_dir(&dir)?;
@@ -305,12 +322,17 @@ fn fill(source: &Path, dir: &Path, manifest: &ModManifest) -> Result<(), ModsErr
     Ok(())
 }
 
-fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
+fn copy_dir(from: &Path, to: &Path) -> Result<(), ModsError> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            return Err(ModsError::Symlink(entry.path()));
+        }
+
+        if file_type.is_dir() {
             copy_dir(&entry.path(), &target)?;
         } else {
             fs::copy(entry.path(), target)?;
@@ -325,7 +347,7 @@ mod tests {
     use super::*;
 
     struct Setup {
-        _temp: tempfile::TempDir,
+        temp: tempfile::TempDir,
         library: ModLibrary,
         downloads: PathBuf,
     }
@@ -336,7 +358,7 @@ mod tests {
         let downloads = temp.path().join("downloads");
         fs::create_dir_all(&downloads).expect("downloads");
 
-        Setup { _temp: temp, library, downloads }
+        Setup { temp, library, downloads }
     }
 
     #[test]
@@ -381,6 +403,64 @@ mod tests {
             added.dir.join("Resources/data.bin").is_file(),
             "nested file"
         );
+    }
+
+    #[test]
+    fn a_source_holding_the_library_is_refused() {
+        let setup = setup();
+        fs::create_dir_all(setup.temp.path().join("data/mods")).expect("library");
+        fs::write(setup.temp.path().join("a.exe"), "exe").expect("exe");
+
+        let refused = setup
+            .library
+            .add(setup.temp.path(), Preset::Xxmi.manifest("a.exe"));
+
+        assert!(
+            matches!(refused, Err(ModsError::SourceHoldsLibrary(_))),
+            "refused: {refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_inside_a_source_folder_is_refused_and_leaves_nothing() {
+        let setup = setup();
+        let source = setup.downloads.join("xxmi");
+        fs::create_dir_all(&source).expect("folder");
+        fs::write(source.join("XXMI Launcher.exe"), "exe").expect("exe");
+        std::os::unix::fs::symlink(&setup.downloads, source.join("loop")).expect("symlink");
+
+        let refused = setup
+            .library
+            .add(&source, Preset::Xxmi.manifest("XXMI Launcher.exe"));
+
+        assert!(
+            matches!(refused, Err(ModsError::Symlink(_))),
+            "refused: {refused:?}"
+        );
+        assert!(
+            setup.library.list().expect("lists").is_empty(),
+            "no mod left behind"
+        );
+    }
+
+    #[test]
+    fn proxy_names_compass_manages_are_refused() {
+        let setup = setup();
+        let source = setup.downloads.join("a.dll");
+        fs::write(&source, "dll").expect("source");
+
+        for name in ["AstrolabeOrig.dll", "astrolabeorig.DLL", "mods", "MODS"] {
+            let mut manifest = Preset::ReShade.manifest("a.dll");
+            manifest.proxy = Some(ProxyDll { file: "a.dll".to_owned(), name: name.to_owned() });
+
+            let refused = setup.library.add(&source, manifest);
+
+            assert!(
+                matches!(refused, Err(ModsError::ReservedName(_))),
+                "{name} refused: {refused:?}"
+            );
+        }
     }
 
     #[test]
