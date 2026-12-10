@@ -72,7 +72,6 @@
   "home.install_options": "Параметры установки",
   "home.job_failed_title": "{job}: ошибка",
   "home.job_phase": "{job}: {phase}",
-  "home.launch_options": "Параметры запуска…",
   "home.locate_game": "Указать существующую установку",
   "home.needs_runner": "Перед первым запуском выберите раннер Wine или Proton.",
   "home.never_played": "Ещё не играли",

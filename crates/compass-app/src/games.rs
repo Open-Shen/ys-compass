@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use compass_core::compat::{CompatError, LinuxOptions};
+use compass_core::compat::{
+    CompatError, LinuxOptions, ProtonFamily, RunnerId, download_runner, latest_release,
+};
 use compass_core::game::{self, GameError, GameState, VoicePack, watch_game};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
@@ -68,6 +70,15 @@ pub(crate) enum Activity {
     Job,
     /// The folder is being deleted.
     Removing,
+}
+
+/// The GE-Proton download Game Settings starts, one for every install at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RunnerDownload {
+    Idle,
+    /// Bytes done and total.
+    Running(u64, u64),
+    Failed,
 }
 
 #[derive(Clone, Debug)]
@@ -186,6 +197,9 @@ pub(crate) struct Games {
     /// Installs whose folder is being deleted.
     removing: HashSet<InstallId>,
     steamrt_lock: Arc<tokio::sync::Mutex<()>>,
+    runner_download: RunnerDownload,
+    /// The download and the task that follows it, held here so a rebuilt page doesn't drop them.
+    runner_tasks: Option<(RuntimeTask<()>, Task<()>)>,
 }
 
 impl EventEmitter<GamesEvent> for Games {}
@@ -211,6 +225,8 @@ impl Games {
             failures: HashMap::new(),
             removing: HashSet::new(),
             steamrt_lock: Arc::default(),
+            runner_download: RunnerDownload::Idle,
+            runner_tasks: None,
         }
     }
 
@@ -260,6 +276,85 @@ impl Games {
             self.sessions.remove(id);
             cx.notify();
         }
+    }
+
+    pub(crate) fn runner_download(&self) -> RunnerDownload {
+        self.runner_download
+    }
+
+    /// Downloads the newest GE-Proton into the runners folder and picks it for `id`.
+    pub(crate) fn download_ge_proton(&mut self, id: InstallId, cx: &mut Context<'_, Self>) {
+        if matches!(self.runner_download, RunnerDownload::Running(..)) {
+            return;
+        }
+
+        let dir = runners_dir(self.data_dir(cx));
+        let (progress_sender, mut progress) = watch::channel((0_u64, 0_u64));
+        let (done_sender, done) = oneshot::channel();
+        let run = runtime::spawn(cx, async move {
+            let result = async {
+                let release = latest_release(ProtonFamily::Ge).await?;
+                let report = move |current, total, _, _| {
+                    progress_sender.send_replace((current, total));
+                };
+                download_runner(&release, &dir, report, |_, _| {}).await?;
+
+                Ok::<_, CompatError>(release.tag)
+            }
+            .await;
+            done_sender.send(result).ok();
+        });
+
+        let follow = cx.spawn(async move |this, cx| {
+            while progress.changed().await.is_ok() {
+                let (current, total) = *progress.borrow_and_update();
+                let updated = this.update(cx, |games, cx| {
+                    games.runner_download = RunnerDownload::Running(current, total);
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+
+            let done = done.await;
+            this.update(cx, |games, cx| {
+                games.runner_download = match done {
+                    Ok(Ok(tag)) => {
+                        games.pick_runner(&id, RunnerId::Downloaded(tag), cx);
+                        RunnerDownload::Idle
+                    }
+                    Ok(Err(error)) => {
+                        warn!("GE-Proton download failed: {error}");
+                        RunnerDownload::Failed
+                    }
+                    Err(_) => RunnerDownload::Idle,
+                };
+                games.runner_tasks = None;
+                cx.notify();
+            })
+            .ok();
+        });
+
+        self.runner_download = RunnerDownload::Running(0, 0);
+        self.runner_tasks = Some((run, follow));
+        cx.notify();
+    }
+
+    fn pick_runner(&self, id: &InstallId, runner: RunnerId, cx: &mut App) {
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    let install = installs.iter_mut().find(|install| install.id == *id);
+                    // A table a newer version wrote is never replaced.
+                    if let Some(Lenient::Known(options)) = install.map(|install| &mut install.linux)
+                    {
+                        options.runner = Some(runner);
+                    }
+                },
+                cx,
+            );
+        });
     }
 
     pub(crate) fn has_jobs(&self) -> bool {

@@ -72,7 +72,6 @@
   "home.install_options": "安装选项",
   "home.job_failed_title": "{job}失败",
   "home.job_phase": "{job}：{phase}",
-  "home.launch_options": "启动选项…",
   "home.locate_game": "定位已有安装",
   "home.needs_runner": "首次启动前，请选择 Wine 或 Proton 运行器。",
   "home.never_played": "从未游玩",

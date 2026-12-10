@@ -72,7 +72,6 @@
   "home.install_options": "Kurulum seçenekleri",
   "home.job_failed_title": "{job} başarısız",
   "home.job_phase": "{job}: {phase}",
-  "home.launch_options": "Başlatma seçenekleri…",
   "home.locate_game": "Mevcut kurulumu bul",
   "home.needs_runner": "İlk başlatmadan önce bir Wine veya Proton çalıştırıcısı seçin.",
   "home.never_played": "Hiç oynanmadı",

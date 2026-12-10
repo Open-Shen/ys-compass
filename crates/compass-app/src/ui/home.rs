@@ -27,7 +27,6 @@ use super::components::{
     glass_card, tooltip,
 };
 use super::errors::job_failure_text;
-use super::launch_options::LaunchOptions;
 use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
     offers_retry, percent, phase_text, play_state, remaining_text,
@@ -364,20 +363,6 @@ impl Home {
             self.background = index;
             cx.notify();
         }
-    }
-
-    fn open_launch_options(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.id.clone() else {
-            return;
-        };
-
-        let options = cx.new(|cx| LaunchOptions::new(id, self.store.clone(), window, cx));
-        window.open_sheet(cx, move |sheet, _, _| {
-            sheet
-                .title(t("launch_options.title"))
-                .size(tokens::SHEET_WIDTH)
-                .child(options.clone())
-        });
     }
 
     fn open_remove(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -828,7 +813,7 @@ impl Home {
             PlayState::Play { .. } => button(t("home.start_game"), Glyph::ChevronDoubleRight)
                 .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
             PlayState::NeedsRunner => button(t("home.choose_runner"), Glyph::ChevronDoubleRight)
-                .on_click(cx.listener(|this, _, window, cx| this.open_launch_options(window, cx))),
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(HomeEvent::OpenGameSettings))),
             PlayState::Running if launching => {
                 button(t("home.cancel"), Glyph::Close).on_click(cx.listener(|this, _, _, cx| {
                     if let Some(id) = this.id.clone() {
@@ -1144,8 +1129,7 @@ fn quick_settings_menu(
     let installed = actions.folder.is_some();
     let folder = actions.folder.clone().unwrap_or_default();
     let screenshots = folder.clone();
-    let (repair, remove, settings, launch) =
-        (home.clone(), home.clone(), home.clone(), home.clone());
+    let (repair, remove, settings) = (home.clone(), home.clone(), home.clone());
 
     let menu = menu
         .label(t("home.quick_settings"))
@@ -1192,16 +1176,8 @@ fn quick_settings_menu(
 
     if actions.env_ignored {
         menu.item(PopupMenuItem::label(t("home.env_ignored")))
-    } else if cfg!(windows) {
-        menu
     } else {
-        menu.item(
-            PopupMenuItem::new(t("home.launch_options"))
-                .disabled(!installed)
-                .on_click(move |_, window, cx| {
-                    let _ = launch.update(cx, |home, cx| home.open_launch_options(window, cx));
-                }),
-        )
+        menu
     }
 }
 

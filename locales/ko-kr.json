@@ -72,7 +72,6 @@
   "home.install_options": "설치 옵션",
   "home.job_failed_title": "{job} 실패",
   "home.job_phase": "{job}: {phase}",
-  "home.launch_options": "실행 옵션…",
   "home.locate_game": "기존 설치 찾기",
   "home.needs_runner": "처음 실행하기 전에 Wine 또는 Proton 러너를 선택하세요.",
   "home.never_played": "플레이 기록 없음",

@@ -3,8 +3,7 @@
 use std::path::PathBuf;
 
 use compass_core::compat::{
-    CompatError, LinuxOptions, ProtonFamily, Runner, RunnerId, RunnerSource, below_floor,
-    download_runner, find_on_path, latest_release, list_runners,
+    LinuxOptions, Runner, RunnerSource, below_floor, find_on_path, list_runners,
 };
 use compass_core::settings::{InstallId, Lenient};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -14,21 +13,13 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Entity, Role, SharedString, Subscription, Task, Text, Window, div, text,
 };
-use tokio::sync::{oneshot, watch};
 
 use super::components::{PillButton, ProgressBar, ToggleSwitch};
 use super::play::percent;
 use super::tokens;
-use crate::games::{prefixes_dir, runners_dir};
+use crate::games::{Games, RunnerDownload, prefixes_dir, runners_dir};
 use crate::i18n::{self, t, tf};
-use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
-
-enum Download {
-    Idle,
-    Running { percent: f32, _run: RuntimeTask<()> },
-    Failed,
-}
 
 #[derive(Clone, Copy)]
 enum Wrapper {
@@ -68,10 +59,12 @@ impl Wrapper {
 pub(crate) struct LaunchOptions {
     id: InstallId,
     store: Entity<SettingsStore>,
+    games: Entity<Games>,
     runners: Option<Vec<Runner>>,
     runner_select: Entity<SelectState<Vec<SharedString>>>,
     prefix: Entity<InputState>,
-    download: Download,
+    /// The download as last drawn, so the runner list is read again once it ends.
+    download: RunnerDownload,
     /// Which wrapper binaries are on `PATH`, in `Wrapper::ALL` order.
     found: [bool; 3],
     _subscriptions: Vec<Subscription>,
@@ -82,6 +75,7 @@ impl LaunchOptions {
     pub(crate) fn new(
         id: InstallId,
         store: Entity<SettingsStore>,
+        games: Entity<Games>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -114,22 +108,39 @@ impl LaunchOptions {
                 }
             }),
             cx.subscribe(&prefix, |this, prefix, event, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let typed = prefix.read(cx).value().trim().to_owned();
-                    let chosen = (!typed.is_empty()).then(|| PathBuf::from(typed));
+                if !matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    return;
+                }
+
+                let typed = prefix.read(cx).value().trim().to_owned();
+                let chosen = (!typed.is_empty()).then(|| PathBuf::from(typed));
+                if chosen != linux_options(&this.store, &this.id, cx).prefix {
                     this.save(move |options| options.prefix = chosen, cx);
                 }
+            }),
+            cx.observe_in(&games, window, |this, games, window, cx| {
+                let download = games.read(cx).runner_download();
+                if matches!(this.download, RunnerDownload::Running(..))
+                    && !matches!(download, RunnerDownload::Running(..))
+                {
+                    this.list_runners(window, cx);
+                }
+
+                this.download = download;
+                cx.notify();
             }),
         ];
 
         let found = Wrapper::ALL.map(|wrapper| find_on_path(wrapper.binary()).is_some());
+        let download = games.read(cx).runner_download();
         let mut sheet = Self {
             id,
             store,
+            games,
             runners: None,
             runner_select,
             prefix,
-            download: Download::Idle,
+            download,
             found,
             _subscriptions: subscriptions,
             tasks: Vec::new(),
@@ -189,69 +200,6 @@ impl LaunchOptions {
 
         self.runners = Some(runners);
         cx.notify();
-    }
-
-    /// Downloads the newest GE-Proton into the runners folder and picks it for this install.
-    fn download_ge_proton(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if matches!(self.download, Download::Running { .. }) {
-            return;
-        }
-
-        let dir = runners_dir(self.store.read(cx).data_dir());
-        let (progress_sender, mut progress) = watch::channel((0_u64, 0_u64));
-        let (done_sender, done) = oneshot::channel();
-        let run = runtime::spawn(cx, async move {
-            let result = async {
-                let release = latest_release(ProtonFamily::Ge).await?;
-                let report = move |current, total, _, _| {
-                    progress_sender.send_replace((current, total));
-                };
-                download_runner(&release, &dir, report, |_, _| {}).await?;
-
-                Ok::<_, CompatError>(release.tag)
-            }
-            .await;
-            done_sender.send(result).ok();
-        });
-
-        self.download = Download::Running { percent: 0., _run: run };
-        cx.notify();
-
-        self.tasks.push(cx.spawn_in(window, async move |this, cx| {
-            while progress.changed().await.is_ok() {
-                let (current, total) = *progress.borrow_and_update();
-                let percent = percent(current, total);
-                let updated = this.update(cx, |this, cx| {
-                    if let Download::Running { percent: shown, .. } = &mut this.download {
-                        *shown = percent;
-                        cx.notify();
-                    }
-                });
-                if updated.is_err() {
-                    return;
-                }
-            }
-
-            let done = done.await;
-            this.update_in(cx, |this, window, cx| {
-                this.download = match done {
-                    Ok(Ok(tag)) => {
-                        let id = RunnerId::Downloaded(tag);
-                        this.save(move |options| options.runner = Some(id), cx);
-                        this.list_runners(window, cx);
-                        Download::Idle
-                    }
-                    Ok(Err(error)) => {
-                        tracing::warn!("GE-Proton download failed: {error}");
-                        Download::Failed
-                    }
-                    Err(_) => Download::Idle,
-                };
-
-                cx.notify();
-            })
-            .ok();
-        }));
     }
 }
 
@@ -402,31 +350,33 @@ impl LaunchOptions {
             .w(tokens::DIALOG_MAX)
             .rounded(tokens::RADIUS_FIELD);
 
-        let download = match &self.download {
-            Download::Running { percent, .. } => v_flex()
+        let download = match self.download {
+            RunnerDownload::Running(current, total) => v_flex()
                 .max_w(tokens::DIALOG_MAX)
                 .gap(tokens::BUTTON_GAP)
                 .child(div().text_size(tokens::TEXT_CAPTION).child(text!(tf(
                     "launch_options.downloading_percent",
-                    &[("percent", &i18n::percent(*percent))]
+                    &[("percent", &i18n::percent(percent(current, total)))]
                 ))))
                 .child(ProgressBar::new(
                     "ge-proton-progress",
                     t("launch_options.downloading"),
-                    *percent / 100.,
+                    percent(current, total) / 100.,
                 ))
                 .into_any_element(),
-            Download::Idle | Download::Failed => h_flex()
+            RunnerDownload::Idle | RunnerDownload::Failed => h_flex()
                 .child(
                     PillButton::standard("download-ge-proton", t("launch_options.download_ge"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.download_ge_proton(window, cx)),
-                        ),
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let id = this.id.clone();
+                            this.games
+                                .update(cx, |games, cx| games.download_ge_proton(id, cx));
+                        })),
                 )
                 .into_any_element(),
         };
 
-        let failed = matches!(self.download, Download::Failed);
+        let failed = self.download == RunnerDownload::Failed;
 
         v_flex()
             .gap(tokens::BUTTON_GAP)

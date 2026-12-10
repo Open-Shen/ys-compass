@@ -96,7 +96,8 @@ impl GameSettingsPage {
                 .default_value(typed_args)
         });
         let runner = (!cfg!(windows)).then(|| {
-            cx.new(|cx| LaunchOptions::new(install.id.clone(), store.clone(), window, cx))
+            let games = games.clone();
+            cx.new(|cx| LaunchOptions::new(install.id.clone(), store.clone(), games, window, cx))
         });
 
         let subscriptions = vec![
@@ -501,11 +502,7 @@ impl Render for GameSettingsPage {
             })
             .child(self.render_advanced(cx))
             .when_some(self.runner.clone(), |el, runner| {
-                el.child(section(
-                    "game-runner",
-                    t("launch_options.runner_label"),
-                    runner,
-                ))
+                el.child(section("game-runner", t("launch_options.title"), runner))
             })
             .into_any_element()
     }

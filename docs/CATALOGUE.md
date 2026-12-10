@@ -323,6 +323,11 @@ lists every check nobody has run yet.
     saves it to `compass.toml` and Home's "Choose a runner…" turns into Play.
   - [ ] **In-app (Linux):** Download latest GE-Proton shows its percentage, then the new runner
     is listed as "(downloaded)", selected and saved.
+  - [ ] **In-app (Linux):** start Download latest GE-Proton, then switch region and back, or
+    change the language; the percentage carries on and the runner is still picked when it ends.
+  - [ ] **In-app (Linux):** "Choose a runner…" on Home opens Game Settings, whose Launch Options
+    section holds the runner, the prefix and the wrappers; Quick Settings has no launch options
+    sheet.
   - [ ] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
     "<binary> isn't installed".
   - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section

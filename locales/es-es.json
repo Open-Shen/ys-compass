@@ -72,7 +72,6 @@
   "home.install_options": "Opciones de instalación",
   "home.job_failed_title": "{job}: error",
   "home.job_phase": "{job}: {phase}",
-  "home.launch_options": "Opciones de inicio…",
   "home.locate_game": "Buscar una instalación existente",
   "home.needs_runner": "Elige un runner de Wine o Proton antes del primer inicio.",
   "home.never_played": "Nunca jugado",
