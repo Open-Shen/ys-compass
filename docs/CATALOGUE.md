@@ -328,6 +328,27 @@ lists every check nobody has run yet.
     game reaches the unlocked frame rate.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
     placed files are removed.
+- [ ] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
+  install, the ban-risk notice, Add mod… and Remove.
+  - [ ] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
+    client patch row and "No mods yet" with Add mod….
+  - [ ] **In-app (Linux):** on an Official install, turning a mod on opens the ban-risk dialog;
+    Cancel leaves it off, Turn on anyway turns it on and shows the warning caption, and a second
+    mod on the same install turns on without asking.
+  - [ ] **In-app (Linux):** with ReShade on, turning on a second `dxgi.dll` proxy leaves it off and
+    names ReShade under its row.
+  - [ ] **In-app (Linux):** add a chainload DLL with Other on an Official install; a notification
+    says where it shows, and it's listed on an install in an Open Shen mode.
+  - [ ] **In-app (Linux):** add a mod with "Copy its whole folder" ticked; its library folder holds
+    the folder's files and the toggle works.
+  - [ ] **In-app (Linux):** with the ReShade preset picked, the dialog shows the DXVK caveat.
+  - [ ] **In-app (Linux):** remove a mod enabled on two installs; it leaves the list and no
+    install's `enabled` in `compass.toml` names it.
+  - [ ] **In-app (Linux):** a Global install in an Open Shen mode shows the GM panel row with its
+    toggle disabled; an Official one doesn't.
+  - [ ] **In-app (Linux):** in 日本語, at the 60 by 36 rem minimum and in light mode, the page and
+    the Add a mod dialog draw without clipping.
+  - [ ] **In-app (Windows):** same as the ban-risk check.
 
 ### UI: Home and the other screens
 
