@@ -19,8 +19,8 @@ files. Which installs enable a mod is stored once, in each install's entry in `c
 is pointing Compass at a file or folder (or picking a built-in one, below); Compass copies it in.
 
 Mod files enter the game folder only for the length of a launch. Before launch Compass checks the
-game isn't running (`GenshinImpact.exe` or `YuanShen.exe`, matched exactly), refusing with that
-reason if it is, and places the enabled mods; after the game exits, and before any job (`002`), it
+install's own game isn't running from that folder, refusing with that reason if it is, and places
+the enabled mods; after the game exits, and before any job (`002`), it
 removes them, with the placed paths recorded in the install's entry first so a crash is cleaned up
 on the next start. A repair never meets a mod file, and an update never patches over one.
 
@@ -105,7 +105,8 @@ placing and cleanup).
   removes a file only while it still matches its size and hash, then the folders it created if
   they're empty, treats missing or changed files as done (the crash-recovery path), never touches
   a path outside the game folder, and keeps what it couldn't remove in the record.
-  `place` and `clean` both refuse while either region's game exe runs.
+  `place` copies through a `.compass-part` file renamed into place, and `clean` removes a part
+  file a crash left. The caller checks the game isn't running from the folder first.
 - `InstallMods { enabled, ban_risk_accepted, placement }` is the per-install part `settings`
   embeds.
 
@@ -117,6 +118,11 @@ placement after a crash. In-app checks: ReShade on official servers under Window
 in both modes; an fps unlocker as a companion on Linux; the notice shows once per install.
 
 ## Limits
+
+Companion programs aren't started yet: `plan` lists them, but how a companion that wraps the game
+fits the swap and the process watch is undecided. Until it is, the Mods page disables the switch
+of a mod that's only a companion (one already on can still be turned off) and says so in an info
+bar; a mod with a DLL as well loads its DLL only.
 
 Whether HoYoverse's anti-cheat accepts a given proxy DLL changes with game versions, and Compass
 can't test it on the user's behalf. Under Proton, a `dxgi.dll` or `d3d11.dll` proxy collides with
