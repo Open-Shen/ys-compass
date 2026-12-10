@@ -7,7 +7,7 @@ use compass_core::hyp::GameBranches;
 use compass_core::jobs::{JobPhase, JobProgress};
 
 use crate::games::Activity;
-use crate::i18n::{t, tf};
+use crate::i18n::{self, t, tf};
 
 const BYTES_PER_TENTH_GB: u64 = 100_000_000;
 const BYTES_PER_TENTH_MB: u64 = 100_000;
@@ -162,9 +162,7 @@ pub(crate) fn megabytes_per_second(bytes_per_second: u64) -> String {
 
 /// `bytes` in units of ten `tenth`s, rounded to one place.
 fn tenths(bytes: u64, tenth: u64) -> String {
-    let tenths = bytes.saturating_add(tenth / 2) / tenth;
-
-    format!("{}.{}", tenths / 10, tenths % 10)
+    i18n::tenths(bytes.saturating_add(tenth / 2) / tenth)
 }
 
 /// `1 h 4 min left`, `3 min left` or `under a minute left`.

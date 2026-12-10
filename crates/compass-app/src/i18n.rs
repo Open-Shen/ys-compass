@@ -188,9 +188,54 @@ fn lookup(chosen: &BTreeMap<String, String>, key: &str) -> String {
 
 /// [`t`] with each `{name}` replaced by its value, in one pass so values aren't rescanned.
 pub(crate) fn tf(key: &str, args: &[(&str, &dyn Display)]) -> String {
-    let template = t(key);
+    fill(&t(key), args)
+}
+
+/// [`tf`] for `count` things, from `<key>.one` or `<key>.other`, with `{count}` filled too.
+pub(crate) fn tp(key: &str, count: usize, args: &[(&str, &dyn Display)]) -> String {
+    let mut args = args.to_vec();
+    args.push(("count", &count));
+
+    tf(&plural_key(key, count), &args)
+}
+
+fn plural_key(key: &str, count: usize) -> String {
+    let form = if count == 1 { "one" } else { "other" };
+
+    format!("{key}.{form}")
+}
+
+/// A share from 0 to 100, rounded to a whole number.
+pub(crate) fn percent(value: f32) -> String {
+    percent_in(
+        &CHOSEN.read().unwrap_or_else(PoisonError::into_inner),
+        value,
+    )
+}
+
+fn percent_in(chosen: &BTreeMap<String, String>, value: f32) -> String {
+    let whole = format!("{value:.0}");
+
+    fill(&lookup(chosen, "format.percent"), &[("value", &whole)])
+}
+
+/// A number held in tenths, written with one decimal place.
+pub(crate) fn tenths(tenths: u64) -> String {
+    tenths_in(
+        &CHOSEN.read().unwrap_or_else(PoisonError::into_inner),
+        tenths,
+    )
+}
+
+fn tenths_in(chosen: &BTreeMap<String, String>, tenths: u64) -> String {
+    let separator = lookup(chosen, "format.decimal_separator");
+
+    format!("{}{separator}{}", tenths / 10, tenths % 10)
+}
+
+fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     let mut text = String::with_capacity(template.len());
-    let mut rest = template.as_str();
+    let mut rest = template;
     while let Some(open) = rest.find('{') {
         text.push_str(&rest[..open]);
         rest = &rest[open..];
@@ -239,19 +284,27 @@ mod tests {
         }
     }
 
-    /// The literal keys of every `t("...")` and `tf("...")` call outside test code.
-    fn keys_used_in(source: &str) -> Vec<&str> {
+    /// The literal keys of every `t`, `tf` and `tp` call outside test code.
+    fn keys_used_in(source: &str) -> Vec<String> {
         let code = source.split("#[cfg(test)]").next().unwrap_or(source);
         let mut keys = Vec::new();
-        for needle in ["t(\"", "tf(\""] {
+        for needle in ["t(\"", "tf(\"", "tp(\""] {
             for (at, _) in code.match_indices(needle) {
                 let named_t = code[..at]
                     .chars()
                     .next_back()
                     .is_none_or(|before| !before.is_alphanumeric() && before != '_');
                 let rest = &code[at + needle.len()..];
-                if let (true, Some(end)) = (named_t, rest.find('"')) {
-                    keys.push(&rest[..end]);
+                let Some(end) = rest.find('"').filter(|_| named_t) else {
+                    continue;
+                };
+
+                let key = &rest[..end];
+                if needle == "tp(\"" {
+                    keys.push(plural_key(key, 1));
+                    keys.push(plural_key(key, 2));
+                } else {
+                    keys.push(key.to_owned());
                 }
             }
         }
@@ -282,7 +335,7 @@ mod tests {
             let source = fs::read_to_string(&file).unwrap();
             for key in keys_used_in(&source) {
                 assert!(
-                    ENGLISH.contains_key(key),
+                    ENGLISH.contains_key(&key),
                     "{} asks for {key}, which en-us.json lacks",
                     file.display()
                 );
@@ -361,6 +414,36 @@ mod tests {
     #[test]
     fn placeholders_are_filled_by_name() {
         assert_eq!(tf("missing.{n}", &[("n", &3)]), "missing.3");
+    }
+
+    #[test]
+    fn a_count_of_one_takes_the_one_key_and_every_other_count_the_other() {
+        assert_eq!(plural_key("notify.detected", 1), "notify.detected.one");
+        assert_eq!(plural_key("notify.detected", 0), "notify.detected.other");
+        assert_eq!(plural_key("notify.detected", 2), "notify.detected.other");
+        assert_eq!(
+            tp("notify.detected", 1, &[]),
+            "Added 1 install found on this computer."
+        );
+        assert_eq!(
+            tp("notify.detected", 3, &[]),
+            "Added 3 installs found on this computer."
+        );
+    }
+
+    #[test]
+    fn percents_and_decimals_follow_the_language() {
+        let english = BTreeMap::new();
+        let french = BTreeMap::from([
+            ("format.decimal_separator".to_owned(), ",".to_owned()),
+            ("format.percent".to_owned(), "{value} %".to_owned()),
+        ]);
+
+        assert_eq!(tenths_in(&english, 124), "12.4", "English decimal");
+        assert_eq!(tenths_in(&french, 124), "12,4", "French decimal");
+        assert_eq!(tenths_in(&english, 780), "78.0", "keeps the zero");
+        assert_eq!(percent_in(&english, 42.6), "43%", "English percent");
+        assert_eq!(percent_in(&french, 42.6), "43 %", "French percent");
     }
 
     #[test]

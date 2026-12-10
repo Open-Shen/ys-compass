@@ -25,7 +25,7 @@ use super::home::Home;
 use super::launcher_settings::LauncherSettings;
 use super::{add_install, theme};
 use crate::games::{Games, GamesEvent, Outcome};
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::{SaveFailed, SettingsStore};
 
@@ -598,9 +598,7 @@ fn notification(event: &GamesEvent) -> Notification {
             &[("name", name), ("reason", &launch_error_text(error))],
         )),
         GamesEvent::Detected { added: 0 } => Notification::info(t("notify.detected_none")),
-        GamesEvent::Detected { added } => {
-            Notification::success(tf("notify.detected", &[("count", added)]))
-        }
+        GamesEvent::Detected { added } => Notification::success(tp("notify.detected", *added, &[])),
         GamesEvent::RemoveFailed { name, error } => Notification::error(tf(
             "notify.remove_failed",
             &[("name", name), ("reason", &remove_error_text(error))],

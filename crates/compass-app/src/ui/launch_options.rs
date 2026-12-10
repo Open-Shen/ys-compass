@@ -24,7 +24,7 @@ use tokio::sync::{oneshot, watch};
 use super::field;
 use super::play::percent;
 use crate::games::{prefixes_dir, runners_dir};
-use crate::i18n::{t, tf};
+use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
@@ -405,7 +405,7 @@ impl LaunchOptions {
                 )
                 .child(div().text_xs().text_color(muted).child(text!(tf(
                     "launch_options.downloading_percent",
-                    &[("percent", &format!("{percent:.0}"))]
+                    &[("percent", &i18n::percent(*percent))]
                 ))))
                 .into_any_element(),
             Download::Idle | Download::Failed(_) => Button::new("download-ge-proton")

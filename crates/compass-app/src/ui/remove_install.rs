@@ -11,7 +11,7 @@ use gpui_kit::{AnyElement, Entity, Role, Window, div, text};
 
 use super::errors::game_error_text;
 use crate::games::{Games, PrefixRemoval, Removal, prefixes_dir};
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 
 /// Entries named in the dialog before the rest are counted.
 const KEPT_SHOWN: usize = 6;
@@ -121,7 +121,7 @@ fn kept_text(kept: &[String]) -> String {
     let names = names.join(", ");
     match kept.len().saturating_sub(KEPT_SHOWN) {
         0 => tf("remove.kept", &[("names", &names)]),
-        more => tf("remove.kept_more", &[("names", &names), ("count", &more)]),
+        more => tp("remove.kept_more", more, &[("names", &names)]),
     }
 }
 

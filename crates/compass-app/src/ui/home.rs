@@ -39,7 +39,7 @@ use super::play::{
 use super::remove_install::RemoveInstall;
 use crate::art;
 use crate::games::{Games, JobKind, region_code, region_name};
-use crate::i18n::{t, tf};
+use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
@@ -630,7 +630,7 @@ impl Home {
                         ("total", &gigabytes(figures.total)),
                     ],
                 );
-                (format!("{:.0}%", figures.percent()), sizes)
+                (i18n::percent(figures.percent()), sizes)
             }
             None => (self.version_figure(), self.install_label(install)),
         };
