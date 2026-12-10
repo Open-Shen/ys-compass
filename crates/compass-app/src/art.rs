@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncWriteExt as _;
 
@@ -21,6 +21,32 @@ static PARTIAL_COUNT: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn partial_path(path: &Path) -> PathBuf {
     let count = PARTIAL_COUNT.fetch_add(1, Ordering::Relaxed);
     path.with_extension(format!("{}-{count}.part", std::process::id()))
+}
+
+/// A download's file until it's complete, deleted when dropped unless kept.
+///
+/// A fetch is dropped mid-await on a region switch or quit, so cleanup can't wait for an error.
+struct Partial {
+    path: PathBuf,
+    kept: bool,
+}
+
+impl Partial {
+    fn new(path: PathBuf) -> Self {
+        Self { path, kept: false }
+    }
+
+    fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.kept {
+            fs::remove_file(&self.path).ok();
+        }
+    }
 }
 
 /// `cache/art/` inside the data folder.
@@ -94,14 +120,12 @@ async fn fetch_up_to(
     }
 
     // Written aside first, so a cut-short download never reads as cached.
-    let partial = partial_path(&path);
-    let written = write_body(&mut response, &partial, max_bytes).await;
-    if let Err(error) = written {
-        tokio::fs::remove_file(&partial).await.ok();
-        return Err(error.context(format!("can't download {url}")));
-    }
-
-    tokio::fs::rename(&partial, &path).await?;
+    let partial = Partial::new(partial_path(&path));
+    write_body(&mut response, &partial.path, max_bytes)
+        .await
+        .with_context(|| format!("can't download {url}"))?;
+    tokio::fs::rename(&partial.path, &path).await?;
+    partial.keep();
 
     Ok(path)
 }
@@ -190,6 +214,21 @@ mod tests {
     fn every_partial_write_gets_its_own_file() {
         let path = Path::new("/cache/art/abc.png");
         assert_ne!(partial_path(path), partial_path(path));
+    }
+
+    #[test]
+    fn a_partial_download_is_deleted_unless_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let dropped = dir.path().join("dropped.part");
+        let kept = dir.path().join("kept.part");
+        fs::write(&dropped, b"half").unwrap();
+        fs::write(&kept, b"whole").unwrap();
+
+        drop(Partial::new(dropped.clone()));
+        Partial::new(kept.clone()).keep();
+
+        assert!(!dropped.exists(), "dropped");
+        assert!(kept.exists(), "kept");
     }
 
     #[test]
