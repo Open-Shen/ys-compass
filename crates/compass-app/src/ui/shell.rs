@@ -1,23 +1,28 @@
 //! The window's one view: the art, the top band, the navigation rail and the current page.
 
+use std::env;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use compass_core::hyp::{Language, Region};
-use compass_core::settings::{Appearance, CloseBehaviour, InstallId, Launcher, Lenient};
+use compass_core::settings::{
+    Appearance, BackgroundSettings, CloseBehaviour, InstallId, Launcher, Lenient,
+};
 use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
-    MouseButton, ObjectFit, Role, SharedString, Stateful, Subscription, Task, Window,
+    MouseButton, ObjectFit, Role, SharedString, Stateful, Subscription, Task, Text, Window,
     WindowControlArea, div, img, transparent_black,
 };
 use tokio::sync::mpsc;
 use tracing::info;
 
 use super::accent::{self, ArtColour};
+use super::backdrop::{self, Backdrop, Layer};
 use super::components::{
     Fills, Glyph, NavHeader, NavItem, NavRail, Press, SelectorPill, Severity, side_sheet, tooltip,
 };
@@ -28,10 +33,13 @@ use super::launcher_settings::LauncherSettings;
 use super::notifications::{self, Inbox};
 use super::repair::{self, RepairPage};
 use super::{theme, tokens};
+use crate::art;
 use crate::games::{Games, GamesEvent, Outcome, region_install, region_name, selected_region};
 use crate::i18n::{t, tf, tp};
+use crate::news::BackgroundArt;
 use crate::runtime::{self, RuntimeTask};
 use crate::store::{SaveFailed, SettingsStore};
+use crate::video;
 
 gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
@@ -83,6 +91,15 @@ impl Page {
     }
 }
 
+/// The backdrop is told what to show again only when any of this changes.
+#[derive(PartialEq)]
+struct ArtKey {
+    art: Option<BackgroundArt>,
+    posters: Vec<PathBuf>,
+    settings: BackgroundSettings,
+    reduce_motion: bool,
+}
+
 /// Home and the install pages are rebuilt when any of this changes, a re-located folder included.
 #[derive(PartialEq)]
 struct HomeKey {
@@ -108,8 +125,9 @@ pub(crate) struct Shell {
     /// Notifications since the sheet was last opened, for the bell's badge.
     unread: usize,
     inbox_open: bool,
-    /// The art drawn behind the pages, which the accent was last taken from.
-    art: Option<PathBuf>,
+    backdrop: Entity<Backdrop>,
+    /// What the backdrop was last told to show.
+    art_key: Option<ArtKey>,
     focus: FocusHandle,
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
@@ -129,6 +147,8 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
 
+        let art_dir = art::art_dir(store.read(cx).data_dir());
+        let backdrop = cx.new(|_| Backdrop::new(art_dir));
         let subscriptions = vec![
             cx.observe_in(&store, window, |this, store, window, cx| {
                 let launcher = store.read(cx).settings().launcher.clone();
@@ -138,6 +158,7 @@ impl Shell {
 
                 this.applied = launcher;
                 this.sync_home(window, cx);
+                this.sync_art(window, cx);
                 cx.notify();
             }),
             cx.subscribe_in(&games, window, |this, _, event: &GamesEvent, window, cx| {
@@ -165,8 +186,19 @@ impl Shell {
                     theme::apply(&launcher, window, cx);
                 }
             }),
-            cx.observe_window_activation(window, |_, _, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 gpui_kit::base::apply_system_reduce_motion(cx);
+                this.sync_art(window, cx);
+                cx.notify();
+            }),
+            // The accent changes in the frame its art lands in.
+            cx.observe_in(&backdrop, window, |this, backdrop, window, cx| {
+                let colour = backdrop.read(cx).accent();
+                if accent::art_colour(cx) != colour {
+                    cx.set_global(ArtColour(colour));
+                    let launcher = this.store.read(cx).settings().launcher.clone();
+                    theme::apply(&launcher, window, cx);
+                }
                 cx.notify();
             }),
         ];
@@ -197,7 +229,8 @@ impl Shell {
             nav_open: false,
             unread: 0,
             inbox_open: false,
-            art: None,
+            backdrop,
+            art_key: None,
             focus,
             applied,
             _subscriptions: subscriptions,
@@ -240,7 +273,9 @@ impl Shell {
         self.repair = install
             .as_ref()
             .map(|install| cx.new(|cx| RepairPage::new(install, store.clone(), games.clone(), cx)));
-        let home = cx.new(|cx| Home::new(region, install.as_ref(), store, games, window, cx));
+        let backdrop = self.backdrop.clone();
+        let home =
+            cx.new(|cx| Home::new(region, install.as_ref(), store, games, backdrop, window, cx));
         self._home = vec![
             // Notified too, so Repair and Game Settings follow what Home read from disk.
             cx.observe_in(&home, window, |this, _, window, cx| {
@@ -265,34 +300,42 @@ impl Shell {
         self.sync_art(window, cx);
     }
 
-    /// Follows Home's art, then reads the new art's colour off the UI thread for the accent.
+    /// Tells the backdrop what to show: the custom background or Home's art, as a still or video.
     fn sync_art(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let art = self
-            .home
-            .as_ref()
-            .and_then(|home| home.read(cx).background().map(PathBuf::from));
-        // A new Home has no art until it loads, so the old art and accent stay up till then.
-        if art == self.art || (art.is_none() && self.home.is_some()) {
+        let settings = self
+            .store
+            .read(cx)
+            .settings()
+            .launcher
+            .background
+            .get_or_default();
+        let home = self.home.as_ref().map(|home| home.read(cx));
+        let key = ArtKey {
+            art: home.and_then(Home::background).cloned(),
+            posters: home.map_or_else(Vec::new, Home::posters),
+            settings,
+            reduce_motion: cx.reduce_motion(),
+        };
+        self.backdrop
+            .update(cx, |backdrop, _| backdrop.set_window(window, &key.settings));
+        if self.art_key.as_ref() == Some(&key) {
             return;
         }
 
-        self.art.clone_from(&art);
-        let path = art.clone();
-        let read =
-            cx.background_spawn(async move { path.as_deref().and_then(accent::art_colour_of) });
-        cx.spawn_in(window, async move |this, cx| {
-            let colour = read.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                // A slow read of art that has since changed mustn't overwrite the newer accent.
-                if this.art != art {
-                    return;
-                }
-                cx.set_global(ArtColour(colour));
-                let launcher = this.store.read(cx).settings().launcher.clone();
-                theme::apply(&launcher, window, cx);
-            });
-        })
-        .detach();
+        let path_var = env::var_os("PATH");
+        let ffmpeg = video::find_ffmpeg(key.settings.ffmpeg_path.as_deref(), path_var.as_deref())
+            .filter(|_| !key.reduce_motion);
+        let wanted = backdrop::choose(key.art.as_ref(), &key.settings, ffmpeg.as_deref());
+        let viewport = window.viewport_size();
+        let scale = window.scale_factor();
+        let size = video::frame_size(
+            f32::from(viewport.width) * scale,
+            f32::from(viewport.height) * scale,
+        );
+        let posters = key.posters.clone();
+        self.backdrop
+            .update(cx, |backdrop, cx| backdrop.show(wanted, posters, size, cx));
+        self.art_key = Some(key);
     }
 
     fn navigate(&mut self, page: Page, cx: &mut Context<'_, Self>) {
@@ -626,21 +669,51 @@ impl Shell {
         );
         let bleed = -tokens::ART_ZOOM * zoom;
 
+        let backdrop = self.backdrop.read(cx);
+        let (leaving, shown, landed) = backdrop.layers();
+        let (leaving, shown) = (leaving.cloned(), shown.cloned());
+        let (outgoing, incoming) = match landed {
+            Some(landed) if !cx.reduce_motion() => backdrop::fade(landed.elapsed()),
+            _ => (0., 1.),
+        };
+        if incoming < 1. || outgoing > 0. {
+            window.request_animation_frame();
+        }
+
+        let layers = [(leaving, outgoing), (shown, incoming)];
+        let layers = layers.into_iter().filter_map(|(layer, opacity)| {
+            layer.filter(|_| opacity > 0.).map(|layer| (layer, opacity))
+        });
+        let mut art = div()
+            .absolute()
+            .top(bleed)
+            .left(bleed)
+            .right(bleed)
+            .bottom(bleed);
+        let mut themes = Vec::new();
+        for (Layer { image, theme, .. }, opacity) in layers {
+            // An absolute img takes no size from its insets, so the wrapper sizes it.
+            art = art.child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .opacity(opacity)
+                    .child(img(image).size_full().object_fit(ObjectFit::Cover)),
+            );
+            themes.extend(theme.map(|theme| {
+                img(theme)
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(opacity * (1. - smoke))
+            }));
+        }
+
         div()
             .absolute()
             .size_full()
-            .when_some(self.art.clone(), |el, art| {
-                // An absolute img takes no size from its insets, so the wrapper sizes it.
-                el.child(
-                    div()
-                        .absolute()
-                        .top(bleed)
-                        .left(bleed)
-                        .right(bleed)
-                        .bottom(bleed)
-                        .child(img(art).size_full().object_fit(ObjectFit::Cover)),
-                )
-            })
+            .child(art)
+            .children(themes)
             .child(
                 div()
                     .absolute()
@@ -648,6 +721,52 @@ impl Shell {
                     .bg(palette.smoke)
                     .opacity(smoke),
             )
+            .child(self.render_loading(window, cx))
+    }
+
+    /// Collapse's "Loading Background Image" toast, top left, while the art isn't ready.
+    fn render_loading(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Div {
+        let palette = tokens::palette(cx);
+        let backdrop = self.backdrop.read(cx);
+        let home = self.home.as_ref().map(|home| home.read(cx));
+        let downloading =
+            home.is_some_and(|home| home.backgrounds_pending() && home.background().is_none());
+        let loading = self.page == Page::Launcher
+            && (backdrop.loading() || (downloading && !backdrop.has_art()));
+        let shown = transition(
+            "art-loading",
+            if loading { 1_f32 } else { 0. },
+            Transition::new(tokens::FADE),
+            window,
+            cx,
+        );
+        let label = t("home.loading_background");
+
+        div()
+            .absolute()
+            .top(tokens::LOADING_TOAST_INSET)
+            .left(tokens::LOADING_TOAST_INSET)
+            .when(shown > 0., |el| {
+                el.child(
+                    h_flex()
+                        .gap(tokens::BUTTON_GAP)
+                        .px(tokens::LOADING_TOAST_PAD.width)
+                        .py(tokens::LOADING_TOAST_PAD.height)
+                        .rounded(tokens::RADIUS_OVERLAY)
+                        .bg(palette.carousel_pips)
+                        .shadow(tokens::shadow_z32())
+                        .opacity(shown)
+                        .text_size(tokens::TEXT_BODY)
+                        .child(
+                            ProgressCircle::new("art-loading-ring")
+                                .loading(true)
+                                .color(palette.text)
+                                .accessibility_label(label.clone())
+                                .size(tokens::LOADING_RING),
+                        )
+                        .child(Text::new_inaccessible(label.into())),
+                )
+            })
     }
 }
 

@@ -1,9 +1,13 @@
 //! The accent colour taken from the background art.
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Global};
-use tracing::warn;
+use image::DynamicImage;
+use tracing::debug;
+
+use crate::art;
 
 /// Plenty for a histogram, and decoding stays quick on a 4K banner.
 const THUMBNAIL: u32 = 128;
@@ -27,15 +31,63 @@ pub(crate) fn art_colour(cx: &App) -> Option<Rgb> {
     cx.try_global::<ArtColour>().and_then(|colour| colour.0)
 }
 
-/// The dominant colour of the image at `path`, read from a thumbnail of it.
-pub(crate) fn art_colour_of(path: &Path) -> Option<Rgb> {
-    match image::open(path) {
-        Ok(image) => dominant(image.thumbnail(THUMBNAIL, THUMBNAIL).to_rgba8().as_raw()),
-        Err(error) => {
-            warn!(path = %path.display(), %error, "couldn't read the art for an accent");
-            None
-        }
+/// The dominant colour of decoded art, read from a thumbnail of it.
+pub(crate) fn dominant_of(image: &DynamicImage) -> Option<Rgb> {
+    dominant(image.thumbnail(THUMBNAIL, THUMBNAIL).to_rgba8().as_raw())
+}
+
+/// The dominant colour of a BGRA video frame.
+pub(crate) fn dominant_of_bgra(bgra: &[u8]) -> Option<Rgb> {
+    dominant(bgra).map(|Rgb(blue, green, red)| Rgb(red, green, blue))
+}
+
+/// The dominant colour saved for `art` in `cache_dir`, or `compute`'s, saved for next time.
+///
+/// A saved colour older than the art is recomputed.
+pub(crate) fn cached_dominant(
+    cache_dir: &Path,
+    art: &Path,
+    compute: impl FnOnce() -> Option<Rgb>,
+) -> Option<Rgb> {
+    let saved = saved_path(cache_dir, art);
+    if let Some(colour) = read_saved(&saved, art) {
+        return Some(colour);
     }
+
+    let colour = compute()?;
+    let Rgb(red, green, blue) = colour;
+    let written = fs::create_dir_all(cache_dir)
+        .and_then(|()| fs::write(&saved, format!("{red:02x}{green:02x}{blue:02x}")));
+    if let Err(error) = written {
+        debug!("can't save the accent in {}: {error}", saved.display());
+    }
+
+    Some(colour)
+}
+
+/// The colour in `saved`, unless the art changed after it was written.
+fn read_saved(saved: &Path, art: &Path) -> Option<Rgb> {
+    let saved_at = fs::metadata(saved).and_then(|meta| meta.modified()).ok()?;
+    let art_at = fs::metadata(art).and_then(|meta| meta.modified()).ok()?;
+    if art_at > saved_at {
+        return None;
+    }
+
+    let text = fs::read_to_string(saved).ok()?;
+    let value = u32::from_str_radix(text.trim(), 16).ok()?;
+    let [_, red, green, blue] = value.to_be_bytes();
+
+    Some(Rgb(red, green, blue))
+}
+
+/// Has `art`'s colour been saved, so showing it builds no cache?
+pub(crate) fn is_saved(cache_dir: &Path, art: &Path) -> bool {
+    read_saved(&saved_path(cache_dir, art), art).is_some()
+}
+
+/// `<hash of the art's path>.accent`, which holds `rrggbb`.
+fn saved_path(cache_dir: &Path, art: &Path) -> PathBuf {
+    cache_dir.join(format!("{}.accent", art::hash_name(&art.to_string_lossy())))
 }
 
 /// Median cut over a 5-bit histogram of RGBA pixels.
@@ -345,6 +397,63 @@ mod tests {
         let rgba = image(&[(Rgb(200, 40, 40), 300), (Rgb(40, 40, 200), 100)]);
 
         assert_eq!(dominant(&rgba), Some(Rgb(204, 44, 44)));
+    }
+
+    #[test]
+    fn a_saved_colour_is_read_back_without_computing() {
+        let dir = tempfile::tempdir().unwrap();
+        let art = dir.path().join("art.webp");
+        fs::write(&art, b"not an image").unwrap();
+
+        let first = cached_dominant(dir.path(), &art, || Some(Rgb(1, 2, 3)));
+        let second = cached_dominant(dir.path(), &art, || panic!("recomputed"));
+
+        assert_eq!(first, Some(Rgb(1, 2, 3)), "computed");
+        assert_eq!(second, Some(Rgb(1, 2, 3)), "read back");
+        assert_eq!(
+            fs::read_to_string(saved_path(dir.path(), &art)).unwrap(),
+            "010203",
+            "saved as hex"
+        );
+    }
+
+    #[test]
+    fn a_missing_colour_is_computed_and_a_failed_one_saves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let art = dir.path().join("art.webp");
+        fs::write(&art, b"webp").unwrap();
+
+        let failed = cached_dominant(dir.path(), &art, || None);
+
+        assert_eq!(failed, None, "nothing computed");
+        assert!(!saved_path(dir.path(), &art).exists(), "nothing saved");
+        assert_eq!(
+            cached_dominant(dir.path(), &art, || Some(Rgb(9, 8, 7))),
+            Some(Rgb(9, 8, 7)),
+            "computed on a miss"
+        );
+    }
+
+    #[test]
+    fn art_newer_than_its_saved_colour_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let art = dir.path().join("custom.png");
+        fs::write(&art, b"png").unwrap();
+        cached_dominant(dir.path(), &art, || Some(Rgb(1, 1, 1)));
+
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&art)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+
+        assert_eq!(
+            cached_dominant(dir.path(), &art, || Some(Rgb(2, 2, 2))),
+            Some(Rgb(2, 2, 2)),
+            "stale"
+        );
     }
 
     #[test]

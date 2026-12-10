@@ -1,0 +1,592 @@
+//! The art behind every page: decoded stills and video frames, cross-faded as they change.
+
+use std::collections::{HashMap, HashSet};
+use std::mem;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::Context as _;
+use compass_core::settings::BackgroundSettings;
+use gpui_kit::prelude::*;
+use gpui_kit::{App, RenderImage, Task, Window};
+use tracing::{debug, warn};
+
+use super::accent::{self, Rgb};
+use super::tokens::{ART_FADE, ART_FADE_DELAY};
+use crate::news::BackgroundArt;
+use crate::video::{self, FrameSize, Player};
+
+/// What should be on screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Wanted {
+    pub(crate) source: Source,
+    pub(crate) theme: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Source {
+    Still(PathBuf),
+    Video {
+        file: PathBuf,
+        ffmpeg: PathBuf,
+        /// Shown instead when `ffmpeg` can't play the file.
+        poster: Option<PathBuf>,
+    },
+}
+
+/// The custom background if it can be shown, then the region's video or poster.
+pub(crate) fn choose(
+    art: Option<&BackgroundArt>,
+    settings: &BackgroundSettings,
+    ffmpeg: Option<&Path>,
+) -> Option<Wanted> {
+    let ffmpeg = ffmpeg.filter(|_| settings.use_ffmpeg && !settings.force_static);
+    let custom = settings.custom_path.as_ref().filter(|_| settings.custom);
+    if let Some(custom) = custom {
+        let source = if video::is_video(custom) {
+            ffmpeg.map(|ffmpeg| Source::Video {
+                file: custom.clone(),
+                ffmpeg: ffmpeg.to_owned(),
+                poster: None,
+            })
+        } else {
+            Some(Source::Still(custom.clone()))
+        };
+        if let Some(source) = source {
+            return Some(Wanted { source, theme: None });
+        }
+    }
+
+    let art = art?;
+    let source = match (&art.video, ffmpeg) {
+        (Some(file), Some(ffmpeg)) => Source::Video {
+            file: file.clone(),
+            ffmpeg: ffmpeg.to_owned(),
+            poster: Some(art.image.clone()),
+        },
+        _ => Source::Still(art.image.clone()),
+    };
+
+    Some(Wanted { source, theme: art.theme.clone() })
+}
+
+/// Opacities of the outgoing and incoming layers this long into a cross-fade.
+pub(crate) fn fade(elapsed: Duration) -> (f32, f32) {
+    let incoming = (elapsed.as_secs_f32() / ART_FADE.as_secs_f32()).min(1.);
+    let outgoing = elapsed.saturating_sub(ART_FADE_DELAY).as_secs_f32() / ART_FADE.as_secs_f32();
+
+    (1. - outgoing.min(1.), incoming)
+}
+
+/// One picture on screen, with the overlay drawn over it on Home.
+#[derive(Clone)]
+pub(crate) struct Layer {
+    pub(crate) image: Arc<RenderImage>,
+    pub(crate) theme: Option<PathBuf>,
+    /// The still's path; `None` for a video frame, dropped from the atlas once it's replaced.
+    still: Option<PathBuf>,
+}
+
+/// Decoded art and its dominant colour, kept so switching back to it is instant.
+#[derive(Clone)]
+struct Still {
+    image: Arc<RenderImage>,
+    dominant: Option<Rgb>,
+}
+
+pub(crate) struct Backdrop {
+    /// `cache/art/`, where accents are saved.
+    cache_dir: PathBuf,
+    wanted: Option<Wanted>,
+    shown: Option<Layer>,
+    /// The layer `shown` replaced, fading out under it.
+    leaving: Option<Layer>,
+    /// When `shown` started fading in.
+    landed: Option<Instant>,
+    /// The in-memory half of the accent cache, beside the decoded art.
+    stills: HashMap<PathBuf, Still>,
+    accent: Option<Rgb>,
+    loading: bool,
+    player: Option<Player>,
+    user_paused: bool,
+    /// The window is unfocused and Keep Play Video When Unfocused is off.
+    held_unfocused: bool,
+    load: Option<Task<()>>,
+    preload: Option<Task<()>>,
+    fade_done: Option<Task<()>>,
+}
+
+impl Backdrop {
+    pub(crate) fn new(cache_dir: PathBuf) -> Self {
+        Self {
+            cache_dir,
+            wanted: None,
+            shown: None,
+            leaving: None,
+            landed: None,
+            stills: HashMap::new(),
+            accent: None,
+            loading: false,
+            player: None,
+            user_paused: false,
+            held_unfocused: false,
+            load: None,
+            preload: None,
+            fade_done: None,
+        }
+    }
+
+    /// The fading-out layer, the shown one, and when the shown one landed.
+    pub(crate) fn layers(&self) -> (Option<&Layer>, Option<&Layer>, Option<Instant>) {
+        (self.leaving.as_ref(), self.shown.as_ref(), self.landed)
+    }
+
+    pub(crate) fn accent(&self) -> Option<Rgb> {
+        self.accent
+    }
+
+    /// Is art being read for the first time, before its accent is saved?
+    pub(crate) fn loading(&self) -> bool {
+        self.loading
+    }
+
+    pub(crate) fn has_art(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    pub(crate) fn playing_video(&self) -> bool {
+        self.player.is_some()
+    }
+
+    pub(crate) fn user_paused(&self) -> bool {
+        self.user_paused
+    }
+
+    pub(crate) fn toggle_pause(&mut self, cx: &mut Context<'_, Self>) {
+        self.user_paused = !self.user_paused;
+        self.apply_pause();
+        cx.notify();
+    }
+
+    pub(crate) fn set_window(&mut self, window: &Window, settings: &BackgroundSettings) {
+        self.held_unfocused = !window.is_window_active() && !settings.keep_playing_unfocused;
+        self.apply_pause();
+    }
+
+    fn apply_pause(&self) {
+        match &self.player {
+            Some(player) if self.user_paused || self.held_unfocused => player.pause(),
+            Some(player) => player.resume(),
+            None => {}
+        }
+    }
+
+    /// Moves to `wanted` once it's ready, then decodes the region's other `posters` behind it.
+    ///
+    /// `None` keeps what's on screen.
+    pub(crate) fn show(
+        &mut self,
+        wanted: Option<Wanted>,
+        posters: Vec<PathBuf>,
+        size: FrameSize,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(next) = wanted.filter(|next| self.wanted.as_ref() != Some(next)) {
+            self.wanted = Some(next.clone());
+            self.player = None;
+            self.load = None;
+            match next.source {
+                Source::Still(path) => self.show_still(path, next.theme, cx),
+                Source::Video { file, ffmpeg, poster } => {
+                    self.play(&file, &ffmpeg, poster, next.theme, size, cx);
+                }
+            }
+        }
+
+        self.forget_others(&posters, cx);
+        self.preload(posters, cx);
+        cx.notify();
+    }
+
+    fn show_still(&mut self, path: PathBuf, theme: Option<PathBuf>, cx: &mut Context<'_, Self>) {
+        if let Some(still) = self.stills.get(&path).cloned() {
+            self.land(
+                Layer { image: still.image, theme, still: Some(path) },
+                still.dominant,
+                cx,
+            );
+            return;
+        }
+
+        // Art already read once decodes without the toast, as Collapse's does.
+        self.loading = !accent::is_saved(&self.cache_dir, &path);
+        let cache_dir = self.cache_dir.clone();
+        let decode_path = path.clone();
+        let decode = cx.background_spawn(async move { decode_still(&cache_dir, &decode_path) });
+        self.load = Some(cx.spawn(async move |this, cx| {
+            let decoded = decode.await;
+            this.update(cx, |this, cx| match decoded {
+                Ok(still) => {
+                    this.stills.insert(path.clone(), still.clone());
+                    let layer = Layer { image: still.image, theme, still: Some(path) };
+                    this.land(layer, still.dominant, cx);
+                }
+                Err(error) => {
+                    warn!("can't show the background: {error:#}");
+                    this.loading = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// Starts `ffmpeg`, landing its first frame; the poster stands in if no frame comes.
+    fn play(
+        &mut self,
+        file: &Path,
+        ffmpeg: &Path,
+        poster: Option<PathBuf>,
+        theme: Option<PathBuf>,
+        size: FrameSize,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (player, mut frames) = match Player::start(ffmpeg, file, size) {
+            Ok(started) => started,
+            Err(error) => {
+                warn!("can't start {}: {error}", ffmpeg.display());
+                self.fall_back(poster, theme, cx);
+                return;
+            }
+        };
+
+        self.player = Some(player);
+        self.apply_pause();
+        self.loading = !accent::is_saved(&self.cache_dir, file);
+        let cache_dir = self.cache_dir.clone();
+        let file = file.to_owned();
+        self.load = Some(cx.spawn(async move |this, cx| {
+            let Some(first) = frames.recv().await else {
+                this.update(cx, |this, cx| {
+                    warn!("FFmpeg sent no frame of {}", file.display());
+                    this.player = None;
+                    this.fall_back(poster, theme, cx);
+                })
+                .ok();
+                return;
+            };
+
+            let frame = Arc::clone(&first);
+            let dominant = cx
+                .background_spawn(async move {
+                    accent::cached_dominant(&cache_dir, &file, || {
+                        accent::dominant_of_bgra(frame.as_bytes(0).unwrap_or_default())
+                    })
+                })
+                .await;
+            let layer = Layer { image: first, theme, still: None };
+            if this
+                .update(cx, |this, cx| this.land(layer, dominant, cx))
+                .is_err()
+            {
+                return;
+            }
+
+            while let Some(frame) = frames.recv().await {
+                if this
+                    .update(cx, |this, cx| this.next_frame(frame, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn fall_back(
+        &mut self,
+        poster: Option<PathBuf>,
+        theme: Option<PathBuf>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(poster) = poster {
+            self.show_still(poster, theme, cx);
+        } else {
+            self.loading = false;
+            cx.notify();
+        }
+    }
+
+    /// Puts `layer` on screen, cross-fading from the one before, with its accent.
+    fn land(&mut self, layer: Layer, dominant: Option<Rgb>, cx: &mut Context<'_, Self>) {
+        if let Some(old) = self.leaving.take() {
+            release_frame(old, cx);
+        }
+
+        self.leaving = self.shown.replace(layer);
+        self.landed = Some(Instant::now());
+        if dominant.is_some() {
+            self.accent = dominant;
+        }
+
+        self.loading = false;
+        self.fade_done = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(ART_FADE_DELAY + ART_FADE)
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(old) = this.leaving.take() {
+                    release_frame(old, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    fn next_frame(&mut self, frame: Arc<RenderImage>, cx: &mut Context<'_, Self>) {
+        let Some(shown) = self.shown.as_mut().filter(|shown| shown.still.is_none()) else {
+            return;
+        };
+
+        let old = mem::replace(&mut shown.image, frame);
+        release(old, cx);
+        cx.notify();
+    }
+
+    /// Drops decoded stills that aren't the region's, on screen or wanted.
+    fn forget_others(&mut self, posters: &[PathBuf], cx: &mut Context<'_, Self>) {
+        let mut keep: HashSet<&Path> = posters.iter().map(PathBuf::as_path).collect();
+        let on_screen = [&self.shown, &self.leaving];
+        keep.extend(
+            on_screen
+                .into_iter()
+                .flatten()
+                .filter_map(|layer| layer.still.as_deref()),
+        );
+        keep.extend(self.wanted_still());
+
+        let forgotten: Vec<PathBuf> = self
+            .stills
+            .keys()
+            .filter(|path| !keep.contains(path.as_path()))
+            .cloned()
+            .collect();
+        for path in forgotten {
+            if let Some(still) = self.stills.remove(&path) {
+                release(still.image, cx);
+            }
+        }
+    }
+
+    /// The still the wanted art shows, or would fall back to.
+    fn wanted_still(&self) -> Option<&Path> {
+        match &self.wanted.as_ref()?.source {
+            Source::Still(path) | Source::Video { poster: Some(path), .. } => Some(path),
+            Source::Video { poster: None, .. } => None,
+        }
+    }
+
+    /// Decodes each poster not decoded yet, one at a time, so a later switch is instant.
+    fn preload(&mut self, posters: Vec<PathBuf>, cx: &mut Context<'_, Self>) {
+        // The wanted one is decoding already, or the poster of a playing video.
+        let wanted = self.wanted_still().map(Path::to_owned);
+        let missing: Vec<PathBuf> = posters
+            .into_iter()
+            .filter(|path| !self.stills.contains_key(path) && wanted.as_ref() != Some(path))
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+
+        let cache_dir = self.cache_dir.clone();
+        self.preload = Some(cx.spawn(async move |this, cx| {
+            for path in missing {
+                let (dir, decode_path) = (cache_dir.clone(), path.clone());
+                let decoded = cx
+                    .background_spawn(async move { decode_still(&dir, &decode_path) })
+                    .await;
+                let still = match decoded {
+                    Ok(still) => still,
+                    Err(error) => {
+                        warn!("can't preload a background: {error:#}");
+                        continue;
+                    }
+                };
+
+                let kept = this.update(cx, |this, _| {
+                    this.stills.entry(path).or_insert(still);
+                });
+                if kept.is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+}
+
+/// Drops a video frame from the sprite atlas; a still stays decoded for the next switch.
+fn release_frame(layer: Layer, cx: &mut App) {
+    if layer.still.is_none() {
+        release(layer.image, cx);
+    }
+}
+
+/// Deferred, since a window being drawn isn't reachable to drop it from.
+fn release(image: Arc<RenderImage>, cx: &mut App) {
+    cx.defer(move |cx| cx.drop_image(image, None));
+}
+
+/// Decodes the art into GPUI's BGRA order and reads its accent, from the cache when saved.
+fn decode_still(cache_dir: &Path, path: &Path) -> anyhow::Result<Still> {
+    let started = Instant::now();
+    let image = image::open(path).with_context(|| format!("can't decode {}", path.display()))?;
+    let dominant = accent::cached_dominant(cache_dir, path, || accent::dominant_of(&image));
+    let mut pixels = image.into_rgba8();
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]));
+    debug!("decoded {} in {:?}", path.display(), started.elapsed());
+
+    Ok(Still { image, dominant })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn art(video: Option<&str>) -> BackgroundArt {
+        BackgroundArt {
+            image: PathBuf::from("/art/poster.webp"),
+            video: video.map(PathBuf::from),
+            theme: Some(PathBuf::from("/art/theme.webp")),
+        }
+    }
+
+    fn still(path: &str) -> Source {
+        Source::Still(PathBuf::from(path))
+    }
+
+    fn ffmpeg() -> &'static Path {
+        Path::new("/usr/bin/ffmpeg")
+    }
+
+    #[test]
+    fn a_video_background_plays_only_when_ffmpeg_can_and_may() {
+        let settings = BackgroundSettings::default();
+        let forced = BackgroundSettings {
+            force_static: true,
+            ..BackgroundSettings::default()
+        };
+        let no_ffmpeg = BackgroundSettings { use_ffmpeg: false, ..BackgroundSettings::default() };
+        let video = art(Some("/art/video.webm"));
+        let source = |art: &BackgroundArt, settings, ffmpeg| {
+            choose(Some(art), settings, ffmpeg).unwrap().source
+        };
+
+        assert_eq!(
+            source(&video, &settings, Some(ffmpeg())),
+            Source::Video {
+                file: PathBuf::from("/art/video.webm"),
+                ffmpeg: PathBuf::from("/usr/bin/ffmpeg"),
+                poster: Some(PathBuf::from("/art/poster.webp")),
+            },
+            "plays"
+        );
+        assert_eq!(
+            source(&video, &settings, None),
+            still("/art/poster.webp"),
+            "no ffmpeg"
+        );
+        assert_eq!(
+            source(&video, &forced, Some(ffmpeg())),
+            still("/art/poster.webp"),
+            "forced static"
+        );
+        assert_eq!(
+            source(&video, &no_ffmpeg, Some(ffmpeg())),
+            still("/art/poster.webp"),
+            "FFmpeg off"
+        );
+        assert_eq!(
+            source(&art(None), &settings, Some(ffmpeg())),
+            still("/art/poster.webp"),
+            "an image background"
+        );
+    }
+
+    #[test]
+    fn the_region_theme_rides_on_its_art() {
+        let wanted = choose(Some(&art(None)), &BackgroundSettings::default(), None);
+
+        assert_eq!(
+            wanted.and_then(|wanted| wanted.theme),
+            Some(PathBuf::from("/art/theme.webp"))
+        );
+    }
+
+    #[test]
+    fn a_custom_background_replaces_the_region_art_when_it_can() {
+        let custom = |path: &str| BackgroundSettings {
+            custom: true,
+            custom_path: Some(PathBuf::from(path)),
+            ..BackgroundSettings::default()
+        };
+        let pick =
+            |settings: &BackgroundSettings, ffmpeg| choose(Some(&art(None)), settings, ffmpeg);
+
+        assert_eq!(
+            pick(&custom("/me/bg.png"), None),
+            Some(Wanted { source: still("/me/bg.png"), theme: None }),
+            "image"
+        );
+        assert_eq!(
+            pick(&custom("/me/bg.webm"), Some(ffmpeg())).map(|wanted| wanted.source),
+            Some(Source::Video {
+                file: PathBuf::from("/me/bg.webm"),
+                ffmpeg: PathBuf::from("/usr/bin/ffmpeg"),
+                poster: None,
+            }),
+            "video"
+        );
+        assert_eq!(
+            pick(&custom("/me/bg.webm"), None).map(|wanted| wanted.source),
+            Some(still("/art/poster.webp")),
+            "an unplayable video falls back to the region"
+        );
+        assert_eq!(
+            pick(
+                &BackgroundSettings { custom: false, ..custom("/me/bg.png") },
+                None
+            )
+            .map(|wanted| wanted.source),
+            Some(still("/art/poster.webp")),
+            "switched off"
+        );
+        assert_eq!(
+            choose(None, &custom("/me/bg.png"), None).map(|wanted| wanted.source),
+            Some(still("/me/bg.png")),
+            "before the region's art arrives"
+        );
+        assert_eq!(
+            choose(None, &BackgroundSettings::default(), None),
+            None,
+            "nothing yet"
+        );
+    }
+
+    #[test]
+    fn the_new_layer_fades_in_while_the_old_waits_then_fades_out() {
+        let at = |ms| fade(Duration::from_millis(ms));
+
+        assert_eq!(at(0), (1., 0.), "start");
+        assert_eq!(at(125), (1., 0.5), "old still waiting");
+        assert_eq!(at(250), (0.5, 1.), "new in");
+        assert_eq!(at(375), (0., 1.), "old out");
+        assert_eq!(at(1000), (0., 1.), "done");
+    }
+}

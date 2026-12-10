@@ -7,11 +7,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Result, bail};
 use sha2::{Digest as _, Sha256};
+use tokio::io::AsyncWriteExt as _;
 
 const HASH_BYTES: usize = 8;
 
 /// Larger than any launcher image, small enough that a bad URL can't fill the disk.
 const MAX_IMAGE_BYTES: u64 = 20_000_000;
+const MAX_VIDEO_BYTES: u64 = 200_000_000;
 
 static PARTIAL_COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -26,14 +28,20 @@ pub(crate) fn art_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("cache").join("art")
 }
 
-/// 16 hex digits of the URL's SHA-256, then the URL's own extension.
-pub(crate) fn cache_name(url: &str) -> String {
-    let digest = Sha256::digest(url.as_bytes());
+/// 16 hex digits of the text's SHA-256.
+pub(crate) fn hash_name(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
     let mut hash = String::with_capacity(HASH_BYTES * 2);
     for byte in &digest[..HASH_BYTES] {
         write!(hash, "{byte:02x}").expect("writing to a String can't fail");
     }
 
+    hash
+}
+
+/// 16 hex digits of the URL's SHA-256, then the URL's own extension.
+pub(crate) fn cache_name(url: &str) -> String {
+    let hash = hash_name(url);
     let file = url.split(['?', '#']).next().unwrap_or(url);
     let extension = file
         .rsplit('/')
@@ -52,6 +60,20 @@ pub(crate) fn cache_name(url: &str) -> String {
 
 /// Downloads `url` into `dir`, unless an earlier run already did.
 pub(crate) async fn fetch(http: &reqwest::Client, dir: &Path, url: &str) -> Result<PathBuf> {
+    fetch_up_to(http, dir, url, MAX_IMAGE_BYTES).await
+}
+
+/// [`fetch`] for a background video, which may be ten times an image's size.
+pub(crate) async fn fetch_video(http: &reqwest::Client, dir: &Path, url: &str) -> Result<PathBuf> {
+    fetch_up_to(http, dir, url, MAX_VIDEO_BYTES).await
+}
+
+async fn fetch_up_to(
+    http: &reqwest::Client,
+    dir: &Path,
+    url: &str,
+    max_bytes: u64,
+) -> Result<PathBuf> {
     let path = dir.join(cache_name(url));
     if tokio::fs::try_exists(&path).await? {
         return Ok(path);
@@ -61,25 +83,43 @@ pub(crate) async fn fetch(http: &reqwest::Client, dir: &Path, url: &str) -> Resu
     let mut response = http.get(url).send().await?.error_for_status()?;
     if response
         .content_length()
-        .is_some_and(|length| length > MAX_IMAGE_BYTES)
+        .is_some_and(|length| length > max_bytes)
     {
-        bail!("{url} is larger than {MAX_IMAGE_BYTES} bytes");
-    }
-
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        bytes.extend_from_slice(&chunk);
-        if bytes.len() as u64 > MAX_IMAGE_BYTES {
-            bail!("{url} is larger than {MAX_IMAGE_BYTES} bytes");
-        }
+        bail!("{url} is larger than {max_bytes} bytes");
     }
 
     // Written aside first, so a cut-short download never reads as cached.
     let partial = partial_path(&path);
-    tokio::fs::write(&partial, &bytes).await?;
+    let written = write_body(&mut response, &partial, max_bytes).await;
+    if let Err(error) = written {
+        tokio::fs::remove_file(&partial).await.ok();
+        return Err(error.context(format!("can't download {url}")));
+    }
+
     tokio::fs::rename(&partial, &path).await?;
 
     Ok(path)
+}
+
+async fn write_body(
+    response: &mut reqwest::Response,
+    partial: &Path,
+    max_bytes: u64,
+) -> Result<()> {
+    let mut file = tokio::fs::File::create(partial).await?;
+    let mut length = 0;
+    while let Some(chunk) = response.chunk().await? {
+        length += chunk.len() as u64;
+        if length > max_bytes {
+            bail!("larger than {max_bytes} bytes");
+        }
+
+        file.write_all(&chunk).await?;
+    }
+
+    file.flush().await?;
+
+    Ok(())
 }
 
 /// A black copy of a white icon beside it, for light mode, made once.

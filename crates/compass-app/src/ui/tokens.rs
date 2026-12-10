@@ -114,6 +114,8 @@ pub(crate) struct Palette {
     pub(crate) critical: Hsla,
     /// Behind an Error info bar.
     pub(crate) critical_background: Hsla,
+    /// Green status text, as on the `ffmpeg` row.
+    pub(crate) success: Hsla,
 }
 
 pub(crate) const DARK: Palette = Palette {
@@ -172,6 +174,7 @@ pub(crate) const DARK: Palette = Palette {
     stroke_strong: rgba(0xFFFF_FF8B),
     critical: rgba(0xFF99_A4FF),
     critical_background: rgba(0x4427_26FF),
+    success: rgba(0x6CCB_5FFF),
 };
 
 pub(crate) const LIGHT: Palette = Palette {
@@ -230,6 +233,7 @@ pub(crate) const LIGHT: Palette = Palette {
     stroke_strong: rgba(0x0000_0072),
     critical: rgba(0xC42B_1CFF),
     critical_background: rgba(0xFDE7_E9FF),
+    success: rgba(0x0F7B_0FFF),
 };
 
 /// High contrast: opaque fills, full-strength text and solid strokes.
@@ -535,6 +539,10 @@ pub(crate) const QR: Pixels = px(128.);
 pub(crate) const FLYOUT_WIDTH: Pixels = px(240.);
 pub(crate) const PRELOAD_TOP: Pixels = px(16.);
 pub(crate) const PRELOAD_RIGHT: Pixels = px(48.);
+/// The "Loading Background Image" toast, in from the window's top left corner.
+pub(crate) const LOADING_TOAST_INSET: Pixels = px(60.);
+pub(crate) const LOADING_TOAST_PAD: Size<Pixels> = size(px(12.), px(8.));
+pub(crate) const LOADING_RING: Pixels = px(20.);
 
 /// Motion durations.
 pub(crate) const NAV_STRIP: Duration = Duration::from_millis(150);
@@ -543,6 +551,9 @@ pub(crate) const SMOKE: Duration = Duration::from_millis(300);
 pub(crate) const ART_ZOOM_TIME: Duration = Duration::from_millis(500);
 pub(crate) const BRUSH_FADE: Duration = Duration::from_millis(83);
 pub(crate) const LIFT_TIME: Duration = Duration::from_millis(250);
+/// A new background fades in over `ART_FADE`; the old one waits `ART_FADE_DELAY`, then fades out.
+pub(crate) const ART_FADE: Duration = Duration::from_millis(250);
+pub(crate) const ART_FADE_DELAY: Duration = Duration::from_millis(125);
 
 /// cubic-bezier(0.19, 1, 0.22, 1), sampled as the exponential it approximates.
 pub(crate) fn expo_out(progress: f32) -> f32 {
