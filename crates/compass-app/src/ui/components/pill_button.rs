@@ -63,7 +63,9 @@ impl PillButton {
         Self::new(id, Kind::Glass, label)
     }
 
-    /// A round glass button showing only `glyph`; `label` names it and is its tooltip.
+    /// A round glass button showing only `glyph`.
+    ///
+    /// `label` names it and is its tooltip.
     pub(crate) fn icon(
         id: impl Into<ElementId>,
         glyph: Glyph,

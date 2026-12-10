@@ -38,7 +38,9 @@ pub(crate) fn art_colour_of(path: &Path) -> Option<Rgb> {
     }
 }
 
-/// Median cut over a 5-bit histogram of RGBA pixels; the most populous box's average wins.
+/// Median cut over a 5-bit histogram of RGBA pixels.
+///
+/// The most populous box's average wins.
 pub(crate) fn dominant(rgba: &[u8]) -> Option<Rgb> {
     let mut histogram = vec![0_u32; 1 << (3 * SIGNIFICANT_BITS)];
     for pixel in rgba.as_chunks::<4>().0 {

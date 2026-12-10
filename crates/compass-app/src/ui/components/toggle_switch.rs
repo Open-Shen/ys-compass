@@ -24,7 +24,7 @@ pub(crate) struct ToggleSwitch {
 }
 
 impl ToggleSwitch {
-    /// `label` names the setting; `on_toggle` gets the new state.
+    /// `on_toggle` gets the new state.
     pub(crate) fn new(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,

@@ -41,7 +41,7 @@ gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 /// How long quitting waits for cancelled jobs to stop.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
 const QUIT_POLL: Duration = Duration::from_millis(100);
-/// Back steps kept; older ones drop off.
+/// How many Back steps are kept.
 const HISTORY_MAX: usize = 32;
 
 /// Cancels every job, then quits once they've stopped or `QUIT_WAIT` runs out.
@@ -739,7 +739,7 @@ fn placeholder(cx: &App) -> impl IntoElement {
         .child(text!(t("page.placeholder")))
 }
 
-/// The wordmark and version; a plain label, not a button.
+/// The wordmark and version badge, a plain label rather than a button.
 fn logo_pill(cx: &App) -> impl IntoElement {
     let palette = tokens::palette(cx);
 

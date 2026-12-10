@@ -23,7 +23,7 @@ pub(crate) struct UnderlineTabs {
 }
 
 impl UnderlineTabs {
-    /// `label` names the tab list; `on_select` gets the index of the tab picked.
+    /// `on_select` gets the index of the tab picked.
     pub(crate) fn new(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,

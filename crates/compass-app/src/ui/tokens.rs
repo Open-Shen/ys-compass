@@ -367,7 +367,9 @@ pub(crate) fn palette(cx: &App) -> &'static Palette {
     }
 }
 
-/// The art's accent once it has loaded, else the fallback; Kit's `primary` carries it.
+/// The art's accent once it has loaded, else the fallback.
+///
+/// Kit's `primary` carries it.
 pub(crate) fn accent(cx: &App) -> Hsla {
     cx.theme().primary
 }

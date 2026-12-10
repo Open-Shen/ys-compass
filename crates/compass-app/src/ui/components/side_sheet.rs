@@ -6,7 +6,9 @@ use gpui_kit::prelude::*;
 
 use crate::ui::tokens;
 
-/// Styles a sheet `window.open_sheet` built; the band offset is `Theme::sheet.margin_top`.
+/// Styles a sheet that `window.open_sheet` built.
+///
+/// The band offset comes from `Theme::sheet.margin_top`.
 pub(crate) fn side_sheet(sheet: Sheet, cx: &App) -> Sheet {
     let palette = tokens::palette(cx);
 

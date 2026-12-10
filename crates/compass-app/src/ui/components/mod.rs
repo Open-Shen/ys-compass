@@ -82,7 +82,9 @@ impl Fills {
     }
 }
 
-/// A focusable control; after `build`, add the click handler and end with `a11y_disabled`.
+/// A focusable control.
+///
+/// After `build`, add the click handler and end with `a11y_disabled`.
 pub(crate) struct Press {
     pub(crate) role: Role,
     pub(crate) label: SharedString,

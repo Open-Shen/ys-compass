@@ -53,7 +53,7 @@ impl RenderOnce for MenuTrigger {
 
 impl DropdownMenu for MenuTrigger {}
 
-/// One checked item per option, the `selected` one ticked; picking one calls `on_pick`.
+/// One checkable item per option, with the `selected` one ticked.
 pub(crate) fn choice_menu(
     mut menu: PopupMenu,
     options: &[SharedString],

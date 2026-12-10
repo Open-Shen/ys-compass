@@ -7,7 +7,9 @@ use gpui_kit::{App, FontWeight, IntoElement, Role, SharedString, Text, div};
 
 use crate::ui::tokens;
 
-/// Lays out a dialog `window.open_dialog` built; its title strip is a heading, Kit can't name it.
+/// Lays out a dialog that `window.open_dialog` built.
+///
+/// Its title strip is a heading, since Kit can't name the dialog.
 pub(crate) fn dialog_shell(
     dialog: Dialog,
     title: impl Into<SharedString>,
