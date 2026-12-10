@@ -51,6 +51,7 @@ pub(crate) fn dialog_shell(
         .child(Text::new_inaccessible(title));
 
     dialog
+        .centered()
         .p_0()
         .min_w(tokens::DIALOG_MIN)
         .max_w(tokens::DIALOG_MAX)
