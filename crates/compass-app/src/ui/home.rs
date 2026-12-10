@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use compass_core::game::{self, GameError, Hold};
-use compass_core::hyp::{
-    Banner, GameBranches, GameContent, HypClient, Language, Post, PostKind, Region, SocialMedia,
-};
+use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region};
 use compass_core::jobs::JobProgress;
 use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId};
@@ -40,6 +38,7 @@ use super::remove_install::RemoveInstall;
 use crate::art;
 use crate::games::{Games, JobKind, region_code, region_name};
 use crate::i18n::{self, t, tf};
+use crate::news::{News, Social, fetch_news};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
@@ -61,19 +60,6 @@ enum Remote<T> {
     Loading,
     Failed,
     Ready(T),
-}
-
-/// The news and art, with every image already on disk.
-struct News {
-    banners: Vec<(Banner, PathBuf)>,
-    posts: Vec<Post>,
-    social: Vec<Social>,
-}
-
-struct Social {
-    media: SocialMedia,
-    icon: PathBuf,
-    qr: Option<PathBuf>,
 }
 
 pub(crate) struct Home {
@@ -1040,61 +1026,6 @@ fn read_disk(folder: &Path) -> (Disk, Option<Region>) {
             (Disk::Missing, None)
         }
     }
-}
-
-/// Fetches the news and every image it shows, plus the region's background.
-async fn fetch_news(
-    client: &HypClient,
-    http: &reqwest::Client,
-    dir: &Path,
-    region: Region,
-    language: Language,
-) -> anyhow::Result<(News, Option<PathBuf>)> {
-    let background = match client.basic_info(region, language).await {
-        Ok(info) => match info.backgrounds.first() {
-            Some(first) => match art::fetch(http, dir, &first.background.url).await {
-                Ok(path) => {
-                    art::remember_background(dir, region_code(region), language.code(), &path);
-                    Some(path)
-                }
-                Err(error) => {
-                    tracing::warn!("can't download the background: {error:#}");
-                    None
-                }
-            },
-            None => None,
-        },
-        Err(error) => {
-            tracing::warn!("can't read the backgrounds: {error}");
-            None
-        }
-    };
-
-    let GameContent { banners, posts, social_media_list, .. } =
-        client.content(region, language).await?;
-
-    let mut news = News { banners: Vec::new(), posts, social: Vec::new() };
-    for banner in banners {
-        match art::fetch(http, dir, &banner.image.url).await {
-            Ok(path) => news.banners.push((banner, path)),
-            Err(error) => tracing::debug!("skipping a banner: {error:#}"),
-        }
-    }
-
-    for media in social_media_list {
-        let Ok(icon) = art::fetch(http, dir, &media.icon.url).await else {
-            continue;
-        };
-
-        let qr = match &media.qr_image {
-            Some(qr) if !qr.url.is_empty() => art::fetch(http, dir, &qr.url).await.ok(),
-            _ => None,
-        };
-
-        news.social.push(Social { media, icon, qr });
-    }
-
-    Ok((news, background))
 }
 
 fn server_mode_name(mode: Option<ServerMode>) -> String {

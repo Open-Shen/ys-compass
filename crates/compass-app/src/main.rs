@@ -5,6 +5,7 @@ mod games;
 mod i18n;
 mod instance;
 mod logging;
+mod news;
 mod runtime;
 mod store;
 mod ui;
