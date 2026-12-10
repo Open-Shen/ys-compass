@@ -1,4 +1,4 @@
-//! The terminal's colours: the dark theme's ground in both modes, ANSI tuned to 4.5:1 on it.
+//! The terminal's colours: one dark ground in both modes, ANSI tuned to 4.5:1 on it.
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -6,19 +6,15 @@ use gpui_kit::{Hsla, rgb, rgba};
 
 use super::HighContrast;
 
-/// Keep in sync with the dark theme's `background` and `foreground` in `themes/theme.json`.
+/// The console's own, not the app theme's, so the ANSI table keeps its contrast.
 const GROUND: u32 = 0x10_23_3F;
 const FOREGROUND: u32 = 0xE8_EE_F7;
-/// The dark theme's `muted.foreground`, for dim text in the default colour.
 const DIM: u32 = 0xA9_B8_D0;
 /// The contrast dark theme's `muted.foreground`, the one colour it changes here.
 const DIM_CONTRAST: u32 = 0xC3_CF_E0;
-/// The dark theme's `border` at 80%, under the selected cells.
 const SELECTION: u32 = 0x2C_4A_7C_CC;
 
 /// Black, red, green, yellow, blue, magenta, cyan, white, then the bright eight.
-///
-/// The normal six colours are the dark theme's `base.*`.
 const ANSI: [u32; 16] = [
     0x16_30_5A, 0xFE_81_76, 0x5C_CB_8A, 0xFA_CC_15, 0x7F_A7_F2, 0xF0_8C_B0, 0x6F_C3_CC, 0xD0_DA_EA,
     0x8A_9B_B8, 0xFF_A5_9C, 0x8B_E0_AE, 0xFD_E6_8A, 0xA7_C3_F7, 0xF6_B3_CB, 0x9B_D9_DF, 0xFF_FF_FF,
@@ -132,33 +128,6 @@ mod tests {
         }
 
         assert!(contrast(DIM, GROUND) >= 4.5, "dim text");
-    }
-
-    #[test]
-    fn the_palette_matches_the_dark_theme() {
-        let themes: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../themes/theme.json")).unwrap();
-        let dark = themes["themes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|theme| theme["mode"] == "dark")
-            .unwrap();
-        let colour = |key: &str| {
-            let hex = dark["colors"][key].as_str().unwrap();
-            u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap()
-        };
-
-        assert_eq!(colour("background"), GROUND, "ground");
-        assert_eq!(colour("foreground"), FOREGROUND, "foreground");
-        assert_eq!(colour("muted.foreground"), DIM, "dim");
-        assert_eq!(colour("base.red"), ANSI[1], "red");
-        assert_eq!(colour("base.green"), ANSI[2], "green");
-        assert_eq!(colour("base.yellow"), ANSI[3], "yellow");
-        assert_eq!(colour("base.blue"), ANSI[4], "blue");
-        assert_eq!(colour("base.magenta"), ANSI[5], "magenta");
-        assert_eq!(colour("base.cyan"), ANSI[6], "cyan");
-        assert_eq!(colour("border") << 8 | 0xCC, SELECTION, "selection");
     }
 
     #[test]
