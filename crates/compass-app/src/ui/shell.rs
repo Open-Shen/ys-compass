@@ -517,7 +517,12 @@ impl Shell {
             ..band_press(label.clone().into(), palette, lift)
         };
 
-        band_button("bell", press, Glyph::Bell, window, cx)
+        press
+            .build("bell", window, cx)
+            .justify_center()
+            .size(tokens::BELL)
+            .rounded(tokens::RADIUS_CONTROL)
+            .child(Icon::new(Glyph::Bell).with_size(tokens::ICON_LARGE))
             .relative()
             .occlude()
             .when(self.unread > 0, |el| {
@@ -708,7 +713,7 @@ impl Render for Shell {
     }
 }
 
-/// A round glyph button that only shows a fill under the pointer, like Collapse's band buttons.
+/// A glyph button that only shows a fill under the pointer, like Collapse's band buttons.
 fn band_press(label: SharedString, palette: &tokens::Palette, lift: Hsla) -> Press {
     let clear = transparent_black();
     Press {
