@@ -18,11 +18,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
-use alacritty_terminal::grid::{Dimensions as _, Scroll};
+use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
-use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::tty::{self, Options, Shell};
 use compass_core::openshen::readiness::MIN_PTY_COLUMNS;
@@ -129,7 +128,10 @@ impl Terminal {
     pub(crate) fn spawn(command: Command) -> io::Result<Spawned> {
         let (sender, events) = mpsc::unbounded_channel();
         let listener = Listener(sender);
-        let size = TermSize::new(usize::from(MIN_PTY_COLUMNS), usize::from(INITIAL_ROWS));
+        let size = GridSize {
+            columns: usize::from(MIN_PTY_COLUMNS),
+            rows: usize::from(INITIAL_ROWS),
+        };
         let term = Term::new(Config::default(), &size, listener.clone());
         let term = Arc::new(FairMutex::new(term));
 
@@ -474,7 +476,7 @@ impl Render for Terminal {
 
                 let mut term = term.lock();
                 if term.columns() != grid_columns || term.screen_lines() != rows {
-                    term.resize(TermSize::new(grid_columns, rows));
+                    term.resize(GridSize { columns: grid_columns, rows });
                     let _ = pty.send(Msg::Resize(window_size(grid_columns, rows, cell)));
                 }
 
@@ -515,6 +517,27 @@ impl Render for Terminal {
             .border_color(border)
             .rounded(radius)
             .child(grid)
+    }
+}
+
+/// The grid's size, for `Term::new` and `Term::resize`.
+#[derive(Clone, Copy)]
+struct GridSize {
+    columns: usize,
+    rows: usize,
+}
+
+impl Dimensions for GridSize {
+    fn total_lines(&self) -> usize {
+        self.rows
+    }
+
+    fn screen_lines(&self) -> usize {
+        self.rows
+    }
+
+    fn columns(&self) -> usize {
+        self.columns
     }
 }
 
