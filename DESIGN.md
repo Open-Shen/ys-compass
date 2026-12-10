@@ -81,7 +81,7 @@ overlays and popup menu.
   inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
   drawer is open, and its badge doesn't count meanwhile.
 - Pages: Launcher (Home, offering Install Game while no install is on show), Game Repair, Mods,
-  Server, Network, Game Settings and App Settings, each below. Mods, Server and Network are
+  Server, Network, Game Settings and App Settings, each below. Server and Network are
   `main`'s pages inside the page margins, not yet in Collapse's style. Game Repair and Game Settings cover themselves with
   Collapse's "isn't installed" overlay (a static 48px ring, the title, a SemiBold subtitle) while
   the region's folder is missing or doesn't hold the
@@ -262,6 +262,21 @@ on Enter or blur, straight double quotes group a value with spaces) and, on Linu
 (runner combo, Download Latest GE-Proton, Wine Prefix, gamemode, gamescope and MangoHud). The
 GE-Proton download belongs to the shell, so it carries on through page rebuilds; one runs at a time.
 
+## Mods
+
+App Settings' idiom: the Mods title, then info bars, then two sections. The bars: Warning while a
+mod loads on the official servers, Error for an unreadable library, Informational for a mods
+table a newer version wrote, and one closable bar for the last failed remove or a new mod that
+shows on other installs. Open Shen holds the client patch (name over its state caption) and, on a
+Global install in an Open Shen mode, the GM panel with its disabled switch. Mod Library holds
+Add Mod… (a plain button), then each mod: its name in SemiBold, how it loads as a caption, then
+its switch with Enabled or Disabled and a round Remove button. A refused switch gets an Error
+bar under its row. Turning a mod on for the official servers, and removing one, open Collapse's
+Error dialog with Cancel as the accent default. Add a Mod is an Informational dialog: the preset
+radios, Other's name field (Kit's themed input), kind and start radios, Choose file… beside the
+path, and "Copy its whole folder" as a switch. The Warning bar takes WinUI's caution fill
+(`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
+
 ## Install flow
 
 Install Game opens Collapse's dialog chain over the smoke. It first looks for installs other
@@ -292,6 +307,7 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
 | Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |
 | Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
+| Mods | "No mods yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
 
 ## Lexicon
 
