@@ -3,6 +3,7 @@
 mod config_ini;
 mod install;
 mod launch;
+mod launch_plan;
 mod plan;
 mod process;
 mod settings;
@@ -15,6 +16,10 @@ use std::path::PathBuf;
 
 pub use install::{Entries, Install, PatchRecord, refuse_linked_folder, split_entries};
 pub use launch::{GameState, LaunchSpec, launch_elevated, watch_game};
+pub use launch_plan::{
+    LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal, launch_plan, needs_ban_risk_notice,
+    settle, stage,
+};
 pub use plan::{Categorized, Hold, UpdatePlan, check_space, select_manifests, update_plan};
 pub use settings::{GameSettings, Resolution, WindowMode};
 pub use version::{BadVersion, Version};
