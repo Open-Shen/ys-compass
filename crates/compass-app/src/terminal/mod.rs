@@ -190,10 +190,10 @@ impl Terminal {
                     return;
                 }
 
-                terminal
-                    .update(cx, |terminal, _| terminal.type_key(keystroke))
-                    .ok();
-                cx.stop_propagation();
+                let typed = terminal.update(cx, |terminal, _| terminal.type_key(keystroke));
+                if typed.unwrap_or(false) {
+                    cx.stop_propagation();
+                }
             }
         });
 
@@ -246,15 +246,19 @@ impl Terminal {
         }
     }
 
-    fn type_key(&mut self, keystroke: &gpui_kit::Keystroke) {
+    /// Sends the key's bytes, and says whether it had any.
+    fn type_key(&mut self, keystroke: &gpui_kit::Keystroke) -> bool {
         let cursor_keys = if self.term.lock().mode().contains(TermMode::APP_CURSOR) {
             CursorKeys::Application
         } else {
             CursorKeys::Normal
         };
-        if let Some(bytes) = input::key_bytes(keystroke, cursor_keys) {
-            self.send_input(bytes);
-        }
+        let Some(bytes) = input::key_bytes(keystroke, cursor_keys) else {
+            return false;
+        };
+
+        self.send_input(bytes);
+        true
     }
 
     /// Writes what the user typed or pasted, and brings the prompt back into view.
