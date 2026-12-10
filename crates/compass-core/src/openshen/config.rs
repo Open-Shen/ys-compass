@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -42,6 +42,14 @@ pub enum ConfigError {
     AdvertisePort,
     #[error("config file: {0}")]
     Io(#[from] io::Error),
+}
+
+/// The sockets a server binds, as named in `open-shen.toml`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listener {
+    Http,
+    Game,
+    Admin,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -220,6 +228,41 @@ pub fn bound_ports(config_text: &str) -> Option<Ports> {
     };
 
     Some(Ports { http, game })
+}
+
+/// Every listener `config_text` binds, with the game's port defaulting as in `bound_ports`.
+pub fn listeners(config_text: &str) -> Vec<(Listener, SocketAddr)> {
+    let Ok(table) = config_text.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    let listen = |section: Option<&toml::Value>| {
+        section?.get("listen")?.as_str()?.parse::<SocketAddr>().ok()
+    };
+    let http = listen(table.get("sdk").and_then(|sdk| sdk.get("http")));
+    let game = table.get("gate").map(|gate| {
+        listen(Some(gate)).unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], DEFAULT_GAME_PORT)))
+    });
+    let admin = listen(table.get("admin"));
+
+    [
+        (Listener::Http, http),
+        (Listener::Game, game),
+        (Listener::Admin, admin),
+    ]
+    .into_iter()
+    .filter_map(|(listener, addr)| Some((listener, addr?)))
+    .collect()
+}
+
+/// The first of `listeners` another program already holds.
+pub fn busy_listener(listeners: &[(Listener, SocketAddr)]) -> Option<(Listener, SocketAddr)> {
+    listeners
+        .iter()
+        .copied()
+        .find(|(listener, addr)| match listener {
+            Listener::Http | Listener::Admin => TcpListener::bind(addr).is_err(),
+            Listener::Game => UdpSocket::bind(addr).is_err(),
+        })
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -483,6 +526,53 @@ mod tests {
         let settings = ServerSettings { admin_port: 22401, ..settings() };
         let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
         assert_eq!(table["admin"]["listen"].as_str(), Some("127.0.0.1:22401"));
+    }
+
+    #[test]
+    fn the_listeners_come_from_the_file_that_will_run() {
+        let settings = ServerSettings { http_port: 18080, game_port: 22202, ..settings() };
+        let addr = |text: &str| text.parse::<SocketAddr>().expect("address");
+        assert_eq!(
+            listeners(&generate(&settings, "res.zip")),
+            [
+                (Listener::Http, addr("127.0.0.1:18080")),
+                (Listener::Game, addr("127.0.0.1:22202")),
+                (Listener::Admin, addr("127.0.0.1:22400")),
+            ]
+        );
+        assert_eq!(
+            listeners("[sdk.http]\nlisten = \"0.0.0.0:9090\"\n[gate]\n"),
+            [
+                (Listener::Http, addr("0.0.0.0:9090")),
+                (Listener::Game, addr("0.0.0.0:22102")),
+            ],
+            "the game's default port, no admin API"
+        );
+    }
+
+    #[test]
+    fn a_port_another_program_holds_is_busy_for_its_own_protocol() {
+        let tcp = TcpListener::bind("127.0.0.1:0").expect("bind TCP");
+        let udp = UdpSocket::bind("127.0.0.1:0").expect("bind UDP");
+        let held_tcp = tcp.local_addr().expect("TCP address");
+        let held_udp = udp.local_addr().expect("UDP address");
+
+        assert_eq!(
+            busy_listener(&[(Listener::Game, held_tcp), (Listener::Http, held_tcp)]),
+            Some((Listener::Http, held_tcp)),
+            "UDP is free on a TCP port, so HTTP is the busy one"
+        );
+        assert_eq!(
+            busy_listener(&[(Listener::Game, held_udp)]),
+            Some((Listener::Game, held_udp)),
+            "the game's UDP port"
+        );
+        drop((tcp, udp));
+        assert_eq!(
+            busy_listener(&[(Listener::Admin, held_tcp)]),
+            None,
+            "released"
+        );
     }
 
     #[test]
