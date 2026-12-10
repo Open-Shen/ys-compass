@@ -11,6 +11,7 @@ use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
+use tokio::sync::oneshot::error::RecvError;
 use tokio::sync::{oneshot, watch};
 use tracing::{info, warn};
 
@@ -229,6 +230,7 @@ impl Games {
         cx.notify();
 
         let (id, name) = (install.id.clone(), install.name.clone());
+        let cancel_flag = Arc::clone(&self.active[&install.id].cancel);
         cx.spawn(async move |this, cx| {
             while progress.changed().await.is_ok() {
                 let latest = *progress.borrow_and_update();
@@ -243,14 +245,13 @@ impl Games {
                 }
             }
 
-            let outcome = match done.await {
-                Ok(Ok(())) => Outcome::Done,
-                Ok(Err(JobError::Cancelled)) | Err(_) => Outcome::Cancelled,
-                Ok(Err(error)) => {
-                    warn!("{} failed on {name}: {error}", kind.label());
-                    Outcome::Failed(job_error_text(&error))
-                }
-            };
+            let done = done.await;
+            match &done {
+                Ok(Err(JobError::Cancelled) | Ok(())) => {}
+                Ok(Err(error)) => warn!("{} failed on {name}: {error}", kind.label()),
+                Err(_) => warn!("{} on {name} stopped without a result", kind.label()),
+            }
+            let outcome = job_outcome(done, cancel_flag.load(Ordering::Relaxed));
 
             this.update(cx, |games, cx| {
                 games.active.remove(&id);
@@ -447,6 +448,17 @@ impl Games {
     }
 }
 
+/// A finished job's outcome; a task that died is a failure unless the user cancelled it.
+fn job_outcome(done: Result<Result<(), JobError>, RecvError>, cancelled: bool) -> Outcome {
+    match done {
+        Ok(Ok(())) => Outcome::Done,
+        Ok(Err(JobError::Cancelled)) => Outcome::Cancelled,
+        Ok(Err(error)) => Outcome::Failed(job_error_text(&error)),
+        Err(_) if cancelled => Outcome::Cancelled,
+        Err(_) => Outcome::Failed(t("job.error_stopped")),
+    }
+}
+
 /// Opens an install's folder, or prepares it for a fresh install of `fresh`.
 async fn open_or_prepare(
     folder: PathBuf,
@@ -631,6 +643,27 @@ mod tests {
             !is_listed(&[dir.path().join("other")], &canonical),
             "other folder"
         );
+    }
+
+    #[test]
+    fn a_job_task_that_died_failed_unless_the_user_cancelled() {
+        let dead = || {
+            let (sender, receiver) = oneshot::channel::<Result<(), JobError>>();
+            drop(sender);
+            receiver.blocking_recv()
+        };
+
+        assert!(
+            matches!(job_outcome(dead(), false), Outcome::Failed(_)),
+            "died"
+        );
+        assert_eq!(job_outcome(dead(), true), Outcome::Cancelled, "cancelled");
+        assert_eq!(
+            job_outcome(Ok(Err(JobError::Cancelled)), false),
+            Outcome::Cancelled,
+            "engine cancel"
+        );
+        assert_eq!(job_outcome(Ok(Ok(())), true), Outcome::Done, "done");
     }
 
     #[test]

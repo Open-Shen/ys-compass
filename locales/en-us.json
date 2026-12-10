@@ -69,6 +69,7 @@
   "job.error_not_empty": "{folder} holds files that aren't the game's. Pick an empty folder.",
   "job.error_not_writable": "Compass can't write to {folder}. Running the job as administrator isn't available yet; move the install to a folder you own.",
   "job.error_other": "{error}",
+  "job.error_stopped": "The job stopped without finishing. Start it again; the log has the details.",
   "job.error_update_first": "Update to {version} before preloading.",
   "job.eta_hours": "{hours} h {minutes} min left",
   "job.eta_minutes": "{minutes} min left",
