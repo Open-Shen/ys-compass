@@ -882,13 +882,8 @@ impl Home {
         let (hours, minutes) = hours_and_minutes(secs);
         let figure = tf("home.playtime", &[("hours", &hours), ("minutes", &minutes)]);
         let label = tf("home.playtime_label", &[("time", &figure)]);
-        let pill = glass_pill("playtime", Glyph::Clock, figure.clone(), window, cx)
-            .aria_label(label)
-            .child(
-                Icon::new(Glyph::Info)
-                    .with_size(tokens::ICON_SMALL)
-                    .text_color(tokens::palette(cx).text_tertiary),
-            );
+        let pill =
+            glass_pill("playtime", Glyph::Clock, figure.clone(), window, cx).aria_label(label);
 
         Popover::new("playtime-stats")
             .anchor(Anchor::BottomRight)
@@ -919,7 +914,12 @@ impl Home {
                                     .text_color(palette.text_secondary)
                                     .child(t("home.playtime_total")),
                             )
-                            .child(div().font_weight(FontWeight::BOLD).child(total)),
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(tokens::accent(cx))
+                                    .child(total),
+                            ),
                     )
             })
             .into_any_element()
