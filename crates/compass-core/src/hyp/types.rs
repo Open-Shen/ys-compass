@@ -110,7 +110,9 @@ pub struct GameBranches {
     pub pre_download: Option<Branch>,
 }
 
-/// One release of the game; `package_id`, `password` and `branch` are what Sophon asks for.
+/// One release of the game.
+///
+/// `package_id`, `password` and `branch` are what Sophon asks for.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Branch {
     pub package_id: String,

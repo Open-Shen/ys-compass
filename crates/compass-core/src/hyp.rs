@@ -98,7 +98,9 @@ impl Region {
     }
 }
 
-/// The 15 `language` codes the API takes; anything else silently becomes English.
+/// The 15 `language` codes the API takes.
+///
+/// Anything else silently becomes English.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Language {
     #[default]
