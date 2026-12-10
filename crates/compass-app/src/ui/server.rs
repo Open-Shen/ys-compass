@@ -37,8 +37,6 @@ use crate::terminal::{Command, Spawned, Terminal, TerminalEvent};
 /// Loading the resource pack takes a while on a slow disk, and `/healthz` waits for all of it.
 const READY_TIMEOUT: Duration = Duration::from_secs(300);
 const TICK: Duration = Duration::from_millis(500);
-/// The server's line editor drops a Ctrl+C that arrives in the same read as the Ctrl+U.
-const KEY_GAP: Duration = Duration::from_millis(150);
 const KEYS_DIR: &str = "resources/keys";
 const BYTES_PER_MB: f64 = 1_000_000.;
 
@@ -498,11 +496,11 @@ impl ServerPage {
         };
 
         let terminal = session.terminal.downgrade();
-        let keys = session.plan.graceful;
+        let (keys, gap) = (session.plan.graceful, session.plan.key_gap);
         cx.spawn(async move |_, cx| {
             for (index, key) in keys.iter().enumerate() {
                 if index > 0 {
-                    cx.background_executor().timer(KEY_GAP).await;
+                    cx.background_executor().timer(gap).await;
                 }
                 let sent = terminal.update(cx, |terminal, _| terminal.write(slice::from_ref(key)));
                 if sent.is_err() {
