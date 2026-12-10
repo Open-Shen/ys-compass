@@ -70,7 +70,7 @@ lists every check nobody has run yet.
     the accent info glyph, failures behind the red error glyph.
   - [x] **In-app (Linux):** with nothing to show, the drawer centres "No new notifications" in
     large faded type.
-  - [ ] **In-app (Linux):** the bell slides the drawer in from the right under the band, with no
+  - [x] **In-app (Linux):** the bell slides the drawer in from the right under the band, with no
     title, close button or border, over a dim that darkens toward the right (lightens in light
     mode); the bell, a press on the dim and Escape each close it.
   - [ ] **In-app (Linux):** while the drawer is open the bell is Font Awesome's solid bell; once
@@ -156,7 +156,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
     and after a setting changes both are still in the file.
   - [ ] **In-app (Linux):** switch the language; the combo's region names follow it.
-  - [ ] **In-app (Linux):** open the region combo; the menu opens under it at its width, left
+  - [x] **In-app (Linux):** open the region combo; the menu opens under it at its width, left
     aligned, the picked region filled with an accent pill at its left, in dark and light.
   - [ ] **In-app (Linux):** with Orca, the open region menu reads the picked region as checked.
   - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
@@ -438,7 +438,7 @@ lists every check nobody has run yet.
     scrolls to the rest. Dark and light.
   - [x] **In-app (Linux):** hover a social tile; its icon grows and lifts, and the tooltip shows
     in small text at radius 8.
-  - [ ] **In-app (Linux):** hold a press on a social tile; the tile darkens past its hover fill.
+  - [x] **In-app (Linux):** hold a press on a social tile; the tile darkens past its hover fill.
   - [x] **In-app (Linux):** the news tabs show calendar, megaphone and info glyphs, the picked tab
     underlined in the accent.
   - [ ] **In-app (Linux):** while the banners slide, no gap shows between two banners.
@@ -493,7 +493,7 @@ lists every check nobody has run yet.
     Open Game Folder's, and opens the system folder picker with no detection dialog.
   - [ ] **In-app (Linux):** Repair Game opens the Game Repair page; Custom Start-up Arguments opens
     Game Settings.
-  - [ ] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
+  - [x] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
     critical red title strip; Cancel closes it.
   - [ ] **In-app (Linux):** with no install for the region, or one listed in an empty folder, Open
     Game Folder and Open Screenshot Folder are disabled, Repair Game, Uninstall Game and the
@@ -501,41 +501,42 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same as the first two.
 - [ ] **UI-4** Backgrounds: cross-faded art switches, the accent cached per art file, the loading
   toast, and video backgrounds through the user's `ffmpeg`.
-  - [ ] **In-app (Linux):** with the art cached, a pager chevron cross-fades to the next background
+  - [x] **In-app (Linux):** with the art cached, a pager chevron cross-fades to the next background
     over about a quarter second, and the accent changes in the same frame the new art appears.
   - [ ] **In-app (Linux):** with the art cache emptied, "Loading Background Image" with a spinning
     ring shows top left until the art lands; a restart with the cache full shows no toast.
-  - [ ] **In-app (Linux):** a custom `.webm` background plays: two frames a second apart differ and
+  - [x] **In-app (Linux):** a custom `.webm` background plays: two frames a second apart differ and
     the video's own clock advances about a second.
-  - [ ] **In-app (Linux):** the pause button under the pager freezes a custom video and play
+  - [x] **In-app (Linux):** the pause button under the pager freezes a custom video and play
     resumes it; with a custom background the pager shows no region pips.
   - [ ] **In-app (Linux):** pause a region's video; its poster cross-fades in and `ffmpeg` exits.
     After a restart the region is still paused and another region's video plays; Play starts it
     again.
-  - [ ] **In-app (Linux):** Force Static Image over Dynamic Background stops `ffmpeg` and shows the
+  - [x] **In-app (Linux):** Force Static Image over Dynamic Background stops `ffmpeg` and shows the
     region's art with its accent.
   - [ ] **In-app (Linux):** App Background lists Use Custom Background with Select and the path,
     then the three video switches and "Install Status: Installed", with no path for an `ffmpeg`
     found on PATH and "- <folder>" after it for a located one.
-  - [ ] **In-app (Linux):** Locate & Use Existing Install is an accent button with a chevron, and
+  - [x] **In-app (Linux):** Locate & Use Existing Install is an accent button with a chevron, and
     is disabled while a video background plays.
-  - [ ] **In-app (Linux):** Select is an accent tab 35 high touching the page's left edge, square
+  - [x] **In-app (Linux):** Select is an accent tab 35 high touching the page's left edge, square
     on the left and round on the right, the image glyph before "Select".
   - [ ] **In-app (Linux):** with Keep Play Video When Unfocused off, the video pauses when another
     window takes focus and plays again on return.
   - [ ] **In-app (Linux):** with no `ffmpeg` on PATH, the status reads "Not Installed", a video
     background shows its poster, and Locate & Use Existing Install picks a folder holding one.
   - [ ] **In-app (Linux):** a region whose background is a video plays it, with its poster first.
-  - [ ] **In-app (Linux):** set the custom background to a file, then delete it and restart; the
+  - [x] **In-app (Linux):** set the custom background to a file, then delete it and restart; the
     region's art shows with its accent.
   - [ ] **In-app (Linux):** Select a `.txt` file, or a file whose name isn't UTF-8; an error
     notification says why and the custom background doesn't change.
   - [ ] **In-app (Linux):** minimise the window while a video plays; `ffmpeg` exits, and the video
     plays again on restore.
-  - [ ] **In-app (Linux):** resize the window while a video plays; once the resize settles, the
+  - [x] **In-app (Linux):** resize the window while a video plays; once the resize settles, the
     video restarts at the new size.
-  - [ ] **In-app (Linux):** switch to a region whose art isn't cached; the old art stays up with
+  - [x] **In-app (Linux):** switch to a region whose art isn't cached; the old art stays up with
     the loading toast until the new art lands.
-  - [ ] **In-app (Linux):** with Force Static Image on, the art cache gains no video; a `.part`
-    file left by another run is gone after a restart.
+  - [ ] **In-app (Linux):** with Force Static Image on, the art cache gains no new video.
+  - [x] **In-app (Linux):** a `.part` file left by another run, and a video no region lists, are
+    gone from the art cache after a restart.
   - [ ] **In-app (Windows):** same as the first four, with `ffmpeg.exe` and no console window.
