@@ -239,6 +239,8 @@
   "mods.ban_title": "Mod の使用でアカウントが BAN される可能性があります",
   "mods.ban_warning": "公式サーバーで Mod がオンになっています。HoYoverse によりアカウントが BAN される可能性があります。",
   "mods.cancel": "キャンセル",
+  "mods.companion_not_started": "Compass は FPS アンロッカーや XXMI などの補助プログラムをまだゲームと一緒に起動しないため、オンにできません。",
+  "mods.companion_title": "補助プログラムはまだ起動しません",
   "mods.conflict": "{holder} がすでに {name} として読み込まれています。先にオフにしてください。",
   "mods.empty_description": "Mod のファイルを追加すると Compass がコピーを保管し、どのインストールでもオンにできるようになります。",
   "mods.empty_title": "Mod はまだありません",

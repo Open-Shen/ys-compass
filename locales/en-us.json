@@ -239,6 +239,8 @@
   "mods.ban_title": "Mods Can Get an Account Banned",
   "mods.ban_warning": "Mods are on for the official servers. HoYoverse can ban an account for it.",
   "mods.cancel": "Cancel",
+  "mods.companion_not_started": "Compass doesn't start companion programs, such as an FPS unlocker or XXMI, with the game yet, so they can't be turned on.",
+  "mods.companion_title": "Companion Programs Don't Start Yet",
   "mods.conflict": "{holder} already loads as {name}. Turn it off first.",
   "mods.empty_description": "Add a mod's file and Compass keeps a copy, ready to turn on for any install.",
   "mods.empty_title": "No mods yet",

@@ -239,6 +239,8 @@
   "mods.ban_title": "Mod có thể khiến tài khoản bị khóa",
   "mods.ban_warning": "Mod đang bật cho máy chủ chính thức. HoYoverse có thể khóa tài khoản vì điều này.",
   "mods.cancel": "Hủy",
+  "mods.companion_not_started": "Compass chưa khởi động các chương trình đi kèm như trình mở khóa FPS hay XXMI cùng trò chơi, nên chưa thể bật chúng.",
+  "mods.companion_title": "Chương trình đi kèm chưa được khởi động",
   "mods.conflict": "{holder} đã được nạp với tên {name}. Hãy tắt mod đó trước.",
   "mods.empty_description": "Thêm tệp của một mod và Compass sẽ giữ một bản sao, sẵn sàng bật cho bất kỳ bản cài đặt nào.",
   "mods.empty_title": "Chưa có mod nào",

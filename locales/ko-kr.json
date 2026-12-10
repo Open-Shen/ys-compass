@@ -239,6 +239,8 @@
   "mods.ban_title": "모드 사용 시 계정이 정지될 수 있습니다",
   "mods.ban_warning": "공식 서버에서 모드가 켜져 있습니다. HoYoverse가 이를 이유로 계정을 정지할 수 있습니다.",
   "mods.cancel": "취소",
+  "mods.companion_not_started": "Compass는 아직 FPS 언락커나 XXMI 같은 보조 프로그램을 게임과 함께 시작하지 않으므로 켤 수 없습니다.",
+  "mods.companion_title": "보조 프로그램은 아직 시작되지 않음",
   "mods.conflict": "{holder}이(가) 이미 {name}(으)로 로드됩니다. 먼저 끄세요.",
   "mods.empty_description": "모드 파일을 추가하면 Compass가 사본을 보관하며, 어떤 설치에서든 켤 수 있습니다.",
   "mods.empty_title": "아직 모드가 없습니다",

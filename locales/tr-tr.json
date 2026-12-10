@@ -239,6 +239,8 @@
   "mods.ban_title": "Modlar hesabın yasaklanmasına yol açabilir",
   "mods.ban_warning": "Modlar resmî sunucular için açık. HoYoverse bu yüzden bir hesabı yasaklayabilir.",
   "mods.cancel": "İptal",
+  "mods.companion_not_started": "Compass, FPS kilit açıcı ya da XXMI gibi yardımcı programları henüz oyunla birlikte başlatmıyor, bu yüzden açılamazlar.",
+  "mods.companion_title": "Yardımcı Programlar Henüz Başlamıyor",
   "mods.conflict": "{holder} zaten {name} olarak yükleniyor. Önce onu kapatın.",
   "mods.empty_description": "Bir modun dosyasını ekleyin; Compass bir kopyasını tutar ve mod herhangi bir kurulumda açılmaya hazır olur.",
   "mods.empty_title": "Henüz mod yok",

@@ -239,6 +239,8 @@
   "mods.ban_title": "模組可能導致帳號遭到停權",
   "mods.ban_warning": "已為官方伺服器開啟模組。HoYoverse 可能因此將帳號停權。",
   "mods.cancel": "取消",
+  "mods.companion_not_started": "Compass 暫不隨遊戲啟動 FPS 解鎖器、XXMI 等輔助程式，因此無法開啟它們。",
+  "mods.companion_title": "輔助程式暫不啟動",
   "mods.conflict": "{holder} 已作為 {name} 載入。請先將其關閉。",
   "mods.empty_description": "新增模組檔案後，Compass 會保留一份副本，可隨時為任何安裝開啟。",
   "mods.empty_title": "尚無模組",
