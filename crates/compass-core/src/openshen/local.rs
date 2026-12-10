@@ -18,7 +18,7 @@ const SERVER_DIR: &str = "server";
 
 #[derive(Debug, thiserror::Error)]
 pub enum LocalError {
-    #[error("{0}")]
+    #[error(transparent)]
     Autopatch(#[from] AutopatchError),
     #[error("couldn't make {path} executable: {source}")]
     Executable { path: PathBuf, source: io::Error },
