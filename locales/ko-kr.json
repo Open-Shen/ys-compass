@@ -192,6 +192,7 @@
   "mods.remove_failed": "{name}을(를) 삭제하지 못했습니다: {error}",
   "mods.remove_title": "{name}을(를) 삭제할까요?",
   "mods.remove_tooltip": "{name} 삭제",
+  "mods.remove_unsaved": "설정을 저장하지 못해 {name}을(를) 삭제하지 않았습니다.",
   "notifications.clear_all": "모두 지우기",
   "notifications.empty": "아직 알림이 없습니다. 완료된 다운로드와 업데이트가 여기에 표시됩니다.",
   "notifications.entry": "{text}, {age}",

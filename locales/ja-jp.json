@@ -192,6 +192,7 @@
   "mods.remove_failed": "{name} を削除できませんでした：{error}",
   "mods.remove_title": "{name} を削除しますか？",
   "mods.remove_tooltip": "{name} を削除",
+  "mods.remove_unsaved": "設定を保存できなかったため、{name} は削除されませんでした。",
   "notifications.clear_all": "すべて消去",
   "notifications.empty": "通知はまだありません。完了したダウンロードや更新がここに表示されます。",
   "notifications.entry": "{text}、{age}",

@@ -192,6 +192,7 @@
   "mods.remove_failed": "Impossibile rimuovere {name}: {error}",
   "mods.remove_title": "Rimuovere {name}?",
   "mods.remove_tooltip": "Rimuovi {name}",
+  "mods.remove_unsaved": "{name} non è stata rimossa perché non è stato possibile salvare le impostazioni.",
   "notifications.clear_all": "Cancella tutto",
   "notifications.empty": "Ancora nessuna notifica. I download e gli aggiornamenti completati compaiono qui.",
   "notifications.entry": "{text}, {age}",

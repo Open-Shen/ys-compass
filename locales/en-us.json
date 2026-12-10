@@ -192,6 +192,7 @@
   "mods.remove_failed": "Couldn't remove {name}: {error}",
   "mods.remove_title": "Remove {name}?",
   "mods.remove_tooltip": "Remove {name}",
+  "mods.remove_unsaved": "{name} wasn't removed, since the settings couldn't be saved.",
   "notifications.clear_all": "Clear all",
   "notifications.empty": "No notifications yet. Finished downloads and updates appear here.",
   "notifications.entry": "{text}, {age}",

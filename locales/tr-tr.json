@@ -192,6 +192,7 @@
   "mods.remove_failed": "{name} kaldırılamadı: {error}",
   "mods.remove_title": "{name} kaldırılsın mı?",
   "mods.remove_tooltip": "Kaldır: {name}",
+  "mods.remove_unsaved": "Ayarlar kaydedilemediği için {name} kaldırılmadı.",
   "notifications.clear_all": "Tümünü temizle",
   "notifications.empty": "Henüz bildirim yok. Tamamlanan indirmeler ve güncellemeler burada görünür.",
   "notifications.entry": "{text}, {age}",

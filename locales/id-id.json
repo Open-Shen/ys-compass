@@ -192,6 +192,7 @@
   "mods.remove_failed": "Gagal menghapus {name}: {error}",
   "mods.remove_title": "Hapus {name}?",
   "mods.remove_tooltip": "Hapus {name}",
+  "mods.remove_unsaved": "{name} tidak dihapus karena pengaturan tidak bisa disimpan.",
   "notifications.clear_all": "Hapus semua",
   "notifications.empty": "Belum ada notifikasi. Unduhan dan pembaruan yang selesai muncul di sini.",
   "notifications.entry": "{text}, {age}",

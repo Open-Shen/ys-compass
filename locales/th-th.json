@@ -192,6 +192,7 @@
   "mods.remove_failed": "ลบ {name} ไม่สำเร็จ: {error}",
   "mods.remove_title": "ลบ {name} หรือไม่?",
   "mods.remove_tooltip": "ลบ {name}",
+  "mods.remove_unsaved": "ไม่ได้ลบ {name} เพราะบันทึกการตั้งค่าไม่สำเร็จ",
   "notifications.clear_all": "ล้างทั้งหมด",
   "notifications.empty": "ยังไม่มีการแจ้งเตือน การดาวน์โหลดและการอัปเดตที่เสร็จสิ้นจะแสดงที่นี่",
   "notifications.entry": "{text}, {age}",

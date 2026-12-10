@@ -192,6 +192,7 @@
   "mods.remove_failed": "无法移除 {name}：{error}",
   "mods.remove_title": "移除 {name}？",
   "mods.remove_tooltip": "移除 {name}",
+  "mods.remove_unsaved": "无法保存设置，因此未移除 {name}。",
   "notifications.clear_all": "全部清除",
   "notifications.empty": "暂无通知。已完成的下载和更新将显示在这里。",
   "notifications.entry": "{text}，{age}",

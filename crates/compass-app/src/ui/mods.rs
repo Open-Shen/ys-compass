@@ -229,9 +229,9 @@ impl ModsPage {
         });
     }
 
-    /// Turns the mod off everywhere first, so a quit halfway never leaves it enabled.
+    /// Turns the mod off everywhere and deletes it only once that's saved.
     fn remove(&mut self, id: ModId, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.store.update(cx, |store, cx| {
+        let saved = self.store.update(cx, |store, cx| {
             store.update_installs(
                 |installs| {
                     for install in installs {
@@ -242,6 +242,7 @@ impl ModsPage {
                 },
                 cx,
             );
+            store.saved(cx)
         });
 
         let name = self
@@ -250,13 +251,22 @@ impl ModsPage {
             .find(|loaded| loaded.id == id)
             .map_or_else(|| id.to_string(), |loaded| loaded.manifest.name.clone());
         let library = self.library.clone();
-        let removed = cx.background_spawn(async move { library.remove(&id) });
+
         cx.spawn_in(window, async move |page, cx| {
-            let removed = removed.await;
-            page.update_in(cx, |page, window, cx| {
-                if let Err(error) = removed {
+            let removed = if saved.await {
+                let removed = cx
+                    .background_spawn(async move { library.remove(&id) })
+                    .await;
+                removed.map_err(|error| {
                     warn!("can't remove the mod {name}: {error}");
-                    let text = tf("mods.remove_failed", &[("name", &name), ("error", &error)]);
+                    tf("mods.remove_failed", &[("name", &name), ("error", &error)])
+                })
+            } else {
+                Err(tf("mods.remove_unsaved", &[("name", &name)]))
+            };
+
+            page.update_in(cx, |page, window, cx| {
+                if let Err(text) = removed {
                     window.push_notification(Notification::error(text), cx);
                 }
 

@@ -192,6 +192,7 @@
   "mods.remove_failed": "Impossible de retirer {name} : {error}",
   "mods.remove_title": "Retirer {name} ?",
   "mods.remove_tooltip": "Retirer {name}",
+  "mods.remove_unsaved": "{name} n'a pas été retiré, car les paramètres n'ont pas pu être enregistrés.",
   "notifications.clear_all": "Tout effacer",
   "notifications.empty": "Aucune notification pour l'instant. Les téléchargements et mises à jour terminés apparaissent ici.",
   "notifications.entry": "{text}, {age}",

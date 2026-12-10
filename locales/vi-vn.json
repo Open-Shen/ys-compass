@@ -192,6 +192,7 @@
   "mods.remove_failed": "Không xóa được {name}: {error}",
   "mods.remove_title": "Xóa {name}?",
   "mods.remove_tooltip": "Xóa {name}",
+  "mods.remove_unsaved": "Chưa xóa {name} vì không lưu được cài đặt.",
   "notifications.clear_all": "Xóa tất cả",
   "notifications.empty": "Chưa có thông báo. Các lượt tải xuống và cập nhật đã hoàn tất sẽ hiển thị ở đây.",
   "notifications.entry": "{text}, {age}",

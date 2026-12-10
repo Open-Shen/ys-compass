@@ -192,6 +192,7 @@
   "mods.remove_failed": "Не удалось удалить {name}: {error}",
   "mods.remove_title": "Удалить {name}?",
   "mods.remove_tooltip": "Удалить {name}",
+  "mods.remove_unsaved": "{name} не удалён: не удалось сохранить настройки.",
   "notifications.clear_all": "Очистить всё",
   "notifications.empty": "Уведомлений пока нет. Здесь появятся завершённые загрузки и обновления.",
   "notifications.entry": "{text}, {age}",

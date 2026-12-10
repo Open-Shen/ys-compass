@@ -192,6 +192,7 @@
   "mods.remove_failed": "No se pudo eliminar {name}: {error}",
   "mods.remove_title": "¿Eliminar {name}?",
   "mods.remove_tooltip": "Eliminar {name}",
+  "mods.remove_unsaved": "No se eliminó {name} porque no se pudieron guardar los ajustes.",
   "notifications.clear_all": "Borrar todo",
   "notifications.empty": "Aún no hay notificaciones. Las descargas y actualizaciones terminadas aparecen aquí.",
   "notifications.entry": "{text}, {age}",

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use compass_core::settings::{Install, Launcher, Settings};
 use gpui_kit::{AppContext as _, Context, EventEmitter, Task};
+use tokio::sync::oneshot;
 use tracing::warn;
 
 /// A save that failed. The reason is in the log.
@@ -13,7 +14,8 @@ pub(crate) struct SettingsStore {
     data_dir: PathBuf,
     path: PathBuf,
     settings: Settings,
-    saving: Option<Task<()>>,
+    /// True once the write landed.
+    saving: Option<Task<bool>>,
 }
 
 impl EventEmitter<SaveFailed> for SettingsStore {}
@@ -65,8 +67,29 @@ impl SettingsStore {
     }
 
     /// The write still running, for the app to wait on when it quits.
-    pub(crate) fn finish_saving(&mut self, _: &mut Context<'_, Self>) -> Task<()> {
-        self.saving.take().unwrap_or_else(|| Task::ready(()))
+    pub(crate) fn finish_saving(&mut self, cx: &mut Context<'_, Self>) -> Task<()> {
+        let saving = self.saving.take();
+        cx.spawn(async move |_, _| {
+            if let Some(saving) = saving {
+                saving.await;
+            }
+        })
+    }
+
+    /// Whether the latest write lands, leaving it queued for the writes after it.
+    pub(crate) fn saved(&mut self, cx: &mut Context<'_, Self>) -> Task<bool> {
+        let Some(saving) = self.saving.take() else {
+            return Task::ready(true);
+        };
+
+        let (landed, outcome) = oneshot::channel();
+        self.saving = Some(cx.spawn(async move |_, _| {
+            let saved = saving.await;
+            landed.send(saved).ok();
+            saved
+        }));
+
+        cx.spawn(async move |_, _| outcome.await.unwrap_or(false))
     }
 
     /// Queues a write behind the one before it, so an older copy never lands last.
@@ -83,10 +106,12 @@ impl SettingsStore {
             let saved = cx
                 .background_spawn(async move { settings.save(&path) })
                 .await;
-            if let Err(error) = saved {
+            if let Err(error) = &saved {
                 warn!("couldn't save the launcher settings: {error}");
                 this.update(cx, |_, cx| cx.emit(SaveFailed)).ok();
             }
+
+            saved.is_ok()
         }));
     }
 }
