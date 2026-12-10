@@ -132,6 +132,7 @@ impl AddInstall {
                         window.close_dialog(cx);
                     }
                     Err(refusal) => {
+                        tracing::debug!("refused the folder: {refusal:?}");
                         this.offer_existing = matches!(refusal, Refusal::HoldsInstall);
                         this.error = Some(refusal_text(&refusal));
                         cx.notify();

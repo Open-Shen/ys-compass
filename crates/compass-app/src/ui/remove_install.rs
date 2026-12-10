@@ -142,11 +142,14 @@ fn scan(folder: &Path) -> Scan {
     let canonical = folder
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
-    let refuse = |error: GameError| Scan {
-        canonical: canonical.clone(),
-        kept: Vec::new(),
-        refusal: Some(game_error_text(&error)),
-        prefix: None,
+    let refuse = |error: GameError| {
+        tracing::debug!("won't delete {}: {error}", canonical.display());
+        Scan {
+            canonical: canonical.clone(),
+            kept: Vec::new(),
+            refusal: Some(game_error_text(&error)),
+            prefix: None,
+        }
     };
 
     if let Err(error) = game::refuse_linked_folder(folder) {

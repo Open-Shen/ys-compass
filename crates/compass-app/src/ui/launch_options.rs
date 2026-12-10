@@ -31,7 +31,7 @@ use crate::store::SettingsStore;
 enum Download {
     Idle,
     Running { percent: f32, _run: RuntimeTask<()> },
-    Failed(String),
+    Failed,
 }
 
 #[derive(Clone, Copy)]
@@ -244,7 +244,7 @@ impl LaunchOptions {
                     }
                     Ok(Err(error)) => {
                         tracing::warn!("GE-Proton download failed: {error}");
-                        Download::Failed(tf("launch_options.download_failed", &[("error", &error)]))
+                        Download::Failed
                     }
                     Err(_) => Download::Idle,
                 };
@@ -408,17 +408,14 @@ impl LaunchOptions {
                     &[("percent", &i18n::percent(*percent))]
                 ))))
                 .into_any_element(),
-            Download::Idle | Download::Failed(_) => Button::new("download-ge-proton")
+            Download::Idle | Download::Failed => Button::new("download-ge-proton")
                 .icon(IconName::ArrowDown)
                 .label(t("launch_options.download_ge"))
                 .on_click(cx.listener(|this, _, window, cx| this.download_ge_proton(window, cx)))
                 .into_any_element(),
         };
 
-        let failed = match &self.download {
-            Download::Failed(reason) => Some(reason.clone()),
-            _ => None,
-        };
+        let failed = matches!(self.download, Download::Failed);
 
         v_flex()
             .gap_2()
@@ -430,14 +427,14 @@ impl LaunchOptions {
                 cx,
             ))
             .child(download)
-            .when_some(failed, |el, reason| {
+            .when(failed, |el| {
                 el.child(
                     div()
                         .id("ge-proton-failed")
                         .role(Role::Alert)
                         .text_xs()
                         .text_color(cx.theme().danger)
-                        .child(text!(reason)),
+                        .child(text!(t("launch_options.download_failed"))),
                 )
             })
             .into_any_element()

@@ -1,6 +1,8 @@
-//! Errors as sentences that say what to do next.
+//! Errors as sentences that say what to do next, with the details left to the log.
 
+use compass_core::compat::CompatError;
 use compass_core::game::GameError;
+use compass_core::hyp::HypError;
 use compass_core::jobs::JobError;
 
 use super::play::gigabytes;
@@ -20,11 +22,14 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::NoRunner => t("launch.no_runner"),
         LaunchError::RunnerGone => t("launch.runner_gone"),
         LaunchError::Runtime(_) => t("launch.runtime_failed"),
-        LaunchError::FirstRun(_) => t("launch.prefix_failed"),
+        LaunchError::FirstRun(_) | LaunchError::Io(_) => t("launch.prefix_failed"),
         LaunchError::Spawn(_) => t("launch.spawn_failed"),
+        LaunchError::Compat(CompatError::ColonInPath(path)) => {
+            tf("launch.colon_in_path", &[("path", &path.display())])
+        }
         LaunchError::Game(error) => game_error_text(error),
         LaunchError::Job(error) => job_error_text(error),
-        other => tf("job.error_other", &[("error", other)]),
+        LaunchError::Compat(_) | LaunchError::Task(_) => t("job.error_other"),
     }
 }
 
@@ -42,15 +47,31 @@ pub(crate) fn job_error_text(error: &JobError) -> String {
         JobError::GameRunning => t("job.error_game_running"),
         JobError::NoPreload => t("job.error_no_preload"),
         JobError::UpdateFirst { live } => tf("job.error_update_first", &[("version", live)]),
+        JobError::NotPatchable { target, .. } => {
+            tf("job.error_not_patchable", &[("version", target)])
+        }
         JobError::Cancelled => t("job.cancelled"),
+        JobError::ChunksFailed { .. } => t("job.error_chunks"),
         JobError::Game(error) => game_error_text(error),
-        other => tf("job.error_other", &[("error", other)]),
+        JobError::Hyp(error) => hyp_error_text(error),
+        JobError::Fischl(_) => t("job.error_download"),
+        JobError::Task(_) => t("job.error_other"),
+    }
+}
+
+fn hyp_error_text(error: &HypError) -> String {
+    match error {
+        HypError::Http(_) => t("job.error_network"),
+        HypError::Decode(_) | HypError::Api { .. } | HypError::GameMissing(_) => {
+            t("job.error_server")
+        }
     }
 }
 
 /// A refused or failed folder operation.
 pub(crate) fn game_error_text(error: &GameError) -> String {
     match error {
+        GameError::Io(_) => t("job.error_files"),
         GameError::NotWritable(folder) => {
             tf("job.error_not_writable", &[("folder", &folder.display())])
         }
@@ -69,6 +90,15 @@ pub(crate) fn game_error_text(error: &GameError) -> String {
         GameError::NotAGameFolder(folder) => {
             tf("job.error_not_a_game", &[("folder", &folder.display())])
         }
-        other => tf("job.error_other", &[("error", other)]),
+        GameError::RefusedFolder(folder) => {
+            tf("job.error_refused_folder", &[("folder", &folder.display())])
+        }
+        GameError::ManifestMissing(_) => t("job.error_server"),
+        #[cfg(not(windows))]
+        GameError::LaunchNotBuiltHere => t("launch.not_built"),
+        #[cfg(windows)]
+        GameError::LaunchEnvUnsupported => t("launch.env_unsupported"),
+        #[cfg(windows)]
+        GameError::LaunchFailed(code) => tf("launch.windows_refused", &[("code", code)]),
     }
 }
