@@ -181,6 +181,10 @@ impl ChildProcess {
     }
 }
 
+// SAFETY: a process handle may be used and closed from any thread.
+#[cfg(windows)]
+unsafe impl Send for ChildProcess {}
+
 #[cfg(windows)]
 impl Drop for ChildProcess {
     fn drop(&mut self) {

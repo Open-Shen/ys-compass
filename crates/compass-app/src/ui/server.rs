@@ -22,8 +22,8 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, Focusable as _, FontWeight, Hsla, Role, Subscription, Task, Window,
-    div, text,
+    AnyElement, AnyWindowHandle, App, AsyncApp, Entity, Focusable as _, FontWeight, Hsla, Role,
+    Subscription, Task, WeakEntity, Window, div, text,
 };
 use tokio::sync::{oneshot, watch};
 use tracing::{info, warn};
@@ -32,7 +32,7 @@ use super::theme;
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
-use crate::terminal::{Command, Terminal, TerminalEvent};
+use crate::terminal::{Command, Spawned, Terminal, TerminalEvent};
 
 /// Loading the resource pack takes a while on a slow disk, and `/healthz` waits for all of it.
 const READY_TIMEOUT: Duration = Duration::from_secs(300);
@@ -219,6 +219,9 @@ pub(crate) struct ServerPage {
     download_error: Option<String>,
     phase: Phase,
     session: Option<Session>,
+    launching: Option<Task<()>>,
+    /// The window to focus the new console in, when a click started it.
+    focus_after_start: Option<AnyWindowHandle>,
     after_stop: AfterStop,
     ticker: Option<Task<()>>,
 }
@@ -239,6 +242,8 @@ impl ServerPage {
             download_error: None,
             phase: Phase::Idle,
             session: None,
+            launching: None,
+            focus_after_start: None,
             after_stop: AfterStop::Nothing,
             ticker: None,
         };
@@ -314,7 +319,7 @@ impl ServerPage {
     }
 
     fn start(&mut self, install: Option<InstallId>, cx: &mut Context<'_, Self>) {
-        if self.is_running() {
+        if self.is_running() || self.launching.is_some() {
             return;
         }
 
@@ -325,34 +330,7 @@ impl ServerPage {
             return;
         };
 
-        match self.launch(install, &server, cx) {
-            Ok(session) => {
-                self.session = Some(session);
-                self.phase = Phase::Starting;
-                self.ticker = Some(Self::tick_while_running(cx));
-            }
-            Err(error) => {
-                warn!("couldn't start the Local server: {error:#}");
-                self.phase = Phase::Failed(format!("{error:#}"));
-            }
-        }
-
-        cx.notify();
-    }
-
-    /// Writes the config, spawns the server in a terminal and starts watching `/healthz`.
-    fn launch(
-        &self,
-        install: InstallId,
-        server: &ServerSettings,
-        cx: &mut Context<'_, Self>,
-    ) -> Result<Session> {
-        let paths = &self.paths;
-        let config_path = paths.config();
-        let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)?;
-        fs::create_dir_all(&paths.working_dir)
-            .with_context(|| format!("create {}", paths.working_dir.display()))?;
-
+        let paths = self.paths.clone();
         let last = self
             .store
             .read(cx)
@@ -360,53 +338,54 @@ impl ServerPage {
             .launcher
             .server_config_sha256
             .clone();
-        let (config_text, ports, hand_edited) =
-            match config::write_guarded(&config_path, &generated, last.as_deref())? {
-                WriteOutcome::Written { sha256 } => {
-                    self.store.update(cx, |store, cx| {
-                        store.update_launcher(
-                            |launcher| launcher.server_config_sha256 = Some(sha256),
-                            cx,
-                        );
-                    });
-                    let ports = Ports { http: server.http_port, game: server.game_port };
-                    (generated, ports, false)
-                }
-                WriteOutcome::HandEdited => {
-                    let text = fs::read_to_string(&config_path)
-                        .with_context(|| format!("read {}", config_path.display()))?;
-                    let ports = config::bound_ports(&text)
-                        .unwrap_or(Ports { http: server.http_port, game: server.game_port });
-                    (text, ports, true)
-                }
-            };
+        self.phase = Phase::Idle;
+        self.launching = Some(cx.spawn(async move |page, cx| {
+            let launched = launch(&page, cx, paths, server, last).await;
+            page.update(cx, |page, cx| page.launched(install, launched, cx))
+                .ok();
+        }));
+        cx.notify();
+    }
 
-        if let Some((listener, addr)) = config::busy_listener(&config::listeners(&config_text)) {
-            anyhow::bail!(tf(
-                "server.port_busy",
-                &[
-                    ("port", &addr.port()),
-                    ("listener", &listener_name(listener))
-                ]
-            ));
+    fn launched(
+        &mut self,
+        install: InstallId,
+        launched: Result<(Prepared, Spawned)>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.launching = None;
+        match launched {
+            Ok((prepared, spawned)) => {
+                let session = Self::watch(install, prepared, spawned, cx);
+                if let Some(window) = self.focus_after_start.take() {
+                    let focus = session.terminal.focus_handle(cx);
+                    window
+                        .update(cx, |_, window, cx| focus.focus(window, cx))
+                        .ok();
+                }
+                self.session = Some(session);
+                self.phase = Phase::Starting;
+                self.ticker = Some(Self::tick_while_running(cx));
+            }
+            Err(error) => {
+                warn!("couldn't start the Local server: {error:#}");
+                self.focus_after_start = None;
+                self.phase = Phase::Failed(format!("{error:#}"));
+            }
         }
 
-        let command = Command {
-            program: paths.binary.clone(),
-            args: vec![
-                "--config".to_owned(),
-                config_path.to_string_lossy().into_owned(),
-            ],
-            working_dir: paths.working_dir.clone(),
-            env: HashMap::from([
-                ("TERM".to_owned(), "xterm-256color".to_owned()),
-                ("COLORTERM".to_owned(), "truecolor".to_owned()),
-                (ADMIN_TOKEN_ENV.to_owned(), server.admin_token.clone()),
-            ]),
-            watch: readiness::is_shutdown_requested,
-        };
-        let terminal = Terminal::spawn(command, theme::font_fallbacks(), cx)
-            .with_context(|| format!("start {}", paths.binary.display()))?;
+        cx.notify();
+    }
+
+    /// Shows the started server in its terminal and starts watching `/healthz`.
+    fn watch(
+        install: InstallId,
+        prepared: Prepared,
+        spawned: Spawned,
+        cx: &mut Context<'_, Self>,
+    ) -> Session {
+        let Prepared { config_text, ports, hand_edited, .. } = prepared;
+        let terminal = Terminal::open(spawned, theme::font_fallbacks(), cx);
         info!("started the Local server on HTTP port {}", ports.http);
 
         let events = cx.subscribe(&terminal, |page, _, event, cx| {
@@ -428,7 +407,7 @@ impl ServerPage {
             }
         });
 
-        Ok(Session {
+        Session {
             install,
             terminal,
             plan: StopPlan::new(Os::CURRENT, &config_text),
@@ -442,7 +421,7 @@ impl ServerPage {
             _ready: ready,
             _readiness: readiness,
             _events: events,
-        })
+        }
     }
 
     fn readiness(&mut self, result: Result<(), NotReady>, cx: &mut Context<'_, Self>) {
@@ -683,6 +662,109 @@ impl ServerPage {
     }
 }
 
+/// The `open-shen.toml` that will run, and the hash to store when Compass just wrote it.
+struct Prepared {
+    config_text: String,
+    ports: Ports,
+    hand_edited: bool,
+    written: Option<String>,
+}
+
+/// Prepares the config off the UI thread, stores its hash, then spawns the server there too.
+async fn launch(
+    page: &WeakEntity<ServerPage>,
+    cx: &mut AsyncApp,
+    paths: ServerPaths,
+    server: ServerSettings,
+    last_sha256: Option<String>,
+) -> Result<(Prepared, Spawned)> {
+    let prepared = cx
+        .background_spawn({
+            let (paths, server) = (paths.clone(), server.clone());
+            async move { prepare(&paths, &server, last_sha256.as_deref()) }
+        })
+        .await?;
+
+    if let Some(sha256) = prepared.written.clone() {
+        page.update(cx, |page, cx| {
+            page.store.update(cx, |store, cx| {
+                store.update_launcher(|launcher| launcher.server_config_sha256 = Some(sha256), cx);
+            });
+        })?;
+    }
+
+    let command = server_command(&paths, server.admin_token);
+    let spawned = cx
+        .background_spawn(async move {
+            Terminal::spawn(command).with_context(|| format!("start {}", paths.binary.display()))
+        })
+        .await?;
+
+    Ok((prepared, spawned))
+}
+
+/// Writes `open-shen.toml`, or reads the hand-edited one, and checks its ports are free.
+fn prepare(
+    paths: &ServerPaths,
+    server: &ServerSettings,
+    last_sha256: Option<&str>,
+) -> Result<Prepared> {
+    let config_path = paths.config();
+    let generated = config::open_shen_toml(server, &paths.resources, Method::LocalOnly)?;
+    fs::create_dir_all(&paths.working_dir)
+        .with_context(|| format!("create {}", paths.working_dir.display()))?;
+
+    let settings_ports = Ports { http: server.http_port, game: server.game_port };
+    let prepared = match config::write_guarded(&config_path, &generated, last_sha256)? {
+        WriteOutcome::Written { sha256 } => Prepared {
+            config_text: generated,
+            ports: settings_ports,
+            hand_edited: false,
+            written: Some(sha256),
+        },
+        WriteOutcome::HandEdited => {
+            let text = fs::read_to_string(&config_path)
+                .with_context(|| format!("read {}", config_path.display()))?;
+            Prepared {
+                ports: config::bound_ports(&text).unwrap_or(settings_ports),
+                config_text: text,
+                hand_edited: true,
+                written: None,
+            }
+        }
+    };
+
+    if let Some((listener, addr)) = config::busy_listener(&config::listeners(&prepared.config_text))
+    {
+        anyhow::bail!(tf(
+            "server.port_busy",
+            &[
+                ("port", &addr.port()),
+                ("listener", &listener_name(listener))
+            ]
+        ));
+    }
+
+    Ok(prepared)
+}
+
+fn server_command(paths: &ServerPaths, admin_token: String) -> Command {
+    Command {
+        program: paths.binary.clone(),
+        args: vec![
+            "--config".to_owned(),
+            paths.config().to_string_lossy().into_owned(),
+        ],
+        working_dir: paths.working_dir.clone(),
+        env: HashMap::from([
+            ("TERM".to_owned(), "xterm-256color".to_owned()),
+            ("COLORTERM".to_owned(), "truecolor".to_owned()),
+            (ADMIN_TOKEN_ENV.to_owned(), admin_token),
+        ]),
+        watch: readiness::is_shutdown_requested,
+    }
+}
+
 /// Downloads each missing file in turn, stopping at the first failure or a cancel.
 async fn download_all(
     files: Vec<ServerFile>,
@@ -813,9 +895,10 @@ impl ServerPage {
                 .primary()
                 .icon(IconName::Play)
                 .label(t("server.start"))
+                .loading(self.launching.is_some())
                 .on_click(cx.listener(|page, _, window, cx| {
+                    page.focus_after_start = Some(window.window_handle());
                     page.start(page.install.clone(), cx);
-                    page.focus(window, cx);
                 })),
         );
 
@@ -999,9 +1082,10 @@ impl ServerPage {
                         .primary()
                         .icon(IconName::Play)
                         .label(t("server.start"))
+                        .loading(self.launching.is_some())
                         .on_click(cx.listener(|page, _, window, cx| {
+                            page.focus_after_start = Some(window.window_handle());
                             page.start(page.install.clone(), cx);
-                            page.focus(window, cx);
                         })),
                 );
             }

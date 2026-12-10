@@ -100,13 +100,20 @@ pub(crate) struct Terminal {
 
 impl EventEmitter<TerminalEvent> for Terminal {}
 
+/// A program running in its PTY, waiting for `Terminal::open` to show it.
+pub(crate) struct Spawned {
+    term: Arc<FairMutex<Term<Listener>>>,
+    pty: EventLoopSender,
+    child: ChildProcess,
+    line_seen: Arc<AtomicBool>,
+    events: mpsc::UnboundedReceiver<Event>,
+}
+
 impl Terminal {
     /// Starts `command` in a new PTY at least `MIN_PTY_COLUMNS` wide.
-    pub(crate) fn spawn(
-        command: Command,
-        font_fallbacks: FontFallbacks,
-        cx: &mut App,
-    ) -> io::Result<Entity<Self>> {
+    ///
+    /// Blocks on process creation, so call it off the UI thread.
+    pub(crate) fn spawn(command: Command) -> io::Result<Spawned> {
         let (sender, events) = mpsc::unbounded_channel();
         let listener = Listener(sender);
         let size = TermSize::new(usize::from(MIN_PTY_COLUMNS), usize::from(INITIAL_ROWS));
@@ -139,18 +146,19 @@ impl Terminal {
         // Detached: the child's exit or our drop ends the thread, and dropping its loop hangs up.
         drop(event_loop.spawn());
 
-        Ok(cx.new(|cx| Self::new(term, pty, child, line_seen, events, font_fallbacks, cx)))
+        Ok(Spawned { term, pty, child, line_seen, events })
     }
 
-    fn new(
-        term: Arc<FairMutex<Term<Listener>>>,
-        pty: EventLoopSender,
-        child: ChildProcess,
-        line_seen: Arc<AtomicBool>,
-        mut events: mpsc::UnboundedReceiver<Event>,
+    pub(crate) fn open(
+        spawned: Spawned,
         font_fallbacks: FontFallbacks,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| Self::new(spawned, font_fallbacks, cx))
+    }
+
+    fn new(spawned: Spawned, font_fallbacks: FontFallbacks, cx: &mut Context<'_, Self>) -> Self {
+        let Spawned { term, pty, child, line_seen, mut events } = spawned;
         let events = cx.spawn(async move |this, cx| {
             while let Some(first) = events.recv().await {
                 let mut batch = vec![first];
