@@ -174,6 +174,17 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Where a settings file that won't parse is moved, so the next save can't wipe it.
+///
+/// `None` for every other error: the file may be fine, so it stays where it is.
+pub fn broken_file_backup(error: &SettingsError, unix_secs: u64) -> Option<PathBuf> {
+    let SettingsError::Parse { path, .. } = error else {
+        return None;
+    };
+
+    Some(path.with_extension(format!("toml.broken-{unix_secs}")))
+}
+
 /// Picks the data folder for the running binary.
 pub fn data_dir() -> Result<PathBuf, SettingsError> {
     let exe = env::current_exe().map_err(SettingsError::ExeDir)?;
@@ -428,6 +439,29 @@ mod tests {
         assert_eq!(
             launcher.language, "de-de",
             "the rest of the file still loads"
+        );
+    }
+
+    #[test]
+    fn only_a_file_that_wont_parse_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher\n").unwrap();
+        let parse = Settings::load(&path).unwrap_err();
+        let io = SettingsError::Io {
+            path,
+            source: io::Error::from(io::ErrorKind::PermissionDenied),
+        };
+
+        assert_eq!(
+            broken_file_backup(&parse, 1_700_000_000),
+            Some(dir.path().join("compass.toml.broken-1700000000")),
+            "a parse error keeps the file under a timestamped name"
+        );
+        assert_eq!(
+            broken_file_backup(&io, 1_700_000_000),
+            None,
+            "an I/O error leaves it alone"
         );
     }
 

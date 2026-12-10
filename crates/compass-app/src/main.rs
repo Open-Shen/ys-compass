@@ -9,6 +9,7 @@ mod ui;
 
 use std::fs;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use compass_core::settings::{self, SETTINGS_FILE, Settings};
@@ -49,28 +50,40 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// The saved settings; on the first start, English or the system's language if the game has it.
+/// Loads the saved settings, or picks the system's language on the first start.
+///
+/// A file that won't parse is moved aside and the defaults are used.
 fn load_settings(path: &Path) -> Result<Settings> {
-    match Settings::load(path) {
-        Ok(Some(settings)) => Ok(settings),
-        Ok(None) => {
-            let mut settings = Settings::default();
-            let system = sys_locale::get_locale().and_then(|tag| Locale::from_system(&tag));
-            system
-                .unwrap_or_default()
-                .code()
-                .clone_into(&mut settings.launcher.language);
-            Ok(settings)
-        }
-        Err(error) => {
-            // Kept aside, since the next save would otherwise wipe the install list.
-            let kept = path.with_extension("toml.broken");
-            warn!(
-                "{error}; starting from defaults and keeping the old file as {}",
-                kept.display()
-            );
-            fs::rename(path, &kept).context("keep the broken settings file")?;
-            Ok(Settings::default())
-        }
-    }
+    let error = match Settings::load(path) {
+        Ok(Some(settings)) => return Ok(settings),
+        Ok(None) => return Ok(first_start_settings()),
+        Err(error) => error,
+    };
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let Some(kept) = settings::broken_file_backup(&error, now.as_secs()) else {
+        return Err(error).context("read the settings file");
+    };
+
+    // Kept aside, since the next save would otherwise wipe the install list.
+    warn!(
+        "{error}; starting from defaults and keeping the old file as {}",
+        kept.display()
+    );
+    fs::rename(path, &kept).context("keep the broken settings file")?;
+
+    Ok(Settings::default())
+}
+
+fn first_start_settings() -> Settings {
+    let mut settings = Settings::default();
+    let system = sys_locale::get_locale().and_then(|tag| Locale::from_system(&tag));
+    system
+        .unwrap_or_default()
+        .code()
+        .clone_into(&mut settings.launcher.language);
+
+    settings
 }
