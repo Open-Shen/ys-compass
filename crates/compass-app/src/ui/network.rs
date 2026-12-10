@@ -803,7 +803,12 @@ async fn start_agent(
             let frps =
                 frp::frps_address(&network.frps_address).map_err(|_| Failure::FrpsAddress)?;
             let config = network_dir.join(FRPC_CONFIG);
-            let text = frp::frpc_toml(&frps, &network.frps_token, ports, &generate_admin_token());
+            let admin_port = frp::free_admin_port().map_err(|error| {
+                warn!("finding a free port for frpc's admin API failed: {error}");
+                Failure::Spawn(tool)
+            })?;
+            let password = generate_admin_token();
+            let text = frp::frpc_toml(&frps, &network.frps_token, ports, admin_port, &password);
             let path = config.clone();
             cx.background_spawn(async move { write_private(&path, &text) })
                 .await
