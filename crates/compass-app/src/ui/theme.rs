@@ -94,6 +94,7 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     } else {
         (LIGHT, DARK)
     };
+
     let registry = ThemeRegistry::global(cx);
     let light = registry
         .themes()
@@ -124,6 +125,7 @@ pub(crate) fn apply(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     } else {
         ReduceMotionPreference::System
     };
+
     set_reduce_motion_preference(motion, cx);
 }
 

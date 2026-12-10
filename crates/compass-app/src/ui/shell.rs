@@ -212,6 +212,7 @@ impl Shell {
         } else {
             theme.muted_foreground
         };
+
         let has_installs = self.selected.is_some();
         let rail = width == SwitcherWidth::Rail;
         let leading = if rail { RAIL_REM } else { SWITCHER_REM };
