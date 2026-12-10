@@ -32,6 +32,7 @@
   "settings.high_contrast": "High contrast",
   "settings.language": "Language",
   "settings.open_folder": "Open folder",
+  "settings.quit": "Quit YS Compass",
   "settings.reduced_motion": "Reduce motion",
   "settings.reduced_motion_description": "Off follows your system setting",
   "settings.save_failed": "Couldn't save settings. Check that the data folder is writable.",

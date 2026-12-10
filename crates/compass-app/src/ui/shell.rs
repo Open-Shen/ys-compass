@@ -32,7 +32,7 @@ const SWITCHER_MAX_REM: f32 = 14.;
 const RAIL_REM: f32 = 3.5;
 const NEWS_PANEL_REM: f32 = 24.;
 
-gpui_kit::actions!(compass, [OpenLauncherSettings]);
+gpui_kit::actions!(compass, [OpenLauncherSettings, Quit]);
 
 /// Picks the install at this position in the switcher; `Ctrl+1` is 0.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -185,10 +185,15 @@ impl Shell {
         let panel = cx.new(|cx| LauncherSettings::new(store, window, cx));
         let width = window.rem_size() * 36.;
         window.open_dialog(cx, move |dialog, _, _| {
+            let quit = Button::new("quit")
+                .label(t("settings.quit"))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx));
+
             dialog
                 .title(t("settings.title"))
                 .w(width)
                 .child(panel.clone())
+                .footer(h_flex().w_full().justify_end().child(quit))
         });
     }
 

@@ -11,7 +11,7 @@ use gpui_kit::{
     open_window, size,
 };
 
-use self::shell::{OpenLauncherSettings, SelectInstall, Shell};
+use self::shell::{OpenLauncherSettings, Quit, SelectInstall, Shell};
 use crate::i18n::{self, Locale};
 use crate::runtime::Runtime;
 use crate::store::SettingsStore;
@@ -33,6 +33,7 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
             theme::install_fonts(cx);
             theme::install_themes(cx);
             bind_keys(cx);
+            cx.on_action(|_: &Quit, cx| cx.quit());
 
             let store = cx.new(|cx| {
                 cx.on_app_quit(SettingsStore::finish_saving).detach();
@@ -78,7 +79,10 @@ fn bind_keys(cx: &mut App) {
         .enumerate()
         .map(|(index, keys)| KeyBinding::new(keys, SelectInstall(index), Some("Shell")));
     cx.bind_keys(installs);
-    cx.bind_keys([KeyBinding::new("ctrl-,", OpenLauncherSettings, None)]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-,", OpenLauncherSettings, None),
+        KeyBinding::new("ctrl-q", Quit, None),
+    ]);
 }
 
 fn window_options(cx: &App) -> WindowOptions {
