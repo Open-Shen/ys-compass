@@ -24,8 +24,8 @@ The split has one reason, and a new crate needs one too (`rust.md`): `compass-co
 everything testable without a window. The plan's unit tests (API parsing, build selection, launch
 commands, config writers) all live there, and `cargo test` on it never builds GPUI.
 
-Video backgrounds get their crate (or module) in phase 7, and only once a Genshin background
-actually ships video (`007`).
+Video backgrounds are `compass-app`'s `video` module, which drives the user's `ffmpeg` executable
+(`007`).
 
 `compass-core`'s modules map one to one onto plan files: `hyp` and `game` (`002`), `compat`
 (`003`, compiled on every OS so its pure parts are tested everywhere), `openshen` (`004`), `network` (`005`), `mods` (`006`), plus
