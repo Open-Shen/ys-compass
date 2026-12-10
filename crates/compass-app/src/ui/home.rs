@@ -1,12 +1,13 @@
 //! Home: the install's art, news and social links, and the play cluster that starts or fixes it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use compass_core::game::{self, GameError, Hold};
 use compass_core::hyp::{
     Banner, GameBranches, GameContent, HypClient, Language, Post, PostKind, Region, SocialMedia,
 };
+use compass_core::jobs::JobProgress;
 use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -51,7 +52,10 @@ const QR_REM: f32 = 8.;
 const SHEET_REM: f32 = 28.;
 const DIALOG_REM: f32 = 30.;
 const POST_KINDS: [PostKind; 3] = [PostKind::Activity, PostKind::Announce, PostKind::Info];
+const PLAY_CLUSTER_REM: f32 = 16.;
+const PLAY_REASON_REM: f32 = 20.;
 const CAROUSEL_INTERVAL: Duration = Duration::from_secs(6);
+const SECS_PER_HOUR: u64 = 3600;
 
 enum Remote<T> {
     Loading,
@@ -610,7 +614,7 @@ impl Home {
         &self,
         install: &Install,
         state: PlayState,
-        job: Option<(JobKind, compass_core::jobs::JobProgress)>,
+        job: Option<(JobKind, JobProgress)>,
         failure: Option<String>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
@@ -634,7 +638,7 @@ impl Home {
         let mut cluster = panel(cx)
             .id("play-cluster")
             .items_end()
-            .min_w(rems(16.))
+            .min_w(rems(PLAY_CLUSTER_REM))
             .child(
                 div()
                     // taste: allow display-type
@@ -662,7 +666,7 @@ impl Home {
                 div()
                     .id("play-reason")
                     .role(Role::Status)
-                    .max_w(rems(20.))
+                    .max_w(rems(PLAY_REASON_REM))
                     .text_xs()
                     .text_color(if matches!(state, PlayState::Missing) {
                         theme.danger
@@ -707,7 +711,7 @@ impl Home {
     fn install_label(&self, install: &Install) -> String {
         let region = self.region.map_or_else(|| t("region.unknown"), region_name);
         let mode = server_mode_name(install.server_mode.known().copied());
-        let hours = install.play_time_secs / 3600;
+        let hours = install.play_time_secs / SECS_PER_HOUR;
         if hours == 0 {
             return tf(
                 "home.install_label",
@@ -843,7 +847,7 @@ impl Home {
 }
 
 /// Speed and time left under the figure, with the bar that carries the accent.
-fn job_detail(progress: compass_core::jobs::JobProgress, cx: &App) -> AnyElement {
+fn job_detail(progress: JobProgress, cx: &App) -> AnyElement {
     let figures = Figures::of(&progress);
     let mut detail = vec![tf(
         "job.speed",
@@ -861,7 +865,7 @@ fn job_detail(progress: compass_core::jobs::JobProgress, cx: &App) -> AnyElement
     }
 
     v_flex()
-        .w(rems(16.))
+        .w(rems(PLAY_CLUSTER_REM))
         .gap_1()
         .child(
             Progress::new("job-progress")
@@ -882,7 +886,7 @@ fn runtime_detail(current: u64, total: u64, cx: &App) -> AnyElement {
     let percent = percent(current, total);
 
     v_flex()
-        .w(rems(16.))
+        .w(rems(PLAY_CLUSTER_REM))
         .gap_1()
         .child(
             Progress::new("runtime-progress")
@@ -1019,7 +1023,7 @@ fn social_button(social: &Social) -> AnyElement {
 }
 
 /// The folder as Home shows it, plus the region the folder itself names.
-fn read_disk(folder: &std::path::Path) -> (Disk, Option<Region>) {
+fn read_disk(folder: &Path) -> (Disk, Option<Region>) {
     match game::Install::open(folder) {
         Ok(install) => {
             let version = install.installed_version().ok().flatten();
@@ -1042,7 +1046,7 @@ fn read_disk(folder: &std::path::Path) -> (Disk, Option<Region>) {
 async fn fetch_news(
     client: &HypClient,
     http: &reqwest::Client,
-    dir: &std::path::Path,
+    dir: &Path,
     region: Region,
     language: Language,
 ) -> anyhow::Result<(News, Option<PathBuf>)> {

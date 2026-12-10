@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use compass_core::compat::{
-    LinuxOptions, ProtonFamily, Runner, RunnerSource, below_floor, download_runner, find_on_path,
-    latest_release, list_runners,
+    CompatError, LinuxOptions, ProtonFamily, Runner, RunnerId, RunnerSource, below_floor,
+    download_runner, find_on_path, latest_release, list_runners,
 };
 use compass_core::settings::{InstallId, Lenient};
 use gpui_kit::component::button::Button;
@@ -209,7 +209,7 @@ impl LaunchOptions {
                 };
                 download_runner(&release, &dir, report, |_, _| {}).await?;
 
-                Ok::<_, compass_core::compat::CompatError>(release.tag)
+                Ok::<_, CompatError>(release.tag)
             }
             .await;
             done_sender.send(result).ok();
@@ -236,7 +236,7 @@ impl LaunchOptions {
             this.update_in(cx, |this, window, cx| {
                 this.download = match done {
                     Ok(Ok(tag)) => {
-                        let id = compass_core::compat::RunnerId::Downloaded(tag);
+                        let id = RunnerId::Downloaded(tag);
                         this.save(move |options| options.runner = Some(id), cx);
                         this.list_runners(window, cx);
                         Download::Idle
