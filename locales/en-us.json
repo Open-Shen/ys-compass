@@ -183,7 +183,7 @@
   "launch_gate.accept": "Play with mods",
   "launch_gate.body": "Mods change the game client, which HoYoverse's terms forbid. An account that plays on the official servers with mods can be banned. Compass asks once per install.",
   "launch_gate.cancel": "Cancel",
-  "launch_gate.title": "Mods can get an account banned",
+  "launch_gate.title": "Mods Can Get an Account Banned",
   "launch_options.disabled": "Disabled",
   "launch_options.download_failed": "Couldn't download GE-Proton. Check your connection, then try again.",
   "launch_options.download_ge": "Download Latest GE-Proton",
