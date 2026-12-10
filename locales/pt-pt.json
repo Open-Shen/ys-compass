@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "Não pode usar esta funcionalidade porque a região selecionada não está instalada!",
   "overlay.running_message": "Feche primeiro o jogo para usar esta funcionalidade!",
   "overlay.running_title": "O jogo está em execução!",
-  "page.network": "Rede",
   "quit.confirm": "Sair e cancelar",
   "quit.description": "Um download está em andamento. Sair o cancela; inicie-o novamente depois para continuar de onde parou.",
   "quit.description_server": "Um download está em andamento, e o servidor local também. Sair cancela o download, e o Compass para o servidor primeiro para que todos os jogadores sejam guardados.",

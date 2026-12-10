@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "選択したリージョンがインストールされていないため、この機能は使用できません！",
   "overlay.running_message": "この機能を使うには、まずゲームを終了してください！",
   "overlay.running_title": "ゲームを実行中です！",
-  "page.network": "ネットワーク",
   "quit.confirm": "終了してキャンセル",
   "quit.description": "ダウンロードが実行中です。終了するとキャンセルされます。後でもう一度開始すると、中断したところから再開します。",
   "quit.description_server": "ダウンロードとローカルサーバーが実行中です。終了するとダウンロードはキャンセルされます。全プレイヤーのデータを保存するため、Compass は先にサーバーを停止します。",

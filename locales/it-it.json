@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "Non puoi usare questa funzione perché la regione selezionata non è installata!",
   "overlay.running_message": "Chiudi prima il gioco per usare questa funzione!",
   "overlay.running_title": "Il gioco è in esecuzione!",
-  "page.network": "Rete",
   "quit.confirm": "Esci e annulla",
   "quit.description": "È in corso un download. Uscendo verrà annullato; riavvialo più tardi per riprendere da dove si era interrotto.",
   "quit.description_server": "È in corso un download e anche il server locale è attivo. Uscendo il download verrà annullato, e Compass arresterà prima il server così che ogni giocatore venga salvato.",

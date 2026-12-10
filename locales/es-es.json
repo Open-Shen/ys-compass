@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "¡No puedes usar esta función porque la región seleccionada no está instalada!",
   "overlay.running_message": "¡Cierra el juego primero para usar esta función!",
   "overlay.running_title": "¡El juego se está ejecutando!",
-  "page.network": "Red",
   "quit.confirm": "Salir y cancelar",
   "quit.description": "Hay una descarga en curso. Si sales, se cancela; vuelve a iniciarla más tarde para continuar donde se detuvo.",
   "quit.description_server": "Hay una descarga en curso y el servidor local también está en marcha. Si sales, se cancela la descarga, y Compass detiene antes el servidor para que se guarde a cada jugador.",

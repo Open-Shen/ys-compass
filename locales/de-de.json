@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "Diese Funktion ist nicht verfügbar, da die gewählte Region nicht installiert ist!",
   "overlay.running_message": "Schließe zuerst das Spiel, um diese Funktion zu nutzen!",
   "overlay.running_title": "Das Spiel läuft gerade!",
-  "page.network": "Netzwerk",
   "quit.confirm": "Beenden und abbrechen",
   "quit.description": "Ein Download läuft. Beim Beenden wird er abgebrochen; später erneut starten, um an der Abbruchstelle fortzufahren.",
   "quit.description_server": "Ein Download läuft, und der lokale Server ebenfalls. Beim Beenden wird der Download abgebrochen, und Compass stoppt zuerst den Server, damit jeder Spieler gespeichert wird.",

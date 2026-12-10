@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "Seçili bölge yüklü olmadığı için bu özelliği kullanamazsınız!",
   "overlay.running_message": "Bu özelliği kullanmak için önce oyunu kapatın!",
   "overlay.running_title": "Oyun Şu Anda Çalışıyor!",
-  "page.network": "Ağ",
   "quit.confirm": "Çık ve iptal et",
   "quit.description": "Bir indirme sürüyor. Çıkmak onu iptal eder; kaldığı yerden devam etmek için daha sonra tekrar başlatın.",
   "quit.description_server": "Bir indirme sürüyor ve yerel sunucu da çalışıyor. Çıkmak indirmeyi iptal eder; Compass her oyuncunun kaydedilmesi için önce sunucuyu durdurur.",

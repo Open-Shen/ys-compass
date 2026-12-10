@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "Vous ne pouvez pas utiliser cette fonction, car la région choisie n’est pas installée !",
   "overlay.running_message": "Fermez d’abord le jeu pour utiliser cette fonction !",
   "overlay.running_title": "Le jeu est en cours d’exécution !",
-  "page.network": "Réseau",
   "quit.confirm": "Quitter et annuler",
   "quit.description": "Un téléchargement est en cours. Quitter l'annule ; relancez-le plus tard pour reprendre là où il s'est arrêté.",
   "quit.description_server": "Un téléchargement est en cours, ainsi que le serveur local. Quitter annule le téléchargement, et Compass arrête d'abord le serveur pour que chaque joueur soit sauvegardé.",

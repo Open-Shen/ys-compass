@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "Không thể dùng tính năng này vì khu vực đã chọn chưa được cài đặt!",
   "overlay.running_message": "Hãy đóng game trước khi dùng tính năng này!",
   "overlay.running_title": "Game đang chạy!",
-  "page.network": "Mạng",
   "quit.confirm": "Thoát và hủy",
   "quit.description": "Đang có lượt tải xuống. Thoát sẽ hủy lượt tải đó; hãy bắt đầu lại sau để tiếp tục từ chỗ đã dừng.",
   "quit.description_server": "Đang có lượt tải xuống và máy chủ cục bộ cũng đang chạy. Thoát sẽ hủy lượt tải, và Compass sẽ dừng máy chủ trước để lưu mọi người chơi.",

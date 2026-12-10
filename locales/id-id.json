@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "Fitur ini tidak dapat digunakan karena wilayah yang dipilih belum terpasang!",
   "overlay.running_message": "Tutup game terlebih dahulu untuk menggunakan fitur ini!",
   "overlay.running_title": "Game Sedang Berjalan!",
-  "page.network": "Jaringan",
   "quit.confirm": "Keluar dan batalkan",
   "quit.description": "Sebuah unduhan sedang berjalan. Keluar akan membatalkannya; mulai lagi nanti untuk melanjutkan dari titik berhenti.",
   "quit.description_server": "Sebuah unduhan sedang berjalan, begitu juga server lokal. Keluar akan membatalkan unduhan, dan Compass menghentikan server terlebih dahulu agar setiap pemain tersimpan.",

@@ -375,7 +375,6 @@
   "overlay.not_installed_title": "You can't use this feature as the selected region isn't installed!",
   "overlay.running_message": "Please close the game first to use this feature!",
   "overlay.running_title": "Game is Currently Running!",
-  "page.network": "Network",
   "quit.confirm": "Quit and cancel",
   "quit.description": "A download is running. Quitting cancels it; start it again later to pick up where it stopped.",
   "quit.description_server": "A download is running and so is the local server. Quitting cancels the download, and Compass stops the server first so every player is saved.",
