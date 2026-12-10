@@ -657,7 +657,14 @@ impl Shell {
             .justify_center()
             .size(tokens::BELL)
             .rounded(tokens::RADIUS_CONTROL)
-            .child(Icon::new(Glyph::Bell).with_size(tokens::ICON_LARGE))
+            .child(
+                Icon::new(if self.inbox_open {
+                    Glyph::BellOpen
+                } else {
+                    Glyph::Bell
+                })
+                .with_size(tokens::ICON_LARGE),
+            )
             .relative()
             .occlude()
             .when(self.unread > 0, |el| {

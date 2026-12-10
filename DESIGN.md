@@ -116,7 +116,7 @@ All colours are `0xRRGGBBAA` in `tokens.rs`; the spec's WinUI `#AARRGGBB` was co
   chip 0.6875, caption 0.75, body 0.875, dialog title 1, large body 1.125, section header 1.25,
   page title 2.5.
 - Icons: Fluent UI System Icons (20 regular) for everything but the bell, which is Font Awesome's
-  regular bell as in Collapse, Pause and Resume, Font Awesome's solid pause and play, and the
+  regular bell (solid while the drawer is open) as in Collapse, Pause and Resume, Font Awesome's solid pause and play, and the
   Window Size radios' solid expand and compress. The caption glyphs are drawn for the pill. Only
   the glyphs in use are bundled, under `assets/icons/`.
 

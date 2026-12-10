@@ -32,6 +32,8 @@ pub(crate) enum Glyph {
     Calendar,
     Megaphone,
     Bell,
+    /// Font Awesome's solid bell, while the notifications drawer is open.
+    BellOpen,
     ChevronLeft,
     ChevronRight,
     ChevronDoubleRight,
@@ -54,7 +56,7 @@ pub(crate) enum Glyph {
 }
 
 impl Glyph {
-    const ALL: [Self; 30] = [
+    const ALL: [Self; 31] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -69,6 +71,7 @@ impl Glyph {
         Self::Calendar,
         Self::Megaphone,
         Self::Bell,
+        Self::BellOpen,
         Self::ChevronLeft,
         Self::ChevronRight,
         Self::ChevronDoubleRight,
@@ -103,6 +106,7 @@ impl Glyph {
             Self::Calendar => icon!("fluent/calendar_ltr.svg"),
             Self::Megaphone => icon!("fluent/megaphone.svg"),
             Self::Bell => icon!("fontawesome/bell.svg"),
+            Self::BellOpen => icon!("fontawesome/bell-solid.svg"),
             Self::ChevronLeft => icon!("fluent/chevron_left.svg"),
             Self::ChevronRight => icon!("fluent/chevron_right.svg"),
             Self::ChevronDoubleRight => icon!("fluent/chevron_double_right.svg"),
