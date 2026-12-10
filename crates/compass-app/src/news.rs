@@ -1,4 +1,4 @@
-//! Home's news, social links and background, fetched with every image they show.
+//! Home's news, social links and backgrounds, fetched with every image they show.
 
 use std::path::{Path, PathBuf};
 
@@ -16,37 +16,36 @@ pub(crate) struct News {
 
 pub(crate) struct Social {
     pub(crate) media: SocialMedia,
+    /// The API's icons are white; light mode draws the black twin.
     pub(crate) icon: PathBuf,
+    pub(crate) icon_dark: Option<PathBuf>,
     pub(crate) qr: Option<PathBuf>,
 }
 
-/// Fetches the news and every image it shows, plus the region's background.
+/// Fetches the news and every image it shows, plus the region's backgrounds in API order.
 pub(crate) async fn fetch_news(
     client: &HypClient,
     http: &reqwest::Client,
     dir: &Path,
     region: Region,
     language: Language,
-) -> anyhow::Result<(News, Option<PathBuf>)> {
-    let background = match client.basic_info(region, language).await {
-        Ok(info) => match info.backgrounds.first() {
-            Some(first) => match art::fetch(http, dir, &first.background.url).await {
-                Ok(path) => {
-                    art::remember_background(dir, region_code(region), language.code(), &path);
-                    Some(path)
+) -> anyhow::Result<(News, Vec<PathBuf>)> {
+    let mut backgrounds = Vec::new();
+    match client.basic_info(region, language).await {
+        Ok(info) => {
+            for entry in &info.backgrounds {
+                match art::fetch(http, dir, &entry.background.url).await {
+                    Ok(path) => backgrounds.push(path),
+                    Err(error) => tracing::warn!("can't download a background: {error:#}"),
                 }
-                Err(error) => {
-                    tracing::warn!("can't download the background: {error:#}");
-                    None
-                }
-            },
-            None => None,
-        },
-        Err(error) => {
-            tracing::warn!("can't read the backgrounds: {error}");
-            None
+            }
         }
-    };
+        Err(error) => tracing::warn!("can't read the backgrounds: {error}"),
+    }
+
+    if let Some(first) = backgrounds.first() {
+        art::remember_background(dir, region_code(region), language.code(), first);
+    }
 
     let GameContent { banners, posts, social_media_list, .. } =
         client.content(region, language).await?;
@@ -69,8 +68,21 @@ pub(crate) async fn fetch_news(
             _ => None,
         };
 
-        news.social.push(Social { media, icon, qr });
+        let white = icon.clone();
+        let icon_dark = match tokio::task::spawn_blocking(move || art::dark_twin(&white)).await {
+            Ok(Ok(twin)) => Some(twin),
+            Ok(Err(error)) => {
+                tracing::debug!("can't make a dark social icon: {error:#}");
+                None
+            }
+            Err(error) => {
+                tracing::debug!("the dark social icon task stopped: {error}");
+                None
+            }
+        };
+
+        news.social.push(Social { media, icon, icon_dark, qr });
     }
 
-    Ok((news, background))
+    Ok((news, backgrounds))
 }

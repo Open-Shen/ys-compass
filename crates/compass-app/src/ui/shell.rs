@@ -27,7 +27,7 @@ use super::components::{
 };
 use super::errors::{job_failure_text, launch_error_text, remove_error_text};
 use super::game_settings::GameSettingsPage;
-use super::home::Home;
+use super::home::{Home, HomeEvent};
 use super::launcher_settings::LauncherSettings;
 use super::notifications::{Inbox, age_text};
 use super::{add_install, theme, tokens};
@@ -103,7 +103,7 @@ pub(crate) struct Shell {
     /// The launcher settings the window was last drawn with.
     applied: Launcher,
     _subscriptions: Vec<Subscription>,
-    _home: Option<Subscription>,
+    _home: Vec<Subscription>,
     _show: Task<()>,
     _listener: RuntimeTask<()>,
 }
@@ -184,7 +184,7 @@ impl Shell {
             focus,
             applied,
             _subscriptions: subscriptions,
-            _home: None,
+            _home: Vec::new(),
             _show: show,
             _listener: listener,
         };
@@ -193,7 +193,7 @@ impl Shell {
         shell
     }
 
-    /// Rebuilds Home and Game settings when the region's install or the language changed.
+    /// Rebuilds Home and Game settings when the region, its install or the language changed.
     #[expect(
         clippy::used_underscore_binding,
         reason = "`_home` is held, never read"
@@ -201,30 +201,42 @@ impl Shell {
     fn sync_home(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
         let region = selected_region(&settings.launcher);
-        let Some(install) = region_install(&settings.installs, region).cloned() else {
-            self.home = None;
-            self.game_settings = None;
-            self._home = None;
-            self.sync_art(window, cx);
-            return;
-        };
-
+        let install = region_install(&settings.installs, region).cloned();
         let language = settings.launcher.language.parse().unwrap_or_default();
+        let wanted = (
+            region,
+            install.as_ref().map(|install| install.id.clone()),
+            language,
+        );
         let current = self.home.as_ref().map(|home| {
             let home = home.read(cx);
-            (home.install_id().clone(), home.language())
+            (
+                home.selected_region(),
+                home.install_id().cloned(),
+                home.language(),
+            )
         });
-        if current == Some((install.id.clone(), language)) {
+        if current == Some(wanted) {
             return;
         }
 
         let (store, games) = (self.store.clone(), self.games.clone());
-        let page = cx.new(|cx| GameSettingsPage::new(&install, &store, games.clone(), window, cx));
-        self.game_settings = Some(page);
-        let home = cx.new(|cx| Home::new(&install, store, games, window, cx));
-        self._home = Some(cx.observe_in(&home, window, |this, _, window, cx| {
-            this.sync_art(window, cx);
-        }));
+        self.game_settings = install.as_ref().map(|install| {
+            cx.new(|cx| GameSettingsPage::new(install, &store, games.clone(), window, cx))
+        });
+        let home = cx.new(|cx| Home::new(region, install.as_ref(), store, games, window, cx));
+        self._home = vec![
+            cx.observe_in(&home, window, |this, _, window, cx| {
+                this.sync_art(window, cx);
+            }),
+            cx.subscribe_in(&home, window, |this, _, event: &HomeEvent, window, cx| {
+                let page = match event {
+                    HomeEvent::OpenRepair => Page::GameRepair,
+                    HomeEvent::OpenGameSettings => Page::GameSettings,
+                };
+                this.navigate(page, window, cx);
+            }),
+        ];
         self.home = Some(home);
         self.sync_art(window, cx);
     }

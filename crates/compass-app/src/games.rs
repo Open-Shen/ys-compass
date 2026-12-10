@@ -32,6 +32,10 @@ pub(crate) enum JobKind {
     Install,
     Update,
     Preload,
+    #[expect(
+        dead_code,
+        reason = "the Game Repair page starts it; Home only navigates there"
+    )]
     Repair,
 }
 

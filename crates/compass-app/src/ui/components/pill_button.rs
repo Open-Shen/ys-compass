@@ -13,7 +13,6 @@ use gpui_kit::{
 use super::{Fills, Glyph, Press, tooltip};
 use crate::ui::tokens::{self, Palette};
 
-#[expect(dead_code, reason = "Home's restyle uses the accent and glass pills")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Accent,
@@ -37,7 +36,6 @@ pub(crate) struct PillButton {
     on_click: Option<OnClick>,
 }
 
-#[expect(dead_code, reason = "Home's restyle uses the accent and glass pills")]
 impl PillButton {
     fn new(id: impl Into<ElementId>, kind: Kind, label: impl Into<SharedString>) -> Self {
         Self {
@@ -59,6 +57,10 @@ impl PillButton {
     }
 
     /// A translucent pill that floats over the art, its glyph before the label.
+    #[expect(
+        dead_code,
+        reason = "Home builds its glass pills bare, to open flyouts"
+    )]
     pub(crate) fn glass(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self::new(id, Kind::Glass, label)
     }

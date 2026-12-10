@@ -1,22 +1,18 @@
 //! YS Compass's own controls in Collapse's look, on GPUI and Kit's focus and overlays.
 
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod dialog_shell;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod glass_card;
 mod icon;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod info_bar;
 mod menu_flyout;
 mod nav;
 mod pill_button;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
+mod pips;
 mod progress_bar;
 mod selector;
 #[expect(dead_code, reason = "the restyled page bodies use it")]
 mod settings_row;
 mod side_sheet;
-#[expect(dead_code, reason = "the restyled page bodies use it")]
 mod tabs;
 #[expect(dead_code, reason = "the restyled page bodies use it")]
 mod toggle_switch;
@@ -28,23 +24,19 @@ use gpui_kit::{
     App, Div, ElementId, FocusHandle, Hsla, MouseButton, Role, SharedString, Stateful, Window, div,
 };
 
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::dialog_shell::dialog_shell;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::glass_card::glass_card;
 pub(crate) use self::icon::{AppAssets, Glyph};
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::info_bar::InfoBar;
 pub(crate) use self::menu_flyout::{MenuTrigger, choice_menu};
 pub(crate) use self::nav::{NavHeader, NavItem, NavRail};
 pub(crate) use self::pill_button::PillButton;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
+pub(crate) use self::pips::PipsPager;
 pub(crate) use self::progress_bar::ProgressBar;
 pub(crate) use self::selector::SelectorPill;
 #[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::settings_row::SettingsRow;
 pub(crate) use self::side_sheet::side_sheet;
-#[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::tabs::UnderlineTabs;
 #[expect(unused_imports, reason = "the restyled page bodies use it")]
 pub(crate) use self::toggle_switch::ToggleSwitch;
