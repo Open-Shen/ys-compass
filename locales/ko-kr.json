@@ -14,6 +14,7 @@
   "add.mode_download": "새로 다운로드",
   "add.mode_existing": "기존 폴더 사용",
   "add.region": "서버",
+  "add.region_taken": "이 서버에는 이미 설치가 있습니다. 다른 설치를 추가하려면 먼저 제거하세요.",
   "add.title": "설치 추가",
   "add.use_existing": "이 설치 사용",
   "add.voice_packs": "음성 팩",

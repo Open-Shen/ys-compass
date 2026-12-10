@@ -14,6 +14,7 @@
   "add.mode_download": "新しくダウンロード",
   "add.mode_existing": "既存のフォルダーを使用",
   "add.region": "サーバー",
+  "add.region_taken": "このサーバーにはすでにインストールがあります。別のものを追加するには、先に削除してください。",
   "add.title": "インストールを追加",
   "add.use_existing": "このインストールを使用",
   "add.voice_packs": "ボイスパック",

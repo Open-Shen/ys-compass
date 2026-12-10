@@ -12,7 +12,7 @@ use compass_core::compat::{CompatError, LinuxOptions};
 use compass_core::game::{self, GameError, GameState, VoicePack, watch_game};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
-use compass_core::settings::{Install, InstallId, Lenient, Settings};
+use compass_core::settings::{Install, InstallId, Launcher, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use tokio::sync::oneshot::error::RecvError;
 use tokio::sync::{oneshot, watch};
@@ -525,7 +525,7 @@ impl Games {
         });
     }
 
-    /// Finds installs other launchers left on this computer and adds the ones not listed yet.
+    /// Finds installs other launchers left on this computer and lists them in empty regions.
     pub(crate) fn detect(&mut self, cx: &mut Context<'_, Self>) {
         if self.detecting.is_some() {
             return;
@@ -545,14 +545,18 @@ impl Games {
             let found = found.await;
             this.update(cx, |games, cx| {
                 games.detecting = None;
-                let added = found.len();
+                let mut added = 0;
                 games.store.update(cx, |store, cx| {
                     store.update_settings(
                         |settings| {
                             for (folder, region, prefix) in found {
-                                add_install(settings, folder, region, Vec::new());
-                                let added = settings.installs.last_mut();
-                                if let (Some(install), Some(prefix)) = (added, prefix) {
+                                if add_install(settings, folder, region, Vec::new()).is_none() {
+                                    continue;
+                                }
+
+                                added += 1;
+                                let last = settings.installs.last_mut();
+                                if let (Some(install), Some(prefix)) = (last, prefix) {
                                     let linux = LinuxOptions {
                                         prefix: Some(prefix),
                                         ..LinuxOptions::default()
@@ -742,13 +746,35 @@ pub(crate) fn next_install_id(settings: &mut Settings, region: Region) -> Instal
     InstallId(format!("{}-{number}", region_code(region)))
 }
 
-/// Lists a new install of `region` in `folder` and returns it.
+/// The region the launcher shows, Global when the saved one is unreadable.
+pub(crate) fn selected_region(launcher: &Launcher) -> Region {
+    launcher.region.known().copied().unwrap_or(Region::Global)
+}
+
+/// The region's install: the first one listed for it, so any later ones stay in the file unused.
+pub(crate) fn region_install(installs: &[Install], region: Region) -> Option<&Install> {
+    installs
+        .iter()
+        .find(|install| install.region.known() == Some(&region))
+}
+
+/// Lists a new install of `region` in `folder`, or `None` when the region already has one.
+///
+/// Its region goes on show when the one on show has no install.
 pub(crate) fn add_install(
     settings: &mut Settings,
     folder: PathBuf,
     region: Region,
     voice_packs: Vec<VoicePack>,
-) -> Install {
+) -> Option<Install> {
+    if region_install(&settings.installs, region).is_some() {
+        return None;
+    }
+
+    if region_install(&settings.installs, selected_region(&settings.launcher)).is_none() {
+        settings.launcher.region = Lenient::Known(region);
+    }
+
     let install = Install {
         id: next_install_id(settings, region),
         name: tf("installs.default_name", &[("region", &region_name(region))]),
@@ -759,7 +785,7 @@ pub(crate) fn add_install(
     };
     settings.installs.push(install.clone());
 
-    install
+    Some(install)
 }
 
 /// The region's settings name, which also names its cached background.
@@ -946,6 +972,96 @@ mod tests {
             next_install_id(&mut settings, Region::Cn).0,
             "cn-3",
             "shared count"
+        );
+    }
+
+    fn listed_in(id: &str, region: Region) -> Install {
+        Install {
+            id: InstallId(id.to_owned()),
+            region: Lenient::Known(region),
+            ..Install::default()
+        }
+    }
+
+    #[test]
+    fn a_region_shows_the_first_install_listed_for_it() {
+        let installs = [
+            listed_in("cn-2", Region::Cn),
+            listed_in("global-3", Region::Global),
+            listed_in("global-4", Region::Global),
+        ];
+
+        let shown = |region| region_install(&installs, region).map(|install| install.id.0.as_str());
+
+        assert_eq!(shown(Region::Global), Some("global-3"), "first of two");
+        assert_eq!(shown(Region::Cn), Some("cn-2"), "only one");
+        assert_eq!(shown(Region::Bilibili), None, "none");
+    }
+
+    #[test]
+    fn a_second_install_for_a_region_is_refused() {
+        let mut settings = Settings {
+            installs: vec![listed_in("global-1", Region::Global)],
+            ..Settings::default()
+        };
+        settings.launcher.next_install_number = 2;
+        let before = settings.clone();
+
+        let refused = add_install(
+            &mut settings,
+            PathBuf::from("/b"),
+            Region::Global,
+            Vec::new(),
+        );
+
+        assert!(refused.is_none(), "refused");
+        assert_eq!(settings, before, "nothing listed and no id used");
+    }
+
+    #[test]
+    fn extra_installs_of_a_region_stay_listed_when_another_region_is_added() {
+        let extra = vec![
+            listed_in("global-1", Region::Global),
+            listed_in("global-2", Region::Global),
+        ];
+        let mut settings = Settings { installs: extra.clone(), ..Settings::default() };
+
+        let added = add_install(&mut settings, PathBuf::from("/cn"), Region::Cn, Vec::new());
+
+        assert_eq!(
+            added.map(|install| install.region),
+            Some(Lenient::Known(Region::Cn)),
+            "added"
+        );
+        assert_eq!(
+            settings.installs[..2],
+            extra[..],
+            "both Global installs kept"
+        );
+        assert_eq!(settings.installs.len(), 3, "one more");
+        assert_eq!(
+            selected_region(&settings.launcher),
+            Region::Global,
+            "Global still shows its install"
+        );
+    }
+
+    #[test]
+    fn a_new_install_is_shown_when_the_shown_region_has_none() {
+        let mut settings = Settings::default();
+
+        add_install(&mut settings, PathBuf::from("/cn"), Region::Cn, Vec::new());
+        add_install(
+            &mut settings,
+            PathBuf::from("/b"),
+            Region::Bilibili,
+            Vec::new(),
+        );
+
+        assert_eq!(
+            selected_region(&settings.launcher),
+            Region::Cn,
+            "first one shown"
         );
     }
 

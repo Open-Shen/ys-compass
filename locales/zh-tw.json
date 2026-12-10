@@ -14,6 +14,7 @@
   "add.mode_download": "下載新的安裝",
   "add.mode_existing": "使用現有資料夾",
   "add.region": "伺服器",
+  "add.region_taken": "該伺服器已有安裝。請先移除它再新增其他安裝。",
   "add.title": "新增安裝",
   "add.use_existing": "使用此安裝",
   "add.voice_packs": "語音包",

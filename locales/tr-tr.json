@@ -14,6 +14,7 @@
   "add.mode_download": "Yeni kurulum indir",
   "add.mode_existing": "Mevcut bir klasörü kullan",
   "add.region": "Bölge",
+  "add.region_taken": "Bu bölgede zaten bir kurulum var. Başka birini eklemek için önce onu kaldırın.",
   "add.title": "Kurulum ekle",
   "add.use_existing": "Bu kurulumu kullan",
   "add.voice_packs": "Ses paketleri",

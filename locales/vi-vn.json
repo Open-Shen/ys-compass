@@ -14,6 +14,7 @@
   "add.mode_download": "Tải xuống bản cài đặt mới",
   "add.mode_existing": "Dùng thư mục có sẵn",
   "add.region": "Khu vực",
+  "add.region_taken": "Khu vực này đã có một bản cài đặt. Hãy gỡ nó trước để thêm bản khác.",
   "add.title": "Thêm bản cài đặt",
   "add.use_existing": "Dùng bản cài đặt này",
   "add.voice_packs": "Gói lồng tiếng",

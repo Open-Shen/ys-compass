@@ -18,7 +18,9 @@ use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, SharedString, W
 
 use super::errors::game_error_text;
 use super::field;
-use crate::games::{Games, JobKind, add_install, is_listed, region_name};
+use crate::games::{
+    Games, JobKind, add_install, is_listed, region_install, region_name, selected_region,
+};
 use crate::i18n::t;
 use crate::store::SettingsStore;
 
@@ -55,11 +57,13 @@ impl AddInstall {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let region = selected_region(&store.read(cx).settings().launcher);
+
         Self {
             store,
             games,
             mode: Mode::Download,
-            region: Region::Global,
+            region,
             voice_packs: vec![VoicePack::EnglishUs],
             folder: cx
                 .new(|cx| InputState::new(window, cx).placeholder(t("add.folder_placeholder"))),
@@ -112,12 +116,15 @@ impl AddInstall {
             return;
         }
 
+        let installs = &self.store.read(cx).settings().installs;
+        if self.mode == Mode::Download && region_install(installs, self.region).is_some() {
+            self.error = Some(refusal_text(&Refusal::RegionTaken));
+            cx.notify();
+            return;
+        }
+
         let folder = PathBuf::from(typed);
-        let listed: Vec<_> = self
-            .store
-            .read(cx)
-            .settings()
-            .installs
+        let listed: Vec<_> = installs
             .iter()
             .map(|install| install.folder.clone())
             .collect();
@@ -135,8 +142,12 @@ impl AddInstall {
                 this.checking = false;
                 match checked {
                     Ok((folder, region)) => {
-                        this.add(folder, region, cx);
-                        window.close_dialog(cx);
+                        if this.add(folder, region, cx) {
+                            window.close_dialog(cx);
+                        } else {
+                            this.error = Some(refusal_text(&Refusal::RegionTaken));
+                            cx.notify();
+                        }
                     }
                     Err(refusal) => {
                         tracing::debug!("refused the folder: {refusal:?}");
@@ -151,27 +162,33 @@ impl AddInstall {
         .detach();
     }
 
-    fn add(&mut self, folder: PathBuf, region: Region, cx: &mut Context<'_, Self>) {
+    /// Lists the install and starts its download, or returns false when its region has one.
+    fn add(&mut self, folder: PathBuf, region: Region, cx: &mut Context<'_, Self>) -> bool {
         let voice_packs = match self.mode {
             Mode::Download => self.voice_packs.clone(),
             Mode::Existing | Mode::Detect => Vec::new(),
         };
 
-        let install = self.store.update(cx, |store, cx| {
+        let added = self.store.update(cx, |store, cx| {
             let mut added = None;
             store.update_settings(
-                |settings| added = Some(add_install(settings, folder, region, voice_packs)),
+                |settings| added = add_install(settings, folder, region, voice_packs),
                 cx,
             );
 
-            added.expect("update_settings runs the change")
+            added
         });
+        let Some(install) = added else {
+            return false;
+        };
 
         if self.mode == Mode::Download {
             self.games.update(cx, |games, cx| {
                 games.start_job(&install, JobKind::Install, cx);
             });
         }
+
+        true
     }
 }
 
@@ -179,6 +196,8 @@ impl AddInstall {
 #[derive(Debug)]
 enum Refusal {
     Listed,
+    /// The region already has its one install.
+    RegionTaken,
     /// A download into a folder that already holds an install, which can be used as it is.
     HoldsInstall,
     Game(GameError),
@@ -187,6 +206,7 @@ enum Refusal {
 fn refusal_text(refusal: &Refusal) -> String {
     match refusal {
         Refusal::Listed => t("add.already_listed"),
+        Refusal::RegionTaken => t("add.region_taken"),
         Refusal::HoldsInstall => t("add.holds_install"),
         Refusal::Game(error) => game_error_text(error),
     }

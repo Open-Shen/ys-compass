@@ -14,6 +14,7 @@
   "add.mode_download": "Download a new install",
   "add.mode_existing": "Use an existing folder",
   "add.region": "Region",
+  "add.region_taken": "This region already has an install. Remove it first to add another.",
   "add.title": "Add an install",
   "add.use_existing": "Use this install",
   "add.voice_packs": "Voice packs",

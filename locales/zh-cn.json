@@ -14,6 +14,7 @@
   "add.mode_download": "下载新安装",
   "add.mode_existing": "使用已有文件夹",
   "add.region": "区服",
+  "add.region_taken": "该区服已有安装。请先移除它再添加新的安装。",
   "add.title": "添加安装",
   "add.use_existing": "使用此安装",
   "add.voice_packs": "语音包",

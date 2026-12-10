@@ -14,6 +14,7 @@
   "add.mode_download": "Neue Installation herunterladen",
   "add.mode_existing": "Vorhandenen Ordner verwenden",
   "add.region": "Region",
+  "add.region_taken": "Diese Region hat bereits eine Installation. Entferne sie zuerst, um eine andere hinzuzufügen.",
   "add.title": "Installation hinzufügen",
   "add.use_existing": "Diese Installation verwenden",
   "add.voice_packs": "Sprachpakete",

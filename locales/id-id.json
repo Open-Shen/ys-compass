@@ -14,6 +14,7 @@
   "add.mode_download": "Unduh instalasi baru",
   "add.mode_existing": "Gunakan folder yang ada",
   "add.region": "Wilayah",
+  "add.region_taken": "Wilayah ini sudah memiliki instalasi. Hapus dulu untuk menambahkan yang lain.",
   "add.title": "Tambah instalasi",
   "add.use_existing": "Gunakan instalasi ini",
   "add.voice_packs": "Paket suara",

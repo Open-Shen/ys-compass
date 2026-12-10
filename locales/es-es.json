@@ -14,6 +14,7 @@
   "add.mode_download": "Descargar una nueva instalación",
   "add.mode_existing": "Usar una carpeta existente",
   "add.region": "Región",
+  "add.region_taken": "Esta región ya tiene una instalación. Quítala primero para añadir otra.",
   "add.title": "Añadir una instalación",
   "add.use_existing": "Usar esta instalación",
   "add.voice_packs": "Paquetes de voz",
