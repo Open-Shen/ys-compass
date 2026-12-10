@@ -81,11 +81,10 @@ overlays and popup menu.
   inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
   drawer is open, and its badge doesn't count meanwhile.
 - Pages: Launcher (Home, offering Install Game while no install is on show), Game Repair, Mods,
-  Server, Network, Game Settings and App Settings, each below. Server and Network are
-  `main`'s pages inside the page margins, not yet in Collapse's style. Game Repair and Game Settings cover themselves with
-  Collapse's "isn't installed" overlay (a static 48px ring, the title, a SemiBold subtitle) while
-  the region's folder is missing or doesn't hold the
-  game, and with "Game is Currently Running!" while it runs.
+  Server, Network, Game Settings and App Settings, each below. Game Repair and Game Settings
+  cover themselves with Collapse's "isn't installed" overlay (a static 48px ring, the title, a
+  SemiBold subtitle) while the region's folder is missing or doesn't hold the game, and with
+  "Game is Currently Running!" while it runs.
 
 ## App Settings
 
@@ -168,6 +167,8 @@ Each one matches Collapse Launcher, the user's direction.
   has no server modes or mods, so both use its section and dialog idioms.
 - A second gradient: the notifications drawer's dim, black (light white) from half to full alpha
   over 60% of its width, at 30% opacity, as Collapse's.
+- The Server page's Console and Settings pivot, its terminal panel and Fluent text boxes:
+  Collapse has no server, console or text field of its own on a page like it.
 
 ## Not copied
 
@@ -256,6 +257,22 @@ Collapse's repair page with one button: the title, the status line, two progress
 Progress: phase, speed and percent; Total Progress: part, sizes and percent), then Full Check and
 Cancel. After a repair, a File and Issue table lists what couldn't be fetched.
 
+## Server
+
+Game Repair's idiom for a page Collapse lacks: the title, a status row (the state in large body
+type, the ports and uptime under it, Start in the accent with Stop and Restart beside it, each
+disabled when it can't act), info bars for failures and notes, then Console and Settings as the
+news pivot's underline tabs. Console is the terminal on a panel at radius 16 with a hairline
+stroke (the accent while focused) and the Z16 shadow, its hint under it; with the server files
+missing it is the download column (title, line, Download, then bar, sizes and Cancel). Settings
+holds Region, Ports and Config File as App Settings sections, with Fluent text boxes (radius 4,
+control fill, an accent underline while focused) that save on Enter or blur, locked while the
+server runs. Quit, Force stop and a multi-line paste ask in Collapse's dialog; Force stop on
+the Error strip with Cancel as the accent default.
+The console's colours come from the tokens: its ground is the card over the smoke, its text and
+dim text the token text colours, with a dark and a light ANSI set each held to 4.5:1, so it
+follows dark, light and both high contrast palettes.
+
 ## Game Settings
 
 One scrolling page of Collapse sections: Game Resolution (Fullscreen switch, resolution combo),
@@ -327,6 +344,7 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
 | Mods | "No mods yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
 | Network | the stopped-server info bar | "Status: Starting…", "Downloading frpc…" | an Error info bar with the reason | methods, frp fields and the switch from Start until stopped; all of it on a newer `[network]` |
+| Server | "isn't running" panel, or the download column while files are missing | Starting, the bar while downloading | an Error info bar with the reason; the log stays on the panel | Start while it runs or files are missing; Stop and Restart while stopped; Settings while it runs |
 
 ## Lexicon
 

@@ -20,21 +20,23 @@ use compass_core::openshen::local::{self, DownloadFailure, LocalError, ServerFil
 use compass_core::openshen::readiness::{self, NotReady};
 use compass_core::openshen::stop::{Os, StopPlan};
 use compass_core::settings::InstallId;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
-use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AsyncApp, Entity, Focusable as _, FontWeight, Hsla, Role,
-    Subscription, Task, WeakEntity, Window, div, text,
+    SharedString, Subscription, Task, Text, WeakEntity, Window, div, text,
 };
 use tokio::sync::{oneshot, watch};
 use tracing::{info, warn};
 
-use super::{network, theme};
-use crate::i18n::{t, tf};
+use super::components::{
+    DialogTheme, Glyph, InfoBar, PillButton, ProgressBar, Severity, TextBox, UnderlineTabs,
+    dialog_shell,
+};
+use super::{network, theme, tokens};
+use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 use crate::terminal::{Command, Spawned, Terminal, TerminalEvent};
@@ -153,6 +155,122 @@ fn stop_offers(plan: &StopPlan, elapsed: Duration, line: ShutdownLine) -> StopOf
     }
 }
 
+/// What the page shows under its tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    Console,
+    Settings,
+}
+
+impl View {
+    const ALL: [Self; 2] = [Self::Console, Self::Settings];
+}
+
+/// A box on the Settings tab, in the order `Fields::boxes` holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Field {
+    Region,
+    HttpPort,
+    GamePort,
+    AdminPort,
+}
+
+impl Field {
+    const ALL: [Self; 4] = [
+        Self::Region,
+        Self::HttpPort,
+        Self::GamePort,
+        Self::AdminPort,
+    ];
+    const PORTS: [Self; 3] = [Self::HttpPort, Self::GamePort, Self::AdminPort];
+
+    fn header(self) -> String {
+        match self {
+            Self::Region => t("server.region_name"),
+            Self::HttpPort => t("server.port_http"),
+            Self::GamePort => t("server.port_game"),
+            Self::AdminPort => t("server.port_admin"),
+        }
+    }
+
+    fn shown(self, server: &ServerSettings) -> String {
+        match self {
+            Self::Region => server.region.clone(),
+            Self::HttpPort => server.http_port.to_string(),
+            Self::GamePort => server.game_port.to_string(),
+            Self::AdminPort => server.admin_port.to_string(),
+        }
+    }
+}
+
+/// Why a typed value wasn't saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FieldError {
+    Region,
+    Port,
+}
+
+/// Writes what was typed into `field` to `server`, unless Open Shen would refuse it.
+fn apply_field(field: Field, typed: &str, server: &mut ServerSettings) -> Result<(), FieldError> {
+    let typed = typed.trim();
+    let taken = [server.http_port, server.game_port, server.admin_port];
+    let slot = match field {
+        Field::Region if config::is_region_name(typed) => {
+            typed.clone_into(&mut server.region);
+            return Ok(());
+        }
+        Field::Region => return Err(FieldError::Region),
+        Field::HttpPort => &mut server.http_port,
+        Field::GamePort => &mut server.game_port,
+        Field::AdminPort => &mut server.admin_port,
+    };
+
+    let port = typed
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or(FieldError::Port)?;
+    if port != *slot && taken.contains(&port) {
+        return Err(FieldError::Port);
+    }
+
+    *slot = port;
+    Ok(())
+}
+
+/// The Settings tab's boxes, filled from the install they were last synced to.
+struct Fields {
+    install: Option<InstallId>,
+    boxes: [Entity<InputState>; 4],
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Fields {
+    fn new(window: &mut Window, cx: &mut Context<'_, ServerPage>) -> Self {
+        let mut subscriptions = Vec::new();
+        let boxes = Field::ALL.map(|field| {
+            let state = cx.new(|cx| InputState::new(window, cx));
+            subscriptions.push(cx.subscribe(&state, move |page, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    page.save_field(field, cx);
+                }
+            }));
+            state
+        });
+
+        Self {
+            install: None,
+            boxes,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn of(&self, field: Field) -> &Entity<InputState> {
+        &self.boxes[field as usize]
+    }
+}
+
 fn listener_name(listener: Listener) -> String {
     match listener {
         Listener::Http => t("server.listener_http"),
@@ -227,6 +345,13 @@ pub(crate) struct ServerPage {
     focus_after_start: Option<AnyWindowHandle>,
     after_stop: AfterStop,
     ticker: Option<Task<()>>,
+    view: View,
+    /// Made on the first render, which has the window their inputs need.
+    fields: Option<Fields>,
+    field_error: Option<(Field, FieldError)>,
+    /// The box focused at the last render, saved once focus leaves it.
+    focused_field: Option<Field>,
+    config_exists: bool,
 }
 
 impl ServerPage {
@@ -249,6 +374,11 @@ impl ServerPage {
             focus_after_start: None,
             after_stop: AfterStop::Nothing,
             ticker: None,
+            view: View::Console,
+            fields: None,
+            field_error: None,
+            focused_field: None,
+            config_exists: false,
         };
         page.check_files();
 
@@ -292,7 +422,7 @@ impl ServerPage {
     }
 
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
-        if let Some(session) = &self.session {
+        if let Some(session) = self.session.as_ref().filter(|_| self.view == View::Console) {
             session.terminal.focus_handle(cx).focus(window, cx);
         }
     }
@@ -309,17 +439,25 @@ impl ServerPage {
         window.close_all_dialogs(cx);
 
         let page = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let page = page.clone();
-            alert
-                .title(t("server.quit_title"))
-                .description(t("server.quit_description"))
-                .ok_text(t("server.quit_confirm"))
-                .show_cancel(true)
-                .on_ok(move |_, _, cx| {
+            let quit = PillButton::accent("server-quit", t("server.quit_confirm"))
+                .compact()
+                .on_click(move |_, window, cx| {
                     page.update(cx, Self::stop_then_quit).ok();
-                    true
-                })
+                    window.close_dialog(cx);
+                });
+            let cancel = PillButton::standard("server-quit-cancel", t("server.cancel"))
+                .on_click(|_, window, cx| window.close_dialog(cx));
+
+            dialog_shell(
+                dialog,
+                DialogTheme::Informational,
+                t("server.quit_title"),
+                text!(t("server.quit_description")),
+                h_flex().gap(tokens::BUTTON_GAP).child(quit).child(cancel),
+                cx,
+            )
         });
 
         false
@@ -334,6 +472,7 @@ impl ServerPage {
     fn check_files(&mut self) {
         self.missing = self.paths.missing();
         self.keys_missing = !self.paths.working_dir.join(KEYS_DIR).is_dir();
+        self.config_exists = self.paths.config().is_file();
     }
 
     fn server_settings(&self, install: &InstallId, cx: &App) -> Option<ServerSettings> {
@@ -390,6 +529,7 @@ impl ServerPage {
                         .ok();
                 }
                 self.session = Some(session);
+                self.config_exists = true;
                 self.phase = Phase::Starting;
                 self.ticker = Some(Self::tick_while_running(cx));
             }
@@ -555,18 +695,25 @@ impl ServerPage {
 
     fn confirm_force_stop(window: &mut Window, cx: &mut Context<'_, Self>) {
         let page = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let page = page.clone();
-            alert
-                .title(t("server.force_title"))
-                .description(t("server.data_loss"))
-                .ok_text(t("server.force_stop"))
-                .ok_variant(ButtonVariant::Danger)
-                .show_cancel(true)
-                .on_ok(move |_, _, cx| {
+            let force = PillButton::standard("server-force-confirm", t("server.force_stop"))
+                .on_click(move |_, window, cx| {
                     page.update(cx, Self::force_stop).ok();
-                    true
-                })
+                    window.close_dialog(cx);
+                });
+            let cancel = PillButton::accent("server-force-cancel", t("server.cancel"))
+                .compact()
+                .on_click(|_, window, cx| window.close_dialog(cx));
+
+            dialog_shell(
+                dialog,
+                DialogTheme::Error,
+                t("server.force_title"),
+                text!(t("server.data_loss")),
+                h_flex().gap(tokens::BUTTON_GAP).child(force).child(cancel),
+                cx,
+            )
         });
     }
 
@@ -614,6 +761,95 @@ impl ServerPage {
         }
 
         cx.notify();
+    }
+
+    fn select_view(&mut self, view: View, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.view = view;
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Fills the boxes from the install on show, once per install it switches to.
+    fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let fields = match self.fields.take() {
+            Some(fields) if fields.install == self.install => {
+                self.fields = Some(fields);
+                return;
+            }
+            Some(fields) => fields,
+            None => Fields::new(window, cx),
+        };
+
+        let server = self
+            .install
+            .as_ref()
+            .and_then(|install| self.server_settings(install, cx));
+        for field in Field::ALL {
+            let shown = server
+                .as_ref()
+                .map_or_else(String::new, |server| field.shown(server));
+            fields
+                .of(field)
+                .update(cx, |state, cx| state.set_value(shown, window, cx));
+        }
+
+        self.fields = Some(Fields { install: self.install.clone(), ..fields });
+        self.field_error = None;
+    }
+
+    /// Saves the box focus just left.
+    fn save_left_field(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let Some(fields) = &self.fields else {
+            return;
+        };
+
+        // Kit's input never emits `Blur` here, so leaving a box is caught by comparing renders.
+        let now = Field::ALL
+            .into_iter()
+            .find(|field| fields.of(*field).focus_handle(cx).is_focused(window));
+        let left =
+            std::mem::replace(&mut self.focused_field, now).filter(|left| Some(*left) != now);
+        if let Some(left) = left {
+            cx.defer_in(window, move |page, _, cx| page.save_field(left, cx));
+        }
+    }
+
+    /// Saves one box once it parses, or keeps the typed text and says why it can't.
+    fn save_field(&mut self, field: Field, cx: &mut Context<'_, Self>) {
+        let (Some(install), Some(fields)) = (self.install.clone(), &self.fields) else {
+            return;
+        };
+        if self.busy() {
+            return;
+        }
+
+        let typed = fields.of(field).read(cx).value();
+        let Some(saved) = self.server_settings(&install, cx) else {
+            return;
+        };
+        let mut server = saved.clone();
+        if let Err(error) = apply_field(field, &typed, &mut server) {
+            self.field_error = Some((field, error));
+            cx.notify();
+            return;
+        }
+
+        self.field_error = None;
+        cx.notify();
+        if server == saved {
+            return;
+        }
+
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(found) = installs.iter_mut().find(|found| found.id == install) {
+                        found.server = server;
+                    }
+                },
+                cx,
+            );
+        });
     }
 
     fn start_download(&mut self, cx: &mut Context<'_, Self>) {
@@ -873,350 +1109,533 @@ async fn download_all(
 }
 
 impl Render for ServerPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let body = if !self.missing.is_empty() && !self.is_running() {
-            self.render_missing(cx)
-        } else if let Some(session) = &self.session {
-            v_flex()
-                .size_full()
-                .gap_3()
-                .child(self.render_status(session, cx))
-                .child(div().flex_1().min_h_0().child(session.terminal.clone()))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(text!(t("server.console_hint"))),
-                )
-                .into_any_element()
-        } else {
-            self.render_idle(cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.sync_fields(window, cx);
+        self.save_left_field(window, cx);
+        let title = t("nav.server");
+        let body = match self.view {
+            View::Console => self.render_console(cx),
+            View::Settings => self.render_settings(cx),
         };
 
-        div().id("server-page").size_full().child(body)
+        v_flex()
+            .id("server-page")
+            .size_full()
+            .gap(tokens::SECTION_GAP)
+            .child(
+                div()
+                    .id("server-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label(title.clone())
+                    .flex_shrink_0()
+                    .text_size(tokens::TEXT_TITLE_LARGE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(Text::new_inaccessible(title.into())),
+            )
+            .child(self.render_status(cx))
+            .children(self.notes())
+            .child(self.render_tabs(cx))
+            .child(div().flex_1().min_h_0().child(body))
     }
 }
 
 impl ServerPage {
-    fn render_missing(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
-        let mut content = v_flex().items_center().gap_2().w_full();
-
-        if let Some(download) = &self.download {
-            let progress = download.progress;
-            let label = match progress.file {
-                Some(ServerFile::Binary) => t("server.downloading_binary"),
-                Some(ServerFile::Resources) => t("server.downloading_resources"),
-                None => t("server.download_preparing"),
-            };
-            let figure = progress.total.filter(|total| *total > 0).map(|total| {
-                tf(
-                    "server.download_size",
-                    &[
-                        ("done", &megabytes(progress.done)),
-                        ("total", &megabytes(total)),
-                    ],
-                )
-            });
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "a percentage needs no exact bytes"
-            )]
-            let percent = progress
-                .total
-                .filter(|total| *total > 0)
-                .map_or(0., |total| progress.done as f32 * 100. / total as f32);
-
-            content = content
-                .child(
-                    Progress::new("server-download")
-                        .value(percent)
-                        .loading(progress.total.is_none())
-                        .accessibility_label(label.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(text!(figure.map_or_else(
-                            || label.clone(),
-                            |figure| format!("{label}, {figure}")
-                        ))),
-                )
-                .child(
-                    Button::new("server-download-cancel")
-                        .label(t("server.cancel"))
-                        .on_click(cx.listener(|page, _, _, cx| page.cancel_download(cx))),
-                );
-        } else {
-            content = content.child(
-                Button::new("server-download")
-                    .primary()
-                    .icon(IconName::ArrowDown)
-                    .label(t("server.download"))
-                    .on_click(cx.listener(|page, _, _, cx| page.start_download(cx))),
-            );
+    /// The ports the running config bound, or the install's settings while nothing runs.
+    fn shown_ports(&self, cx: &App) -> Option<Ports> {
+        if let Some(session) = &self.session {
+            return Some(session.ports);
         }
 
-        if let Some(error) = &self.download_error {
-            content = content.child(
-                div()
-                    .id("server-download-error")
-                    .role(Role::Alert)
-                    .text_sm()
-                    .text_color(theme.danger)
-                    .child(text!(error.clone())),
-            );
-        }
-
-        empty_state(
-            "server-missing",
-            t("server.missing_title"),
-            t("server.missing_description"),
-            content.into_any_element(),
-        )
+        let server = self.server_settings(self.install.as_ref()?, cx)?;
+        Some(Ports { http: server.http_port, game: server.game_port })
     }
 
-    fn render_idle(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
-        let mut content = v_flex().items_center().gap_2().child(
-            Button::new("server-start")
-                .primary()
-                .icon(IconName::Play)
-                .label(t("server.start"))
-                .loading(self.launching.is_some())
-                .on_click(cx.listener(|page, _, window, cx| {
-                    page.focus_after_start = Some(window.window_handle());
-                    page.start(page.install.clone(), cx);
-                })),
-        );
-
-        if let Phase::Failed(reason) = &self.phase {
-            content = content.child(
-                div()
-                    .id("server-start-error")
-                    .role(Role::Alert)
-                    .text_sm()
-                    .text_color(theme.danger)
-                    .child(text!(reason.clone())),
-            );
+    /// What `stop_offers` allows now, once the server is stopping and not being forced.
+    fn offers(&self) -> StopOffers {
+        let (Some(session), Phase::Stopping { sent_at, line }) = (&self.session, &self.phase)
+        else {
+            return StopOffers::default();
+        };
+        if session.forced_at.is_some() {
+            return StopOffers::default();
         }
 
-        if self.keys_missing {
-            let folder = self.paths.working_dir.join(KEYS_DIR);
-            content = content.child(div().text_xs().text_color(theme.muted_foreground).child(
-                text!(tf("server.keys_missing", &[("folder", &folder.display())])),
-            ));
-        }
-
-        empty_state(
-            "server-idle",
-            t("server.idle_title"),
-            t("server.idle_description"),
-            content.into_any_element(),
-        )
+        stop_offers(&session.plan, sent_at.elapsed(), *line)
     }
 
-    fn render_status(&self, session: &Session, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let mono = theme.mono_font_family.clone();
-        let running = self.is_running();
-        let (state, color) =
-            self.state_label(theme.success, theme.warning, theme.danger, theme.foreground);
-
-        let ports = tf(
-            "server.ports",
-            &[("http", &session.ports.http), ("game", &session.ports.game)],
-        );
-        let mut notes = Vec::new();
-        if session.hand_edited {
-            notes.push((t("server.hand_edited"), theme.foreground));
-        }
-        if session.not_answering && self.phase == Phase::Starting {
-            notes.push((t("server.not_answering"), theme.danger));
-        }
-        if let Phase::Exited(exit) = self.phase {
-            let tone = if exit == Exit::Clean {
-                theme.foreground
-            } else {
-                theme.danger
-            };
-            notes.push((exit.describe(), tone));
-        }
-        if let Phase::Failed(reason) = &self.phase {
-            notes.push((reason.clone(), theme.danger));
-        }
+    fn render_status(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let palette = tokens::palette(cx);
+        let (state, colour) = self.state_label(palette.success, palette.critical, palette.text);
+        let ports = self.shown_ports(cx).map(|ports| {
+            tf(
+                "server.ports",
+                &[("http", &ports.http), ("game", &ports.game)],
+            )
+        });
+        let offers = self.offers();
 
         let summary = v_flex()
             .id("server-state")
             .role(Role::Status)
-            .gap_1()
-            .min_w_0()
             .flex_1()
+            .min_w_0()
+            .gap(tokens::STATUS_GAP)
             .child(
                 LiveRegion::new("server-state-label", state)
-                    .text_base()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(color),
+                    .text_size(tokens::TEXT_BODY_LARGE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colour),
             )
-            .child(
+            .children(ports.map(|ports| {
                 div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .font_family(mono.clone())
-                    .child(text!(id = "server-ports", ports)),
-            )
-            .children(notes.into_iter().enumerate().map(|(index, (note, tone))| {
-                div()
-                    .text_sm()
-                    .text_color(tone)
-                    .child(text!(id = ("server-note", index), note))
-            }));
+                    .text_size(tokens::TEXT_CAPTION)
+                    .text_color(palette.text_secondary)
+                    .child(text!(id = "server-ports", ports))
+            }))
+            .when(offers.another_ctrl_c, |el| {
+                el.child(
+                    div()
+                        .text_size(tokens::TEXT_CAPTION)
+                        .text_color(palette.text_secondary)
+                        .child(text!(id = "server-data-loss", t("server.data_loss"))),
+                )
+            });
 
-        let figure = running.then(|| {
-            v_flex()
-                .items_end()
-                .child(
-                    div()
-                        .id("server-uptime")
-                        .role(Role::Status)
-                        .aria_label(tf(
-                            "server.uptime_label",
-                            &[("time", &uptime(session.started_at.elapsed()))],
-                        ))
-                        // taste: allow display-type
-                        .text_3xl()
-                        .font_family(mono.clone())
-                        .child(uptime(session.started_at.elapsed())),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(text!(t("server.uptime"))),
-                )
-        });
+        let uptime = self
+            .session
+            .as_ref()
+            .filter(|_| self.is_running())
+            .map(|session| {
+                let shown = uptime(session.started_at.elapsed());
+                v_flex()
+                    .id("server-uptime")
+                    .role(Role::Status)
+                    .aria_label(tf("server.uptime_label", &[("time", &shown)]))
+                    .flex_shrink_0()
+                    .items_end()
+                    .child(
+                        div()
+                            .text_size(tokens::TEXT_SUBTITLE)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(Text::new_inaccessible(shown.into())),
+                    )
+                    .child(
+                        div()
+                            .text_size(tokens::TEXT_CAPTION)
+                            .text_color(palette.text_secondary)
+                            .child(Text::new_inaccessible(t("server.uptime").into())),
+                    )
+            });
 
         h_flex()
+            .flex_shrink_0()
             .items_center()
-            .gap_4()
-            .p_4()
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(theme.radius)
+            .gap(tokens::PAGE_MARGIN_X)
             .child(summary)
-            .child(self.render_actions(session, cx))
-            .children(figure)
+            .children(uptime)
+            .child(self.render_actions(offers, cx))
     }
 
-    fn state_label(
-        &self,
-        success: Hsla,
-        warning: Hsla,
-        danger: Hsla,
-        plain: Hsla,
-    ) -> (String, Hsla) {
+    fn state_label(&self, success: Hsla, critical: Hsla, plain: Hsla) -> (String, Hsla) {
+        if self.launching.is_some() {
+            return (t("server.state_starting"), plain);
+        }
+
         match &self.phase {
             Phase::Idle | Phase::Exited(Exit::Clean) => (t("server.state_stopped"), plain),
             Phase::Starting => (t("server.state_starting"), plain),
             Phase::Ready => (t("server.state_ready"), success),
-            Phase::Stopping { .. } => (t("server.state_stopping"), warning),
-            Phase::Exited(_) | Phase::Failed(_) => (t("server.state_error"), danger),
+            Phase::Stopping { .. } => (t("server.state_stopping"), plain),
+            Phase::Exited(_) | Phase::Failed(_) => (t("server.state_error"), critical),
         }
     }
 
-    fn render_actions(&self, session: &Session, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let mut actions = h_flex().gap_2().items_center();
+    /// Start, Stop and Restart always, as Game Repair keeps its buttons, plus the stop offers.
+    fn render_actions(&self, offers: StopOffers, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let can_start = !self.busy() && self.missing.is_empty();
+        let can_stop = matches!(self.phase, Phase::Starting | Phase::Ready);
 
-        match &self.phase {
-            Phase::Starting | Phase::Ready => {
-                actions = actions
-                    .child(
-                        Button::new("server-restart")
-                            .icon(IconName::RefreshCw)
-                            .label(t("server.restart"))
-                            .on_click(cx.listener(|page, _, _, cx| page.restart(cx))),
-                    )
-                    .child(
-                        Button::new("server-stop")
-                            .icon(IconName::Square)
-                            .label(t("server.stop"))
-                            .on_click(cx.listener(|page, _, _, cx| page.stop(cx))),
-                    );
-            }
-            Phase::Stopping { sent_at, line } => {
-                let offers = stop_offers(&session.plan, sent_at.elapsed(), *line);
-                let forcing = session.forced_at.is_some();
-                if offers.another_ctrl_c && !forcing {
-                    actions = actions.child(
-                        Button::new("server-ctrl-c")
-                            .label(t("server.another_ctrl_c"))
-                            .tooltip(t("server.data_loss"))
-                            .on_click(cx.listener(|page, _, _, cx| page.send_another_ctrl_c(cx))),
-                    );
-                }
-                if offers.force_stop && !forcing {
-                    actions = actions.child(
-                        Button::new("server-force-stop")
-                            .danger()
-                            .label(t("server.force_stop_ellipsis"))
-                            .on_click(cx.listener(|_, _, window, cx| {
-                                Self::confirm_force_stop(window, cx);
-                            })),
-                    );
-                }
-                if offers.another_ctrl_c && !forcing {
-                    actions = actions.child(
-                        div()
-                            .max_w(gpui_kit::rems(16.))
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(text!(t("server.data_loss"))),
-                    );
-                }
-            }
-            Phase::Idle | Phase::Exited(_) | Phase::Failed(_) => {
-                actions = actions.child(
-                    Button::new("server-start")
-                        .primary()
-                        .icon(IconName::Play)
-                        .label(t("server.start"))
-                        .loading(self.launching.is_some())
-                        .on_click(cx.listener(|page, _, window, cx| {
-                            page.focus_after_start = Some(window.window_handle());
-                            page.start(page.install.clone(), cx);
+        let start = PillButton::accent("server-start", t("server.start")).compact();
+        let start = if can_start {
+            start.on_click(cx.listener(|page, _, window, cx| {
+                page.focus_after_start = Some(window.window_handle());
+                page.start(page.install.clone(), cx);
+            }))
+        } else {
+            start.disabled()
+        };
+        let stop = PillButton::standard("server-stop", t("server.stop"));
+        let stop = if can_stop {
+            stop.on_click(cx.listener(|page, _, _, cx| page.stop(cx)))
+        } else {
+            stop.disabled()
+        };
+        let restart = PillButton::standard("server-restart", t("server.restart"));
+        let restart = if can_stop {
+            restart.on_click(cx.listener(|page, _, _, cx| page.restart(cx)))
+        } else {
+            restart.disabled()
+        };
+
+        h_flex()
+            .flex_shrink_0()
+            .gap(tokens::BUTTON_GAP)
+            .when(offers.another_ctrl_c, |el| {
+                el.child(
+                    PillButton::standard("server-ctrl-c", t("server.another_ctrl_c"))
+                        .on_click(cx.listener(|page, _, _, cx| page.send_another_ctrl_c(cx))),
+                )
+            })
+            .when(offers.force_stop, |el| {
+                el.child(
+                    PillButton::standard("server-force-stop", t("server.force_stop_ellipsis"))
+                        .on_click(cx.listener(|_, _, window, cx| {
+                            Self::confirm_force_stop(window, cx);
                         })),
-                );
-            }
+                )
+            })
+            .child(start)
+            .child(stop)
+            .child(restart)
+    }
+
+    /// The info bars under the status row, most urgent first.
+    fn notes(&self) -> Vec<AnyElement> {
+        let mut notes = Vec::new();
+        let bar = |id: &'static str, title: String, message: String, severity| {
+            InfoBar::new(id, title, message)
+                .severity(severity)
+                .wrap()
+                .into_any_element()
+        };
+
+        if let Phase::Failed(reason) = &self.phase {
+            notes.push(bar(
+                "server-start-error",
+                t("server.start_failed"),
+                reason.clone(),
+                Severity::Error,
+            ));
+        }
+        if let Phase::Exited(exit) = self.phase {
+            let (title, severity) = if exit == Exit::Clean {
+                (t("server.state_stopped"), Severity::Informational)
+            } else {
+                (t("server.state_error"), Severity::Error)
+            };
+            notes.push(bar("server-exit", title, exit.describe(), severity));
+        }
+        if let Some(error) = &self.download_error {
+            notes.push(bar(
+                "server-download-error",
+                t("server.download_failed"),
+                error.clone(),
+                Severity::Error,
+            ));
         }
 
-        actions
+        let session = self.session.as_ref();
+        if session.is_some_and(|session| session.not_answering) && self.phase == Phase::Starting {
+            notes.push(bar(
+                "server-not-answering",
+                t("server.state_starting"),
+                t("server.not_answering"),
+                Severity::Error,
+            ));
+        }
+        if session.is_some_and(|session| session.hand_edited) {
+            notes.push(bar(
+                "server-hand-edited",
+                t("server.section_config"),
+                t("server.hand_edited"),
+                Severity::Informational,
+            ));
+        }
+        if self.keys_missing && !self.is_running() && self.missing.is_empty() {
+            let folder = self.paths.working_dir.join(KEYS_DIR);
+            notes.push(bar(
+                "server-keys-missing",
+                t("server.keys_title"),
+                tf("server.keys_missing", &[("folder", &folder.display())]),
+                Severity::Informational,
+            ));
+        }
+
+        notes
+    }
+
+    fn render_tabs(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let page = cx.entity().downgrade();
+        let tabs = vec![
+            (
+                SharedString::from(t("server.tab_console")),
+                Some(Glyph::Code),
+            ),
+            (
+                SharedString::from(t("server.tab_settings")),
+                Some(Glyph::AppSettings),
+            ),
+        ];
+        let selected = View::ALL
+            .iter()
+            .position(|view| *view == self.view)
+            .unwrap_or_default();
+
+        UnderlineTabs::new(
+            "server-tabs",
+            t("server.views"),
+            tabs,
+            selected,
+            move |index, window, cx| {
+                let view = View::ALL[index];
+                page.update(cx, |page, cx| page.select_view(view, window, cx))
+                    .ok();
+            },
+        )
+    }
+
+    fn render_console(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        if !self.missing.is_empty() && !self.is_running() {
+            return self.render_download(cx);
+        }
+
+        let palette = tokens::palette(cx);
+        let Some(session) = &self.session else {
+            return v_flex()
+                .id("server-idle")
+                .role(Role::Status)
+                .size_full()
+                .items_center()
+                .justify_center()
+                .gap(tokens::BUTTON_GAP)
+                .rounded(tokens::RADIUS_PANEL)
+                .border_1()
+                .border_color(palette.stroke)
+                .child(
+                    div()
+                        .text_size(tokens::TEXT_SUBTITLE)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(text!(t("server.idle_title"))),
+                )
+                .child(
+                    div()
+                        .text_size(tokens::TEXT_BODY)
+                        .text_color(palette.text_secondary)
+                        .child(text!(t("server.idle_description"))),
+                )
+                .into_any_element();
+        };
+
+        v_flex()
+            .size_full()
+            .gap(tokens::BUTTON_GAP)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .rounded(tokens::RADIUS_PANEL)
+                    .shadow(tokens::shadow_z16())
+                    .child(session.terminal.clone()),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(tokens::TEXT_CAPTION)
+                    .text_color(palette.text_secondary)
+                    .child(text!(t("server.console_hint"))),
+            )
+            .into_any_element()
+    }
+
+    fn render_download(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let palette = tokens::palette(cx);
+        let column = v_flex()
+            .id("server-missing")
+            .role(Role::Group)
+            .aria_label(t("server.missing_title"))
+            .w_full()
+            .max_w(tokens::DIALOG_MAX)
+            .items_start()
+            .gap(tokens::BUTTON_GAP)
+            .child(
+                div()
+                    .text_size(tokens::TEXT_SUBTITLE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text!(t("server.missing_title"))),
+            )
+            .child(
+                div()
+                    .text_size(tokens::TEXT_BODY)
+                    .text_color(palette.text_secondary)
+                    .child(text!(t("server.missing_description"))),
+            );
+
+        let Some(download) = &self.download else {
+            let start = PillButton::accent("server-download", t("server.download"))
+                .glyph(Glyph::Download)
+                .on_click(cx.listener(|page, _, _, cx| page.start_download(cx)));
+            return column
+                .child(div().pt(tokens::BUTTON_GAP).child(start))
+                .into_any_element();
+        };
+
+        let progress = download.progress;
+        let label = match progress.file {
+            Some(ServerFile::Binary) => t("server.downloading_binary"),
+            Some(ServerFile::Resources) => t("server.downloading_resources"),
+            None => t("server.download_preparing"),
+        };
+        let total = progress.total.filter(|total| *total > 0);
+        let sizes = total.map(|total| {
+            tf(
+                "server.download_size",
+                &[
+                    ("done", &megabytes(progress.done)),
+                    ("total", &megabytes(total)),
+                ],
+            )
+        });
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a percentage needs no exact bytes"
+        )]
+        let fraction = total.map_or(0., |total| progress.done as f32 / total as f32);
+
+        column
+            .child(
+                h_flex()
+                    .w_full()
+                    .pt(tokens::BUTTON_GAP)
+                    .justify_between()
+                    .gap(tokens::BUTTON_GAP)
+                    .text_size(tokens::TEXT_BODY)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(div().min_w_0().truncate().child(text!(label.clone())))
+                    .children(total.map(|_| text!(i18n::percent(fraction * 100.)))),
+            )
+            .child(ProgressBar::new("server-download-bar", label, fraction))
+            .children(sizes.map(|sizes| {
+                div()
+                    .text_size(tokens::TEXT_CAPTION)
+                    .text_color(palette.text_secondary)
+                    .child(text!(sizes))
+            }))
+            .child(
+                div().pt(tokens::BUTTON_GAP).child(
+                    PillButton::standard("server-download-cancel", t("server.cancel"))
+                        .on_click(cx.listener(|page, _, _, cx| page.cancel_download(cx))),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn render_settings(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Some(fields) = &self.fields else {
+            return div().into_any_element();
+        };
+
+        let palette = tokens::palette(cx);
+        let locked = self.busy() || self.install.is_none();
+        let error = |shown_for: &[Field]| {
+            let (field, error) = self
+                .field_error
+                .filter(|(field, _)| shown_for.contains(field))?;
+            let message = match error {
+                FieldError::Region => tf(
+                    "server.error_region",
+                    &[("region", &field_text(fields, field, cx))],
+                ),
+                FieldError::Port => t("server.error_port"),
+            };
+
+            Some(
+                div()
+                    .id("server-field-error")
+                    .role(Role::Alert)
+                    .text_size(tokens::TEXT_BODY)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette.critical)
+                    .child(text!(message)),
+            )
+        };
+
+        let region = TextBox::new(fields.of(Field::Region), Field::Region.header())
+            .width(tokens::COMBO_MIN_WIDTH)
+            .when(locked, TextBox::disabled);
+        let ports = Field::PORTS.map(|field| {
+            TextBox::new(fields.of(field), field.header())
+                .width(tokens::PORT_BOX_WIDTH)
+                .when(locked, TextBox::disabled)
+        });
+        let config = self.paths.config();
+        let open = PillButton::standard("server-open-config", t("server.open_config"));
+        let open = if self.config_exists {
+            open.on_click(move |_, _, cx| cx.open_with_system(&config))
+        } else {
+            open.disabled()
+        };
+
+        v_flex()
+            .id("server-settings")
+            .size_full()
+            .overflow_y_scroll()
+            .gap(tokens::SECTION_GAP + tokens::BUTTON_GAP)
+            .when(self.busy(), |el| {
+                el.child(
+                    div()
+                        .text_size(tokens::TEXT_BODY)
+                        .text_color(palette.text_secondary)
+                        .child(text!(
+                            id = "server-settings-locked",
+                            t("server.settings_locked")
+                        )),
+                )
+            })
+            .child(
+                section("server-region", t("server.section_region"))
+                    .child(region)
+                    .children(error(&[Field::Region])),
+            )
+            .child(
+                section("server-ports", t("server.section_ports"))
+                    .child(h_flex().gap(tokens::CARD_PAD).children(ports))
+                    .children(error(&Field::PORTS)),
+            )
+            .child(
+                section("server-config", t("server.section_config"))
+                    .child(
+                        div()
+                            .max_w(tokens::DIALOG_MAX)
+                            .truncate()
+                            .text_size(tokens::TEXT_CAPTION)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(palette.text_secondary)
+                            .child(text!(self.paths.config().display().to_string())),
+                    )
+                    .child(open),
+            )
+            .into_any_element()
     }
 }
 
-fn empty_state(
-    id: &'static str,
-    title: String,
-    description: String,
-    content: AnyElement,
-) -> AnyElement {
-    div()
-        .id(id)
-        .role(Role::Status)
-        .flex()
-        .size_full()
-        .child(
-            Empty::new()
-                .header(
-                    EmptyHeader::new()
-                        .title(EmptyTitle::new().child(text!(title)))
-                        .description(EmptyDescription::new().child(text!(description))),
-                )
-                .content(EmptyContent::new().child(content)),
-        )
-        .into_any_element()
+fn field_text(fields: &Fields, field: Field, cx: &App) -> String {
+    fields.of(field).read(cx).value().trim().to_owned()
+}
+
+/// Collapse's settings section: a 20 px header, read out as a level 2 heading, over its controls.
+fn section(id: &'static str, title: String) -> gpui_kit::Div {
+    v_flex().items_start().gap(tokens::SECTION_GAP).child(
+        div()
+            .id(id)
+            .role(Role::Heading)
+            .aria_level(2)
+            .aria_label(title.clone())
+            .text_size(tokens::TEXT_SUBTITLE)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(Text::new_inaccessible(title.into())),
+    )
 }
 
 #[cfg(test)]
@@ -1315,6 +1734,60 @@ mod tests {
             AfterStop::Nothing.and_then(AfterStop::Restart),
             AfterStop::Restart
         );
+    }
+
+    #[test]
+    fn a_typed_port_saves_only_from_1_to_65535_and_unused_by_the_other_two() {
+        let mut server = ServerSettings::default();
+
+        assert_eq!(
+            apply_field(Field::HttpPort, " 8081 ", &mut server),
+            Ok(()),
+            "trimmed"
+        );
+        assert_eq!(server.http_port, 8081, "saved");
+        assert_eq!(
+            apply_field(Field::HttpPort, "8081", &mut server),
+            Ok(()),
+            "its own port"
+        );
+
+        for refused in ["0", "65536", "80a", "", "-1"] {
+            assert_eq!(
+                apply_field(Field::GamePort, refused, &mut server),
+                Err(FieldError::Port),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(
+            apply_field(Field::AdminPort, "8081", &mut server),
+            Err(FieldError::Port),
+            "the HTTP port's"
+        );
+        assert_eq!(
+            server.admin_port,
+            ServerSettings::default().admin_port,
+            "unchanged"
+        );
+    }
+
+    #[test]
+    fn a_typed_region_saves_only_when_open_shen_takes_it() {
+        let mut server = ServerSettings::default();
+
+        assert_eq!(apply_field(Field::Region, " eu_2 ", &mut server), Ok(()));
+        assert_eq!(server.region, "eu_2", "trimmed");
+        assert_eq!(
+            apply_field(Field::Region, "Europe", &mut server),
+            Err(FieldError::Region),
+            "uppercase"
+        );
+        assert_eq!(
+            apply_field(Field::Region, "global", &mut server),
+            Err(FieldError::Region),
+            "reserved"
+        );
+        assert_eq!(server.region, "eu_2", "unchanged");
     }
 
     #[test]

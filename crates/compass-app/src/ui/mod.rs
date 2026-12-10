@@ -4,7 +4,7 @@ mod accent;
 mod add_install;
 mod add_mod;
 mod backdrop;
-mod components;
+pub(crate) mod components;
 mod errors;
 mod game_settings;
 mod home;
@@ -20,7 +20,7 @@ mod repair;
 mod server;
 mod shell;
 mod theme;
-mod tokens;
+pub(crate) mod tokens;
 
 use compass_core::settings::Launcher;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
@@ -100,7 +100,6 @@ fn apply_launcher(launcher: &Launcher, window: &mut Window, cx: &mut App) {
     i18n::set_locale(Locale::from_code(&launcher.language).unwrap_or_default());
     window.set_window_title(&i18n::t("app.title"));
     theme::apply(launcher, window, cx);
-    cx.set_global(crate::terminal::HighContrast(launcher.high_contrast));
     cx.refresh_windows();
 }
 

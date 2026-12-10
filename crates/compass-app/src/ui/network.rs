@@ -1417,9 +1417,16 @@ impl NetworkPage {
             .w_full()
             .max_w(tokens::DIALOG_MAX)
             .gap(tokens::SECTION_GAP)
-            .child(labelled(t("network.frps_address"), address).children(invalid))
             .child(
-                labelled(t("network.frps_token"), token)
+                v_flex()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(address)
+                    .children(invalid),
+            )
+            .child(
+                v_flex()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(token)
                     .child(note(t("network.frps_token_description"), cx)),
             )
             .into_any_element()

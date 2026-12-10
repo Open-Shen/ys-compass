@@ -402,3 +402,40 @@ and `stage` and `settle` in temp folders: a full cycle, each crash state (record
 copied but patch not placed, fully swapped, mods half placed), a failed save moving nothing and a
 failed swap rolled back. The client download, the swap on a real game and launching are in-app
 checks (OS-6).
+
+## Server page in Collapse's idiom
+
+[12-10-2026] (15:22:35) Design for `feat/open-shen-server`: the page restyled after Collapse's
+Game Repair and App Settings, with no Kit-styled widget left on it. Behaviour stays as above.
+
+- Layout: the page title, then a status row (state in large body type, the ports and uptime
+  under it, Start, Stop and Restart as `PillButton`s on the right, Start the accent one), info
+  bars for the notes (hand-edited config, `/healthz` silence, an exit or start failure, missing
+  keys), then Console and Settings as `UnderlineTabs` over the body.
+- Console: the terminal as a rounded panel (`RADIUS_PANEL`, a hairline stroke, the accent while
+  focused), its hint under it. With the server files missing, the body is the download state
+  instead: title, line, Download, then the bar, sizes and Cancel while it runs, an Error info bar
+  when it fails. With no run yet, a quiet line says the console shows up here.
+- Settings: Region (`Region Name`), Ports (HTTP, Game, Admin API) and Config File (its path and
+  Open Config File). Each box saves on Enter, or when focus leaves it, once it parses; a bad
+  value shows the reason under the section and isn't saved. Disabled from the press of Start
+  until the server stops.
+  Ports shown anywhere on the page come from the install's settings, or from the running config.
+- Dialogs: quitting while it runs, Force stop and a multi-line paste use `dialog_shell`
+  (Informational, Force stop on the Error strip with Cancel as the accent default).
+- `components::TextBox`: Fluent's text box over Kit's input with its own look off; a header
+  above, the control fill, a hairline stroke and a 2px accent underline while focused. The
+  Network page's text box merged into it, bringing the eye button for a masked value.
+- Terminal palette (`terminal/theme.rs`): `Palette::new(tokens, mode)` builds the console's
+  ground from the token card over the smoke and window, the text and dim text from the token
+  text colours over it, so dark, light and both high contrast palettes follow the tokens.
+  The ANSI table has a dark set and a light set; the `HighContrast` global goes, since the
+  token palette already carries it.
+- Kit's input sends no `Blur` for these boxes, so the page saves the box that lost focus by
+  comparing the focused box between renders.
+
+Unit tests: every ANSI colour but black on the dark ground holds 4.5:1 on each of the
+four grounds, as do the text and dim text; the ground follows the token palette; parsing a port
+box (1 to 65535, distinct from the other two) and a region box. In-app: each state of the page in
+dark and light at Normal and Small, the terminal's colours in light and high contrast, the
+dialogs; running the server itself stays with the lead.

@@ -286,7 +286,7 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Open Shen's region rule: a lowercase word of at most 32 bytes, and never `global`.
-fn is_region_name(name: &str) -> bool {
+pub fn is_region_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     name != "global"
         && name.len() <= 32

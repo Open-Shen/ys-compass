@@ -10,7 +10,7 @@ use gpui_kit::{
     TextAlign, TextRun, UnderlineStyle, Window, fill, outline, point, px, size,
 };
 
-use super::{HighContrast, theme};
+use super::theme::Palette;
 
 /// Where the grid sits on screen, kept from the last paint for mouse hit tests.
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +41,7 @@ pub(super) fn measure(font: &Font, font_size: Pixels, window: &Window) -> Size<P
     let run = TextRun {
         len: 1,
         font: font.clone(),
-        color: theme::foreground(),
+        color: Hsla::default(),
         background_color: None,
         underline: None,
         strikethrough: None,
@@ -133,7 +133,7 @@ pub(super) fn frame<T: EventListener>(
     term: &Term<T>,
     layout: &Layout,
     cursor_style: CursorStyle,
-    contrast: HighContrast,
+    palette: &Palette,
 ) -> Frame {
     let content = term.renderable_content();
     let display_offset = signed(content.display_offset);
@@ -168,19 +168,19 @@ pub(super) fn frame<T: EventListener>(
         }
         let mut color =
             if cell.flags.contains(Flags::DIM) && fg == Color::Named(NamedColor::Foreground) {
-                theme::dim(contrast)
+                palette.dim
             } else {
-                theme::resolve(fg, content.colors, contrast)
+                palette.resolve(fg, content.colors)
             };
 
-        let mut background = theme::resolve(bg, content.colors, contrast);
+        let mut background = palette.resolve(bg, content.colors);
 
         // A block cursor is drawn as the cell's background, with the glyph in the ground.
         if cursor_style == CursorStyle::Block && show_cursor && indexed.point == cursor.point {
             (color, background) = (background, color);
         }
 
-        if background != theme::ground() {
+        if background != palette.ground {
             push_rect(
                 &mut backgrounds,
                 Rect { row, column, width, color: background },
@@ -193,7 +193,7 @@ pub(super) fn frame<T: EventListener>(
         {
             push_rect(
                 &mut selected,
-                Rect { row, column, width, color: theme::selection() },
+                Rect { row, column, width, color: palette.selection },
             );
         }
 
@@ -226,7 +226,7 @@ pub(super) fn frame<T: EventListener>(
             row,
             column: cursor.point.column.0 - layout.first_column,
             width: 1,
-            color: theme::foreground(),
+            color: palette.foreground,
         });
 
     Frame { backgrounds, selected, runs, outline_cursor }
@@ -383,7 +383,7 @@ mod tests {
             row: 0,
             column,
             text: text.to_owned(),
-            color: theme::foreground(),
+            color: Hsla::default(),
             flags: Flags::empty(),
         }
     }
@@ -413,9 +413,10 @@ mod tests {
     #[test]
     fn wide_cell_rects_join_the_next_cells_of_their_colour() {
         let mut rects = Vec::new();
-        push_rect(&mut rects, rect(0, 2, theme::foreground()));
-        push_rect(&mut rects, rect(2, 2, theme::foreground()));
-        push_rect(&mut rects, rect(4, 1, theme::ground()));
+        let (ink, ground) = (Hsla::white(), Hsla::black());
+        push_rect(&mut rects, rect(0, 2, ink));
+        push_rect(&mut rects, rect(2, 2, ink));
+        push_rect(&mut rects, rect(4, 1, ground));
 
         let spans: Vec<_> = rects.iter().map(|rect| (rect.column, rect.width)).collect();
         assert_eq!(spans, [(0, 4), (4, 1)]);

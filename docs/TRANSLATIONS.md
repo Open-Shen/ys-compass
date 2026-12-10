@@ -249,3 +249,9 @@ Source issues:
 
 - network.share, network.status, network.restart_title, network.token_show, network.token_hide: ours in every locale. network.share heads the address a friend pastes into Hosted mode; network.restart_title titles the note that the running server still hands out its old address.
 - network.methods, network.log, network.allow_new_accounts, network.frps_address, network.restart, network.firewall_allow, network.playit_claim, network.playit_open: only the English changed, to Collapse's Title Case for headers, labels and page buttons; check whether a locale's own Collapse strings title-case these too (id-id and tr-tr do elsewhere).
+
+## Every locale: the Server page in Collapse's idiom
+
+- server.download_failed, server.error_port, server.keys_title, server.open_config, server.port_admin, server.port_game, server.port_http, server.region_name, server.section_config, server.section_ports, server.section_region, server.settings_locked, server.start_failed, server.tab_console, server.tab_settings, server.views: ours in every locale. Region is Open Shen's server region name, not the game's server region (Global, Mainland China); in zh-tw it must not collide with 伺服器. server.views names the Console and Settings tabs to screen readers.
+- server.keys_title: "stock keys" are the encryption keys the stock client patch expects; not a licence or product key.
+- server.another_ctrl_c, server.force_stop_ellipsis, server.missing_title, server.idle_title, server.force_title, server.quit_title, terminal.paste_title: re-cased to Title Case in English only, as Collapse's page buttons and headers are; the translations keep their own casing.

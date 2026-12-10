@@ -1,8 +1,9 @@
-//! Fluent's text box: a control-filled field whose bottom edge turns accent while it has focus.
+//! Fluent's text box: its header above, a control fill and an accent bottom edge while focused.
 
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, SharedString, Window, div};
+use gpui_kit::{App, Entity, Pixels, SharedString, Text, Window, div};
 
 use super::{Glyph, PillButton};
 use crate::ui::tokens;
@@ -10,25 +11,32 @@ use crate::ui::tokens;
 #[derive(IntoElement)]
 pub(crate) struct TextBox {
     state: Entity<InputState>,
-    label: SharedString,
+    header: SharedString,
     disabled: bool,
+    width: Option<Pixels>,
     /// The reveal button's names while the value is hidden, then while it shows.
     reveal: Option<(SharedString, SharedString)>,
 }
 
 impl TextBox {
-    /// `label` names the field for screen readers.
-    pub(crate) fn new(state: &Entity<InputState>, label: impl Into<SharedString>) -> Self {
+    /// A box over `state`, named by `header`.
+    pub(crate) fn new(state: &Entity<InputState>, header: impl Into<SharedString>) -> Self {
         Self {
             state: state.clone(),
-            label: label.into(),
+            header: header.into(),
             disabled: false,
+            width: None,
             reveal: None,
         }
     }
 
     pub(crate) fn disabled(mut self) -> Self {
         self.disabled = true;
+        self
+    }
+
+    pub(crate) fn width(mut self, width: Pixels) -> Self {
+        self.width = Some(width);
         self
     }
 
@@ -49,10 +57,14 @@ impl RenderOnce for TextBox {
         let presentation = self.state.read(cx).presentation();
         let focused = !self.disabled && presentation.focus_handle().is_focused(window);
         let masked = presentation.is_masked();
-        let (fill, edge) = match (self.disabled, focused) {
-            (true, _) => (palette.control_disabled, palette.stroke),
-            (false, true) => (palette.text_box_focused, tokens::accent(cx)),
-            (false, false) => (palette.control, palette.stroke_strong),
+        let (fill, edge, text) = match (self.disabled, focused) {
+            (true, _) => (
+                palette.control_disabled,
+                palette.stroke,
+                palette.text_disabled,
+            ),
+            (false, true) => (palette.text_box_focused, tokens::accent(cx), palette.text),
+            (false, false) => (palette.control, palette.stroke_strong, palette.text),
         };
 
         let reveal = self.reveal.map(|(show, hide)| {
@@ -78,44 +90,62 @@ impl RenderOnce for TextBox {
             }
         });
 
-        div()
-            .flex()
-            .items_center()
+        let field = Input::new(&self.state)
+            .appearance(false)
+            .h_full()
+            .disabled(self.disabled)
+            .aria_label(self.header.clone())
+            .px(tokens::CONTROL_PAD_X)
+            .text_size(tokens::TEXT_BODY)
+            .text_color(text);
+
+        v_flex()
             .gap(tokens::BUTTON_GAP)
+            .when_some(self.width, Styled::w)
             .child(
                 div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .h(tokens::CONTROL_HEIGHT)
-                    .rounded(tokens::RADIUS_CONTROL)
-                    .bg(fill)
-                    .border_1()
-                    .border_color(palette.stroke)
                     .text_size(tokens::TEXT_BODY)
-                    .child(
-                        Input::new(&self.state)
-                            .appearance(false)
-                            .h_full()
-                            .aria_label(self.label)
-                            .disabled(self.disabled),
-                    )
-                    // GPUI strokes every side in one colour, so the accent edge is drawn over it.
+                    .text_color(if self.disabled {
+                        palette.text_disabled
+                    } else {
+                        palette.text
+                    })
+                    .child(Text::new_inaccessible(self.header)),
+            )
+            .child(
+                h_flex()
+                    .gap(tokens::BUTTON_GAP)
                     .child(
                         div()
-                            .absolute()
-                            .bottom_0()
-                            .left_0()
-                            .w_full()
-                            .h(if focused {
-                                tokens::TEXT_BOX_FOCUS_EDGE
-                            } else {
-                                tokens::TEXT_BOX_EDGE
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h(tokens::CONTROL_HEIGHT)
+                            .rounded(tokens::RADIUS_CONTROL)
+                            .border_1()
+                            .border_color(palette.stroke)
+                            .bg(fill)
+                            .overflow_hidden()
+                            .when(!self.disabled && !focused, |el| {
+                                el.hover(|style| style.bg(palette.control_hover))
                             })
-                            .rounded_b(tokens::RADIUS_CONTROL)
-                            .bg(edge),
-                    ),
+                            .child(field)
+                            // GPUI strokes every side alike, so the edge is drawn on top.
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .bottom_0()
+                                    .w_full()
+                                    .h(if focused {
+                                        tokens::TEXT_BOX_FOCUS_EDGE
+                                    } else {
+                                        tokens::TEXT_BOX_EDGE
+                                    })
+                                    .bg(edge),
+                            ),
+                    )
+                    .children(reveal),
             )
-            .children(reveal)
     }
 }
