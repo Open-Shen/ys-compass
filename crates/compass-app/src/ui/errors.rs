@@ -41,6 +41,7 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Restore(LaunchFilesError::Game(GameError::GameRunning)) => {
             t("job.error_game_running")
         }
+        LaunchError::Restore(LaunchFilesError::MovedAside(_)) => t("launch.moved_aside"),
         LaunchError::Restore(_) => t("launch.restore_failed"),
     }
 }
@@ -52,6 +53,9 @@ pub(crate) fn restore_error_text(error: &LaunchError) -> String {
             t("job.error_game_running")
         }
         LaunchError::Files(LaunchFilesError::StaleBackup) => t("launch.stale_backup"),
+        LaunchError::Job(JobError::Game(GameError::Io(_) | GameError::NotAGameFolder(_))) => {
+            t("launch.folder_unreachable")
+        }
         _ => t("launch.restore_failed"),
     }
 }
@@ -84,6 +88,7 @@ fn files_error_text(error: &LaunchFilesError) -> String {
         LaunchFilesError::NotSaved => t("launch.not_saved"),
         LaunchFilesError::LeftoverPatch => leftover_text(Leftover::Patch),
         LaunchFilesError::StaleBackup => leftover_text(Leftover::StaleBackup),
+        LaunchFilesError::MovedAside(_) => t("launch.moved_aside"),
         LaunchFilesError::Patch(_) => t("launch.patch_failed"),
         LaunchFilesError::Mods(_) | LaunchFilesError::PatchConfig(_) | LaunchFilesError::Io(_) => {
             t("launch.files_failed")

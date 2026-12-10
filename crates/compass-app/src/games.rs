@@ -35,6 +35,14 @@ use crate::store::SettingsStore;
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// How often a settle that found the game running tries again.
 const SETTLE_RETRY: Duration = Duration::from_secs(5);
+/// How long a waiting settle backs off each time a file is held, before it gives up.
+const HELD_FILE_RETRIES: [Duration; 5] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(16),
+];
 /// Between reads, so a large download isn't cut off but a stalled one is.
 const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -218,6 +226,12 @@ enum PutBack {
     DiscardStale,
 }
 
+struct Settling {
+    /// Is it waiting for the game from the folder to close?
+    waiting: bool,
+    _run: RuntimeTask<()>,
+}
+
 pub(crate) struct ActiveJob {
     pub(crate) kind: JobKind,
     pub(crate) progress: JobProgress,
@@ -257,7 +271,7 @@ pub(crate) struct Games {
     /// Installs whose folder is being deleted.
     removing: HashSet<InstallId>,
     /// Installs whose folder is being put back as the last launch found it.
-    settling: HashMap<InstallId, RuntimeTask<()>>,
+    settling: HashMap<InstallId, Settling>,
     /// Launches waiting for the Local server to get ready.
     waiting: HashMap<InstallId, Task<()>>,
     steamrt_lock: Arc<tokio::sync::Mutex<()>>,
@@ -330,6 +344,21 @@ impl Games {
     /// Bytes done and total of the runtime a launch is downloading, if any.
     pub(crate) fn runtime_download(&self, id: &InstallId) -> Option<(u64, u64)> {
         self.sessions.get(id).and_then(|session| session.runtime)
+    }
+
+    /// Is the install's settle waiting for its game to close before it moves a file?
+    pub(crate) fn waits_for_game(&self, id: &InstallId) -> bool {
+        self.settling
+            .get(id)
+            .is_some_and(|settling| settling.waiting)
+    }
+
+    /// Drops a settle still waiting for the game, leaving its record for the next start.
+    pub(crate) fn stop_waiting(&mut self, id: &InstallId, cx: &mut Context<'_, Self>) {
+        if self.waits_for_game(id) {
+            self.settling.remove(id);
+            cx.notify();
+        }
     }
 
     /// Stops a launch that hasn't moved a file yet; later on, the game starts anyway.
@@ -469,6 +498,8 @@ impl Games {
             Some(t("job.error_game_running"))
         } else if self.is_removing(id) {
             Some(t("remove.removing"))
+        } else if self.waits_for_game(id) {
+            Some(t("job.error_settling_running"))
         } else if self.settling.contains_key(id) {
             Some(t("job.error_settling"))
         } else {
@@ -759,10 +790,15 @@ impl Games {
         };
 
         warn!("can't put back the files the launch of {name} moved: {error}");
-        let running = game_running(&error);
-        let (name, error) = (name.to_owned(), LaunchError::Restore(error));
-        cx.emit(GamesEvent::LaunchFailed { name, error });
-        if running && let Some(install) = self.listed(id, cx) {
+        // A file Windows still holds after the exit goes to the retrying settle without a word.
+        let (running, held) = (game_running(&error), error.is_transient());
+        if !held {
+            let (name, error) = (name.to_owned(), LaunchError::Restore(error));
+            cx.emit(GamesEvent::LaunchFailed { name, error });
+        }
+        if (running || held)
+            && let Some(install) = self.listed(id, cx)
+        {
             self.settle_leftover(&install, cx);
         }
     }
@@ -794,11 +830,16 @@ impl Games {
             return;
         }
 
-        let name = install.name.clone();
+        let (id, name) = (install.id.clone(), install.name.clone());
         let wait = PutBack::Settle(WhileRunning::Wait);
-        self.put_back(install, wait, cx, move |_, settled, _| {
-            if let Err(error) = settled {
-                warn!("can't put back what the last launch of {name} left: {error}");
+        self.put_back(install, wait, cx, move |_, settled, cx| {
+            let Err(error) = settled else {
+                return;
+            };
+
+            warn!("can't put back what the last launch of {name} left: {error}");
+            if matches!(&error, LaunchError::Files(error) if error.is_transient()) {
+                cx.emit(GamesEvent::Leftover { id, leftover: Leftover::Patch });
             }
         });
     }
@@ -848,17 +889,38 @@ impl Games {
         }
 
         let persist = self.persister(&install.id, cx);
-        let backup_root = swap::backup_root(self.data_dir(cx), &install.id.0);
+        let data_dir = self.data_dir(cx).to_owned();
+        let backup_root = swap::backup_root(&data_dir, &install.id.0);
         let folder = install.folder.clone();
         let (done_sender, done) = oneshot::channel();
+        let (waiting_sender, mut waiting) = watch::channel(false);
         let run = runtime::spawn(cx, async move {
-            let done = put_back_files(folder, backup_root, files, persist, work).await;
+            let paths = (folder, data_dir, backup_root);
+            let done = put_back_files(paths, files, persist, work, &waiting_sender).await;
             done_sender.send(done).ok();
         });
 
         let id = install.id.clone();
-        self.settling.insert(id.clone(), run);
+        self.settling
+            .insert(id.clone(), Settling { waiting: false, _run: run });
         cx.notify();
+
+        let watched = id.clone();
+        cx.spawn(async move |this, cx| {
+            while waiting.changed().await.is_ok() {
+                let now = *waiting.borrow_and_update();
+                let updated = this.update(cx, |games, cx| {
+                    if let Some(settling) = games.settling.get_mut(&watched) {
+                        settling.waiting = now;
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
 
         cx.spawn(async move |this, cx| {
             let done = done.await.unwrap_or_else(|_| {
@@ -965,8 +1027,12 @@ impl Games {
             refuse,
             cx,
             move |games, settled, cx| match settled {
-                Err(error) if !folder_gone(&error) => {
+                Err(error) if !folder_gone(&removed.folder, &error) => {
                     warn!("not removing {}: {error}", removed.name);
+                    if let Some(leftover) = leftover(&error) {
+                        cx.emit(GamesEvent::Leftover { id: removed.id, leftover });
+                        return;
+                    }
                     let (name, error) = (removed.name, RemoveError::Restore(error));
                     cx.emit(GamesEvent::RemoveFailed { name, error });
                 }
@@ -1071,16 +1137,19 @@ impl Games {
             return;
         }
 
-        let (id, name) = (id.clone(), install.name.clone());
+        let (id, name, old) = (id.clone(), install.name.clone(), install.folder.clone());
         let refuse = PutBack::Settle(WhileRunning::Refuse);
         self.put_back(
             &install,
             refuse,
             cx,
             move |games, settled, cx| match settled {
-                Err(error) if !folder_gone(&error) => {
+                Err(error) if !folder_gone(&old, &error) => {
                     warn!("not moving {name}: {error}");
-                    cx.emit(GamesEvent::RelocateFailed { name, error });
+                    match leftover(&error) {
+                        Some(leftover) => cx.emit(GamesEvent::Leftover { id, leftover }),
+                        None => cx.emit(GamesEvent::RelocateFailed { name, error }),
+                    }
                 }
                 _ => games.store.update(cx, |store, cx| {
                     store.update_settings(
@@ -1280,23 +1349,36 @@ async fn settle_files(
     .map_err(|error| LaunchFilesError::Io(io::Error::other(error)))?
 }
 
-/// Runs `work` on blocking threads, retrying a settle that waits while the game runs.
+/// Runs `work` on blocking threads; a waiting settle retries while the game runs or holds a file.
+///
+/// `paths` is the game folder, the data folder and the install's backup folder.
 async fn put_back_files(
-    folder: PathBuf,
-    backup_root: PathBuf,
+    paths: (PathBuf, PathBuf, PathBuf),
     files: LaunchFiles,
     persist: Persister,
     work: PutBack,
+    waiting: &watch::Sender<bool>,
 ) -> Result<(), LaunchError> {
+    let (folder, data_dir, backup_root) = paths;
     let game = open_or_prepare(folder, None).await?;
+    let mut held = HELD_FILE_RETRIES.into_iter();
     loop {
-        let (game, backup_root) = (game.clone(), backup_root.clone());
+        let (game, data_dir, backup_root) = (game.clone(), data_dir.clone(), backup_root.clone());
         let (mut files, persist) = (files.clone(), persist.clone());
         let done = tokio::task::spawn_blocking(move || {
             let mut persist = |record: &LaunchFiles| persist.save(record);
             match work {
                 PutBack::Settle(_) => game::settle(&game, &backup_root, &mut files, &mut persist),
-                PutBack::RestoreLeftover => game::restore_leftover_patch(&game, &backup_root),
+                PutBack::RestoreLeftover => {
+                    let known = swap::known_clients(&data_dir);
+                    game::restore_leftover_patch(
+                        &game,
+                        &backup_root,
+                        &known,
+                        &mut files,
+                        &mut persist,
+                    )
+                }
                 PutBack::DiscardStale => {
                     game::discard_stale_backup(&game, &backup_root, &mut files, &mut persist)
                 }
@@ -1304,13 +1386,18 @@ async fn put_back_files(
         })
         .await?;
 
-        match done {
+        let wait = work == PutBack::Settle(WhileRunning::Wait);
+        waiting.send_replace(wait && matches!(&done, Err(error) if game_running(error)));
+        let delay = match &done {
             // The refusal comes before any file moves, so the same record goes again.
-            Err(error) if work == PutBack::Settle(WhileRunning::Wait) && game_running(&error) => {
-                tokio::time::sleep(SETTLE_RETRY).await;
-            }
-            done => return Ok(done?),
-        }
+            Err(error) if wait && game_running(error) => SETTLE_RETRY,
+            Err(error) if wait && error.is_transient() => match held.next() {
+                Some(delay) => delay,
+                None => return Ok(done?),
+            },
+            _ => return Ok(done?),
+        };
+        tokio::time::sleep(delay).await;
     }
 }
 
@@ -1335,15 +1422,13 @@ fn restore_failure(error: LaunchError) -> LaunchFilesError {
     }
 }
 
-/// A folder that's gone or no longer holds the game has nothing to put back.
-fn folder_gone(error: &LaunchError) -> bool {
-    match error {
-        LaunchError::Job(JobError::Game(GameError::NotAGameFolder(_))) => true,
-        LaunchError::Job(JobError::Game(GameError::Io(error))) => {
-            error.kind() == io::ErrorKind::NotFound
-        }
-        _ => false,
-    }
+/// A deleted folder has nothing to put back; an unplugged drive or an emptied folder may.
+fn folder_gone(folder: &Path, error: &LaunchError) -> bool {
+    let LaunchError::Job(JobError::Game(GameError::Io(error))) = error else {
+        return false;
+    };
+
+    error.kind() == io::ErrorKind::NotFound && folder.parent().is_some_and(Path::is_dir)
 }
 
 /// A job refuses to start on a folder the last launch didn't fully put back.
@@ -1752,6 +1837,26 @@ mod tests {
             !is_listed(&[dir.path().join("other")], &canonical),
             "other folder"
         );
+    }
+
+    fn opened(folder: &Path) -> LaunchError {
+        let error = game::Install::open(folder).expect_err("not a game");
+        LaunchError::Job(JobError::Game(error))
+    }
+
+    #[test]
+    fn only_a_deleted_folder_counts_as_gone() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let deleted = dir.path().join("deleted");
+        let unplugged = dir.path().join("drive").join("Genshin Impact game");
+        let emptied = dir.path().join("emptied");
+        std::fs::create_dir(&emptied).expect("empty mount point");
+
+        assert!(folder_gone(&deleted, &opened(&deleted)), "deleted");
+        assert!(!folder_gone(&unplugged, &opened(&unplugged)), "unplugged");
+        assert!(!folder_gone(&emptied, &opened(&emptied)), "emptied");
+        let other = LaunchError::Files(LaunchFilesError::LeftoverPatch);
+        assert!(!folder_gone(&deleted, &other), "another error");
     }
 
     #[test]

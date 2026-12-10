@@ -872,6 +872,10 @@ impl Home {
             .id
             .as_ref()
             .is_some_and(|id| self.games.read(cx).runtime_download(id).is_some());
+        let waiting = self
+            .id
+            .as_ref()
+            .is_some_and(|id| self.games.read(cx).waits_for_game(id));
         let button = |label: String, glyph: Glyph| {
             PillButton::accent("start", label)
                 .glyph(glyph)
@@ -912,6 +916,14 @@ impl Home {
             }
             PlayState::Running => button(t("home.starting"), Glyph::ChevronDoubleRight).disabled(),
             PlayState::Removing => button(t("home.removing"), Glyph::Delete).disabled(),
+            PlayState::Settling if waiting => {
+                button(t("home.cancel"), Glyph::Close).on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(id) = this.id.clone() {
+                        this.games
+                            .update(cx, |games, cx| games.stop_waiting(&id, cx));
+                    }
+                }))
+            }
             PlayState::Settling => button(t("home.restoring"), Glyph::Sync).disabled(),
             PlayState::Job => button(t("home.pause_cancel"), Glyph::Pause).on_click(cx.listener(
                 |this, _, _, cx| {
@@ -924,6 +936,7 @@ impl Home {
 
         let tip = match (state, &self.disk) {
             (PlayState::Running, _) => Some(t("home.running_reason")),
+            (PlayState::Settling, _) if waiting => Some(t("job.error_settling_running")),
             (_, Disk::Installed { version: Some(version), .. }) => {
                 Some(tf("home.version_tooltip", &[("version", version)]))
             }

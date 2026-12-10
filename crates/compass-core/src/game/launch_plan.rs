@@ -1,7 +1,8 @@
 //! What a launch adds to the game for its server mode and mods, and putting it in place.
 
+use std::ffi::OsString;
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use open_shen_install::astrolabe::{self, Note};
@@ -22,6 +23,9 @@ const UNKNOWN_VERSION: &str = "unknown";
 
 /// The original the patch loads from beside the game executable, and the backup's name.
 const ORIGINAL: &str = "AstrolabeOrig.dll";
+
+/// Where installers before the client's layout kept the original, beside `Astrolabe.dll`.
+const LEGACY_ORIGINAL: &str = "Astrolabe.dll.orig";
 
 /// The game's arguments, the patch it needs and where its mods go.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -70,6 +74,26 @@ pub enum LaunchFilesError {
     LeftoverPatch,
     #[error("the game was updated while patched, so the AstrolabeOrig.dll beside it is stale")]
     StaleBackup,
+    #[error("Astrolabe.dll isn't a client Compass knows, so the original went to {}", .0.display())]
+    MovedAside(PathBuf),
+}
+
+impl LaunchFilesError {
+    /// Is a file held by another process for a moment, as Windows does right after the game exits?
+    pub fn is_transient(&self) -> bool {
+        let (Self::Io(io)
+        | Self::Game(GameError::Io(io))
+        | Self::Mods(ModsError::Io(io))
+        | Self::Patch(
+            open_shen_install::Error::Io(io) | open_shen_install::Error::File { source: io, .. },
+        )) = self
+        else {
+            return false;
+        };
+
+        io.kind() == io::ErrorKind::ResourceBusy
+            || cfg!(windows) && matches!(io.raw_os_error(), Some(32 | 33))
+    }
 }
 
 impl LaunchFiles {
@@ -136,7 +160,7 @@ pub fn launch_plan(
 /// Puts the mods and the patch in place, calling `persist` before each file moves.
 ///
 /// Whatever a crash left is settled first. A failure undoes what was done.
-/// An Official launch is refused while an `AstrolabeOrig.dll` sits beside the game.
+/// An Official launch is refused while an original sits beside the game, in either layout.
 pub fn stage(
     game: &Install,
     mods: &Plan,
@@ -220,7 +244,8 @@ fn version_folder(game: &Install) -> String {
 /// Undoes what `files` records, keeping in it only what couldn't be undone.
 ///
 /// With nothing recorded it touches nothing, not even the process list.
-/// A swap an official update overtook stays recorded, as `StaleBackup`, until it's discarded.
+/// A swap the restore left an original behind for stays recorded: `StaleBackup` when the game's
+/// version moved on since, `LeftoverPatch` when it didn't.
 pub fn settle(
     game: &Install,
     backup_root: &Path,
@@ -232,27 +257,26 @@ pub fn settle(
     }
 
     refuse_while_running(game)?;
-    let mut stale = false;
+    let mut left = None;
     if let Some(swap) = files.swap.clone() {
         let backup = backup_root.join(&swap.game_version);
         astrolabe::restore_game(game.folder(), &backup, Some(&swap.client_sha256), &log_note)?;
-        stale = is_stale_backup(game, &backup)?;
-        if !stale {
+        if leftover_originals(game).is_empty() {
             forget_swap(game, &swap, files, persist)?;
+        } else if version_folder(game) == swap.game_version {
+            left = Some(LaunchFilesError::LeftoverPatch);
+        } else {
+            left = Some(LaunchFilesError::StaleBackup);
         }
     }
 
     clean_placement(game, files, persist)?;
-    if stale {
-        return Err(LaunchFilesError::StaleBackup);
-    }
-
-    Ok(())
+    left.map_or(Ok(()), Err)
 }
 
-/// Deletes the `AstrolabeOrig.dll` an official update left stale, then settles the rest.
+/// Moves the `AstrolabeOrig.dll` an official update left stale aside, then settles the rest.
 ///
-/// The original stays in the backup folder, so nothing is lost.
+/// The original stays in the backup folder too, so nothing is lost.
 pub fn discard_stale_backup(
     game: &Install,
     backup_root: &Path,
@@ -261,8 +285,10 @@ pub fn discard_stale_backup(
 ) -> Result<(), LaunchFilesError> {
     refuse_while_running(game)?;
     if let Some(swap) = files.swap.clone() {
-        if is_stale_backup(game, &backup_root.join(&swap.game_version))? {
-            fs::remove_file(game.folder().join(ORIGINAL))?;
+        if version_folder(game) != swap.game_version {
+            for original in leftover_originals(game) {
+                move_aside(&original)?;
+            }
         }
         forget_swap(game, &swap, files, persist)?;
     }
@@ -270,25 +296,87 @@ pub fn discard_stale_backup(
     settle(game, backup_root, files, persist)
 }
 
-/// Puts an `AstrolabeOrig.dll` no record explains back over the game's `Astrolabe.dll`.
-pub fn restore_leftover_patch(game: &Install, backup_root: &Path) -> Result<(), LaunchFilesError> {
-    refuse_while_running(game)?;
-    let backup = backup_root.join(version_folder(game));
-    astrolabe::restore_game(game.folder(), &backup, None, &log_note)?;
-
-    Ok(())
-}
-
-/// Is the `AstrolabeOrig.dll` beside the game still the one Compass backed up in `backup`?
+/// Puts back an original no record explains, but only over a client patch Compass knows.
 ///
-/// Asked after a restore, it means the game's own `Astrolabe.dll` replaced the patch since.
-fn is_stale_backup(game: &Install, backup: &Path) -> Result<bool, LaunchFilesError> {
-    let (left, kept) = (game.folder().join(ORIGINAL), backup.join(ORIGINAL));
-    if !left.is_file() || !kept.is_file() {
-        return Ok(false);
+/// Over anything else they're renamed aside as `MovedAside`, so the game isn't downgraded.
+/// The swap record goes either way, so it can't block the Repair that follows.
+pub fn restore_leftover_patch(
+    game: &Install,
+    backup_root: &Path,
+    known: &[String],
+    files: &mut LaunchFiles,
+    persist: &mut dyn FnMut(&LaunchFiles) -> bool,
+) -> Result<(), LaunchFilesError> {
+    refuse_while_running(game)?;
+    let swap = files.swap.clone();
+    let astro = game.data_dir().join("Plugins").join("Astrolabe.dll");
+    let current = astro
+        .is_file()
+        .then(|| astrolabe::sha256_file(&astro))
+        .transpose()?;
+    let ours = |sha: &str| {
+        known.iter().any(|known| known.eq_ignore_ascii_case(sha))
+            || swap
+                .as_ref()
+                .is_some_and(|swap| swap.client_sha256.eq_ignore_ascii_case(sha))
+    };
+
+    let mut aside = None;
+    if current.as_deref().is_none_or(ours) {
+        let version = swap
+            .as_ref()
+            .map_or_else(|| version_folder(game), |swap| swap.game_version.clone());
+        astrolabe::restore_game(
+            game.folder(),
+            &backup_root.join(version),
+            current.as_deref(),
+            &log_note,
+        )?;
+    } else {
+        for original in leftover_originals(game) {
+            let moved = move_aside(&original)?;
+            warn!(
+                "{} isn't a client Compass knows, so {} went to {}",
+                astro.display(),
+                original.display(),
+                moved.display()
+            );
+            aside.get_or_insert(moved);
+        }
     }
 
-    Ok(astrolabe::sha256_file(&left)? == astrolabe::sha256_file(&kept)?)
+    if let Some(swap) = swap {
+        forget_swap(game, &swap, files, persist)?;
+    }
+    clean_placement(game, files, persist)?;
+    aside.map_or(Ok(()), |aside| Err(LaunchFilesError::MovedAside(aside)))
+}
+
+/// The originals an install or a launch left beside the game, in either installer's layout.
+fn leftover_originals(game: &Install) -> Vec<PathBuf> {
+    let plugins = game.data_dir().join("Plugins");
+    [game.folder().join(ORIGINAL), plugins.join(LEGACY_ORIGINAL)]
+        .into_iter()
+        .filter(|path| path.exists())
+        .collect()
+}
+
+/// Renames `path` to the first free `<name>.aside`, `<name>.aside-2` and so on.
+fn move_aside(path: &Path) -> io::Result<PathBuf> {
+    let named = |suffix: &str| {
+        let mut name = OsString::from(path.as_os_str());
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let mut aside = named(".aside");
+    let mut taken = 1;
+    while aside.exists() {
+        taken += 1;
+        aside = named(&format!(".aside-{taken}"));
+    }
+
+    fs::rename(path, &aside)?;
+    Ok(aside)
 }
 
 /// Takes the swap's chainload entries out and drops it from the record.
@@ -330,7 +418,7 @@ fn clean_placement(
 }
 
 fn refuse_leftover_patch(game: &Install) -> Result<(), LaunchFilesError> {
-    if game.folder().join(ORIGINAL).exists() {
+    if !leftover_originals(game).is_empty() {
         return Err(LaunchFilesError::LeftoverPatch);
     }
 
@@ -698,6 +786,8 @@ mod tests {
     }
 
     const ORIGINAL: &[u8] = b"the game's own Astrolabe.dll";
+    const PLUGINS_ASTROLABE: &str = "GenshinImpact_Data/Plugins/Astrolabe.dll";
+    const LEGACY: &str = "GenshinImpact_Data/Plugins/Astrolabe.dll.orig";
     const CLIENT: &[u8] = b"the client patch";
 
     impl Bench {
@@ -1059,16 +1149,49 @@ mod tests {
     }
 
     #[test]
-    fn restoring_a_leftover_patch_puts_the_original_back() {
+    fn an_official_launch_is_refused_while_an_old_installer_original_sits_in_plugins() {
         let bench = Bench::new();
-        fs::write(
-            bench.path("GenshinImpact_Data/Plugins/Astrolabe.dll"),
-            CLIENT,
-        )
-        .expect("patch");
+        fs::write(bench.path(PLUGINS_ASTROLABE), CLIENT).expect("patch");
+        fs::write(bench.path(LEGACY), ORIGINAL).expect("legacy orig");
+
+        let plan = official_plan(&bench, &[]);
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+
+        assert!(
+            matches!(staged, Err(LaunchFilesError::LeftoverPatch)),
+            "{staged:?}"
+        );
+    }
+
+    fn restore(
+        bench: &Bench,
+        known: &[&[u8]],
+        files: &mut LaunchFiles,
+    ) -> Result<(), LaunchFilesError> {
+        let known: Vec<String> = known.iter().map(|bytes| sha256(bytes)).collect();
+        restore_leftover_patch(&bench.game, &bench.backup_root, &known, files, &mut |_| {
+            true
+        })
+    }
+
+    fn sha256(bytes: &[u8]) -> String {
+        let file = tempfile::NamedTempFile::new().expect("temp file");
+        fs::write(file.path(), bytes).expect("write");
+        astrolabe::sha256_file(file.path()).expect("hash")
+    }
+
+    #[test]
+    fn restoring_over_a_known_client_puts_the_original_back() {
+        let bench = Bench::new();
+        fs::write(bench.path(PLUGINS_ASTROLABE), CLIENT).expect("patch");
         fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
 
-        restore_leftover_patch(&bench.game, &bench.backup_root).expect("restores");
+        restore(
+            &bench,
+            &[b"another build", CLIENT],
+            &mut LaunchFiles::default(),
+        )
+        .expect("restores");
 
         bench.assert_vanilla();
         let plan = official_plan(&bench, &[]);
@@ -1078,7 +1201,78 @@ mod tests {
         );
     }
 
+    #[test]
+    fn restoring_with_no_astrolabe_puts_the_original_back() {
+        let bench = Bench::new();
+        fs::remove_file(bench.path(PLUGINS_ASTROLABE)).expect("no dll");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+
+        restore(&bench, &[], &mut LaunchFiles::default()).expect("restores");
+
+        bench.assert_vanilla();
+    }
+
+    #[test]
+    fn restoring_over_an_unknown_dll_moves_every_original_aside() {
+        let bench = Bench::new();
+        fs::write(bench.path(PLUGINS_ASTROLABE), UPDATED).expect("update");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+        fs::write(bench.path(LEGACY), ORIGINAL).expect("legacy orig");
+        fs::write(bench.path("AstrolabeOrig.dll.aside"), b"an earlier one").expect("taken");
+        let mut files = crashed_swap(&bench);
+
+        let restored = restore(&bench, &[CLIENT], &mut files);
+
+        let Err(LaunchFilesError::MovedAside(aside)) = restored else {
+            panic!("{restored:?}");
+        };
+        assert_eq!(
+            aside,
+            bench.path("AstrolabeOrig.dll.aside-2"),
+            "never over a file"
+        );
+        assert_eq!(fs::read(&aside).expect("aside"), ORIGINAL, "kept");
+        assert_eq!(
+            fs::read(bench.path("AstrolabeOrig.dll.aside")).expect("earlier"),
+            b"an earlier one"
+        );
+        assert_eq!(
+            fs::read(bench.path(&format!("{LEGACY}.aside"))).expect("legacy aside"),
+            ORIGINAL
+        );
+        assert!(!bench.path("AstrolabeOrig.dll").exists(), "beside the exe");
+        assert!(!bench.path(LEGACY).exists(), "in Plugins");
+        assert_eq!(bench.astrolabe(), UPDATED, "the update left alone");
+        assert!(files.is_clean(), "the record can't block Repair: {files:?}");
+        let plan = official_plan(&bench, &[]);
+        assert!(
+            try_stage(&bench, &plan, &mut LaunchFiles::default()).is_ok(),
+            "no longer refused"
+        );
+    }
+
+    #[test]
+    fn restoring_trusts_the_client_its_own_record_names() {
+        let bench = Bench::new();
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+        bench.stage(&plan, &mut files);
+
+        restore(&bench, &[], &mut files).expect("restores");
+
+        bench.assert_vanilla();
+        assert!(files.is_clean(), "{files:?}");
+    }
+
     const UPDATED: &[u8] = b"the game's next Astrolabe.dll";
+
+    impl Bench {
+        /// `HoYoPlay` updating the patched folder: a new `Astrolabe.dll` and version.
+        fn update_game(&self) {
+            fs::write(self.path(PLUGINS_ASTROLABE), UPDATED).expect("update");
+            fs::write(self.path("config.ini"), "[General]\ngame_version=7.3.0\n").expect("ini");
+        }
+    }
 
     #[test]
     fn a_swap_an_official_update_overtook_stays_recorded_as_a_stale_backup() {
@@ -1086,11 +1280,7 @@ mod tests {
         let plan = bench.open_shen_plan();
         let mut files = LaunchFiles::default();
         bench.stage(&plan, &mut files);
-        fs::write(
-            bench.path("GenshinImpact_Data/Plugins/Astrolabe.dll"),
-            UPDATED,
-        )
-        .expect("update");
+        bench.update_game();
 
         let settled = settle(&bench.game, &bench.backup_root, &mut files, &mut |_| true);
 
@@ -1105,23 +1295,70 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_backup_keeps_its_record_with_the_backup_copy_gone() {
+        let bench = Bench::new();
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+        bench.stage(&plan, &mut files);
+        bench.update_game();
+        fs::remove_dir_all(bench.backup_root.join("7.2.0")).expect("backup gone");
+
+        let settled = settle(&bench.game, &bench.backup_root, &mut files, &mut |_| true);
+
+        assert!(
+            matches!(settled, Err(LaunchFilesError::StaleBackup)),
+            "{settled:?}"
+        );
+        assert!(files.swap.is_some(), "swap kept");
+        assert_eq!(
+            fs::read(bench.path("AstrolabeOrig.dll")).expect("orig"),
+            ORIGINAL
+        );
+    }
+
+    #[test]
+    fn another_dll_at_the_same_version_isnt_stale_and_keeps_the_record() {
+        let bench = Bench::new();
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+        bench.stage(&plan, &mut files);
+        fs::write(bench.path(PLUGINS_ASTROLABE), b"a dev build").expect("dev build");
+
+        let settled = settle(&bench.game, &bench.backup_root, &mut files, &mut |_| true);
+
+        assert!(
+            matches!(settled, Err(LaunchFilesError::LeftoverPatch)),
+            "{settled:?}"
+        );
+        assert!(files.swap.is_some(), "swap kept");
+        assert_eq!(
+            fs::read(bench.path("AstrolabeOrig.dll")).expect("orig"),
+            ORIGINAL
+        );
+    }
+
+    #[test]
     fn discarding_a_stale_backup_lets_the_next_open_shen_launch_patch_the_update() {
         let bench = Bench::new();
         let plan = bench.open_shen_plan();
         let mut files = LaunchFiles::default();
         bench.stage(&plan, &mut files);
-        fs::write(
-            bench.path("GenshinImpact_Data/Plugins/Astrolabe.dll"),
-            UPDATED,
-        )
-        .expect("update");
+        bench.update_game();
         let _ = settle(&bench.game, &bench.backup_root, &mut files, &mut |_| true);
 
         discard_stale_backup(&bench.game, &bench.backup_root, &mut files, &mut |_| true)
             .expect("discards");
 
         assert!(files.is_clean(), "{files:?}");
-        assert!(!bench.path("AstrolabeOrig.dll").exists(), "stale copy gone");
+        assert!(
+            !bench.path("AstrolabeOrig.dll").exists(),
+            "stale copy moved"
+        );
+        assert_eq!(
+            fs::read(bench.path("AstrolabeOrig.dll.aside")).expect("aside"),
+            ORIGINAL,
+            "never deleted"
+        );
         assert_eq!(bench.astrolabe(), UPDATED, "update kept");
         assert!(
             bench
@@ -1133,6 +1370,30 @@ mod tests {
         );
         bench.stage(&plan, &mut files);
         assert_eq!(bench.astrolabe(), CLIENT, "patched again");
+    }
+
+    #[test]
+    fn only_a_held_file_is_transient() {
+        let busy = io::Error::from(io::ErrorKind::ResourceBusy);
+        assert!(LaunchFilesError::Io(busy).is_transient(), "busy");
+        let held = io::Error::from(io::ErrorKind::ResourceBusy);
+        let moved = open_shen_install::Error::File {
+            action: "move into",
+            path: PathBuf::new(),
+            source: held,
+        };
+        assert!(
+            LaunchFilesError::Patch(moved).is_transient(),
+            "inside the patch's error"
+        );
+        let missing = io::Error::from(io::ErrorKind::NotFound);
+        assert!(!LaunchFilesError::Io(missing).is_transient(), "missing");
+        assert!(!LaunchFilesError::LeftoverPatch.is_transient(), "refusal");
+        #[cfg(windows)]
+        assert!(
+            LaunchFilesError::Io(io::Error::from_raw_os_error(32)).is_transient(),
+            "sharing violation"
+        );
     }
 
     #[test]
