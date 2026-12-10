@@ -27,9 +27,15 @@ pub enum Change {
 
 pub fn set_chainload(text: &str, entry: &str, change: Change) -> Result<String, PatchConfigError> {
     let mut document: DocumentMut = text.parse()?;
-    let item = document
-        .entry("chainload")
-        .or_insert_with(|| Item::Value(Value::Array(Array::new())));
+    let item = match change {
+        Change::Add => document
+            .entry("chainload")
+            .or_insert_with(|| Item::Value(Value::Array(Array::new()))),
+        Change::Remove => match document.get_mut("chainload") {
+            Some(item) => item,
+            None => return Ok(text.to_owned()),
+        },
+    };
     let list = item.as_array_mut().ok_or(PatchConfigError::NotAList)?;
 
     let listed = list
@@ -134,6 +140,23 @@ chainload = ["mods/other.dll"]
             edited,
             "port = 8080\nchainload = [\"mods/gm_overlay.dll\"]\n"
         );
+    }
+
+    #[test]
+    fn removing_from_a_config_without_chainload_changes_nothing() {
+        let text = "port = 8080\n";
+        assert_eq!(
+            set_chainload(text, GM_OVERLAY, Change::Remove).expect("valid config"),
+            text
+        );
+    }
+
+    #[test]
+    fn removing_from_a_missing_file_creates_nothing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("config.toml");
+        set_chainload_in_file(&path, GM_OVERLAY, Change::Remove).expect("no-op");
+        assert!(!path.exists(), "file created");
     }
 
     #[test]
