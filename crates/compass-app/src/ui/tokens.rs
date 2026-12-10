@@ -548,6 +548,8 @@ pub(crate) const DIALOG_PAD_Y: Pixels = px(20.);
 pub(crate) const DIALOG_GLYPH: Pixels = px(20.);
 pub(crate) const CARD_PAD: Pixels = px(16.);
 pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
+/// The gap above an info bar's message once it wraps under the title.
+pub(crate) const INFO_BAR_STACK_GAP: Pixels = px(4.);
 /// Game Repair's bottom band: the status line, the progress columns and the buttons.
 pub(crate) const REPAIR_BAND: Pixels = px(124.);
 pub(crate) const REPAIR_STEP_COLUMN: Pixels = px(230.);

@@ -131,6 +131,7 @@ impl RenderOnce for InfoBar {
                     .flex_1()
                     .min_w_0()
                     .gap(tokens::BUTTON_GAP * 1.5)
+                    .gap_y(tokens::INFO_BAR_STACK_GAP)
                     .when(self.wrap, Styled::flex_wrap)
                     .child(
                         div()
