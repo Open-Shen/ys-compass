@@ -4,6 +4,7 @@
   "add.cancel": "Cancel",
   "add.confirm_download": "Download",
   "add.confirm_existing": "Add install",
+  "add.detect_hint": "Compass looks for installs other launchers left on this computer and adds the ones not listed yet.",
   "add.folder": "Folder",
   "add.folder_hint_download": "An empty folder, or one Compass can create. The game downloads into it.",
   "add.folder_hint_existing": "The folder that holds GenshinImpact.exe or YuanShen.exe.",

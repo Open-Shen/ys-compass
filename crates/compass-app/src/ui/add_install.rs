@@ -1,4 +1,4 @@
-//! The Add an install dialog: download a new install, or use a folder that already holds one.
+//! The Add an install dialog: download a new install, use a folder that holds one, or detect them.
 
 use std::path::{Path, PathBuf};
 
@@ -28,10 +28,11 @@ const DIALOG_REM: f32 = 32.;
 enum Mode {
     Download,
     Existing,
+    Detect,
 }
 
 impl Mode {
-    const ALL: [Self; 2] = [Self::Download, Self::Existing];
+    const ALL: [Self; 3] = [Self::Download, Self::Existing, Self::Detect];
 }
 
 pub(crate) struct AddInstall {
@@ -98,6 +99,12 @@ impl AddInstall {
 
     /// Checks the folder off the UI thread, then adds the install and closes the dialog.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.mode == Mode::Detect {
+            self.games.update(cx, Games::detect);
+            window.close_dialog(cx);
+            return;
+        }
+
         let typed = self.folder.read(cx).value().trim().to_owned();
         if typed.is_empty() {
             self.error = Some(t("add.folder_missing"));
@@ -147,7 +154,7 @@ impl AddInstall {
     fn add(&mut self, folder: PathBuf, region: Region, cx: &mut Context<'_, Self>) {
         let voice_packs = match self.mode {
             Mode::Download => self.voice_packs.clone(),
-            Mode::Existing => Vec::new(),
+            Mode::Existing | Mode::Detect => Vec::new(),
         };
 
         let install = self.store.update(cx, |store, cx| {
@@ -204,7 +211,7 @@ fn check_folder(
             install.check_fresh().map_err(Refusal::Game)?;
             install
         }
-        Mode::Existing => game::Install::open(folder).map_err(Refusal::Game)?,
+        Mode::Existing | Mode::Detect => game::Install::open(folder).map_err(Refusal::Game)?,
     };
 
     if is_listed(listed, install.folder()) {
@@ -223,6 +230,7 @@ impl Render for AddInstall {
         let confirm_label = match self.mode {
             Mode::Download => t("add.confirm_download"),
             Mode::Existing => t("add.confirm_existing"),
+            Mode::Detect => t("installs.detect"),
         };
 
         v_flex()
@@ -234,6 +242,7 @@ impl Render for AddInstall {
                     .children([
                         Tab::new().label(t("add.mode_download")),
                         Tab::new().label(t("add.mode_existing")),
+                        Tab::new().label(t("installs.detect")),
                     ])
                     .on_click(cx.listener(|this, index: &usize, _, cx| {
                         this.mode = Mode::ALL[*index];
@@ -245,7 +254,15 @@ impl Render for AddInstall {
             .when(self.mode == Mode::Download, |el| {
                 el.child(self.download_fields(cx))
             })
-            .child(self.folder_field(cx))
+            .map(|el| match self.mode {
+                Mode::Detect => el.child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(text!(id = "add-detect-hint", t("add.detect_hint"))),
+                ),
+                Mode::Download | Mode::Existing => el.child(self.folder_field(cx)),
+            })
             .child(
                 h_flex()
                     .justify_end()
@@ -316,7 +333,7 @@ impl AddInstall {
     fn folder_field(&self, cx: &Context<'_, Self>) -> AnyElement {
         let hint = match self.mode {
             Mode::Download => t("add.folder_hint_download"),
-            Mode::Existing => t("add.folder_hint_existing"),
+            Mode::Existing | Mode::Detect => t("add.folder_hint_existing"),
         };
 
         let row = h_flex()
