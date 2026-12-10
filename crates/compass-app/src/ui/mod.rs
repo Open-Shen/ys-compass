@@ -19,11 +19,12 @@ use compass_core::settings::Launcher;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, KeyBinding, QuitMode, Role, Text, Window, WindowBounds,
+    AnyElement, App, Bounds, KeyBinding, Pixels, QuitMode, Role, Size, Text, Window, WindowBounds,
     WindowDecorations, WindowOptions, div, open_window,
 };
 
 use self::shell::{OpenLauncherSettings, Quit, Shell};
+use self::tokens::WindowProfile;
 use crate::games::Games;
 use crate::i18n::{self, Locale};
 use crate::runtime::Runtime;
@@ -105,9 +106,12 @@ fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Fixed at the Normal profile; the top band is the title bar, so there's no system one.
+/// Fixed size, with no system title bar since the top band is one.
 fn window_options(cx: &App) -> WindowOptions {
-    let size = tokens::WindowProfile::Normal.size();
+    let work_area = cx
+        .primary_display()
+        .map(|display| display.visible_bounds().size);
+    let size = work_area.map_or(WindowProfile::Normal.size(), startup_size);
 
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
@@ -115,6 +119,16 @@ fn window_options(cx: &App) -> WindowOptions {
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some(APP_ID.to_owned()),
         ..TitleBar::window_options()
+    }
+}
+
+/// Normal when the work area holds it, else Small, shrunk to the work area if even that won't fit.
+fn startup_size(work_area: Size<Pixels>) -> Size<Pixels> {
+    let normal = WindowProfile::Normal.size();
+    if normal.width <= work_area.width && normal.height <= work_area.height {
+        normal
+    } else {
+        WindowProfile::Small.size().min(&work_area)
     }
 }
 
@@ -147,4 +161,36 @@ fn field(
             )
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{px, size};
+
+    use super::*;
+
+    #[test]
+    fn the_window_opens_at_the_largest_profile_the_work_area_holds() {
+        let normal = WindowProfile::Normal.size();
+        let small = WindowProfile::Small.size();
+
+        assert_eq!(startup_size(size(px(1920.), px(1040.))), normal, "1080p");
+        assert_eq!(startup_size(normal), normal, "exactly Normal");
+        assert_eq!(
+            startup_size(size(px(1097.), px(587.))),
+            small,
+            "1080p at 175%"
+        );
+        assert_eq!(startup_size(size(px(1280.), px(700.))), small, "too short");
+        assert_eq!(
+            startup_size(size(px(960.), px(500.))),
+            size(px(960.), px(500.)),
+            "clamped"
+        );
+        assert_eq!(
+            startup_size(size(px(1000.), px(700.))),
+            size(px(1000.), px(576.)),
+            "only the short side clamped"
+        );
+    }
 }

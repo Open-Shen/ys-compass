@@ -277,7 +277,6 @@ pub(crate) const TEXT_TITLE_LARGE: Rems = rems(2.5);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowProfile {
     Normal,
-    #[expect(dead_code, reason = "App Settings offers it once that page lands")]
     Small,
 }
 
