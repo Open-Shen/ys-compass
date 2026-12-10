@@ -465,12 +465,16 @@ pub(crate) const CARD_PAD: Pixels = px(16.);
 pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
 /// How far the art grows on each side when a page leaves Home.
 pub(crate) const ART_ZOOM: Pixels = px(64.);
+/// How far the accent pill rises under the pointer.
+pub(crate) const ACCENT_LIFT: Pixels = px(4.);
 
 /// Motion durations.
 pub(crate) const NAV_STRIP: Duration = Duration::from_millis(150);
 pub(crate) const FADE: Duration = Duration::from_millis(200);
 pub(crate) const SMOKE: Duration = Duration::from_millis(300);
 pub(crate) const ART_ZOOM_TIME: Duration = Duration::from_millis(500);
+pub(crate) const BRUSH_FADE: Duration = Duration::from_millis(83);
+pub(crate) const LIFT_TIME: Duration = Duration::from_millis(250);
 
 /// cubic-bezier(0.19, 1, 0.22, 1), sampled as the exponential it approximates.
 pub(crate) fn expo_out(progress: f32) -> f32 {

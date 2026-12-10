@@ -1,8 +1,9 @@
 //! Collapse's buttons: the accent Start pill, glass pills, round icon buttons, plain buttons.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui_kit::base::A11yDisabledExt as _;
+use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -13,7 +14,6 @@ use gpui_kit::{
 use super::{Fills, Glyph, Press, tooltip};
 use crate::ui::tokens::{self, Palette};
 
-#[expect(dead_code, reason = "Home's restyle uses the accent and glass pills")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Accent,
@@ -154,6 +154,30 @@ impl RenderOnce for PillButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = tokens::palette(cx);
         let (fills, text) = fills(self.kind, tokens::accent(cx), palette);
+        let part =
+            |name: &'static str| ElementId::NamedChild(Arc::new(self.id.clone()), name.into());
+        let hovered = window.use_keyed_state(part("hover"), cx, |_, _| false);
+        let over = *hovered.read(cx) && !self.disabled;
+        let fill = transition(
+            part("fill"),
+            if over { fills.hover } else { fills.rest },
+            Transition::new(tokens::BRUSH_FADE),
+            window,
+            cx,
+        );
+        let fills = Fills { rest: fill, hover: fill, ..fills };
+        let lift = transition(
+            part("lift"),
+            if over && self.kind == Kind::Accent {
+                1_f32
+            } else {
+                0.
+            },
+            Transition::new(tokens::LIFT_TIME).ease(tokens::fast_out_slow_in),
+            window,
+            cx,
+        );
+        let wrap_id = part("wrap");
         let height = if self.compact || self.kind == Kind::Icon {
             tokens::CONTROL_HEIGHT
         } else {
@@ -194,7 +218,7 @@ impl RenderOnce for PillButton {
                 .bg(palette.pill)
         });
 
-        Press {
+        let button = Press {
             role: Role::Button,
             label: self.label.clone(),
             fills,
@@ -205,6 +229,7 @@ impl RenderOnce for PillButton {
         .build(self.id, window, cx)
         .h(height)
         .relative()
+        .top(-tokens::ACCENT_LIFT * lift)
         .rounded(radius)
         .shadow(shadow)
         .text_size(tokens::TEXT_BODY)
@@ -232,6 +257,13 @@ impl RenderOnce for PillButton {
         .when_some(self.on_click.filter(|_| !disabled), |el, on_click| {
             el.on_click(move |event, window, cx| on_click(event, window, cx))
         })
-        .a11y_disabled(disabled)
+        .a11y_disabled(disabled);
+
+        // The hover lives on a wrapper that stays put, or the lift would pull the edge away.
+        div()
+            .id(wrap_id)
+            .flex_shrink_0()
+            .on_hover(move |inside, _, cx| hovered.update(cx, |state, _| *state = *inside))
+            .child(button)
     }
 }
