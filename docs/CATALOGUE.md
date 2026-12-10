@@ -24,8 +24,6 @@ lists every check nobody has run yet.
 
 - [x] **APP-1** Window: fixed 1280x720 client-drawn shell: the art behind everything, the top
   band, the navigation rail and the current page.
-  - Removed from the UI on `feat/collapse-design`: the install switcher, its icon rail, its
-    folder-gone badge and Ctrl+1 to Ctrl+9. Their checks are deleted here.
   - [x] **In-app (Linux):** start with an install listed; the window opens at 1280 by 720 with no
     system title bar, the art filling it behind the band, the rail and Home.
   - [x] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
@@ -266,14 +264,10 @@ lists every check nobody has run yet.
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
-  - Removed from the UI on `feat/collapse-design`: the Server page, its title bar chip and the
-    server half of the quit prompt. The core code stays; its checks are deleted here.
 - [ ] **OS-2** Autopatch downloads: the server binary, resources and client patch are fetched and
   checked against the manifest's size and sha256.
   - [ ] **In-app (Linux):** download the latest server binary; a corrupted `.part` is deleted and
     the error names the hash mismatch.
-  - Removed from the UI on `feat/collapse-design`: the Server page's Download. Its check is
-    deleted here.
 - [ ] **OS-3** Server exposure follows the network method: Local only binds `127.0.0.1` and creates
   accounts on login, every other method binds `0.0.0.0` with account creation off unless allowed.
   - [ ] **In-app (Linux):** on Local only, a second machine can't reach port 8080; switched to LAN,
@@ -282,10 +276,6 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
-- [ ] **OS-5** Server console: the Local server runs in a terminal on the Server page, with its
-  colours, prompt, completion and history.
-  - Removed from the UI on `feat/collapse-design`: the Server page's terminal. Its checks are
-    deleted here.
 
 ### NET: network
 
