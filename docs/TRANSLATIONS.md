@@ -5,7 +5,7 @@ The 14 non-English locales are machine translations; every one needs native revi
 ## zh-cn
 
 - installs.default_name, installs.empty_description: use the official name 原神 rather than "Genshin Impact"; confirm.
-- region.cn: 官服 (vs B服). 国服 would also cover Bilibili, so 官服 was used; confirm what the region label should say.
+- region.cn: 官服 (vs B服) for the source's "Mainland China"; 国服 would also cover Bilibili, and 中国大陆 reads oddly beside B服. Confirm.
 - home.banners, home.banner_name: 横幅 for launcher carousel images; 轮播图 is an alternative. Avoid confusion with wish banners (祈愿).
 - launch_options.runner_label (and every "runner"): 运行器 has no established Chinese term for Wine/Proton runners.
 - job.phase_validating vs job.phase_verifying: 正在检查文件 / 正在校验; source distinction between the two is unclear.
@@ -15,7 +15,7 @@ The 14 non-English locales are machine translations; every one needs native revi
 ## zh-tw
 
 - installs.default_name, installs.empty_description: use the official name 原神 rather than "Genshin Impact"; confirm.
-- region.cn: 國服 (what Taiwan players call the mainland server); 陸服 is also common. region.bilibili B服 is the mainland nickname, may read oddly in Taiwan.
+- region.cn: 國服 (what Taiwan players call the mainland server) for "Mainland China"; 陸服 is also common. region.bilibili B服 is the mainland nickname, may read oddly in Taiwan.
 - add.region, region.unknown: "Region" rendered as 伺服器 (server), the game's own term in zh-tw, but it collides with the Open Shen "Server" page.
 - launch_options.runner_label (and every "runner"): 執行器 has no established term for Wine/Proton runners.
 - settings.data_folder: 資料目錄 chosen to avoid the awkward 資料資料夾.
@@ -28,7 +28,7 @@ Typography: U+00A0 (no-break space) before `:` `;` `?` `!` `%` and inside « »,
 
 - home.preload / job.preload / job.error_no_preload: "Pré-installer" / "Pré-installation" follows the French Genshin launcher as best recalled; HoYoPlay may say "Pré-télécharger". Check against current HoYoPlay FR.
 - add.voice_packs / home.voice_pack_unknown: "Packs de voix"; the game's own French term for voice-over packs is unverified (may be "Ressources vocales" or similar).
-- region.cn / region.global: "Chine" / "International"; the game has no official French names for these server groups. "Global" alone reads oddly as a French adjective without a noun.
+- region.cn / region.global: "Chine continentale" / "International"; the game has no official French names for these server groups. "Global" alone reads oddly as a French adjective without a noun.
 - home.choose_runner and all `runner` keys: "runner" kept as an untranslated term (Lutris/Bottles usage); "exécuteur" sounds wrong to most users.
 - home.version_unknown: "Inconnue" assumes it labels a version (feminine). If shown next to other nouns, gender may not fit.
 - job.cancelled: "Annulée" agrees with "tâche" (feminine); wrong if displayed against a masculine noun.
@@ -57,7 +57,7 @@ Source issues:
 - home.choose_runner, launch_options.runner_*, launch.*runner*: "runner" kept in English (Lutris/Heroic usage); "ejecutor" is the alternative.
 - settings.title, titlebar.launcher_settings, add.detect_hint: "launcher" kept in English; "lanzador" is the alternative.
 - notify.job_done, notify.job_cancelled: "finalizada"/"cancelada" agree with the feminine job nouns (Instalación, Preinstalación, Reparación, Actualización); a new masculine job name would break agreement.
-- region.cn: rendered "China"; the source "CN" may be meant as a short server tag.
+- region.cn: "China continental"; no official Spanish name for the server group is known.
 - format.percent: "{value} %" with a space, per RAE; drop the space if the app prefers.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous (does "Off" mean the toggle is off?); translated literally.
 
@@ -68,7 +68,7 @@ Source issues:
 - notify.job_done, notify.job_cancelled, notify.job_failed: reworded as "Concluído: {job} de {name}." etc. because job nouns mix genders (Reparo is masculine, the rest feminine).
 - home.choose_runner, launch_options.runner_*, launch.*runner*: "runner" kept in English; "executor" is the alternative.
 - settings.title, titlebar.launcher_settings, add.detect_hint: "launcher" kept in English, common in pt-BR gaming.
-- region.cn: rendered "China"; the source "CN" may be meant as a short server tag.
+- region.cn: "China continental"; no official pt-BR name for the server group is known.
 - Source, settings.reduced_motion_description: "Off follows your system setting" is ambiguous; translated literally.
 
 ## ru-ru
@@ -86,7 +86,7 @@ Source issues:
 
 - installs.default_name, installs.empty_description: use the official name 原神 rather than "Genshin Impact"; confirm.
 - add.region, region.unknown: rendered as サーバー (server), matching how the game's JP UI names Asia/America/Europe; "地域" would be a literal alternative.
-- region.cn / region.global: 中国 / グローバル are descriptive; no official JP launcher names for these exist.
+- region.cn / region.global: 中国大陸 / グローバル are descriptive; no official JP launcher names for these exist.
 - home.play: ゲーム開始 follows HoYoPlay JP's button; check against the current launcher.
 - home.update / job.update: 更新 chosen over アップデート; HoYoPlay JP uses both in places.
 - notify.job_cancelled / job_done / job_failed: `{job}` is a noun (インストール, 更新, 修復, 事前ダウンロード) inserted after の; reads fine for those four, would break if `{job}` ever holds a verb phrase.
@@ -97,7 +97,7 @@ Source issues:
 
 - installs.default_name, installs.empty_description: use the official name 원신 rather than "Genshin Impact"; confirm.
 - add.region, region.unknown: rendered as 서버 (server), as the game's KR UI does for Asia/America/Europe; 지역 would be a literal alternative.
-- region.cn / region.global: 중국 / 글로벌 are descriptive; no official KR launcher names exist.
+- region.cn / region.global: 중국 본토 / 글로벌 are descriptive; no official KR launcher names exist.
 - home.play: 게임 시작 follows HoYoPlay KR's button; check against the current launcher.
 - Particles after placeholders: used 은(는), 이(가), 을(를), (으)로 forms since the final consonant of `{path}`, `{name}`, `{version}` etc. is unknown at translation time; native review may prefer rephrasing to avoid them.
 - notify.job_cancelled / job_done / job_failed: `{job}` assumed to be a noun (설치, 업데이트, 복구, 사전 다운로드).
@@ -108,7 +108,7 @@ Source issues:
 
 Thai sentences end without a period (Thai convention); the source's sentence breaks become spaces.
 
-- region.cn / region.global: "จีน" / "สากล"; Thai players often just say "CN" / "Global", unsure which the game's Thai UI uses.
+- region.cn / region.global: "จีนแผ่นดินใหญ่" / "สากล"; Thai players often just say "CN" / "Global", unsure which the game's Thai UI uses.
 - notify.job_cancelled / job_done / job_failed: `{job}` is a verb label ("ติดตั้ง", "อัปเดต"), so used "{job} {name}: ..." pattern; a native may prefer "การ{job}".
 - home.choose_runner / launch_options.runner_label (and other "runner" keys): "รันเนอร์" transliteration; no established Thai term.
 - add.voice_packs: "แพ็กเสียงพากย์"; the game's Thai wording for voice-over packs not confirmed.
@@ -122,7 +122,7 @@ Source issues:
 
 ## vi-vn
 
-- region.cn / region.global: "Trung Quốc" / "Toàn cầu"; Vietnamese players often keep "CN" / "Global"; unsure which HoYoPlay vi uses.
+- region.cn / region.global: "Trung Quốc đại lục" / "Toàn cầu"; Vietnamese players often keep "CN" / "Global"; unsure which HoYoPlay vi uses.
 - home.choose_runner and other runner keys: "trình chạy" chosen for runner; may collide with "trình khởi chạy" (launcher) for some readers.
 - notify.job_cancelled / job_done / job_failed: `{job}` arrives capitalised ("Cài đặt", "Cập nhật") mid-sentence; reads acceptably but a native should check.
 - home.play: "Bắt đầu"; the official launcher may use "Bắt đầu trò chơi".
@@ -139,7 +139,7 @@ Source issues:
 - home.repair / home.update: "Perbaiki" / "Perbarui" assumed from HoYoPlay Indonesian; job.repair / job.update use nouns ("Perbaikan", "Pembaruan") because `notify.job_*` puts `{job}` first as a noun.
 - job.install: written as the noun "Instalasi" for the same reason; if it is also used as a button, "Instal" reads better there.
 - voice.*: "Mandarin / Inggris / Jepang / Korea" follows common in-game style; the game may write "Bahasa Mandarin" etc.
-- region.cn: kept as "CN"; no official Indonesian name known for the CN server.
+- region.cn: "Tiongkok Daratan"; no official Indonesian name known for the CN server.
 - notify.job_*: "{job} {name}" (e.g. "Pembaruan Genshin Impact (Global) selesai") reads fine only if `{name}` is an install name; unverified.
 - "runner" and "prefix" kept in English as Linux gaming jargon; a native reviewer may prefer translations.
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous (is "Off" a state of this toggle, or a choice in a selector?); translated as "when off, follows your system setting".
@@ -150,7 +150,7 @@ Source issues:
 - home.repair / home.update: "Onar" / "Güncelle"; job.* use nouns ("Onarım", "Güncelleme", "Kurulum", "Ön indirme") because `notify.job_*` uses `{job}` as a noun.
 - notify.job_*, notify.launch_failed, notify.remove_failed, home.folder_missing, job.error_not_a_game, job.error_not_empty, job.error_not_writable, job.error_refused_folder, server.error_advertise_host, server.error_region, server.keys_missing: restructured as "...: {placeholder}" so no case suffix attaches to a placeholder; reads slightly stiff.
 - home.banners / home.banner_name: "Afişler" for launcher promo banners; HoYoPlay Turkish might keep "Banner".
-- region.cn / region.global: kept "CN" / "Global"; no official Turkish names known.
+- region.cn / region.global: "Çin Anakarası" / "Global"; no official Turkish names known.
 - launch_options.prefix: "Wine prefix'i" kept as jargon; "runner" translated as "çalıştırıcı", which may be unfamiliar to Linux users.
 - job.speed: kept "MB/s"; Turkish software often writes "MB/sn".
 - settings.reduced_motion_description: source "Off follows your system setting" is ambiguous; translated as "when off, follows your system setting".
@@ -161,7 +161,7 @@ Register: informal "tu" imperative, the norm in Italian consumer software. Decim
 
 - home.preload / job.preload / job.error_no_preload: "Pre-installa" / "Pre-installazione"; Genshin's Italian launcher term is unverified (HoYoPlay may use "Pre-download" or "Pre-scarica").
 - add.voice_packs / home.voice_pack_unknown: "Pacchetti vocali"; official Italian Genshin term unverified.
-- region.cn / region.global: "Cina" / "Globale"; no official Italian names for the server groups.
+- region.cn / region.global: "Cina continentale" / "Globale"; no official Italian names for the server groups.
 - all `runner` keys: "runner" left untranslated (Lutris/Bottles usage).
 - notify.job_cancelled / job_done / job_failed: rewritten as "Operazione annullata/completata/non riuscita: {job} di {name}" because `job.*` nouns mix genders (Aggiornamento is masculine, the rest feminine), so a past participle after {job} can't agree.
 - job.cancelled: "Annullata" agrees with "operazione"; wrong if shown against a masculine noun.
