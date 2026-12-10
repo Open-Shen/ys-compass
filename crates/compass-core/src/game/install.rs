@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,8 @@ use super::{GameError, Version, VoicePack, config_ini};
 use crate::hyp::Region;
 
 const CONFIG_INI: &str = "config.ini";
+/// What `write_replacing` leaves behind if it dies before the rename.
+const CONFIG_INI_TEMPORARY: &str = "config.compass-tmp";
 const GAME_VERSION: &str = "game_version";
 const STAGED_PRELOAD: &str = ".patching/compass_preload";
 const AUDIO_LANG: &str = "audio_lang_14";
@@ -25,6 +28,16 @@ const STAGING_FOLDERS: [&str; 3] = [".downloading", ".patching", ".repairing"];
 
 /// The game's hot-update data and `audio_lang_14`, under the data folder.
 const PERSISTENT: &str = "Persistent";
+
+/// Ends the names of the game's file lists, like `Audio_English(US)_pkg_version`.
+const PKG_VERSION: &str = "pkg_version";
+
+/// The top-level entries of a folder, the game's own apart from everything else.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entries {
+    pub game: Vec<PathBuf>,
+    pub other: Vec<PathBuf>,
+}
 
 /// A patch from `from` to `tag`, and the manifests a preload or an update finished for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +90,16 @@ impl Install {
         refuse_reserved(&self.folder, std::env::home_dir().as_deref())?;
         self.check_links()?;
         self.check_writable()
+    }
+
+    /// Checks the folder is safe for a fresh install: writable, and holding only the game's files.
+    pub fn check_fresh(&self) -> Result<(), GameError> {
+        self.check_target()?;
+        if !split_entries(&self.folder, self.region)?.other.is_empty() {
+            return Err(GameError::NotEmpty(self.folder.clone()));
+        }
+
+        Ok(())
     }
 
     pub fn folder(&self) -> &Path {
@@ -221,6 +244,27 @@ impl Install {
         Ok(total)
     }
 
+    /// Deletes the game's own top-level entries, then the folder once nothing else is left.
+    ///
+    /// Returns the entries that stayed.
+    pub fn delete(&self) -> Result<Vec<PathBuf>, GameError> {
+        self.check()?;
+        self.mark_patching()?;
+
+        let entries = split_entries(&self.folder, self.region)?;
+        let marker = self.folder.join(PATCHING_MARKER);
+        for path in entries.game.iter().filter(|path| **path != marker) {
+            remove_entry(path)?;
+        }
+
+        self.clear_patching_mark()?;
+        if entries.other.is_empty() {
+            fs::remove_dir(&self.folder)?;
+        }
+
+        Ok(entries.other)
+    }
+
     /// Writes and removes a probe file: Windows ACLs don't show in permission bits.
     fn check_writable(&self) -> Result<(), GameError> {
         let probe = self
@@ -246,6 +290,94 @@ impl Install {
             None => Ok(()),
         }
     }
+}
+
+/// Sorts the folder's top-level entries into the region's game files and everything else.
+///
+/// The game's files are the fixed names plus every top-level name its `pkg_version` lists.
+pub fn split_entries(folder: &Path, region: Region) -> Result<Entries, GameError> {
+    let listed = match fs::read_dir(folder) {
+        Ok(entries) => entries.collect::<io::Result<Vec<_>>>()?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Entries::default()),
+        Err(error) => return Err(error.into()),
+    };
+
+    let mut known: HashSet<String> = [
+        region.executable(),
+        region.data_folder(),
+        CONFIG_INI,
+        CONFIG_INI_TEMPORARY,
+        PATCHING_MARKER,
+    ]
+    .into_iter()
+    .chain(UNLISTED_FOLDERS)
+    .chain(STAGING_FOLDERS)
+    .map(str::to_ascii_lowercase)
+    .collect();
+
+    for entry in &listed {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(PKG_VERSION) && entry.file_type()?.is_file() {
+            known.insert(name);
+            known.extend(listed_top_names(&entry.path()));
+        }
+    }
+
+    let mut entries = Entries::default();
+    for entry in listed {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if known.contains(&name) {
+            entries.game.push(entry.path());
+        } else {
+            entries.other.push(entry.path());
+        }
+    }
+
+    Ok(entries)
+}
+
+/// The lowercased first path part of each `remoteName` in a `pkg_version` file.
+///
+/// One JSON object per line: `{"remoteName": "GenshinImpact_Data/a.dat", "md5": ...}`.
+fn listed_top_names(path: &Path) -> HashSet<String> {
+    #[derive(serde::Deserialize)]
+    struct Listed {
+        #[serde(rename = "remoteName")]
+        remote_name: String,
+    }
+
+    let text = fs::read_to_string(path).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| serde_json::from_str::<Listed>(line).ok())
+        .filter_map(|listed| {
+            let top = listed
+                .remote_name
+                .split(['/', '\\'])
+                .next()?
+                .to_ascii_lowercase();
+            (!top.is_empty() && top != "..").then_some(top)
+        })
+        .collect()
+}
+
+fn remove_entry(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+/// Refuses a folder whose path, or any folder above it, is a link.
+pub fn refuse_linked_folder(folder: &Path) -> Result<(), GameError> {
+    let folder = std::path::absolute(folder)?;
+    for path in folder.ancestors() {
+        if fs::symlink_metadata(path)?.file_type().is_symlink() {
+            return Err(GameError::LinkedFolder(path.to_path_buf()));
+        }
+    }
+
+    Ok(())
 }
 
 fn canonical_folder(folder: &Path) -> Result<PathBuf, GameError> {
@@ -406,6 +538,153 @@ mod tests {
 
     fn version(text: &str) -> Version {
         text.parse().expect("test versions are well formed")
+    }
+
+    fn names(paths: &[PathBuf]) -> Vec<String> {
+        let mut names: Vec<_> = paths
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// A game folder with a `pkg_version`, the file it lists, a note and another game beside it.
+    fn crowded_game_folder() -> tempfile::TempDir {
+        let dir = game_folder(Region::Global);
+        let list = concat!(
+            r#"{"remoteName": "GenshinImpact_Data/Managed/a.dat", "md5": "", "fileSize": 1}"#,
+            "\n",
+            r#"{"remoteName": "UnityPlayer.dll", "md5": "", "fileSize": 1}"#,
+            "\n",
+        );
+        fs::write(dir.path().join("pkg_version"), list).expect("list");
+        fs::write(dir.path().join("UnityPlayer.dll"), b"").expect("dll");
+        fs::write(dir.path().join(CONFIG_INI), "[General]\r\n").expect("ini");
+        fs::write(dir.path().join("notes.txt"), b"mine").expect("note");
+        fs::create_dir(dir.path().join("OtherGame")).expect("other game");
+        dir
+    }
+
+    #[test]
+    fn entries_split_into_the_games_files_and_everything_else() {
+        let dir = crowded_game_folder();
+        let entries = split_entries(dir.path(), Region::Global).expect("lists");
+        assert_eq!(
+            names(&entries.game),
+            [
+                "GenshinImpact.exe",
+                "GenshinImpact_Data",
+                "UnityPlayer.dll",
+                "config.ini",
+                "pkg_version"
+            ],
+            "game"
+        );
+        assert_eq!(names(&entries.other), ["OtherGame", "notes.txt"], "other");
+    }
+
+    #[test]
+    fn a_fresh_install_takes_an_empty_or_half_downloaded_folder_only() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let install = Install::prepare(&dir.path().join("game"), Region::Global).expect("ok");
+        assert!(install.check_fresh().is_ok(), "empty");
+
+        fs::create_dir(install.folder().join(".downloading")).expect("staging");
+        fs::write(install.folder().join("GenshinImpact.exe"), b"").expect("exe");
+        assert!(install.check_fresh().is_ok(), "half downloaded");
+
+        fs::write(install.folder().join("thesis.docx"), b"").expect("file");
+        let refused = install.check_fresh();
+        assert!(
+            matches!(refused, Err(GameError::NotEmpty(_))),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_folder_holds_no_entries() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let entries = split_entries(&dir.path().join("gone"), Region::Global).expect("lists");
+        assert_eq!(entries, Entries::default());
+    }
+
+    #[test]
+    fn deleting_removes_the_game_and_keeps_everything_else() {
+        let dir = crowded_game_folder();
+        let install = Install::open(dir.path()).expect("opens");
+        let kept = install.delete().expect("deletes");
+        assert_eq!(names(&kept), ["OtherGame", "notes.txt"], "reported");
+
+        let mut left: Vec<_> = fs::read_dir(dir.path())
+            .expect("folder stays")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["OtherGame", "notes.txt"], "on disk");
+    }
+
+    #[test]
+    fn deleting_a_folder_holding_only_the_game_removes_the_folder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = dir.path().join("game");
+        fs::create_dir(&folder).expect("folder");
+        fs::write(folder.join("GenshinImpact.exe"), b"").expect("exe");
+        fs::create_dir(folder.join("GenshinImpact_Data")).expect("data");
+        fs::create_dir(folder.join(".downloading")).expect("staging");
+
+        let kept = Install::open(&folder)
+            .expect("opens")
+            .delete()
+            .expect("deletes");
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(!folder.exists(), "folder gone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_refuses_a_folder_holding_a_link() {
+        use std::os::unix::fs::symlink;
+
+        let outside = tempfile::tempdir().expect("temp dir");
+        fs::write(outside.path().join("precious"), b"").expect("file");
+        let dir = game_folder(Region::Global);
+        symlink(outside.path(), dir.path().join("GenshinImpact_Data/link")).expect("link");
+        let refused = Install::open(dir.path()).expect("opens").delete();
+        assert!(matches!(refused, Err(GameError::Link(_))), "{refused:?}");
+        assert!(outside.path().join("precious").exists(), "target untouched");
+        assert!(
+            dir.path().join("GenshinImpact.exe").exists(),
+            "game untouched"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_reached_through_a_link_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let dir = game_folder(Region::Global);
+        let links = tempfile::tempdir().expect("temp dir");
+        symlink(dir.path(), links.path().join("game")).expect("folder link");
+        let refused = refuse_linked_folder(&links.path().join("game"));
+        assert!(
+            matches!(refused, Err(GameError::LinkedFolder(_))),
+            "folder: {refused:?}"
+        );
+
+        let parent = dir.path().parent().expect("temp dirs have a parent");
+        symlink(parent, links.path().join("parent")).expect("parent link");
+        let name = dir.path().file_name().expect("temp dirs have a name");
+        let refused = refuse_linked_folder(&links.path().join("parent").join(name));
+        assert!(
+            matches!(refused, Err(GameError::LinkedFolder(_))),
+            "parent: {refused:?}"
+        );
+
+        let plain = fs::canonicalize(dir.path()).expect("canonical");
+        assert!(refuse_linked_folder(&plain).is_ok(), "plain path");
     }
 
     #[test]

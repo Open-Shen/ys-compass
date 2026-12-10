@@ -14,7 +14,7 @@ use tokio::sync::watch;
 
 use crate::game::{
     GameError, Hold, Install, PatchRecord, UpdatePlan, Version, VoicePack, check_space,
-    select_manifests, update_plan,
+    refuse_linked_folder, select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -146,6 +146,23 @@ impl Jobs {
         })
     }
 
+    /// Deletes an install's game files, holding its slot while it does.
+    ///
+    /// Refuses a folder reached through a link, one that isn't a game and a running game.
+    /// Returns the entries that weren't the game's and stayed.
+    pub async fn delete(&self, folder: PathBuf) -> Result<Vec<PathBuf>, JobError> {
+        let install = tokio::task::spawn_blocking(move || {
+            refuse_linked_folder(&folder)?;
+            Install::open(&folder)
+        })
+        .await??;
+
+        let slot = self.claim(&install)?;
+        refuse_running(&install).await?;
+
+        Ok(tokio::task::spawn_blocking(move || slot.install.delete()).await??)
+    }
+
     /// Is a job running on this install? Play waits until it isn't.
     pub fn is_busy(&self, install: &Install) -> bool {
         lock(&self.busy).contains(install.folder())
@@ -156,6 +173,17 @@ impl Drop for JobSlot {
     fn drop(&mut self) {
         lock(&self.busy).remove(self.install.folder());
     }
+}
+
+async fn refuse_running(install: &Install) -> Result<(), JobError> {
+    let executable = install.region().executable();
+    let running =
+        tokio::task::spawn_blocking(move || fischl::utils::is_process_running(executable));
+    if running.await? {
+        return Err(JobError::GameRunning);
+    }
+
+    Ok(())
 }
 
 fn lock(busy: &Busy) -> MutexGuard<'_, HashSet<PathBuf>> {
@@ -174,19 +202,14 @@ impl JobSlot {
         cancel: Arc<AtomicBool>,
     ) -> Result<(), JobError> {
         let install = &self.install;
-        let executable = install.region().executable();
-        let running =
-            tokio::task::spawn_blocking(move || fischl::utils::is_process_running(executable));
-        if running.await? {
-            return Err(JobError::GameRunning);
-        }
+        refuse_running(install).await?;
 
         progress.send_replace(JobProgress::default());
         let run = Run { install, client, progress, cancel };
         let fresh = matches!(job, Job::Install { .. });
         run.blocking(move |install| {
             if fresh {
-                install.check_target()
+                install.check_fresh()
             } else {
                 install.check()
             }
@@ -645,6 +668,70 @@ mod tests {
             from: version(from),
             manifests: manifests.iter().map(|id| (*id).to_owned()).collect(),
         }
+    }
+
+    fn game_folder(parent: &std::path::Path) -> PathBuf {
+        let folder = parent.join("game");
+        std::fs::create_dir_all(folder.join("GenshinImpact_Data")).expect("data");
+        std::fs::write(folder.join("GenshinImpact.exe"), b"").expect("exe");
+        folder
+    }
+
+    #[tokio::test]
+    async fn delete_removes_the_game_and_keeps_a_file_that_isnt_its() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        std::fs::write(folder.join("save.txt"), b"mine").expect("note");
+
+        let kept = Jobs::default()
+            .delete(folder.clone())
+            .await
+            .expect("deletes");
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(folder.join("save.txt").exists(), "kept");
+        assert!(!folder.join("GenshinImpact.exe").exists(), "deleted");
+    }
+
+    #[tokio::test]
+    async fn delete_refuses_a_folder_that_isnt_a_game() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("photo.png"), b"").expect("file");
+
+        let refused = Jobs::default().delete(dir.path().to_owned()).await;
+        assert!(
+            matches!(refused, Err(JobError::Game(GameError::NotAGameFolder(_)))),
+            "{refused:?}"
+        );
+        assert!(dir.path().join("photo.png").exists(), "untouched");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_refuses_a_folder_reached_through_a_link() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&folder, &link).expect("link");
+
+        let refused = Jobs::default().delete(link).await;
+        assert!(
+            matches!(refused, Err(JobError::Game(GameError::LinkedFolder(_)))),
+            "{refused:?}"
+        );
+        assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
+    }
+
+    #[tokio::test]
+    async fn delete_waits_for_no_job_on_the_install() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        let jobs = Jobs::default();
+        let install = Install::open(&folder).expect("opens");
+        let _slot = jobs.claim(&install).expect("claims");
+
+        let refused = jobs.delete(folder.clone()).await;
+        assert!(matches!(refused, Err(JobError::Busy)), "{refused:?}");
+        assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
     }
 
     #[test]
