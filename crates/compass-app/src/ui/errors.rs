@@ -1,9 +1,11 @@
 //! Errors as sentences that say what to do next, with the details left to the log.
 
 use compass_core::compat::CompatError;
-use compass_core::game::GameError;
+use compass_core::game::{GameError, LaunchFilesError, LaunchRefusal};
 use compass_core::hyp::HypError;
 use compass_core::jobs::JobError;
+use compass_core::mods::ModsError;
+use compass_core::openshen::AddressError;
 
 use super::play::gigabytes;
 use crate::games::{JobFailure, LaunchError, RemoveError};
@@ -30,6 +32,38 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Game(error) => game_error_text(error),
         LaunchError::Job(error) => job_error_text(error),
         LaunchError::Compat(_) | LaunchError::Task(_) => t("job.error_other"),
+        LaunchError::Refused(refusal) => refusal_text(refusal),
+        LaunchError::Mods(_) => t("launch.files_failed"),
+        LaunchError::Client(_) => t("launch.client_failed"),
+        LaunchError::Files(error) => files_error_text(error),
+        LaunchError::Restore(_) => t("launch.restore_failed"),
+    }
+}
+
+fn refusal_text(refusal: &LaunchRefusal) -> String {
+    match refusal {
+        LaunchRefusal::UnknownMode => t("launch.mode_unknown"),
+        LaunchRefusal::OfflineUnavailable => t("server_mode.offline_unavailable"),
+        LaunchRefusal::Hosted(AddressError::Empty) => t("launch.hosted_missing"),
+        LaunchRefusal::Hosted(_) => t("launch.hosted_invalid"),
+        LaunchRefusal::BanRisk => t("launch.ban_risk"),
+        LaunchRefusal::Mods(ModsError::ProxyConflict { name, holder, other }) => tf(
+            "launch.mods_conflict",
+            &[("name", name), ("holder", holder), ("other", other)],
+        ),
+        LaunchRefusal::Mods(_) => t("launch.files_failed"),
+    }
+}
+
+fn files_error_text(error: &LaunchFilesError) -> String {
+    match error {
+        LaunchFilesError::Game(error) => game_error_text(error),
+        LaunchFilesError::Mods(ModsError::GameRunning(_)) => t("job.error_game_running"),
+        LaunchFilesError::NotSaved => t("launch.not_saved"),
+        LaunchFilesError::Patch(error) => tf("launch.patch_failed", &[("error", error)]),
+        LaunchFilesError::Mods(_) | LaunchFilesError::PatchConfig(_) | LaunchFilesError::Io(_) => {
+            t("launch.files_failed")
+        }
     }
 }
 
