@@ -18,13 +18,13 @@ pub enum PatchConfigError {
     Io(#[from] io::Error),
 }
 
-/// Adds `entry` to `chainload` or removes it, leaving the rest of the text as it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Add,
     Remove,
 }
 
+/// Adds `entry` to `chainload` or removes it, leaving the rest of the text as it was.
 pub fn set_chainload(text: &str, entry: &str, change: Change) -> Result<String, PatchConfigError> {
     let mut document: DocumentMut = text.parse()?;
     let item = match change {
@@ -51,7 +51,9 @@ pub fn set_chainload(text: &str, entry: &str, change: Change) -> Result<String, 
     Ok(document.to_string())
 }
 
-/// `set_chainload` on the file; a missing file reads as empty, since every key is optional.
+/// Runs `set_chainload` on the file.
+///
+/// A missing file reads as empty, since every key is optional.
 pub fn set_chainload_in_file(
     path: &Path,
     entry: &str,

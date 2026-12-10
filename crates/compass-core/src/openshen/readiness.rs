@@ -52,7 +52,9 @@ pub async fn wait_until_healthy(
     }
 }
 
-/// The game listener's startup line; logged before the gate, sdk and dispatch start.
+/// Matches the game listener's startup line.
+///
+/// It's logged before the gate, sdk and dispatch start, so it's only a hint.
 pub fn is_ready_hint(line: &str) -> bool {
     line.contains("game serving tunnels at")
 }
@@ -62,7 +64,9 @@ pub const MIN_PTY_COLUMNS: u16 = 200;
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';
 
-/// Logged when the server takes the first Ctrl+C; another Ctrl+C after it skips the saves.
+/// Matches the line logged when the server takes the first Ctrl+C.
+///
+/// Another Ctrl+C after it skips the saves.
 pub fn is_shutdown_requested(line: &str) -> bool {
     strip_escapes(line).contains("shutdown requested")
 }

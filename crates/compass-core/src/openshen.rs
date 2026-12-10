@@ -262,7 +262,7 @@ impl fmt::Debug for ServerSettings {
     }
 }
 
-/// 32 random bytes as hex; the admin API refuses tokens under 32 bytes.
+/// Makes 32 random bytes as hex, the shortest token the admin API accepts.
 pub fn generate_admin_token() -> String {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).expect("the OS random source is always available");
