@@ -377,8 +377,8 @@ impl Render for ModsPage {
             rows.push(gm_row(cx));
         }
 
-        for (loaded, loads) in &listed {
-            rows.push(self.render_mod(loaded, enabled, !loads, read_only, cx));
+        for (loaded, _) in &listed {
+            rows.push(self.render_mod(loaded, install.mods.known(), target, cx));
         }
 
         let header = render_header().child(Self::add_button(cx));
@@ -483,16 +483,16 @@ impl ModsPage {
             .into_any_element()
     }
 
-    /// A `hidden` mod loads nothing on this target and is listed only because it's still enabled.
+    /// Muted when nothing in it loads on `target`, read only when `mods` is a newer version's.
     fn render_mod(
         &self,
         loaded: &Mod,
-        enabled: &[ModId],
-        hidden: bool,
-        read_only: bool,
+        mods: Option<&InstallMods>,
+        target: Target,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let name = loaded.manifest.name.clone();
+        let hidden = !loads_on(loaded, target);
         let refused = self
             .refused
             .as_ref()
@@ -501,8 +501,8 @@ impl ModsPage {
 
         let toggle_id = loaded.id.clone();
         let toggle = Switch::new(SharedString::from(format!("mod-toggle-{}", loaded.id)))
-            .checked(enabled.contains(&loaded.id))
-            .disabled(read_only)
+            .checked(mods.is_some_and(|mods| mods.enabled.contains(&loaded.id)))
+            .disabled(mods.is_none())
             .accessibility_label(name.clone())
             .on_click(cx.listener(move |page, on: &bool, window, cx| {
                 if *on {
@@ -518,7 +518,7 @@ impl ModsPage {
             .ghost()
             .small()
             .icon(IconName::Delete)
-            .disabled(read_only)
+            .disabled(mods.is_none())
             .accessibility_label(remove_label.clone())
             .tooltip(remove_label)
             .on_click(cx.listener(move |page, _, window, cx| {
