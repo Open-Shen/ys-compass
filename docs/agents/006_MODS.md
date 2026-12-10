@@ -59,6 +59,43 @@ the game client, HoYoverse's terms forbid that, and an account can be banned for
 recorded in the install's entry; the Mods page keeps a `warning` caption on official installs with
 mods enabled. Open Shen modes show no notice.
 
+## Design
+
+`mods` is split into `library` (the folder, `mod.toml`, presets) and `placement` (the planner,
+placing and cleanup).
+
+- `mod.toml` holds `name` and one table per way the mod can load: `[proxy]` with `file` and the
+  `name` the game loads, `[chainload]` with `file`, `[companion]` with `exe`, `args` and `start`
+  (`before`, `after` or `wrapping`). A mod offering both a proxy and a chainload declares both
+  tables. Files are paths inside the mod's folder and may not climb out of it; a proxy `name` is a
+  bare file name. Both are checked on add and on every load.
+- `ModLibrary::new(data_dir)` works on `<data>/mods/`. `add(source, manifest)` copies a file or a
+  folder's contents into `<data>/mods/<id>/`, where the id is the name in lowercase with runs of
+  other characters turned into `-`, plus `-2`, `-3` on a clash; a manifest naming a file the
+  source lacks is refused and nothing is left behind. `list()` and `remove(id)` complete it.
+- `Preset::{ReShade, GiDlss, FpsUnlocker, Xxmi}.manifest(main_file)` fills the tables with the
+  file the user picked: ReShade a `dxgi.dll` proxy, gi-dlss an `Astrolabe.dll` proxy plus a
+  chainload of the same file, the fps unlocker a companion that wraps the game, XXMI a companion
+  started before it. `Preset::collides_with_dxvk` is true for ReShade, for the UI's caveat.
+- `plan(mods, target)` with `Target::{Official, OpenShen}` returns a `Plan` of file copies
+  (relative to the game folder), chainload entries, companion steps, `WINEDLLOVERRIDES` entries
+  and the mods skipped because nothing in them loads on that target. Official uses the proxy;
+  Open Shen uses the chainload when one is declared, the proxy otherwise, and a proxy of
+  `Astrolabe.dll` becomes a chainload of its file. Two proxies of one name (case ignored) are a
+  `ProxyConflict` naming the holder; the UI runs the planner on the would-be set to show it.
+- Proxies are copied to `<game>/<name>`; chainloads to `<game>/mods/<mod id>/<file>`, listed as
+  `mods/<mod id>/<file>` so two mods' files can't collide. Writing the chainload list into the
+  patch's `config.toml` stays with `openshen`, which owns that file.
+- Overrides are `<name without .dll>=n,b`, computed on every OS; only the Linux launch reads them,
+  so the planner takes no OS.
+- `Plan::placement(game_dir)` returns the `Placement` record (files to write, folders to create)
+  and refuses a target that already exists, so cleanup can never delete a game file. The caller
+  persists it, then calls `Plan::place`. `Placement::clean` removes the files, then the folders it
+  created if they're empty, treating missing files as done, which is the crash-recovery path.
+  `place` and `clean` both refuse while the game's process runs.
+- `InstallMods { enabled, ban_risk_accepted, placement }` is the per-install part `settings`
+  embeds.
+
 ## Tests
 
 Unit tests: which files go where for each kind and mode (a plain function from the mod list and the
