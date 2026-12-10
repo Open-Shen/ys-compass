@@ -77,6 +77,9 @@ pub struct Launcher {
     /// The sha256 of the last `open-shen.toml` Compass wrote, shared by every install.
     pub server_config_sha256: Option<String>,
     /// The region whose install the launcher shows.
+    ///
+    /// Unknown when the file has none, so the launcher can pick a region with an install.
+    #[serde(default = "unsaved_region")]
     pub region: Lenient<Region>,
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -97,6 +100,10 @@ impl Default for Launcher {
             extra: toml::Table::new(),
         }
     }
+}
+
+fn unsaved_region() -> Lenient<Region> {
+    Lenient::Unknown(toml::Value::String(String::new()))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -865,6 +872,20 @@ mod tests {
             installs[1].region.known(),
             None,
             "the shell's empty default"
+        );
+    }
+
+    #[test]
+    fn a_missing_shown_region_loads_as_unknown_and_a_saved_one_as_known() {
+        let missing = toml::from_str::<Settings>("[launcher]\n").unwrap();
+        let saved = toml::from_str::<Settings>("[launcher]\nregion = \"cn\"\n").unwrap();
+
+        assert_eq!(missing.launcher.region.known(), None, "missing");
+        assert_eq!(saved.launcher.region, Lenient::Known(Region::Cn), "saved");
+        assert_eq!(
+            Launcher::default().region,
+            Lenient::Known(Region::Global),
+            "first start"
         );
     }
 }
