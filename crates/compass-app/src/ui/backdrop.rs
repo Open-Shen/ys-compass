@@ -171,6 +171,8 @@ pub(crate) struct Backdrop {
     player: Option<Player>,
     /// The window is unfocused and Keep Play Video When Unfocused is off.
     held_unfocused: bool,
+    /// The window is minimised or otherwise not drawn, so no video plays at all.
+    hidden: bool,
     load: Option<Task<()>>,
     preload: Option<Task<()>>,
     fade_done: Option<Task<()>>,
@@ -191,6 +193,7 @@ impl Backdrop {
             loading: false,
             player: None,
             held_unfocused: false,
+            hidden: false,
             load: None,
             preload: None,
             fade_done: None,
@@ -241,8 +244,30 @@ impl Backdrop {
         }
     }
 
-    pub(crate) fn set_window(&mut self, window: &Window, settings: &BackgroundSettings) {
+    /// Holds the video while the window is unfocused, and stops it while the window is hidden.
+    pub(crate) fn set_window(
+        &mut self,
+        window: &Window,
+        settings: &BackgroundSettings,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.held_unfocused = !window.is_window_active() && !settings.keep_playing_unfocused;
+        let hidden = !window.is_visible();
+        if hidden && !self.hidden && self.player.is_some() {
+            self.player = None;
+            self.load = None;
+        }
+
+        let restored = self.hidden && !hidden;
+        self.hidden = hidden;
+        let stopped = self
+            .on_screen()
+            .filter(|wanted| restored && wanted.source.is_video() && self.player.is_none())
+            .cloned();
+        if let Some(wanted) = stopped {
+            self.display(wanted, cx);
+        }
+
         self.apply_pause();
     }
 
@@ -358,6 +383,11 @@ impl Backdrop {
         theme: Option<PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
+        // Started once the window is shown again.
+        if self.hidden {
+            return;
+        }
+
         let (player, mut frames) = match Player::start(ffmpeg, file, self.size) {
             Ok(started) => started,
             Err(error) => {

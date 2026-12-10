@@ -65,7 +65,7 @@ overlays and popup menu.
   user's `ffmpeg` executable, looped and paced by its frame rate, with a play/pause pill under the
   pager. Pause cross-fades to the poster (a custom video, which has none, holds its frame) and is
   saved per region; Play starts the video again. It pauses while the window is unfocused unless
-  Keep Play Video When Unfocused is on.
+  Keep Play Video When Unfocused is on, and stops while the window is minimised whatever that says.
 - Notifications: the bell toggles a 608px drawer from the right, under the band, holding the
   inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
   drawer is open, and its badge doesn't count meanwhile.

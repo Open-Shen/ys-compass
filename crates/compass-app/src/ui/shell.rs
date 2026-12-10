@@ -245,7 +245,7 @@ impl Shell {
         shell
     }
 
-    /// Follows the system appearance, and the window's focus for reduced motion and the art.
+    /// Follows the system appearance, and the window's focus and visibility for the art.
     fn observe_window(window: &mut Window, cx: &mut Context<'_, Self>) -> Vec<Subscription> {
         vec![
             cx.observe_window_appearance(window, |this, window, cx| {
@@ -253,6 +253,9 @@ impl Shell {
                 if launcher.appearance == Appearance::System {
                     theme::apply(&launcher, window, cx);
                 }
+            }),
+            cx.observe_window_visibility(window, |this, _, window, cx| {
+                this.sync_art(window, cx);
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 gpui_kit::base::apply_system_reduce_motion(cx);
@@ -339,8 +342,9 @@ impl Shell {
             ffmpeg: backdrop::ffmpeg_status(cx).path,
             reduce_motion: cx.reduce_motion(),
         };
-        self.backdrop
-            .update(cx, |backdrop, _| backdrop.set_window(window, &key.settings));
+        self.backdrop.update(cx, |backdrop, cx| {
+            backdrop.set_window(window, &key.settings, cx);
+        });
         if self.art_key.as_ref() == Some(&key) {
             return;
         }
