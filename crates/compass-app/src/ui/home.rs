@@ -993,11 +993,16 @@ async fn fetch_news(
 ) -> anyhow::Result<(News, Option<PathBuf>)> {
     let background = match client.basic_info(region, language).await {
         Ok(info) => match info.backgrounds.first() {
-            Some(first) => {
-                let path = art::fetch(http, dir, &first.background.url).await?;
-                art::remember_background(dir, region_code(region), language.code(), &path);
-                Some(path)
-            }
+            Some(first) => match art::fetch(http, dir, &first.background.url).await {
+                Ok(path) => {
+                    art::remember_background(dir, region_code(region), language.code(), &path);
+                    Some(path)
+                }
+                Err(error) => {
+                    tracing::warn!("can't download the background: {error:#}");
+                    None
+                }
+            },
             None => None,
         },
         Err(error) => {

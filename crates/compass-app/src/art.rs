@@ -3,11 +3,23 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use sha2::{Digest as _, Sha256};
 
 const HASH_BYTES: usize = 8;
+
+/// Larger than any launcher image, small enough that a bad URL can't fill the disk.
+const MAX_IMAGE_BYTES: u64 = 20_000_000;
+
+static PARTIAL_COUNT: AtomicU64 = AtomicU64::new(0);
+
+/// A name no other write uses, so two fetches of one URL never share a file.
+fn partial_path(path: &Path) -> PathBuf {
+    let count = PARTIAL_COUNT.fetch_add(1, Ordering::Relaxed);
+    path.with_extension(format!("{}-{count}.part", std::process::id()))
+}
 
 /// `cache/art/` inside the data folder.
 pub(crate) fn art_dir(data_dir: &Path) -> PathBuf {
@@ -46,16 +58,24 @@ pub(crate) async fn fetch(http: &reqwest::Client, dir: &Path, url: &str) -> Resu
     }
 
     tokio::fs::create_dir_all(dir).await?;
-    let bytes = http
-        .get(url)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+    let mut response = http.get(url).send().await?.error_for_status()?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_IMAGE_BYTES)
+    {
+        bail!("{url} is larger than {MAX_IMAGE_BYTES} bytes");
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() as u64 > MAX_IMAGE_BYTES {
+            bail!("{url} is larger than {MAX_IMAGE_BYTES} bytes");
+        }
+    }
 
     // Written aside first, so a cut-short download never reads as cached.
-    let partial = path.with_extension("part");
+    let partial = partial_path(&path);
     tokio::fs::write(&partial, &bytes).await?;
     tokio::fs::rename(&partial, &path).await?;
 
@@ -96,6 +116,12 @@ mod tests {
         Path::new(name)
             .extension()
             .and_then(|extension| extension.to_str())
+    }
+
+    #[test]
+    fn every_partial_write_gets_its_own_file() {
+        let path = Path::new("/cache/art/abc.png");
+        assert_ne!(partial_path(path), partial_path(path));
     }
 
     #[test]
