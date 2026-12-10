@@ -212,6 +212,9 @@ pub(crate) fn tf(key: &str, args: &[(&str, &dyn Display)]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
     use super::*;
 
     #[test]
@@ -231,6 +234,72 @@ mod tests {
                     locale.code()
                 );
             }
+        }
+    }
+
+    /// The literal keys of every `t("...")` and `tf("...")` call outside test code.
+    fn keys_used_in(source: &str) -> Vec<&str> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let mut keys = Vec::new();
+        for needle in ["t(\"", "tf(\""] {
+            for (at, _) in code.match_indices(needle) {
+                let named_t = code[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|before| !before.is_alphanumeric() && before != '_');
+                let rest = &code[at + needle.len()..];
+                if let (true, Some(end)) = (named_t, rest.find('"')) {
+                    keys.push(&rest[..end]);
+                }
+            }
+        }
+
+        keys
+    }
+
+    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                rust_files(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_the_code_asks_for_is_in_english() {
+        let mut files = Vec::new();
+        rust_files(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+
+        for file in files {
+            let source = fs::read_to_string(&file).unwrap();
+            for key in keys_used_in(&source) {
+                assert!(
+                    ENGLISH.contains_key(key),
+                    "{} asks for {key}, which en-us.json lacks",
+                    file.display()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_locale_file_is_embedded() {
+        let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        for entry in fs::read_dir(locales).unwrap() {
+            let path = entry.unwrap().path();
+            let code = path.file_stem().unwrap().to_string_lossy();
+            let locale = Locale::from_code(&code);
+            assert!(
+                locale.and_then(Locale::source).is_some(),
+                "{} isn't embedded",
+                path.display()
+            );
         }
     }
 

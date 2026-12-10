@@ -364,10 +364,10 @@ impl Shell {
 
         match self.page {
             Page::Home => pane.child(home(install, cx)),
-            Page::Mods => pane.child(placeholder_page(Page::Mods, "mods.unavailable", cx)),
+            Page::Mods => pane.child(placeholder_page(Page::Mods, t("mods.unavailable"), cx)),
             Page::GameSettings => pane.child(placeholder_page(
                 Page::GameSettings,
-                "game_settings.unavailable",
+                t("game_settings.unavailable"),
                 cx,
             )),
         }
@@ -557,7 +557,7 @@ fn server_mode_name(mode: &str) -> String {
     }
 }
 
-fn placeholder_page(page: Page, body_key: &str, cx: &App) -> impl IntoElement {
+fn placeholder_page(page: Page, body: String, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let title = page.label();
 
@@ -578,6 +578,6 @@ fn placeholder_page(page: Page, body_key: &str, cx: &App) -> impl IntoElement {
             div()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child(text!(t(body_key))),
+                .child(text!(body)),
         )
 }
