@@ -1,5 +1,4 @@
-//! Collapse's buttons: the accent Start pill, the glass bottom pills, round icon buttons, and
-//! the plain dialog button.
+//! Collapse's buttons: the accent Start pill, glass pills, round icon buttons, plain buttons.
 
 use std::rc::Rc;
 

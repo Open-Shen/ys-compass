@@ -72,9 +72,7 @@ impl Fills {
     }
 }
 
-/// A focusable surface with a role, a name, its fills, its text colours and a focus ring.
-///
-/// Built from a struct literal; the caller adds the click handler and ends with `a11y_disabled`.
+/// A focusable control; after `build`, add the click handler and end with `a11y_disabled`.
 pub(crate) struct Press {
     pub(crate) role: Role,
     pub(crate) label: SharedString,
