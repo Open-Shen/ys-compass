@@ -24,20 +24,35 @@ lists every check nobody has run yet.
 
 - [x] **APP-1** Window: Kit title bar with the page tabs, the install switcher and the focus pane.
   - [x] **In-app (Linux):** start with no `compass.toml`; the window opens at 80 by 45 rem in dark
-    mode, showing "Add an install" with Detect installs and Download disabled.
+    mode, showing "Add an install" with Detect installs and Download… enabled.
   - [x] **In-app (Linux):** shrink the window to its 60 by 36 rem minimum; the switcher folds to a
     3.5 rem icon rail and nothing is clipped.
-  - [x] **In-app (Linux):** with an install added to `compass.toml` by hand, the page tabs appear,
+  - [ ] **In-app (Linux):** with an install added to `compass.toml` by hand, the page tabs appear,
     Home shows the news and play panels, and Ctrl+1 selects the install.
   - [x] **In-app (Linux):** with no installs, the switcher shows "Add an install…" and "Detect
-    installs", both disabled.
+    installs", both enabled.
+  - [ ] **In-app (Linux):** the Add an install dialog's Detect installs tab runs a detection,
+    closes the dialog and reports the result as a notification.
+  - [x] **In-app (Linux):** start with installs listed; the selected install's play button has
+    focus.
+  - [ ] **In-app (Linux):** on Home, Enter runs the play button's action without a click first.
+  - [x] **In-app (Linux):** after a failed install, the bell lists it with the install's name and
+    its age; Clear all empties the list and the empty text shows.
+  - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
+    newest first.
+  - [x] **In-app (Linux):** an install whose folder is gone shows a warning badge on its switcher
+    tile at start.
+  - [ ] **In-app (Linux):** rename an install's folder, then focus the window again; its tile
+    gains the warning badge.
   - [ ] **In-app (Windows):** start with no `compass.toml`; the window opens at 80 by 45 rem in
     dark mode with Kit's caption buttons, showing "Add an install" with Detect installs and
-    Download disabled.
+    Download… enabled.
   - [ ] **In-app (Windows):** shrink the window to its 60 by 36 rem minimum; the switcher folds to
     a 3.5 rem icon rail and nothing is clipped.
   - [ ] **In-app (Windows):** with an install added to `compass.toml` by hand, the page tabs
     appear, Home shows the news and play panels, and Ctrl+1 selects the install.
+  - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
+    dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
   - [ ] **In-app (Linux):** with Compass running, start it again; the second process exits and
     the first window is raised or marked urgent.
@@ -74,6 +89,89 @@ lists every check nobody has run yet.
 
 ### GAME: installs and jobs
 
+- [ ] **GAME-1** Install: downloads the live build and the chosen voice packs into a new folder.
+  - [ ] **In-app (Windows):** install into an empty folder with English; progress counts manifests
+    1 to 2, then `config.ini` reads the live `game_version` and `audio_lang_14` lists `English(US)`.
+  - [ ] **In-app (Linux):** same into a scratch folder.
+  - [ ] **In-app (Linux):** cancel an install part way, rerun it, and it resumes.
+  - [ ] **In-app (Linux):** press Cancel straight after Install, before the progress moves; the
+    job reads cancelled and nothing is downloaded.
+  - [ ] **In-app (Windows):** pick a folder under `C:\Program Files`; the install refuses as not
+    writable before it downloads anything.
+- [ ] **GAME-2** Update: patches from a version in `diff_tags`, repairs from anything older.
+  - [ ] **In-app (Windows):** update a previous-version install; it patches and `game_version`
+    reads the live version, with every other `config.ini` key unchanged.
+  - [ ] **In-app (Linux):** same, on a scratch copy.
+  - [ ] **In-app (Linux):** update a scratch install older than every `diff_tags` entry; it
+    repairs to the live version.
+  - [ ] **In-app (Linux):** cancel an update part way, then Update again; it patches only the
+    manifests left instead of repairing.
+- [ ] **GAME-3** Preload: stages the next version, then Update applies it without downloading.
+  - [ ] **In-app (Windows):** preload while `pre_download` is up; once live, Update patches
+    without a download and `.patching` is gone afterwards.
+  - [ ] **In-app (Linux):** same, on a scratch copy.
+  - [ ] **In-app (Linux):** on an install behind the live version, Preload refuses and says to
+    update first.
+- [ ] **GAME-4** Repair: fixes the game and every installed voice pack, deleting nothing else.
+  - [ ] **In-app (Windows):** delete a game file and add a `dxvk.conf` the manifests don't list;
+    repair restores the first, and the `dxvk.conf`, `ScreenShot/`, `BeyondAssets/`, `config.ini`
+    and the voice packs survive.
+  - [ ] **In-app (Linux):** same, on a scratch copy.
+- [ ] **GAME-5** Launch on official servers, with Running while the game is up.
+  - [ ] **In-app (Windows):** press Play; the UAC prompt appears, the game starts, Running shows
+    until it exits and the session's length is reported.
+  - [ ] **In-app (Linux):** press Play through the install's runner; Running shows until the game
+    exits and the session's length is reported.
+  - [ ] **In-app (Windows):** on an install with environment variables, the install menu says
+    they're ignored on Windows and Play still starts the game.
+  - [ ] **In-app (Linux):** Play is disabled while an update runs on that install.
+  - [x] **In-app (Linux):** with the game running from another folder, a second install shows
+    its own state ("Choose a runner…"), not Running.
+  - [ ] **In-app (Linux):** with the game running from another folder, a repair on a scratch
+    install isn't refused as the game running.
+- [ ] **GAME-6** Every job refuses while the game is running.
+  - [ ] **In-app (Windows):** with the game open, start a repair; it refuses with "the game is
+    running" and touches nothing.
+  - [ ] **In-app (Linux):** same, with the game running under its runner.
+- [ ] **GAME-7** Jobs start on a vanilla folder: the patch and placed mods are removed first.
+  - [ ] **In-app (Linux):** with the client patch and a mod applied, start a repair; it starts
+    only after the original `Astrolabe.dll` is back and the mod files are gone.
+- [ ] **GAME-8** Add an install: download a new one into a folder, or adopt an existing folder.
+  - [x] **In-app (Linux):** "Use an existing folder" on a game folder adds it with its region and
+    Home shows its installed version; nothing in the folder changes.
+  - [ ] **In-app (Linux):** "Download a new install" into a non-empty folder that isn't a game
+    folder shows the reason under the folder field and adds nothing.
+  - [ ] **In-app (Windows):** adopt an existing install; Home shows its version.
+  - [ ] **In-app (Linux):** "Download a new install" into an empty scratch folder adds it and
+    Home's play cluster counts the download.
+  - [ ] **In-app (Linux):** "Download a new install" into a folder that holds a game shows "This
+    folder already holds an install" and "Use this install" adopts it instead.
+  - [ ] **In-app (Linux):** add the same folder twice, once through a symlink; the second time
+    says "That folder is already in the install list" and adds nothing.
+  - [ ] **In-app (Linux):** remove the newest install, add another; `compass.toml` gives it a new
+    id, not the removed one's.
+- [ ] **GAME-9** Detect installs: finds the installs other launchers know about and lists the new ones.
+  - [x] **In-app (Linux):** with no installs, Detect installs adds the install another launcher
+    knows about as "Genshin Impact (Global)" and selects it.
+  - [ ] **In-app (Windows):** same, with HoYoPlay installed.
+  - [ ] **In-app (Linux):** with every detected install already listed, Detect installs says "No
+    new installs found".
+- [ ] **GAME-10** Remove install: forgets it, and deletes the folder only when asked.
+  - [x] **In-app (Linux):** Remove install… with the box unticked drops it from `compass.toml`
+    and the folder stays.
+  - [x] **In-app (Linux):** tick "Also delete the game folder"; the description turns into the
+    red warning naming the folder.
+  - [x] **In-app (Linux):** tick the box on a folder that isn't a game folder; Remove shows the
+    reason in the dialog, stays open and keeps the install.
+  - [x] **In-app (Linux):** tick the box on a scratch game folder that also holds `notes.txt` and
+    `MyMods/`; the dialog lists both as staying, and after Remove only they are left.
+  - [x] **In-app (Linux):** tick the box on an install added through a symlinked folder; Remove
+    refuses and nothing is deleted.
+  - [ ] **In-app (Linux):** while the delete runs, the play cluster shows the install as being
+    removed and no job or Play can start on it.
+  - [ ] **In-app (Linux):** tick "Also delete its Wine prefix" on an install whose prefix is under
+    `<data>/prefixes`; the prefix folder is gone after Remove. A prefix elsewhere offers no box.
+
 ### LINUX: runners and launching
 
 - [ ] **LINUX-1** Runners: downloaded GE-Proton, Proton-CachyOS and Proton-EM, Steam's own Protons
@@ -91,6 +189,8 @@ lists every check nobody has run yet.
     (`<data>/steamrt/steamrt3/_v2-entry-point`).
   - [ ] **In-app (Linux):** GE-Proton 11 starts the game through steamrt4
     (`<data>/steamrt/steamrt4/_v2-entry-point`).
+  - [ ] **In-app (Linux):** the first Play with no runtime downloaded shows the runtime's GB
+    progress on Home; Cancel stops it, and a second install's Play waits for the first download.
   - [ ] **In-app (Linux):** the game starts under system Wine.
 - [ ] **LINUX-3** Launch wrappers: gamemode, gamescope, MangoHud and a `%command%` template.
   - [ ] **In-app (Linux):** with gamemode on, `gamemoded` reports the game as registered.
@@ -98,6 +198,15 @@ lists every check nobody has run yet.
     gamescope window.
   - [ ] **In-app (Linux):** with MangoHud on, its overlay shows in game.
   - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
+- [ ] **LINUX-4** Launch options sheet: runner, prefix and wrappers per install.
+  - [x] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
+    saves it to `compass.toml` and Home's "Choose a runner…" turns into Play.
+  - [x] **In-app (Linux):** Download latest GE-Proton shows its percentage, then the new runner
+    is listed as "(downloaded)", selected and saved.
+  - [x] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
+    "<binary> isn't installed".
+  - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the sheet
+    says it was saved by a newer version and saving another install keeps the table unchanged.
 
 ### OS: Open Shen modes, server, terminal
 
@@ -217,3 +326,40 @@ lists every check nobody has run yet.
     placed files are removed.
 
 ### UI: Home and the other screens
+
+- [ ] **UI-1** Home: the region's background, banner carousel, posts tabs and social links.
+  - [x] **In-app (Linux):** with an install selected, the background, banners, Events posts and
+    the social bar load in dark mode.
+  - [x] **In-app (Linux):** same in light mode.
+  - [x] **In-app (Linux):** the banners show one slide at a time, advancing every 6 s.
+  - [x] **In-app (Linux):** with reduced motion on, the banners don't advance on their own.
+  - [x] **In-app (Linux):** with the pointer over the carousel the banners stop advancing, and
+    start again once it leaves.
+  - [ ] **In-app (Linux):** Tab to a banner; the banners stop advancing while it has focus.
+  - [ ] **In-app (Linux):** with Orca, banners read as "Banner N of M" links and job progress is
+    announced as it changes.
+  - [ ] **In-app (Linux):** in 日本語, Home's news, social and play panels draw every label in the
+    system face without clipping.
+  - [x] **In-app (Linux):** at the 60 by 36 rem minimum, the news, social and play panels fit
+    without overlapping the title bar.
+  - [ ] **In-app (Linux):** offline, the news panel shows "Couldn't load news" with Retry, and
+    the last background still shows.
+  - [ ] **In-app (Windows):** same as the first check.
+- [ ] **UI-2** Play cluster: the key figure and the one primary action for the install's state.
+  - [x] **In-app (Linux):** a 7.2.0 install with no runner shows "7.2.0" and "Choose a runner…".
+  - [x] **In-app (Linux):** after a failed install, the reason shows in red with Retry, and Retry
+    runs the install again.
+  - [ ] **In-app (Linux):** an update interrupted on a scratch copy shows Resume, which finishes
+    the patch.
+  - [x] **In-app (Linux):** with a runner picked, the same install shows Play.
+  - [x] **In-app (Linux):** an empty folder shows "Not installed" and Install.
+  - [ ] **In-app (Linux):** while a preload is offered, its note and Preload show; a running
+    preload draws its bar with a warning border.
+  - [ ] **In-app (Linux):** Repair from the install menu on a scratch install runs with progress
+    and ends on Play.
+  - [ ] **In-app (Linux):** Open folder from the install menu opens the game folder.
+  - [ ] **In-app (Linux):** start an install into a scratch folder; the figure counts the percent,
+    the detail shows size and speed, and Cancel stops it, keeping the partial download.
+  - [ ] **In-app (Linux):** press Play on a scratch copy with its own prefix; Running shows until
+    the game exits and the play time grows.
+  - [ ] **In-app (Windows):** same as the last two.
