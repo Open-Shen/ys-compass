@@ -21,6 +21,8 @@ const APP_DIR: &str = "ys-compass";
 pub enum SettingsError {
     #[error("can't find the folder the binary is in: {0}")]
     ExeDir(io::Error),
+    #[error("the binary's path has no parent folder: {0}")]
+    ExeWithoutDir(PathBuf),
     #[error("no data folder: neither the portable marker nor the platform folder is set")]
     NoDataDir,
     #[error("{path}: {source}")]
@@ -188,7 +190,9 @@ pub fn broken_file_backup(error: &SettingsError, unix_secs: u64) -> Option<PathB
 /// Picks the data folder for the running binary.
 pub fn data_dir() -> Result<PathBuf, SettingsError> {
     let exe = env::current_exe().map_err(SettingsError::ExeDir)?;
-    let exe_dir = exe.parent().ok_or(SettingsError::NoDataDir)?;
+    let Some(exe_dir) = exe.parent() else {
+        return Err(SettingsError::ExeWithoutDir(exe));
+    };
 
     resolve_data_dir(exe_dir, |name| env::var_os(name)).ok_or(SettingsError::NoDataDir)
 }
