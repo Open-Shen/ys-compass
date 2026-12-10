@@ -237,6 +237,8 @@ lists every check nobody has run yet.
     the process is gone and its ports are free.
   - [x] **In-app (Linux):** with the server running, quit Compass; it asks first, and "Stop and
     quit" stops the server gracefully before the window closes.
+  - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks,
+    and confirming cancels the download and stops the server with exit 0 before Compass closes.
   - [x] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
     ends too.
   - [ ] **In-app (Windows):** with the server running, quit Compass and confirm; the server
