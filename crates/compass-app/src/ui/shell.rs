@@ -7,7 +7,7 @@ use compass_core::hyp::{Language, Region};
 use compass_core::settings::{Appearance, CloseBehaviour, InstallId, Launcher, Lenient};
 use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
@@ -450,8 +450,10 @@ impl Shell {
             .id("top-band")
             .tab_index(0)
             .tab_group()
-            .relative()
-            .flex_shrink_0()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
             .h(tokens::TOP_BAND)
             // Controls occlude the band, or Windows' hit test reads them as caption too.
             .window_control_area(WindowControlArea::Drag)
@@ -698,38 +700,31 @@ impl Render for Shell {
             .bg(palette.window)
             .text_color(palette.text)
             .child(self.render_art(window, cx))
+            // Page, rail, drawer, then band: each draws over the ones before it.
             .child(
-                v_flex()
-                    .relative()
-                    .size_full()
-                    .child(self.render_top_band(window, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_h_0()
-                            // The page comes first so the open pane draws over it.
-                            .child(
-                                div()
-                                    .tab_index(2)
-                                    .tab_group()
-                                    .size_full()
-                                    .pl(tokens::NAV_RAIL)
-                                    .child(self.render_page(cx)),
-                            )
-                            .child(
-                                div()
-                                    .tab_index(1)
-                                    .tab_group()
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .h_full()
-                                    .child(self.render_rail(cx)),
-                            ),
-                    ),
+                div()
+                    .tab_index(2)
+                    .tab_group()
+                    .absolute()
+                    .top(tokens::TOP_BAND)
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .pl(tokens::NAV_RAIL)
+                    .child(self.render_page(cx)),
             )
-            .children(self.render_notifications(window, cx));
+            .child(
+                div()
+                    .tab_index(1)
+                    .tab_group()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .h_full()
+                    .child(self.render_rail(cx)),
+            )
+            .children(self.render_notifications(window, cx))
+            .child(self.render_top_band(window, cx));
         root.text_style().font_fallbacks = Some(theme::font_fallbacks());
 
         root

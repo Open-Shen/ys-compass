@@ -126,10 +126,12 @@ impl RenderOnce for NavRail {
             .child(v_flex().flex_1().children(self.items))
             .child(v_flex().pb(tokens::NAV_ITEM_INSET).children(self.footer));
 
+        // The rail runs behind the top band, its items start below it.
         let rail = v_flex()
             .id(self.id)
             .relative()
             .h_full()
+            .pt(tokens::TOP_BAND)
             .flex_shrink_0()
             .w(if open {
                 tokens::NAV_PANE_OPEN
