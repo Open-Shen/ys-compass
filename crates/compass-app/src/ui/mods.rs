@@ -17,7 +17,7 @@ use tracing::warn;
 use super::add_install::DIALOG_REM;
 use super::add_mod;
 use super::components::{
-    DialogTheme, Glyph, InfoBar, PillButton, Severity, ToggleSwitch, dialog_shell,
+    DialogTheme, Glyph, InfoBar, PillButton, Severity, ToggleSwitch, dialog_shell, section,
 };
 use super::home::server_mode_name;
 use super::tokens;
@@ -644,23 +644,6 @@ fn page_title() -> impl IntoElement {
         .text_size(tokens::TEXT_TITLE_LARGE)
         .font_weight(FontWeight::SEMIBOLD)
         .child(t("nav.mods"))
-}
-
-/// Collapse's 20 px section header over its bare controls, as on App Settings.
-fn section(id: &'static str, title: String) -> Div {
-    let heading = div()
-        .id(id)
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(title.clone())
-        .text_size(tokens::TEXT_SUBTITLE)
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(Text::new_inaccessible(title.into()));
-
-    v_flex()
-        .items_start()
-        .gap(tokens::SECTION_GAP)
-        .child(heading)
 }
 
 fn caption(body: String, cx: &App) -> impl IntoElement {

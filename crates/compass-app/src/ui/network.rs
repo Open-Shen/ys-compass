@@ -35,7 +35,9 @@ use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError;
 use tracing::{debug, info, warn};
 
-use super::components::{Glyph, InfoBar, PillButton, RadioGroup, Severity, TextBox, ToggleSwitch};
+use super::components::{
+    Glyph, InfoBar, PillButton, RadioGroup, Severity, TextBox, ToggleSwitch, labelled, section,
+};
 use super::server::ServerPage;
 use super::{theme, tokens};
 use crate::i18n::{t, tf};
@@ -1361,7 +1363,7 @@ impl NetworkPage {
         .when(allowed, ToggleSwitch::on)
         .when(self.locked, ToggleSwitch::disabled);
 
-        Some(labelled(label, switch).into_any_element())
+        Some(labelled(label, switch).w_full().into_any_element())
     }
 
     fn render_details(
@@ -1621,33 +1623,6 @@ fn method_text(method: Method, ports: Ports) -> (String, String) {
             t("network.method_zerotier_description"),
         ),
     }
-}
-
-/// Collapse's settings section: a 20 px header 16 above its bare controls.
-fn section(id: &'static str, title: String) -> Div {
-    v_flex().items_start().gap(tokens::SECTION_GAP).child(
-        div()
-            .id(id)
-            .role(Role::Heading)
-            .aria_level(2)
-            .aria_label(title.clone())
-            .text_size(tokens::TEXT_SUBTITLE)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(Text::new_inaccessible(title.into())),
-    )
-}
-
-/// A control with its name above it.
-fn labelled(label: String, control: impl IntoElement) -> Div {
-    v_flex()
-        .w_full()
-        .gap(tokens::LABEL_GAP)
-        .child(
-            div()
-                .text_size(tokens::TEXT_BODY)
-                .child(Text::new_inaccessible(label.into())),
-        )
-        .child(control)
 }
 
 fn body(text: String) -> Div {

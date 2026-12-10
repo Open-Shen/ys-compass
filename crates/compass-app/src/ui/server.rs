@@ -33,7 +33,7 @@ use tracing::{info, warn};
 
 use super::components::{
     DialogTheme, Glyph, InfoBar, PillButton, ProgressBar, Severity, TextBox, UnderlineTabs,
-    dialog_shell,
+    dialog_shell, section,
 };
 use super::{network, theme, tokens};
 use crate::i18n::{self, t, tf};
@@ -1622,20 +1622,6 @@ impl ServerPage {
 
 fn field_text(fields: &Fields, field: Field, cx: &App) -> String {
     fields.of(field).read(cx).value().trim().to_owned()
-}
-
-/// Collapse's settings section: a 20 px header, read out as a level 2 heading, over its controls.
-fn section(id: &'static str, title: String) -> gpui_kit::Div {
-    v_flex().items_start().gap(tokens::SECTION_GAP).child(
-        div()
-            .id(id)
-            .role(Role::Heading)
-            .aria_level(2)
-            .aria_label(title.clone())
-            .text_size(tokens::TEXT_SUBTITLE)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(Text::new_inaccessible(title.into())),
-    )
 }
 
 #[cfg(test)]

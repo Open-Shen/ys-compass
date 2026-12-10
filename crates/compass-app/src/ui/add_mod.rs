@@ -10,14 +10,13 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, PathPromptOptions, Pixels, Role, Text, WeakEntity, Window, div,
-    px, text,
+    AnyElement, App, Entity, PathPromptOptions, Pixels, Role, WeakEntity, Window, div, px, text,
 };
 use tracing::debug;
 
 use super::add_install::DIALOG_REM;
 use super::components::{
-    DialogTheme, Glyph, PillButton, RadioGroup, Severity, ToggleSwitch, dialog_shell,
+    DialogTheme, Glyph, PillButton, RadioGroup, Severity, ToggleSwitch, dialog_shell, labelled,
 };
 use super::mods::{ModsPage, loads_on};
 use super::tokens;
@@ -315,7 +314,7 @@ impl Render for AddMod {
                     .text_color(palette.text_secondary)
                     .child(text!(t("mods.add_hint"))),
             )
-            .child(labelled(t("mods.add_preset"), presets))
+            .child(labelled(t("mods.add_preset"), presets).w_full())
             .when(dxvk, |el| {
                 el.child(
                     div()
@@ -368,11 +367,14 @@ impl AddMod {
 
         let mut fields = v_flex()
             .gap(tokens::SECTION_GAP)
-            .child(labelled(
-                t("mods.add_name"),
-                Input::new(&self.name).aria_label(t("mods.add_name")),
-            ))
-            .child(labelled(t("mods.add_kind"), kinds));
+            .child(
+                labelled(
+                    t("mods.add_name"),
+                    Input::new(&self.name).aria_label(t("mods.add_name")),
+                )
+                .w_full(),
+            )
+            .child(labelled(t("mods.add_kind"), kinds).w_full());
 
         match self.kind {
             Kind::Proxy => {
@@ -380,7 +382,7 @@ impl AddMod {
                     .gap(tokens::STATUS_GAP)
                     .child(Input::new(&self.loads_as).aria_label(t("mods.add_loads_as")))
                     .child(caption(t("mods.add_loads_as_hint"), cx));
-                fields = fields.child(labelled(t("mods.add_loads_as"), input));
+                fields = fields.child(labelled(t("mods.add_loads_as"), input).w_full());
             }
             Kind::Companion => {
                 let start_index = STARTS.iter().position(|start| *start == self.start);
@@ -398,7 +400,7 @@ impl AddMod {
                         .ok();
                     },
                 );
-                fields = fields.child(labelled(t("mods.add_start"), starts));
+                fields = fields.child(labelled(t("mods.add_start"), starts).w_full());
             }
             Kind::Chainload => {}
         }
@@ -455,28 +457,15 @@ impl AddMod {
             }))
             .when(self.whole_folder, ToggleSwitch::on);
 
-            labelled(label, toggle)
+            labelled(label, toggle).w_full()
         });
 
         v_flex()
             .gap(tokens::SECTION_GAP)
-            .child(labelled(t("mods.add_file"), row))
+            .child(labelled(t("mods.add_file"), row).w_full())
             .children(whole_folder)
             .into_any_element()
     }
-}
-
-/// A control with its name 10 px above it, as Collapse lays out a setting.
-fn labelled(label: String, control: impl IntoElement) -> Div {
-    v_flex()
-        .w_full()
-        .gap(tokens::LABEL_GAP)
-        .child(
-            div()
-                .text_size(tokens::TEXT_BODY)
-                .child(Text::new_inaccessible(label.into())),
-        )
-        .child(control)
 }
 
 fn caption(body: String, cx: &App) -> impl IntoElement {
