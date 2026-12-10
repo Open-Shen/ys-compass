@@ -58,13 +58,17 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
 
                 let shell = cx.new(|cx| Shell::new(store, games, window, cx));
                 let (quitting, handle) = (shell.downgrade(), window.window_handle());
+                // Deferred: Ctrl+Q dispatches while the window is borrowed, so an update now fails.
                 cx.on_action(move |_: &Quit, cx| {
-                    let asked = handle.update(cx, |_, window, cx| {
-                        quitting.update(cx, |shell, cx| shell.request_quit(window, cx))
+                    let quitting = quitting.clone();
+                    cx.defer(move |cx| {
+                        let asked = handle.update(cx, |_, window, cx| {
+                            quitting.update(cx, |shell, cx| shell.request_quit(window, cx))
+                        });
+                        if !matches!(asked, Ok(Ok(()))) {
+                            cx.quit();
+                        }
                     });
-                    if !matches!(asked, Ok(Ok(()))) {
-                        cx.quit();
-                    }
                 });
 
                 let weak = shell.downgrade();
