@@ -357,7 +357,7 @@ impl Render for Home {
         let games = self.games.read(cx);
         let job = games.job(&self.id).map(|job| (job.kind, job.progress));
         let failure = games.failure(&self.id).map(str::to_owned);
-        let game_running = games.is_playing(&self.id);
+        let activity = games.activity(&self.id);
         let runner_missing = cfg!(not(windows)) && install.linux.get_or_default().runner.is_none();
         let live = match &self.branches {
             Remote::Loading => Live::Loading,
@@ -367,9 +367,7 @@ impl Render for Home {
         let state = play_state(&PlayInput {
             disk: &self.disk,
             live,
-            job_running: job.is_some(),
-            game_running,
-            removing: self.games.read(cx).is_removing(&self.id),
+            activity,
             hold: if install.version_hold {
                 Hold::On
             } else {

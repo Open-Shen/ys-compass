@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use compass_core::game::{self, GameState, VoicePack, watch_game};
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
-use crate::ui::play::job_error_text;
+use crate::ui::play::{Activity, job_error_text};
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Between reads, so a large download isn't cut off but a stalled one is.
@@ -175,7 +175,19 @@ impl Games {
             }
         }
 
-        self.store.update(cx, |store, cx| store.finish_saving(cx))
+        self.store.update(cx, SettingsStore::finish_saving)
+    }
+
+    pub(crate) fn activity(&self, id: &InstallId) -> Activity {
+        if self.is_removing(id) {
+            Activity::Removing
+        } else if self.active.contains_key(id) {
+            Activity::Job
+        } else if self.is_playing(id) {
+            Activity::Playing
+        } else {
+            Activity::Idle
+        }
     }
 
     pub(crate) fn is_removing(&self, id: &InstallId) -> bool {
@@ -288,7 +300,7 @@ impl Games {
                 Ok(Err(error)) => warn!("{} failed on {name}: {error}", kind.label()),
                 Err(_) => warn!("{} on {name} stopped without a result", kind.label()),
             }
-            let outcome = job_outcome(done, cancel_flag.load(Ordering::Relaxed));
+            let outcome = job_outcome(done, &cancel_flag);
 
             this.update(cx, |games, cx| {
                 games.active.remove(&id);
@@ -487,12 +499,12 @@ impl Games {
 }
 
 /// A finished job's outcome; a task that died is a failure unless the user cancelled it.
-fn job_outcome(done: Result<Result<(), JobError>, RecvError>, cancelled: bool) -> Outcome {
+fn job_outcome(done: Result<Result<(), JobError>, RecvError>, cancel: &AtomicBool) -> Outcome {
     match done {
         Ok(Ok(())) => Outcome::Done,
         Ok(Err(JobError::Cancelled)) => Outcome::Cancelled,
         Ok(Err(error)) => Outcome::Failed(job_error_text(&error)),
-        Err(_) if cancelled => Outcome::Cancelled,
+        Err(_) if cancel.load(Ordering::Relaxed) => Outcome::Cancelled,
         Err(_) => Outcome::Failed(t("job.error_stopped")),
     }
 }
@@ -604,6 +616,7 @@ async fn launch(install: &Install, game: &game::Install, _data_dir: &Path) -> Re
 /// Starts the game through the install's runner, setting up its runtime and prefix first.
 #[cfg(not(windows))]
 async fn launch(install: &Install, game: &game::Install, data_dir: &Path) -> Result<()> {
+    use anyhow::Context as _;
     use compass_core::compat::{
         Companion, LaunchInput, download_steamrt, first_run_command, launch_command, list_runners,
         needs_first_run,
@@ -691,17 +704,22 @@ mod tests {
             receiver.blocking_recv()
         };
 
+        let (running, cancelled) = (AtomicBool::new(false), AtomicBool::new(true));
         assert!(
-            matches!(job_outcome(dead(), false), Outcome::Failed(_)),
+            matches!(job_outcome(dead(), &running), Outcome::Failed(_)),
             "died"
         );
-        assert_eq!(job_outcome(dead(), true), Outcome::Cancelled, "cancelled");
         assert_eq!(
-            job_outcome(Ok(Err(JobError::Cancelled)), false),
+            job_outcome(dead(), &cancelled),
+            Outcome::Cancelled,
+            "cancelled"
+        );
+        assert_eq!(
+            job_outcome(Ok(Err(JobError::Cancelled)), &running),
             Outcome::Cancelled,
             "engine cancel"
         );
-        assert_eq!(job_outcome(Ok(Ok(())), true), Outcome::Done, "done");
+        assert_eq!(job_outcome(Ok(Ok(())), &cancelled), Outcome::Done, "done");
     }
 
     #[test]

@@ -37,13 +37,21 @@ pub(crate) enum Live<'a> {
 pub(crate) struct PlayInput<'a> {
     pub(crate) disk: &'a Disk,
     pub(crate) live: Live<'a>,
-    pub(crate) job_running: bool,
-    pub(crate) game_running: bool,
-    /// The folder is being deleted.
-    pub(crate) removing: bool,
+    pub(crate) activity: Activity,
     pub(crate) hold: Hold,
     /// Linux only: Play needs a runner first.
     pub(crate) runner_missing: bool,
+}
+
+/// What the install is busy with, the one that wins when several are true.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Activity {
+    Idle,
+    /// The game is starting or running.
+    Playing,
+    Job,
+    /// The folder is being deleted.
+    Removing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,16 +73,11 @@ pub(crate) enum PlayState {
 }
 
 pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
-    if input.removing {
-        return PlayState::Removing;
-    }
-
-    if input.job_running {
-        return PlayState::Job;
-    }
-
-    if input.game_running {
-        return PlayState::Running;
+    match input.activity {
+        Activity::Removing => return PlayState::Removing,
+        Activity::Job => return PlayState::Job,
+        Activity::Playing => return PlayState::Running,
+        Activity::Idle => {}
     }
 
     let (version, preloaded) = match input.disk {
@@ -274,9 +277,7 @@ mod tests {
         PlayInput {
             disk,
             live,
-            job_running: false,
-            game_running: false,
-            removing: false,
+            activity: Activity::Idle,
             hold: Hold::Off,
             runner_missing: false,
         }
@@ -371,14 +372,14 @@ mod tests {
     }
 
     #[test]
-    fn a_job_beats_a_running_game_which_beats_everything_else() {
+    fn a_job_or_a_running_game_takes_the_play_button() {
         let live = branches(None);
         let disk = installed("7.1.0");
         let running = PlayInput {
-            game_running: true,
+            activity: Activity::Playing,
             ..input(&disk, Live::Known(&live))
         };
-        let job = PlayInput { job_running: true, ..running };
+        let job = PlayInput { activity: Activity::Job, ..running };
 
         assert_eq!(play_state(&running), PlayState::Running, "game running");
         assert_eq!(play_state(&job), PlayState::Job, "job");
@@ -407,7 +408,7 @@ mod tests {
         let live = branches(None);
         let current = installed("7.2.0");
         let removing = PlayInput {
-            removing: true,
+            activity: Activity::Removing,
             ..input(&current, Live::Known(&live))
         };
 
