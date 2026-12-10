@@ -564,8 +564,8 @@ lists every check nobody has run yet.
     placed files are removed.
 - [x] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
   install, the ban-risk notice, Add Mod… and Remove.
-  - [x] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
-    client patch row and "No mods yet" with Add Mod….
+  - [ ] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
+    client patch row and "No Mods Yet" with Add Mod….
   - [x] **In-app (Linux):** on an Official install, turning a mod on opens the ban-risk dialog;
     Cancel leaves it off, Turn on anyway turns it on and shows the Ban Risk bar, and a second
     mod on the same install turns on without asking.
@@ -590,8 +590,8 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** turn a chainload-only mod on in an Open Shen mode, then switch the
     install to Official; the mod stays listed, muted, with the line saying it won't load, and its
     switch turns it off.
-  - [x] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
-    shows "None of your mods load…" and Add Mod…, not "No mods yet".
+  - [ ] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
+    shows "None of your mods load…" and Add Mod…, not "No Mods Yet".
   - [ ] **In-app (Linux):** while a folder of a few GB copies in, Add mod and Cancel are disabled,
     "Copying the mod…" shows, and Escape or a press outside leaves the dialog open.
   - [x] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row

@@ -259,3 +259,4 @@ Source issues:
 ## Every locale: Open Shen fixes
 
 - nav.server_running: read out after "Server" for the rail item's running dot; taken from main's titlebar.server_running, which said the same on the old title bar chip.
+- English only: network.idle_title, server_mode.local, server_mode.unknown and mods.empty_title moved to Title Case, and "Local Server" is spelled as the mode's name inside sentences (quit.description_server, server.error_no_install, server.missing_description). The translations keep their own casing.
