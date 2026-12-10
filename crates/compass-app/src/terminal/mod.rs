@@ -9,6 +9,7 @@ mod theme;
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -55,7 +56,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
 }
 
 /// The program a terminal runs, and what it starts with.
-#[derive(Debug)]
 pub(crate) struct Command {
     pub(crate) program: PathBuf,
     pub(crate) args: Vec<String>,
@@ -63,6 +63,18 @@ pub(crate) struct Command {
     pub(crate) env: HashMap<String, String>,
     /// The output line that raises `TerminalEvent::LineSeen`, once.
     pub(crate) watch: fn(&str) -> bool,
+}
+
+/// Names the environment variables without their values, which can hold the admin token.
+impl fmt::Debug for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Command")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("working_dir", &self.working_dir)
+            .field("env", &self.env.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -506,5 +518,30 @@ fn window_size(columns: usize, rows: usize, cell: gpui_kit::Size<Pixels>) -> Win
         num_cols: narrow(columns),
         cell_width: narrow(render::whole(f32::from(cell.width))),
         cell_height: narrow(render::whole(f32::from(cell.height))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_never_shows_its_environment_values_in_debug() {
+        let command = Command {
+            program: PathBuf::from("open-shen"),
+            args: vec!["--config".to_owned()],
+            working_dir: PathBuf::from("server"),
+            env: HashMap::from([(
+                "OPEN_SHEN_ADMIN_TOKEN".to_owned(),
+                "secret-token".to_owned(),
+            )]),
+            watch: |_| false,
+        };
+
+        let shown = format!("{command:?}");
+
+        assert!(!shown.contains("secret-token"), "{shown}");
+        assert!(shown.contains("OPEN_SHEN_ADMIN_TOKEN"), "{shown}");
+        assert!(shown.contains("--config"), "{shown}");
     }
 }
