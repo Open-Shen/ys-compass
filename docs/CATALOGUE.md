@@ -43,8 +43,9 @@ lists every check nobody has run yet.
     and Space press each control, and the focus ring shows on keyboard focus only.
   - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "When the window
     closes" set to Minimize; close turns red under the pointer.
-  - [ ] **In-app (Linux):** Game Repair shows its placeholder; Game Settings shows the game
-    settings, or "Add an install" when the region has no install.
+  - [ ] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
+    nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
+    region isn't installed!", and Quick Settings' Repair Game is disabled.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
     with "Install Game"; Install Game opens the install flow and the chevron's "Locate an existing
     install" opens Locate Game.

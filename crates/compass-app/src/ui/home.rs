@@ -203,6 +203,11 @@ impl Home {
         });
     }
 
+    /// Does the folder hold the game, as far as Home has read it?
+    pub(crate) fn holds_game(&self) -> bool {
+        matches!(self.disk, Disk::Checking | Disk::Installed { .. })
+    }
+
     /// The launcher art, which the shell draws behind every page.
     pub(crate) fn background(&self) -> Option<&Path> {
         self.backgrounds
@@ -959,10 +964,7 @@ impl Home {
         let home = cx.entity().downgrade();
         let actions = QuickActions {
             folder: install.map(|install| install.folder.clone()),
-            can_repair: matches!(
-                state,
-                PlayState::Play { .. } | PlayState::NeedsRunner | PlayState::Missing
-            ),
+            can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
             can_remove: install.is_some()
                 && !matches!(
                     state,

@@ -241,8 +241,10 @@ impl Shell {
             .map(|install| cx.new(|cx| RepairPage::new(install, store.clone(), games.clone(), cx)));
         let home = cx.new(|cx| Home::new(region, install.as_ref(), store, games, window, cx));
         self._home = vec![
+            // Notified too, so Repair and Game Settings follow what Home read from disk.
             cx.observe_in(&home, window, |this, _, window, cx| {
                 this.sync_art(window, cx);
+                cx.notify();
             }),
             cx.subscribe_in(&home, window, |this, _, event: &HomeEvent, _, cx| {
                 let page = match event {
@@ -558,23 +560,25 @@ impl Shell {
     }
 
     fn render_page(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        match (self.page, &self.home, &self.game_settings) {
+        let installed = self
+            .home
+            .as_ref()
+            .is_some_and(|home| home.read(cx).holds_game());
+        match (self.page, &self.game_settings, &self.repair) {
             (Page::Launcher, ..) => div()
                 .size_full()
                 .children(self.home.clone())
                 .into_any_element(),
-            (Page::GameSettings, _, None) => repair::not_installed(cx),
+            (Page::GameSettings | Page::GameRepair, ..) if !installed => repair::not_installed(cx),
             // The page draws its own title.
-            (Page::GameSettings, _, Some(page)) => div()
+            (Page::GameSettings, Some(page), _) => div()
                 .size_full()
                 .pt(tokens::PAGE_MARGIN_TOP)
                 .px(tokens::PAGE_MARGIN_X)
                 .child(page.clone())
                 .into_any_element(),
-            (Page::GameRepair, ..) => match &self.repair {
-                Some(page) => page.clone().into_any_element(),
-                None => repair::not_installed(cx),
-            },
+            (Page::GameRepair, _, Some(page)) => page.clone().into_any_element(),
+            (Page::GameSettings | Page::GameRepair, ..) => repair::not_installed(cx),
             (Page::AppSettings, ..) => div()
                 .size_full()
                 .children(self.launcher_settings.clone())
