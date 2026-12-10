@@ -278,10 +278,8 @@ impl ServerPage {
         if !self.is_running() {
             return true;
         }
-        if window.has_active_dialog(cx) {
-            return false;
-        }
-
+        // Quit from inside the settings dialog lands here, so the prompt replaces it.
+        window.close_all_dialogs(cx);
         let page = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let page = page.clone();
