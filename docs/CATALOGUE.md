@@ -507,6 +507,8 @@ lists every check nobody has run yet.
     region's art with its accent.
   - [x] **In-app (Linux):** App Background lists Use Custom Background with Select and the path,
     then the three video switches and "Install Status: Installed - /usr/bin/ffmpeg".
+  - [ ] **In-app (Linux):** Select is an accent tab 35 high touching the page's left edge, square
+    on the left and round on the right, the image glyph before "Select".
   - [ ] **In-app (Linux):** with Keep Play Video When Unfocused off, the video pauses when another
     window takes focus and plays again on return.
   - [ ] **In-app (Linux):** with no `ffmpeg` on PATH, the status reads "Not Installed", a video

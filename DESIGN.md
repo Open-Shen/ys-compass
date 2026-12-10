@@ -81,7 +81,9 @@ One scrolling page with no cards, after Collapse's settings page: a left column 
 a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
 on the right. Sections, in Collapse's order: App Language (combo), App Behaviour (close combo,
 Quit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
-App Background (Use Custom Background with Select and the path, then Video Background Settings:
+App Background (Use Custom Background with Select, an accent tab flush with the page's left edge,
+radius 0,16,16,0, Font Awesome's regular image glyph before the label, and the path, then Video
+Background Settings:
 Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use FFmpeg for Video
 Decoding with its install status and Locate & Use Existing Install), Window Size (Normal/Small
 radios with Font Awesome's expand and compress glyphs), App Files (the App Data Folder's path,

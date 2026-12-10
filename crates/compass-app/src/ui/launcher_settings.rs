@@ -206,9 +206,9 @@ impl LauncherSettings {
             |launcher| &mut launcher.background_mut().custom,
         );
         let select = settings.custom.then(|| {
-            let pick = PillButton::accent("select-background", t("settings.select"))
-                .glyph(Glyph::Image)
-                .on_click(cx.listener(|this, _, window, cx| this.pick_background(window, cx)));
+            let pick =
+                PillButton::edge_tab("select-background", Glyph::Picture, t("settings.select"))
+                    .on_click(cx.listener(|this, _, window, cx| this.pick_background(window, cx)));
             let path = settings.custom_path.as_deref().unwrap_or(Path::new(""));
 
             h_flex()
