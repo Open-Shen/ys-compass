@@ -135,40 +135,41 @@ install. It lists `ModLibrary::list()` off the UI thread when it's created and a
 remove. Every library call runs on the background executor.
 
 - Rows, top to bottom: the client patch, the GM panel, then the library. The patch row is no
-  toggle: it says whether the install's server mode loads it. It can't link to the mode picker
-  yet, since Home only labels the mode. The GM panel row shows only for Global installs in an
-  Open Shen mode (`004`), with its toggle disabled until autopatch serves it (`008`, item 7).
-- A library row: the name, a tag per way it loads, a `Switch` for this install and a remove
-  button. A mod with nothing that loads on the install's target (`plan` skips it) isn't shown, as
-  `DESIGN.md` asks; adding one on such an install says where it shows instead. One that's still
+  toggle: it says whether the install's server mode loads it; the mode itself is picked in the
+  band. The GM panel row shows only for Global installs in an Open Shen mode (`004`), with its
+  toggle disabled until autopatch serves it (`008`, item 7).
+- A library row: the name in SemiBold, how it loads as a caption, a `ToggleSwitch` for this
+  install and a round remove button. A mod with nothing that loads on the install's target (`plan`
+  skips it) isn't shown, as `DESIGN.md` asks; adding one on such an install says where it shows
+  instead. One that's still
   enabled there is listed anyway, muted, with its switch, its remove button and a line saying it
   won't load, so it can be turned off.
-- Add mod… sits in the header whatever the list holds. "No mods yet" shows only for an empty
-  library; when every mod is hidden on this target, a line says so instead.
+- Add Mod… heads the Mod Library section whatever the list holds. "No Mods Yet" shows only for an
+  empty library; when every mod is hidden on this target, a line says so instead.
 - The target is Official for the Official mode and for a mode this version can't read, Open Shen
   for the rest, so an unknown mode still gets the ban-risk notice.
 - Enabling runs `plan` on the would-be enabled set for both targets, so a later mode switch can't
   turn two enabled mods into a conflict; a `ProxyConflict` leaves the mod off and shows the holder
-  under its row. On an Official target with `ban_risk_accepted` unset, an alert
-  asks first; accepting sets it and enables. The `warning` caption shows on an Official target
-  while any shown mod is enabled.
+  under its row. On an Official target with `ban_risk_accepted` unset, the Error dialog asks
+  first; accepting sets it and enables. The `warning` caption shows on an Official target while any
+  shown mod is enabled.
 - An install whose `mods` table a newer version wrote is shown read only, as launch options do:
   every row is drawn, the patch row included, with its controls disabled. A server mode this
   version can't read gets its own patch row text, since whether it loads the patch isn't known.
-- Add mod…: a dialog with the preset (the four, or Other), the file, and "Copy the whole folder",
-  which copies the file's folder and keeps the file as the main one. Other asks for a name and
-  how it loads: a proxy DLL (with the name the game loads, the file's name by default), a
-  chainload DLL, or a companion (with when it starts; no arguments). On Linux the ReShade preset
+- Add Mod…: a dialog with the preset combo (the four, or Other), the file, and "Copy the whole
+  folder", which copies the file's folder and keeps the file as the main one. Other asks for a
+  name and how it loads: a proxy DLL (with the name the game loads, the file's name by default),
+  a chainload DLL, or a companion (with when it starts; no arguments). On Linux the ReShade preset
   carries the DXVK caveat. Errors show in the dialog, which stays open until the copy ends:
   Cancel, Escape and the close button do nothing while it runs. The page passes every install's
   game folder and enabled ids to `add`.
-- Remove: an alert, then the id is dropped from every install's `enabled`, and the folder goes only
-  once that save has landed; a failed save aborts the remove with a notification. Remove is
-  refused while any install's `mods` table is one a newer version wrote, since its `enabled`
-  can't be cleaned.
+- Remove: the Error dialog, then the id is dropped from every install's `enabled`, and the folder
+  goes only once that save has landed; a failed save aborts the remove with a notification.
+  Remove is refused while any install's `mods` table is one a newer version wrote, since its
+  `enabled` can't be cleaned.
 
-The page never places files: placement belongs to the launch (`002`), which isn't wired yet, so
-a game launched from Compass today runs unmodified whatever is enabled.
+The page never places files: the launch places the enabled mods and takes them out after
+(`004`, launch build).
 
 Tests: the target per server mode, the conflict check on the would-be set and on both targets,
 whether a mod shows on a target, and the manifest Other builds; in core, the id that skips
