@@ -147,10 +147,11 @@ impl LaunchOptions {
         self.store.update(cx, |store, cx| {
             store.update_installs(
                 |installs| {
-                    if let Some(install) = installs.iter_mut().find(|install| install.id == id) {
-                        let mut options = install.linux.get_or_default();
-                        change(&mut options);
-                        install.linux = Lenient::Known(options);
+                    let install = installs.iter_mut().find(|install| install.id == id);
+                    // A table a newer version wrote is never replaced.
+                    if let Some(Lenient::Known(options)) = install.map(|install| &mut install.linux)
+                    {
+                        change(options);
                     }
                 },
                 cx,
@@ -293,6 +294,15 @@ fn runner_label(runner: &Runner) -> SharedString {
 
 impl Render for LaunchOptions {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if self.saved_by_newer_version(cx) {
+            return div()
+                .id("launch-options-newer")
+                .role(Role::Status)
+                .text_sm()
+                .child(text!(t("launch_options.newer_version")))
+                .into_any_element();
+        }
+
         let mut options = linux_options(&self.store, &self.id, cx);
 
         v_flex()
@@ -358,10 +368,21 @@ impl Render for LaunchOptions {
                             .child(toggle)
                     }),
             )
+            .into_any_element()
     }
 }
 
 impl LaunchOptions {
+    fn saved_by_newer_version(&self, cx: &App) -> bool {
+        self.store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .find(|install| install.id == self.id)
+            .is_some_and(|install| install.linux.known().is_none())
+    }
+
     fn runner_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let select = Select::new(&self.runner_select)

@@ -29,7 +29,7 @@ pub enum Companion {
 /// The launch wrappers an install turned on.
 ///
 /// The UI disables the ones `find_on_path` can't find.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Wrappers {
     pub gamemode: bool,
@@ -38,15 +38,21 @@ pub struct Wrappers {
     pub gamescope_args: String,
     /// A shell line with `%command%` where the launch command goes, or empty.
     pub command_template: String,
+    /// Keys a newer version wrote, kept for the save.
+    #[serde(flatten)]
+    pub extra: toml::Table,
 }
 
 /// The Linux half of an install's settings.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LinuxOptions {
     pub runner: Option<RunnerId>,
     pub prefix: Option<PathBuf>,
     pub wrappers: Wrappers,
+    /// Keys a newer version wrote, kept for the save.
+    #[serde(flatten)]
+    pub extra: toml::Table,
 }
 
 impl LinuxOptions {

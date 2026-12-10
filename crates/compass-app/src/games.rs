@@ -191,7 +191,12 @@ impl Games {
                 .known()
                 .copied()
                 .filter(|_| kind == JobKind::Install);
-            let voice_packs = install.voice_packs.get_or_default();
+            let voice_packs = install
+                .voice_packs
+                .iter()
+                .filter_map(Lenient::known)
+                .copied()
+                .collect();
 
             // The client patch and placed mods come off here first, once they exist (`002`).
             runtime::spawn(cx, async move {
@@ -507,7 +512,7 @@ pub(crate) fn new_install(
         name: tf("installs.default_name", &[("region", &region_name(region))]),
         folder,
         region: Lenient::Known(region),
-        voice_packs: Lenient::Known(voice_packs),
+        voice_packs: voice_packs.into_iter().map(Lenient::Known).collect(),
         ..Install::default()
     }
 }

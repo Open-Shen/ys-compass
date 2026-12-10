@@ -121,7 +121,7 @@ pub struct Install {
     pub launch_args: Vec<String>,
     pub env: BTreeMap<String, String>,
     /// What a fresh install downloads; once installed, `audio_lang_14` is the truth.
-    pub voice_packs: Lenient<Vec<VoicePack>>,
+    pub voice_packs: Vec<Lenient<VoicePack>>,
     pub linux: Lenient<LinuxOptions>,
     pub mods: Lenient<InstallMods>,
     pub play_time_secs: u64,
@@ -141,7 +141,7 @@ impl Default for Install {
             version_hold: false,
             launch_args: Vec::new(),
             env: BTreeMap::new(),
-            voice_packs: Lenient::default(),
+            voice_packs: Vec::new(),
             linux: Lenient::default(),
             mods: Lenient::default(),
             play_time_secs: 0,
@@ -426,11 +426,15 @@ mod tests {
                 version_hold: true,
                 launch_args: vec!["-screen-fullscreen".to_owned(), "0".to_owned()],
                 env: BTreeMap::from([("DXVK_HUD".to_owned(), "fps".to_owned())]),
-                voice_packs: Lenient::Known(vec![VoicePack::Japanese, VoicePack::EnglishUs]),
+                voice_packs: vec![
+                    Lenient::Known(VoicePack::Japanese),
+                    Lenient::Known(VoicePack::EnglishUs),
+                ],
                 linux: Lenient::Known(LinuxOptions {
                     runner: Some(RunnerId::Downloaded("GE-Proton10-26".to_owned())),
                     prefix: Some(PathBuf::from("/prefixes/main")),
                     wrappers: Wrappers { gamemode: true, ..Wrappers::default() },
+                    extra: toml::Table::new(),
                 }),
                 mods: Lenient::default(),
                 play_time_secs: 3600,
@@ -720,6 +724,61 @@ mod tests {
             Some("org.winehq.Wine"),
             "linux options kept"
         );
+    }
+
+    #[test]
+    fn keys_a_newer_version_added_to_linux_wrappers_and_mods_survive() {
+        let text = r#"
+            [[installs]]
+            id = "a"
+
+            [installs.linux]
+            runner = { downloaded = "GE-Proton10-26" }
+            vkbasalt = true
+
+            [installs.linux.wrappers]
+            gamemode = true
+            obs_capture = true
+
+            [installs.mods]
+            ban_risk_accepted = true
+            profile = "pvp"
+        "#;
+
+        let loaded: Settings = toml::from_str(text).unwrap();
+        let saved: toml::Table = toml::to_string(&loaded).unwrap().parse().unwrap();
+        let install = &saved["installs"][0];
+
+        assert!(
+            loaded.installs[0].linux.known().is_some(),
+            "linux still typed"
+        );
+        assert_eq!(
+            install["linux"]["vkbasalt"].as_bool(),
+            Some(true),
+            "linux key"
+        );
+        assert_eq!(
+            install["linux"]["wrappers"]["obs_capture"].as_bool(),
+            Some(true),
+            "wrappers key"
+        );
+        assert_eq!(install["mods"]["profile"].as_str(), Some("pvp"), "mods key");
+    }
+
+    #[test]
+    fn an_unknown_voice_pack_keeps_the_known_ones() {
+        let text = r#"
+            [[installs]]
+            id = "a"
+            voice_packs = ["ja-jp", "klingon"]
+        "#;
+
+        let loaded: Settings = toml::from_str(text).unwrap();
+        let packs = &loaded.installs[0].voice_packs;
+
+        assert_eq!(packs[0], Lenient::Known(VoicePack::Japanese), "known");
+        assert_eq!(packs[1].known(), None, "unknown");
     }
 
     #[test]

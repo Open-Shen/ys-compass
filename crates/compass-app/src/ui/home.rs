@@ -841,6 +841,14 @@ fn state_reason(state: PlayState, install: &Install) -> Option<String> {
             &[("folder", &install.folder.display())],
         )),
         PlayState::Install { available: false } => Some(t("home.offline")),
+        PlayState::Install { available: true }
+            if install
+                .voice_packs
+                .iter()
+                .any(|pack| pack.known().is_none()) =>
+        {
+            Some(t("home.voice_pack_unknown"))
+        }
         PlayState::Running => Some(t("home.running_reason")),
         PlayState::NeedsRunner => Some(t("home.needs_runner")),
         _ => None,
