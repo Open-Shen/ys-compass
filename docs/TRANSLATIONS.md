@@ -164,3 +164,8 @@ Source issues:
 
 - add.locate_title, add.locate_message, add.found_message: the Locate Game flow (Collapse's "Locate Game"), which finds an install already on disk and never downloads; check that "locate" reads as pointing at an existing folder, not searching the web.
 - game_settings.args_help: the new clause about double quotes must name the straight ASCII `"`, since that's the only quote the parser groups on; a locale's typographic quotes won't work in the field.
+
+## Every locale: backgrounds
+
+- home.loading_background, home.video_pause, home.video_play, settings.app_background, settings.custom_background, settings.ffmpeg_*, settings.force_static_background, settings.keep_video_playing, settings.select, settings.use_ffmpeg, settings.video_background: taken from Collapse's own translations where it has them; tr-tr, and the force-static, keep-playing and FFmpeg strings in de-de, es-es, fr-fr, it-it, ko-kr, pt-pt, ru-ru, th-th, vi-vn and zh-tw (English in Collapse's files) are ours and need review.
+- settings.keep_video_playing: Collapse's English is "Keep Play Video When Unfocused"; translations should read as "keep the video playing while the window is unfocused".
