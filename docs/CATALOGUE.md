@@ -396,6 +396,32 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
+- [x] **OS-6** Launch in an Open Shen mode: the client patch is swapped in for the launch and the
+  original is back after it; Hosted and Local server pass `--server`.
+  - [ ] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
+    server running; while the game runs `Plugins/Astrolabe.dll` is the patch and `AstrolabeOrig.dll`
+    sits beside the exe; after it exits the original is back and `AstrolabeOrig.dll` is gone.
+  - [ ] **In-app (Windows):** same, through the administrator prompt.
+  - [ ] **In-app (Linux):** Hosted with an address in Game Settings starts the game with
+    `--server <host>:<port>` on its command line.
+  - [x] **In-app (Linux):** Hosted with no address refuses with "Type the server's address in Game
+    Settings first." and touches no file.
+  - [x] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
+    swaps the patch in, fails with the runner message and leaves the folder as it was, the
+    original's backup in `<data>/astrolabe/<install id>/<version>/`.
+  - [ ] **In-app (Linux):** kill Compass while the game runs patched, close the game, start Compass
+    again; the original `Astrolabe.dll` is back and `patch_swap` is gone from `compass.toml`.
+  - [x] **In-app (Linux):** a `patch_swap` record left in `compass.toml`, with the patch in
+    `Plugins` and the original as `AstrolabeOrig.dll`, is put back when Compass starts.
+  - [x] **In-app (Linux):** with autopatch's client manifest unreachable, an Open Shen launch uses
+    the kept patch; with no kept patch it refuses with the download error.
+  - [ ] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no
+    `config.toml`, no `AstrolabeOrig.dll`, nothing saved to `compass.toml` but the play time.
+  - [x] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
+    red and isn't saved; `play.example.org` saves as `play.example.org:8080`.
+  - [x] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
+    the Error dialog; Cancel starts nothing, Play with mods saves the acceptance and goes on to the
+    launch, and the dialog doesn't come back.
 
 ### NET: network
 
