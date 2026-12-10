@@ -9,28 +9,46 @@ const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, thiserror::Error)]
-#[error("the server's /healthz didn't answer within {0:?}")]
-pub struct NotReady(pub Duration);
+pub enum NotReady {
+    #[error("the server's /healthz didn't answer within {0:?}")]
+    Timeout(Duration),
+    #[error("the server exited before /healthz answered")]
+    Exited,
+    #[error("HTTP client: {0}")]
+    Client(#[from] reqwest::Error),
+}
 
-/// Polls `/healthz` on the HTTP port until it answers 200 or `timeout` passes.
+/// Polls `/healthz` on the HTTP port until it answers 200, `exited` resolves or `timeout` passes.
+///
+/// Another program answering on the port reads as ready too.
 pub async fn wait_until_healthy(
-    client: &reqwest::Client,
     http_port: u16,
     timeout: Duration,
+    exited: impl Future<Output = ()>,
 ) -> Result<(), NotReady> {
+    // No proxy: HTTP_PROXY would send a loopback health check off to some other machine.
+    let client = reqwest::Client::builder().no_proxy().build()?;
     let url = format!("http://127.0.0.1:{http_port}/healthz");
     let deadline = Instant::now() + timeout;
-    loop {
-        match client.get(&url).timeout(REQUEST_TIMEOUT).send().await {
-            Ok(response) if response.status().is_success() => return Ok(()),
-            Ok(response) => debug!("/healthz answered {}", response.status()),
-            Err(error) => debug!("/healthz not up yet: {error}"),
-        }
+    let poll = async {
+        loop {
+            match client.get(&url).timeout(REQUEST_TIMEOUT).send().await {
+                Ok(response) if response.status().is_success() => return Ok(()),
+                Ok(response) => debug!("/healthz answered {}", response.status()),
+                Err(error) => debug!("/healthz not up yet: {error}"),
+            }
 
-        if Instant::now() + POLL_INTERVAL > deadline {
-            return Err(NotReady(timeout));
+            if Instant::now() + POLL_INTERVAL > deadline {
+                return Err(NotReady::Timeout(timeout));
+            }
+            sleep(POLL_INTERVAL).await;
         }
-        sleep(POLL_INTERVAL).await;
+    };
+
+    tokio::select! {
+        biased;
+        () = exited => Err(NotReady::Exited),
+        result = poll => result,
     }
 }
 
@@ -98,6 +116,12 @@ fn strip_escapes(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_exits_before_answering_is_reported_as_exited() {
+        let result = wait_until_healthy(1, Duration::from_secs(60), std::future::ready(())).await;
+        assert!(matches!(result, Err(NotReady::Exited)), "{result:?}");
+    }
 
     #[test]
     fn the_hint_matches_the_game_line_through_colour_codes_and_nothing_else() {
