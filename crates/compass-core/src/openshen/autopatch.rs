@@ -1,0 +1,116 @@
+//! autopatch.openshen.net through `open-shen-install`: the server, client patch and resources.
+
+use std::path::PathBuf;
+
+use open_shen_install::config::DEFAULT_AUTOPATCH;
+use open_shen_install::net::{self, Manifest, Stream};
+use tokio::task::JoinError;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AutopatchError {
+    #[error("{0}")]
+    Install(#[from] open_shen_install::Error),
+    #[error("manifest version `{0}` isn't safe to put in a URL")]
+    BadVersion(String),
+    #[error("the manifest lists no release `{0}`")]
+    NoRelease(String),
+    #[error("download task: {0}")]
+    Task(#[from] JoinError),
+}
+
+pub async fn fetch_manifest(stream: Stream) -> Result<Manifest, AutopatchError> {
+    let manifest = blocking(move || net::fetch_manifest(DEFAULT_AUTOPATCH, stream)).await??;
+    check_versions(&manifest)?;
+
+    Ok(manifest)
+}
+
+/// Downloads `version` of `stream`, or its latest, to `dest`, checked against `manifest`.
+///
+/// `progress` gets the bytes so far and the total when known.
+pub async fn download(
+    stream: Stream,
+    version: String,
+    manifest: Manifest,
+    dest: PathBuf,
+    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
+) -> Result<(), AutopatchError> {
+    blocking(move || {
+        let planned = net::plan(DEFAULT_AUTOPATCH, stream, &version, Some(&manifest));
+        // Without a release to match, `open-shen-install` would download unverified.
+        if planned.expect.is_none() {
+            return Err(AutopatchError::NoRelease(version));
+        }
+
+        net::download(&planned, &dest, progress)?;
+        Ok(())
+    })
+    .await?
+}
+
+/// Runs a blocking `open-shen-install` call off the async threads, under Compass's user agent.
+pub(crate) async fn blocking<T: Send + 'static>(
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, JoinError> {
+    let user_agent = format!(
+        "ys-compass/{} ({}-{})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    // Refused after the first call, which already set ours.
+    let _ = net::set_user_agent(user_agent);
+
+    tokio::task::spawn_blocking(job).await
+}
+
+/// `open-shen-install` puts manifest versions into URLs unchecked.
+fn check_versions(manifest: &Manifest) -> Result<(), AutopatchError> {
+    let unsafe_version = manifest
+        .versions
+        .iter()
+        .find(|release| !is_version(&release.version));
+    match unsafe_version {
+        Some(release) => Err(AutopatchError::BadVersion(release.version.clone())),
+        None => Ok(()),
+    }
+}
+
+/// `^[0-9A-Za-z][0-9A-Za-z.+-]*$`, and never `latest`.
+pub(crate) fn is_version(version: &str) -> bool {
+    let mut bytes = version.bytes();
+    version != "latest"
+        && bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_alphanumeric())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hand-made from autopatch's documented schema, not captured.
+    const MANIFEST: &str = include_str!("../../tests/fixtures/openshen/manifest-bin.json");
+
+    fn manifest(text: &str) -> Manifest {
+        serde_json::from_str(text).expect("manifest JSON")
+    }
+
+    #[test]
+    fn the_hand_made_manifest_fixture_passes_the_version_check() {
+        assert!(check_versions(&manifest(MANIFEST)).is_ok());
+    }
+
+    #[test]
+    fn a_manifest_version_that_could_change_the_url_is_refused() {
+        for version in ["../../etc", "0.4.0?edition=x", "latest", ""] {
+            let bad = MANIFEST.replace("\"0.3.2\"", &format!("{version:?}"));
+            let result = check_versions(&manifest(&bad));
+            assert!(
+                matches!(result, Err(AutopatchError::BadVersion(_))),
+                "{version}: {result:?}"
+            );
+        }
+    }
+}

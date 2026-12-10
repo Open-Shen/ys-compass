@@ -10,7 +10,7 @@
 
 On Linux the game runs through Proton inside the Steam Linux Runtime, the way Twintail does it,
 with plain Wine as the fallback for users who want it. All of this is `compass-core::compat`,
-compiled on Linux only. Phase 2.
+compiled on every OS so its pure parts are tested everywhere; only Linux calls it. Phase 2.
 
 ## Runners
 
@@ -18,11 +18,11 @@ A runner is one Wine or Proton build. Compass lists three kinds:
 
 - **Downloaded Proton builds**: GE-Proton, Proton-CachyOS and Proton-EM, from their GitHub
   releases (fischl's `get_github_release`), downloaded and extracted with fischl's
-  `download_runner` into `<data>/runners/<name>/`. `download_runner` refuses an empty checksum,
-  so Compass reads each release's published checksum file first and passes it through.
-- **Steam's own Proton installs**: found by reading `libraryfolders.vdf` with fischl's VDF parser
-  and listing each library's `steamapps/common/Proton*`, plus `compatibilitytools.d`. Used in
-  place, never copied.
+  `download_runner` into `<data>/runners/<name>.partial/`, renamed to `<name>/` once whole.
+  `download_runner` refuses an empty checksum, so Compass reads each release's published checksum
+  file first and passes it through.
+- **Steam's own Proton installs**: found by reading `libraryfolders.vdf` and listing each
+  library's `steamapps/common/Proton*`, plus `compatibilitytools.d`. Used in place, never copied.
 - **System Wine**: `wine` on `PATH`, for users who manage Wine themselves.
 
 Twintail's Genshin manifest sets minimum versions (`10.26-proton-ge`,
@@ -49,8 +49,12 @@ page (`002`).
 
 ## Launching
 
-Proton runs inside the Steam Linux Runtime (sniper), downloaded with fischl's `download_steamrt`.
-The command, after Twintail's `game_launch_manager.rs`:
+Proton runs inside the Steam Linux Runtime its `toolmanifest.vdf` asks for, downloaded with
+fischl's `download_steamrt`: sniper (`require_tool_appid` 1628350, edition `steamrt3`) for
+GE-Proton 10 and older, steamrt4 (4183110, `steamrt4`) for GE-Proton 11, Proton Experimental and
+CachyOS's `proton-cachyos-slr` package. Any other answer (soldier's 1391110, or no manifest) runs
+`<runner>/proton <verb> ...` straight on the host. The command, after Twintail's
+`game_launch_manager.rs`, with `<steamrt>` being `<steamrt root>/<edition>`:
 
 ```
 <steamrt>/_v2-entry-point --verb=<verb> -- <reaper> SteamLaunch AppId=0 -- <runner>/proton <verb> 'z:\<install folder>/<game exe>' <args>
@@ -60,7 +64,9 @@ The command, after Twintail's `game_launch_manager.rs`:
   loader) is enabled: `waitforexitandrun` first waits for the prefix's running Wine processes to
   exit, and the companion is one of them.
 - `<reaper>` is Steam's process reaper. Twintail ships its own copy of the binary; where Compass
-  gets one is decided in phase 2.
+  gets one isn't settled, so phase 2 builds the command without it, and without the
+  `SteamLaunch AppId=0 --` that are the reaper's own arguments. Adding it back is one branch in
+  `launch_command` once a source is picked.
 - `AppId=0`: Twintail reads a Steam app id from Steam's environment and falls back to 0, and
   Compass never runs under Steam.
 - The game path is the Unix path with `z:\` in front, as Twintail writes it. Twintail switches to
@@ -105,6 +111,68 @@ The client patch is a Windows DLL and runs inside Proton like the game. The Open
 native Linux binary that Compass runs outside the prefix (`004`). Wine shares the host's network,
 so the game reaches a server on `127.0.0.1` with no extra setup. External tools a mod needs (an fps
 unlocker, the XXMI loader) run inside the same prefix through `<runner>/proton run` (`006`).
+
+## Phase 2 design
+
+`compat` is split by job: `runners` (kinds, version floors, listing, deletion), `steam` (Steam's
+library folders), `catalogue` (GitHub releases and the downloads), `launch` (the commands and
+`LinuxOptions`).
+
+- `Runner { name, path, source }` with `RunnerSource::{Downloaded, Steam, SystemWine}`;
+  `list_runners(runners_dir)` gathers all three. A downloaded or Steam runner counts only once its
+  folder holds a `proton` script, so a half-finished download isn't listed. Steam's are read from
+  every Steam root under `$HOME` (native, Flatpak and Snap), each library's
+  `steamapps/common/Proton*`, each root's `compatibilitytools.d`, and
+  `/usr/share/steam/compatibilitytools.d`, where distro packages (CachyOS's `proton-cachyos`)
+  install. Each runner's `toolmanifest.vdf` sets its `runtime`, a `SteamRuntime::{Sniper,
+  Steamrt4}` or `None` for the host. Listing is
+  synchronous (disk reads only, with a small reader for Steam's text VDF), so the UI runs it off
+  its main thread.
+- `RunnerId::{Downloaded(name), Steam(path), SystemWine}` is what an install stores.
+  `delete_runner` takes the installs' `(name, &LinuxOptions)` pairs and refuses with the first
+  install that uses the runner. It deletes only a name the runners folder listing holds.
+- Versions are the digit runs of a name (`GE-Proton10-26` -> `[10, 26]`,
+  `cachyos-11.0-20261015-slr` -> `[11, 0, 20261015]`, `EM-10.0-37-HDR` -> `[10, 0, 37]`),
+  compared in order against the floor of the family the name belongs to. `below_floor(name)`
+  returns the floor for the warning, or `None` when the name has no family or no version.
+- The catalogue is the latest release of each family (`get_github_release`, which skips drafts
+  and prereleases): `GloriousEggroll/proton-ge-custom`, `CachyOS/proton-cachyos` and
+  `BananaWorks07/Proton` (Proton-EM moved there). The archive is the `x86_64` `.tar.gz` or
+  `.tar.xz`, or the only archive with no architecture in its name (Proton-EM), never CachyOS's
+  `_v3` or `-llvm` builds; its checksum file is the same stem with `.sha512sum` or `.sha256sum`.
+  A tag that can't be a folder name is refused as `UnsafeTag`. Both families' checksum files are
+  `<hex>  <file name>`. The release is extracted into `<runners dir>/<tag>.partial/`, then
+  renamed to `<tag>/`. Only x86_64 builds are offered: the game is x86_64.
+- Both runtimes are pinned (`SteamRuntime::version`): sniper `3.0.20261110.268881` and steamrt4
+  `4.0.20261110.268882`, each its edition's `latest-container-runtime-public-beta` when pinned.
+  `download_steamrt(runtime, root)` puts each in `<root>/<edition>/` under a root the caller
+  picks; the default is `<data>/steamrt/`, and `LaunchInput::steamrt_root` points there.
+  `get_steamrt_version` isn't used, since the versions move only with a code change.
+- `LaunchInput` carries everything the builder reads; `launch_command`, `first_run_command` and
+  `companion_command` turn it into `LaunchCommand { program, args, env, cwd }`, refusing an
+  install folder or prefix with a `:` under Proton, since `STEAM_COMPAT_LIBRARY_PATHS` is
+  `:`-separated. The environment is a sorted map. `WINEDLLOVERRIDES` entries are merged by DLL
+  name: `lsteamclient=d`, then the mods', then the user's own `WINEDLLOVERRIDES`, later ones
+  replacing earlier ones in place; `d3d11,dxgi=n,b` counts as one entry per DLL. Every other user
+  variable replaces the base value.
+- Wrapper order, outermost first: `gamescope <args> --`, then `gamemoderun`, then the runtime.
+  Gamescope's arguments are split on whitespace. A non-empty template runs through `sh -c`, with
+  `%command%` replaced by the whole wrapped command, each word single-quoted; a template without
+  `%command%` gets the command appended, as Steam does. `find_on_path` is what the UI uses to
+  disable a wrapper whose binary is missing; the builder trusts the toggles.
+- System Wine runs the Unix path of the exe (`wine <install>/<exe> <args>`), with `WINEPREFIX` at
+  `<prefix>/pfx` like Proton, so `user.reg` is in the same place for both.
+- First run: `needs_first_run(prefix)` is true until `<prefix>/pfx/user.reg` exists.
+  `first_run_command` is `<steamrt>/_v2-entry-point --verb=run -- <runner>/proton run wineboot`
+  (no entry point on the host) with the launch environment, or `wine wineboot --init` for system
+  Wine;
+  `LaunchCommand::run` waits for it and fails on a non-zero exit.
+- Companions run with the launch environment as `<runner>/proton run 'z:\<exe>' <args>`, outside
+  the runtime, as Twintail does, or `wine <exe> <args>`.
+- `LinuxOptions { runner, prefix, wrappers }` is the per-install part `settings` embeds;
+  `prefix_dir(prefixes_root, install_id)` applies the override.
+
+Not built in phase 2: installing DXVK into a system Wine prefix, and the reaper.
 
 ## Tests
 
