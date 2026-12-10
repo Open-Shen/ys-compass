@@ -1,9 +1,10 @@
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use fischl::utils::is_process_running;
 use serde::{Deserialize, Serialize};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tracing::debug;
 
 use super::ModsError;
@@ -11,6 +12,14 @@ use super::library::{CompanionStart, Mod, ModId, ModManifest, ProxyDll};
 
 /// The client patch already is this proxy, so in Open Shen modes other proxies of it chainload.
 const ASTROLABE: &str = "Astrolabe.dll";
+
+/// Both regions' exes, whichever region the install is.
+#[cfg(not(test))]
+const GAME_EXES: [&str; 2] = ["GenshinImpact.exe", "YuanShen.exe"];
+
+/// Tests never trip over a real game running on the dev machine.
+#[cfg(test)]
+const GAME_EXES: [&str; 1] = ["CompassTestGame.exe"];
 
 /// Relative to the game folder, like the patch's `chainload` entries.
 pub(super) const CHAINLOAD_DIR: &str = "mods";
@@ -193,8 +202,8 @@ impl Plan {
     }
 
     /// Copies the files in, after the caller has persisted `placement`'s record.
-    pub fn place(&self, game_dir: &Path, game_exe: &str) -> Result<(), ModsError> {
-        refuse_while_running(game_exe)?;
+    pub fn place(&self, game_dir: &Path) -> Result<(), ModsError> {
+        refuse_while_running()?;
 
         for copy in &self.copies {
             let target = game_dir.join(&copy.to);
@@ -216,8 +225,8 @@ impl Plan {
 
 impl Placement {
     /// Removes what a placement wrote, counting files already gone as removed.
-    pub fn clean(&self, game_exe: &str) -> Result<(), ModsError> {
-        refuse_while_running(game_exe)?;
+    pub fn clean(&self) -> Result<(), ModsError> {
+        refuse_while_running()?;
 
         for file in &self.files {
             match fs::remove_file(file) {
@@ -240,9 +249,33 @@ impl Placement {
     }
 }
 
-fn refuse_while_running(game_exe: &str) -> Result<(), ModsError> {
-    if is_process_running(game_exe) {
-        return Err(ModsError::GameRunning(game_exe.to_owned()));
+/// The first of `exes` that's running.
+fn running_game<'a>(exes: &[&'a str]) -> Option<&'a str> {
+    let mut system = System::new();
+    let refresh = ProcessRefreshKind::new().with_cmd(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::All, refresh);
+
+    system
+        .processes()
+        .values()
+        .find_map(|process| game_exe_of(process.name(), process.cmd(), exes))
+}
+
+/// Linux cuts a process name to 15 bytes (`GenshinImpact.e`), so arg0 is checked too.
+fn game_exe_of<'a>(name: &OsStr, cmd: &[OsString], exes: &[&'a str]) -> Option<&'a str> {
+    let arg0 = cmd.first().map(|arg| arg.to_string_lossy());
+    let arg0_name = arg0
+        .as_deref()
+        .and_then(|arg| arg.rsplit(['/', '\\']).next());
+
+    exes.iter().copied().find(|exe| {
+        name.eq_ignore_ascii_case(exe) || arg0_name.is_some_and(|arg| arg.eq_ignore_ascii_case(exe))
+    })
+}
+
+fn refuse_while_running() -> Result<(), ModsError> {
+    if let Some(running) = running_game(&GAME_EXES) {
+        return Err(ModsError::GameRunning(running.to_owned()));
     }
 
     Ok(())
@@ -252,8 +285,6 @@ fn refuse_while_running(game_exe: &str) -> Result<(), ModsError> {
 mod tests {
     use super::*;
     use crate::mods::library::{ChainloadDll, CompanionProgram, Preset};
-
-    const GAME_EXE: &str = "CompassTestGame.exe";
 
     fn preset(id: &str, preset: Preset, file: &str) -> Mod {
         Mod {
@@ -494,7 +525,7 @@ mod tests {
             "record lists files and only the folders it creates"
         );
 
-        game.plan.place(&game.dir, GAME_EXE).expect("places");
+        game.plan.place(&game.dir).expect("places");
         assert_eq!(
             fs::read_to_string(game.dir.join("dxgi.dll")).expect("placed"),
             "reshade",
@@ -505,7 +536,7 @@ mod tests {
             "chainload placed"
         );
 
-        placement.clean(GAME_EXE).expect("cleans");
+        placement.clean().expect("cleans");
         assert!(!game.dir.join("dxgi.dll").exists(), "proxy removed");
         assert!(
             !game.dir.join("mods/gi-dlss").exists(),
@@ -541,7 +572,7 @@ mod tests {
         let placement = game.plan.placement(&game.dir).expect("record");
         fs::copy(&game.plan.copies[0].from, game.dir.join("dxgi.dll")).expect("first copy only");
 
-        placement.clean(GAME_EXE).expect("cleans what got placed");
+        placement.clean().expect("cleans what got placed");
 
         assert!(!game.dir.join("dxgi.dll").exists(), "placed file removed");
         assert!(
@@ -551,9 +582,37 @@ mod tests {
     }
 
     #[test]
-    fn placing_and_cleaning_refuse_while_the_game_runs() {
-        let game = game_with_two_mods();
-        let placement = game.plan.placement(&game.dir).expect("record");
+    fn only_an_exact_game_exe_counts_as_the_game() {
+        let exes = ["GenshinImpact.exe", "YuanShen.exe"];
+        let arg0 = |arg: &str| vec![OsString::from(arg)];
+        let wine_game = arg0(r"Z:\games\GI\GenshinImpact.exe");
+        let unlocker = arg0(r"C:\tools\GenshinImpactFPSUnlocker.exe");
+        let no_suffix = arg0("/usr/bin/GenshinImpact");
+
+        assert_eq!(
+            game_exe_of(OsStr::new("GenshinImpact.e"), &wine_game, &exes),
+            Some("GenshinImpact.exe"),
+            "Wine's truncated name, full arg0"
+        );
+        assert_eq!(
+            game_exe_of(OsStr::new("yuanshen.EXE"), &[], &exes),
+            Some("YuanShen.exe"),
+            "other region, any case"
+        );
+        assert_eq!(
+            game_exe_of(OsStr::new("GenshinImpactFP"), &unlocker, &exes),
+            None,
+            "fps unlocker"
+        );
+        assert_eq!(
+            game_exe_of(OsStr::new("GenshinImpact"), &no_suffix, &exes),
+            None,
+            "no exe suffix"
+        );
+    }
+
+    #[test]
+    fn the_running_check_finds_this_test_binary() {
         let current = std::env::current_exe().expect("test binary path");
         let running = current
             .file_name()
@@ -561,17 +620,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
 
-        let placed = game.plan.place(&game.dir, &running);
-        let cleaned = placement.clean(&running);
-
-        assert!(
-            matches!(placed, Err(ModsError::GameRunning(_))),
-            "place refused: {placed:?}"
-        );
-        assert!(
-            matches!(cleaned, Err(ModsError::GameRunning(_))),
-            "clean refused: {cleaned:?}"
-        );
-        assert!(!game.dir.join("dxgi.dll").exists(), "nothing placed");
+        assert_eq!(running_game(&[&running]), Some(running.as_str()), "found");
+        assert_eq!(running_game(&["CompassNotRunning.exe"]), None, "absent");
     }
 }
