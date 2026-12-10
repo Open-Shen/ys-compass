@@ -272,7 +272,7 @@ impl Terminal {
             return;
         };
 
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
+        let text = input::paste_text(&text);
         let bracketed = self.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
         let text = if bracketed {
             format!("{BRACKETED_PASTE_START}{text}{BRACKETED_PASTE_END}")

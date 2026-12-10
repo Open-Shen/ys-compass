@@ -69,6 +69,17 @@ pub(super) fn key_bytes(keystroke: &Keystroke, cursor_keys: CursorKeys) -> Optio
     Some(typed.as_bytes().to_vec())
 }
 
+/// Pasted text as the terminal types it: control characters out, line ends as Enter.
+///
+/// Tab, CR and LF stay, so a pasted ESC or Ctrl+C can't act on the server.
+pub(super) fn paste_text(text: &str) -> String {
+    text.replace("\r\n", "\r")
+        .chars()
+        .filter(|character| !character.is_control() || matches!(character, '\t' | '\r' | '\n'))
+        .map(|character| if character == '\n' { '\r' } else { character })
+        .collect()
+}
+
 /// Ctrl+A is 0x01 through Ctrl+Z at 0x1a, then the five punctuation controls.
 fn control_byte(key: char) -> Option<u8> {
     match key.to_ascii_lowercase() {
@@ -163,6 +174,18 @@ mod tests {
             "Alt+B"
         );
         assert_eq!(bytes("f13"), None, "a key with no sequence sends nothing");
+    }
+
+    #[test]
+    fn a_paste_keeps_tabs_and_line_ends_but_drops_every_other_control() {
+        assert_eq!(paste_text("help\tme"), "help\tme", "tab");
+        assert_eq!(paste_text("a\r\nb\nc"), "a\rb\rc", "line ends become Enter");
+        assert_eq!(
+            paste_text("x\u{1b}[201~\u{3}y"),
+            "x[201~y",
+            "ESC and Ctrl+C"
+        );
+        assert_eq!(paste_text("del\u{7f} c1\u{9b}"), "del c1", "DEL and C1");
     }
 
     #[test]
