@@ -1,5 +1,6 @@
 //! autopatch.openshen.net through `open-shen-install`: the server, client patch and resources.
 
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 
 use open_shen_install::config::DEFAULT_AUTOPATCH;
@@ -12,8 +13,6 @@ pub enum AutopatchError {
     Install(#[from] open_shen_install::Error),
     #[error("manifest version `{0}` isn't safe to put in a URL")]
     BadVersion(String),
-    #[error("the manifest lists no release `{0}`")]
-    NoRelease(String),
     #[error("download task: {0}")]
     Task(#[from] JoinError),
 }
@@ -27,21 +26,16 @@ pub async fn fetch_manifest(stream: Stream) -> Result<Manifest, AutopatchError> 
 
 /// Downloads `version` of `stream`, or its latest, to `dest`, checked against `manifest`.
 ///
-/// `progress` gets the bytes so far and the total when known.
+/// `progress` gets the bytes so far and the total when known, and can cancel.
 pub async fn download(
     stream: Stream,
     version: String,
     manifest: Manifest,
     dest: PathBuf,
-    progress: impl FnMut(u64, Option<u64>) + Send + 'static,
+    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<(), AutopatchError> {
     blocking(move || {
-        let planned = net::plan(DEFAULT_AUTOPATCH, stream, &version, Some(&manifest));
-        // Without a release to match, `open-shen-install` would download unverified.
-        if planned.expect.is_none() {
-            return Err(AutopatchError::NoRelease(version));
-        }
-
+        let planned = net::plan(DEFAULT_AUTOPATCH, stream, &version, Some(&manifest))?;
         net::download(&planned, &dest, progress)?;
         Ok(())
     })
@@ -64,7 +58,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(job).await
 }
 
-/// `open-shen-install` puts manifest versions into URLs unchecked.
+/// Refuses a bad version as soon as the manifest arrives, before any download.
 fn check_versions(manifest: &Manifest) -> Result<(), AutopatchError> {
     let unsafe_version = manifest
         .versions
