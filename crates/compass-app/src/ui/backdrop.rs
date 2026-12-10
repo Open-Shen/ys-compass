@@ -560,6 +560,7 @@ impl Backdrop {
             .filter(|path| !self.stills.contains_key(path) && wanted.as_ref() != Some(path))
             .collect();
         if missing.is_empty() {
+            self.preload = None;
             return;
         }
 
