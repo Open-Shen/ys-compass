@@ -1,11 +1,13 @@
+use std::io;
 use std::path::{Path, PathBuf};
 
 use fischl::packages::compat;
 use fischl::utils::get_github_release;
 use fischl::utils::github::{Asset, GithubRelease};
+use tracing::warn;
 
 use super::CompatError;
-use super::runners::ProtonFamily;
+use super::runners::{PARTIAL_SUFFIX, ProtonFamily};
 
 /// Pinned, so a Valve layout change lands only with a code change.
 pub const STEAMRT_VERSION: &str = "3.0.20261110.268881";
@@ -17,7 +19,7 @@ const ARCHIVE_SUFFIXES: [&str; 2] = [".tar.gz", ".tar.xz"];
 const CHECKSUM_SUFFIXES: [&str; 2] = [".sha512sum", ".sha256sum"];
 const ARCH_MARKERS: [&str; 3] = ["x86_64", "aarch64", "arm64"];
 
-/// A downloadable runner: the release's `x86_64` archive and the checksum file published with it.
+/// A release's `x86_64` archive and the checksum file published with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunnerRelease {
     pub family: ProtonFamily,
@@ -27,8 +29,6 @@ pub struct RunnerRelease {
     pub checksum_url: String,
 }
 
-/// The family's latest release.
-///
 /// GitHub leaves drafts and prereleases out of `latest`.
 pub async fn latest_release(family: ProtonFamily) -> Result<RunnerRelease, CompatError> {
     let release = get_github_release(family.repository()).await?;
@@ -41,9 +41,11 @@ fn release_from(
     release: &GithubRelease,
 ) -> Result<RunnerRelease, CompatError> {
     let tag = release.tag_name.clone().unwrap_or_default();
-    let unusable_tag = tag.is_empty() || tag.contains(['/', '\\']) || tag.contains("..");
-    let archive = pick_archive(&release.assets).filter(|_| !unusable_tag);
-    let Some((archive, stem)) = archive else {
+    if tag.is_empty() || tag.contains(['/', '\\']) || tag.contains("..") {
+        return Err(CompatError::UnsafeTag(tag));
+    }
+
+    let Some((archive, stem)) = pick_archive(&release.assets) else {
         return Err(CompatError::NoArchive(tag));
     };
 
@@ -81,7 +83,10 @@ fn pick_archive(assets: &[Asset]) -> Option<(&Asset, &str)> {
         .filter_map(|asset| Some((asset, archive_stem(asset.name.as_deref()?)?)))
         .collect();
 
-    if let Some(x86) = archives.iter().find(|(_, stem)| stem.ends_with("x86_64")) {
+    if let Some(x86) = archives
+        .iter()
+        .find(|(_, stem)| stem.ends_with("x86_64") && !stem.contains("-llvm"))
+    {
         return Some(*x86);
     }
 
@@ -96,7 +101,7 @@ fn pick_archive(assets: &[Asset]) -> Option<(&Asset, &str)> {
     }
 }
 
-/// The hash a `sha*sum` file lists for `file`: lines of `<hex>  <name>`, `*` marking binary mode.
+/// The hash for `file` in a `sha*sum` file: `<hex>  <name>` lines, `*` for binary mode.
 fn parse_checksum<'a>(text: &'a str, file: &str) -> Option<&'a str> {
     text.lines().find_map(|line| {
         let (hash, name) = line.trim().split_once(char::is_whitespace)?;
@@ -104,7 +109,9 @@ fn parse_checksum<'a>(text: &'a str, file: &str) -> Option<&'a str> {
     })
 }
 
-/// Downloads and extracts a release into `<runners dir>/<tag>/`, checked against its checksum file.
+/// Downloads, checks and extracts a release into `<runners dir>/<tag>/`.
+///
+/// Extracts into `<tag>.partial` first, so a cut-short download is never listed.
 pub async fn download_runner(
     release: &RunnerRelease,
     runners_dir: &Path,
@@ -121,20 +128,40 @@ pub async fn download_runner(
     };
 
     let dest = runners_dir.join(&release.tag);
-    compat::download_runner(
+    let partial = runners_dir.join(format!("{}{PARTIAL_SUFFIX}", release.tag));
+    remove_dir_if_present(&partial).await?;
+
+    let downloaded = compat::download_runner(
         release.archive_url.clone(),
-        dest.to_string_lossy().into_owned(),
+        partial.to_string_lossy().into_owned(),
         checksum.to_owned(),
         true,
         progress,
         extract_progress,
     )
-    .await?;
+    .await;
+    if let Err(error) = downloaded {
+        if let Err(cleanup) = remove_dir_if_present(&partial).await {
+            warn!("can't remove {}: {cleanup}", partial.display());
+        }
+
+        return Err(error.into());
+    }
+
+    remove_dir_if_present(&dest).await?;
+    tokio::fs::rename(&partial, &dest).await?;
 
     Ok(dest)
 }
 
-/// Downloads the pinned Steam Linux Runtime into `dest`, or does nothing when it's already there.
+async fn remove_dir_if_present(dir: &Path) -> io::Result<()> {
+    match tokio::fs::remove_dir_all(dir).await {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
+/// Downloads the pinned Steam Linux Runtime into `dest`, unless it's already there.
 pub async fn download_steamrt(
     dest: &Path,
     progress: impl FnMut(u64, u64, u64, u64) + Send + Sync + 'static,
@@ -245,10 +272,20 @@ mod tests {
         let json = r#"{"tag_name": "../../evil", "assets": [{"name": "a-x86_64.tar.gz", "browser_download_url": "u"}, {"name": "a-x86_64.sha512sum", "browser_download_url": "u"}]}"#;
         let release: GithubRelease = serde_json::from_str(json).expect("parses");
 
+        let refused = release_from(ProtonFamily::Ge, &release);
+
         assert!(
-            release_from(ProtonFamily::Ge, &release).is_err(),
-            "tag with .."
+            matches!(refused, Err(CompatError::UnsafeTag(_))),
+            "refused: {refused:?}"
         );
+    }
+
+    #[test]
+    fn two_archives_naming_no_architecture_are_ambiguous() {
+        let json = r#"[{"name": "proton-a.tar.xz", "browser_download_url": "u"}, {"name": "proton-b.tar.gz", "browser_download_url": "u"}]"#;
+        let assets: Vec<Asset> = serde_json::from_str(json).expect("parses");
+
+        assert!(pick_archive(&assets).is_none(), "no archive picked");
     }
 
     #[test]

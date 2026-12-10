@@ -1,52 +1,72 @@
 use std::env;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use fischl::utils::vdf_parser::{Value, Vdf, VdfParser};
 use tracing::debug;
 
-use super::CompatError;
 use super::runners::{Runner, RunnerSource};
 
 /// Distro packages such as `proton-cachyos` and `proton-ge-custom-bin` install here.
 const SYSTEM_COMPAT_TOOLS: &str = "/usr/share/steam/compatibilitytools.d";
 
-/// Native Steam, its legacy symlinks and the Flatpak, relative to `$HOME`.
-const STEAM_ROOTS: [&str; 4] = [
+/// Native Steam, its legacy symlinks, the Flatpak and the Snap, relative to `$HOME`.
+const STEAM_ROOTS: [&str; 5] = [
     ".local/share/Steam",
     ".steam/steam",
     ".steam/root",
     ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+    "snap/steam/common/.local/share/Steam",
 ];
 
 /// The library folders listed in a Steam root's `steamapps/libraryfolders.vdf`.
-pub async fn library_folders(vdf_path: &Path) -> Result<Vec<PathBuf>, CompatError> {
-    let vdf = VdfParser::new(vdf_path, false, true).read().await?;
+fn library_folders(vdf_path: &Path) -> io::Result<Vec<PathBuf>> {
+    let text = fs::read_to_string(vdf_path)?;
 
-    Ok(library_paths(&vdf))
+    Ok(vdf_values(&text, "path")
+        .into_iter()
+        .map(PathBuf::from)
+        .collect())
 }
 
-fn library_paths(vdf: &Vdf) -> Vec<PathBuf> {
-    let Some(Value::Map(folders)) = vdf.get("libraryfolders") else {
-        return Vec::new();
-    };
-
-    let mut paths = Vec::new();
-    for (_, folder) in &folders.0 {
-        if let Value::Map(folder) = folder
-            && let Some(Value::String(path)) = folder.get("path")
+/// The value of each `"key" "value"` line naming `key`, at any depth of a text VDF.
+pub(super) fn vdf_values(text: &str, key: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    for line in text.lines() {
+        if let [found, value, ..] = quoted_strings(line).as_slice()
+            && found == key
         {
-            paths.push(PathBuf::from(path));
+            values.push(value.clone());
         }
     }
 
-    paths
+    values
+}
+
+/// The quoted strings of one line, with VDF's `\\` and `\"` escapes undone.
+fn quoted_strings(line: &str) -> Vec<String> {
+    let mut strings = Vec::new();
+    let mut characters = line.chars();
+    while characters.any(|character| character == '"') {
+        let mut string = String::new();
+        while let Some(character) = characters.next() {
+            match character {
+                '"' => break,
+                '\\' => string.extend(characters.next()),
+                _ => string.push(character),
+            }
+        }
+
+        strings.push(string);
+    }
+
+    strings
 }
 
 /// Steam's Protons under one Steam root: each library's `Proton*` and `compatibilitytools.d`.
-pub async fn steam_runners(steam_root: &Path) -> Vec<Runner> {
+fn steam_runners(steam_root: &Path) -> Vec<Runner> {
     let vdf_path = steam_root.join("steamapps").join("libraryfolders.vdf");
-    let libraries = match library_folders(&vdf_path).await {
+    let libraries = match library_folders(&vdf_path) {
         Ok(libraries) => libraries,
         Err(error) => {
             debug!("no Steam libraries from {}: {error}", vdf_path.display());
@@ -69,7 +89,7 @@ pub async fn steam_runners(steam_root: &Path) -> Vec<Runner> {
 }
 
 /// Steam's Protons for the current user, every Steam root counted once.
-pub(super) async fn steam_runners_for_user() -> Vec<Runner> {
+pub(super) fn steam_runners_for_user() -> Vec<Runner> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
         for root in STEAM_ROOTS {
@@ -83,7 +103,7 @@ pub(super) async fn steam_runners_for_user() -> Vec<Runner> {
 
     let mut runners = Vec::new();
     for root in &roots {
-        for runner in steam_runners(root).await {
+        for runner in steam_runners(root) {
             if !runners.contains(&runner) {
                 runners.push(runner);
             }
@@ -110,8 +130,7 @@ fn proton_folders(dir: &Path, wanted: impl Fn(&str) -> bool) -> Vec<Runner> {
     runners
 }
 
-// Paths are spelled the Unix way, and compat only runs on Linux.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -126,11 +145,13 @@ mod tests {
         fs::write(folder.join("proton"), "").expect("proton script");
     }
 
-    #[tokio::test]
-    async fn library_folders_are_read_from_a_saved_vdf() {
-        let folders = library_folders(&fixture("libraryfolders.vdf"))
-            .await
-            .expect("parses");
+    fn vdf_string(path: &Path) -> String {
+        path.display().to_string().replace('\\', r"\\")
+    }
+
+    #[test]
+    fn library_folders_are_read_from_a_saved_vdf() {
+        let folders = library_folders(&fixture("libraryfolders.vdf")).expect("parses");
 
         assert_eq!(
             folders,
@@ -142,16 +163,29 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn steam_protons_are_found_in_every_library_and_compat_tools() {
+    #[test]
+    fn vdf_values_undo_escapes_and_skip_other_keys() {
+        let text =
+            "// comment\n\"a\"\n{\n\t\"path\"\t\t\"C:\\\\Steam \\\"x\\\"\"\n\t\"label\"\t\"\"\n}\n";
+
+        assert_eq!(
+            vdf_values(text, "path"),
+            [r#"C:\Steam "x""#],
+            "unescaped value"
+        );
+        assert!(vdf_values(text, "missing").is_empty(), "no such key");
+    }
+
+    #[test]
+    fn steam_protons_are_found_in_every_library_and_compat_tools() {
         let temp = tempfile::tempdir().expect("temp dir");
         let root = temp.path().join("Steam");
         let library = temp.path().join("SteamLibrary");
         fs::create_dir_all(root.join("steamapps")).expect("steamapps");
         let vdf = format!(
             "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n",
-            root.display(),
-            library.display()
+            vdf_string(&root),
+            vdf_string(&library)
         );
         fs::write(root.join("steamapps/libraryfolders.vdf"), vdf).expect("vdf");
 
@@ -162,7 +196,6 @@ mod tests {
         proton(&root.join("compatibilitytools.d/GE-Proton10-26"));
 
         let names: Vec<String> = steam_runners(&root)
-            .await
             .into_iter()
             .map(|runner| runner.name)
             .collect();

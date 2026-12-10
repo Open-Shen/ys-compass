@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::CompatError;
-use super::runners::{Runner, RunnerId, RunnerSource};
+use super::runners::{Runner, RunnerId, RunnerSource, Runtime};
 
 const ENTRY_POINT: &str = "_v2-entry-point";
 const VERB_WAIT: &str = "waitforexitandrun";
 const VERB_RUN: &str = "run";
 const DLL_OVERRIDES: &str = "WINEDLLOVERRIDES";
+const COMMAND_MARKER: &str = "%command%";
 
 /// Genshin has no use for Steam's client DLL.
 const BASE_DLL_OVERRIDE: &str = "lsteamclient=d";
@@ -112,7 +113,7 @@ impl LaunchCommand {
 }
 
 /// The game's launch command: Proton inside the Steam Linux Runtime, or system Wine.
-pub fn launch_command(input: &LaunchInput<'_>) -> LaunchCommand {
+pub fn launch_command(input: &LaunchInput<'_>) -> Result<LaunchCommand, CompatError> {
     let mut game = vec![game_path(input)];
     game.extend(input.args.iter().cloned());
 
@@ -120,6 +121,7 @@ pub fn launch_command(input: &LaunchInput<'_>) -> LaunchCommand {
         Companion::Off => VERB_WAIT,
         Companion::On => VERB_RUN,
     };
+
     let mut words = match input.runner.source {
         RunnerSource::SystemWine => wine_words(input.runner, game),
         RunnerSource::Downloaded | RunnerSource::Steam => proton_words(input, verb, game),
@@ -148,22 +150,25 @@ pub fn launch_command(input: &LaunchInput<'_>) -> LaunchCommand {
             .map(|word| shell_quote(word))
             .collect::<Vec<_>>()
             .join(" ");
-        let line = wrappers.command_template.replace("%command%", &command);
-        words = vec!["sh".to_owned(), "-c".to_owned(), line];
+        words = vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            fill_template(&wrappers.command_template, &command),
+        ];
     }
 
-    let mut env = base_env(input);
+    let mut env = base_env(input)?;
     if wrappers.mangohud {
         env.insert("MANGOHUD".to_owned(), "1".to_owned());
     }
 
     apply_user_env(&mut env, input);
 
-    LaunchCommand::from_words(words, env, input.install_dir)
+    Ok(LaunchCommand::from_words(words, env, input.install_dir))
 }
 
 /// Boots a new prefix so `pfx/user.reg` exists before Compass writes registry keys into it.
-pub fn first_run_command(input: &LaunchInput<'_>) -> LaunchCommand {
+pub fn first_run_command(input: &LaunchInput<'_>) -> Result<LaunchCommand, CompatError> {
     let words = match input.runner.source {
         RunnerSource::SystemWine => wine_words(
             input.runner,
@@ -174,14 +179,18 @@ pub fn first_run_command(input: &LaunchInput<'_>) -> LaunchCommand {
         }
     };
 
-    let mut env = base_env(input);
+    let mut env = base_env(input)?;
     apply_user_env(&mut env, input);
 
-    LaunchCommand::from_words(words, env, input.install_dir)
+    Ok(LaunchCommand::from_words(words, env, input.install_dir))
 }
 
 /// A companion program in the game's prefix, run outside the runtime.
-pub fn companion_command(input: &LaunchInput<'_>, exe: &Path, args: &[String]) -> LaunchCommand {
+pub fn companion_command(
+    input: &LaunchInput<'_>,
+    exe: &Path,
+    args: &[String],
+) -> Result<LaunchCommand, CompatError> {
     let mut words = match input.runner.source {
         RunnerSource::SystemWine => wine_words(input.runner, vec![exe.display().to_string()]),
         RunnerSource::Downloaded | RunnerSource::Steam => vec![
@@ -190,12 +199,13 @@ pub fn companion_command(input: &LaunchInput<'_>, exe: &Path, args: &[String]) -
             format!("z:\\{}", exe.display()),
         ],
     };
+
     words.extend(args.iter().cloned());
 
-    let mut env = base_env(input);
+    let mut env = base_env(input)?;
     apply_user_env(&mut env, input);
 
-    LaunchCommand::from_words(words, env, input.install_dir)
+    Ok(LaunchCommand::from_words(words, env, input.install_dir))
 }
 
 pub fn needs_first_run(prefix: &Path) -> bool {
@@ -221,13 +231,17 @@ fn game_path(input: &LaunchInput<'_>) -> String {
 }
 
 fn proton_words(input: &LaunchInput<'_>, verb: &str, command: Vec<String>) -> Vec<String> {
-    let mut words = vec![
-        input.steamrt.join(ENTRY_POINT).display().to_string(),
-        format!("--verb={verb}"),
-        "--".to_owned(),
-        input.runner.path.join("proton").display().to_string(),
-        verb.to_owned(),
-    ];
+    let mut words = match input.runner.runtime {
+        Runtime::Sniper => vec![
+            input.steamrt.join(ENTRY_POINT).display().to_string(),
+            format!("--verb={verb}"),
+            "--".to_owned(),
+        ],
+        Runtime::Host => Vec::new(),
+    };
+
+    words.push(input.runner.path.join("proton").display().to_string());
+    words.push(verb.to_owned());
     words.extend(command);
 
     words
@@ -240,11 +254,26 @@ fn wine_words(runner: &Runner, command: Vec<String>) -> Vec<String> {
     words
 }
 
-fn base_env(input: &LaunchInput<'_>) -> BTreeMap<String, String> {
+/// Steam appends `%command%` to a template that doesn't name it.
+fn fill_template(template: &str, command: &str) -> String {
+    if template.contains(COMMAND_MARKER) {
+        template.replace(COMMAND_MARKER, command)
+    } else {
+        format!("{} {command}", template.trim_end())
+    }
+}
+
+fn base_env(input: &LaunchInput<'_>) -> Result<BTreeMap<String, String>, CompatError> {
     let pfx = input.prefix.join("pfx");
     let mut env = BTreeMap::from([("WINEPREFIX".to_owned(), pfx.display().to_string())]);
     if input.runner.source == RunnerSource::SystemWine {
-        return env;
+        return Ok(env);
+    }
+
+    for path in [input.install_dir, &pfx] {
+        if path.to_string_lossy().contains(':') {
+            return Err(CompatError::ColonInPath(path.to_path_buf()));
+        }
     }
 
     let install = input.install_dir.display();
@@ -274,7 +303,7 @@ fn base_env(input: &LaunchInput<'_>) -> BTreeMap<String, String> {
     ];
     env.extend(proton.map(|(key, value)| (key.to_owned(), value)));
 
-    env
+    Ok(env)
 }
 
 /// Lays the user's variables over `env`, merging their `WINEDLLOVERRIDES` instead of replacing.
@@ -290,28 +319,30 @@ fn apply_user_env(env: &mut BTreeMap<String, String>, input: &LaunchInput<'_>) {
     env.insert(DLL_OVERRIDES.to_owned(), merge_dll_overrides(&overrides));
 }
 
-/// Joins `;`-separated override lists, a later entry for the same DLL replacing the earlier one.
+/// Merges override lists per DLL, a later entry replacing an earlier one in place.
+///
+/// `d3d11,dxgi=n,b` counts as one entry for each DLL it names.
 fn merge_dll_overrides(lists: &[&str]) -> String {
-    let mut merged: Vec<(String, &str)> = Vec::new();
-    for entry in lists.iter().flat_map(|list| list.split(';')).map(str::trim) {
-        if entry.is_empty() {
-            continue;
-        }
+    let mut merged: Vec<(String, String)> = Vec::new();
+    for entry in lists.iter().flat_map(|list| list.split(';')) {
+        let (dlls, mode) = match entry.split_once('=') {
+            Some((dlls, mode)) => (dlls, Some(mode.trim())),
+            None => (entry, None),
+        };
 
-        let dll = entry
-            .split_once('=')
-            .map_or(entry, |(dll, _)| dll)
-            .trim()
-            .to_ascii_lowercase();
-        match merged.iter_mut().find(|(seen, _)| *seen == dll) {
-            Some(slot) => slot.1 = entry,
-            None => merged.push((dll, entry)),
+        for dll in dlls.split(',').map(str::trim).filter(|dll| !dll.is_empty()) {
+            let single = mode.map_or_else(|| dll.to_owned(), |mode| format!("{dll}={mode}"));
+            let key = dll.to_ascii_lowercase();
+            match merged.iter_mut().find(|(seen, _)| *seen == key) {
+                Some(slot) => slot.1 = single,
+                None => merged.push((key, single)),
+            }
         }
     }
 
     merged
-        .iter()
-        .map(|(_, entry)| *entry)
+        .into_iter()
+        .map(|(_, entry)| entry)
         .collect::<Vec<_>>()
         .join(";")
 }
@@ -320,13 +351,13 @@ fn shell_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
-// Paths are spelled the Unix way, and compat only runs on Linux.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     struct Fixture {
         runner: Runner,
+        install_dir: PathBuf,
         wrappers: Wrappers,
         args: Vec<String>,
         dll_overrides: Vec<String>,
@@ -337,9 +368,10 @@ mod tests {
     impl Fixture {
         fn proton() -> Self {
             Self::with_runner(Runner {
-                name: "GE-Proton11-17".to_owned(),
-                path: PathBuf::from("/data/runners/GE-Proton11-17"),
+                name: "GE-Proton10-26".to_owned(),
+                path: PathBuf::from("/data/runners/GE-Proton10-26"),
                 source: RunnerSource::Downloaded,
+                runtime: Runtime::Sniper,
             })
         }
 
@@ -348,12 +380,14 @@ mod tests {
                 name: "System Wine".to_owned(),
                 path: PathBuf::from("/usr/bin/wine"),
                 source: RunnerSource::SystemWine,
+                runtime: Runtime::Host,
             })
         }
 
         fn with_runner(runner: Runner) -> Self {
             Self {
                 runner,
+                install_dir: PathBuf::from("/games/GI"),
                 wrappers: Wrappers::default(),
                 args: vec!["-screen-fullscreen".to_owned()],
                 dll_overrides: Vec::new(),
@@ -364,7 +398,7 @@ mod tests {
 
         fn input(&self) -> LaunchInput<'_> {
             LaunchInput {
-                install_dir: Path::new("/games/GI"),
+                install_dir: &self.install_dir,
                 exe: "GenshinImpact.exe",
                 args: &self.args,
                 runner: &self.runner,
@@ -376,16 +410,34 @@ mod tests {
                 env: &self.env,
             }
         }
+
+        fn launch(&self) -> LaunchCommand {
+            launch_command(&self.input()).expect("builds")
+        }
     }
 
-    const PROTON_ARGS: [&str; 6] = [
-        "--verb=waitforexitandrun",
-        "--",
-        "/data/runners/GE-Proton11-17/proton",
-        "waitforexitandrun",
-        r"z:\/games/GI/GenshinImpact.exe",
-        "-screen-fullscreen",
-    ];
+    fn shown(base: &str, rest: &str) -> String {
+        Path::new(base).join(rest).display().to_string()
+    }
+
+    fn entry_point() -> String {
+        shown("/data/steamrt", "_v2-entry-point")
+    }
+
+    fn proton_script() -> String {
+        shown("/data/runners/GE-Proton10-26", "proton")
+    }
+
+    fn proton_args() -> Vec<String> {
+        vec![
+            "--verb=waitforexitandrun".to_owned(),
+            "--".to_owned(),
+            proton_script(),
+            "waitforexitandrun".to_owned(),
+            r"z:\/games/GI/GenshinImpact.exe".to_owned(),
+            "-screen-fullscreen".to_owned(),
+        ]
+    }
 
     fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs
@@ -396,29 +448,26 @@ mod tests {
 
     #[test]
     fn proton_launches_through_the_runtime_with_the_full_environment() {
-        let command = launch_command(&Fixture::proton().input());
+        let command = Fixture::proton().launch();
+        let pfx = shown("/data/prefixes/main", "pfx");
+        let library_paths = format!("/games/GI:{pfx}");
+        let shader_path = shown("/data/prefixes/main", "shadercache");
 
-        assert_eq!(command.program, "/data/steamrt/_v2-entry-point", "program");
-        assert_eq!(command.args, PROTON_ARGS, "args");
+        assert_eq!(command.program, entry_point(), "program");
+        assert_eq!(command.args, proton_args(), "args");
         assert_eq!(command.cwd, Path::new("/games/GI"), "cwd");
         assert_eq!(
             command.env,
             env_of(&[
-                ("WINEPREFIX", "/data/prefixes/main/pfx"),
+                ("WINEPREFIX", &pfx),
                 ("WINEARCH", "win64"),
                 ("SteamOS", "1"),
                 ("STEAM_COMPAT_DATA_PATH", "/data/prefixes/main"),
                 ("STEAM_COMPAT_INSTALL_PATH", "/games/GI"),
                 ("STEAM_COMPAT_CLIENT_INSTALL_PATH", ""),
-                ("STEAM_COMPAT_TOOL_PATHS", "/data/runners/GE-Proton11-17"),
-                (
-                    "STEAM_COMPAT_LIBRARY_PATHS",
-                    "/games/GI:/data/prefixes/main/pfx"
-                ),
-                (
-                    "STEAM_COMPAT_SHADER_PATH",
-                    "/data/prefixes/main/shadercache"
-                ),
+                ("STEAM_COMPAT_TOOL_PATHS", "/data/runners/GE-Proton10-26"),
+                ("STEAM_COMPAT_LIBRARY_PATHS", &library_paths),
+                ("STEAM_COMPAT_SHADER_PATH", &shader_path),
                 ("STEAM_COMPAT_APP_ID", "0"),
                 ("SteamGameId", "0"),
                 ("PROTONFIXES_DISABLE", "1"),
@@ -430,11 +479,22 @@ mod tests {
     }
 
     #[test]
+    fn a_proton_that_wants_no_sniper_runs_without_the_runtime() {
+        let mut fixture = Fixture::proton();
+        fixture.runner.runtime = Runtime::Host;
+
+        let command = fixture.launch();
+
+        assert_eq!(command.program, proton_script(), "program");
+        assert_eq!(command.args, proton_args()[3..], "args");
+    }
+
+    #[test]
     fn a_companion_switches_the_verb_to_run() {
         let mut fixture = Fixture::proton();
         fixture.companion = Companion::On;
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
 
         assert_eq!(command.args[0], "--verb=run", "runtime verb");
         assert_eq!(command.args[3], "run", "proton verb");
@@ -445,14 +505,11 @@ mod tests {
         let mut fixture = Fixture::proton();
         fixture.wrappers.gamemode = true;
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
 
         assert_eq!(command.program, "gamemoderun", "program");
-        assert_eq!(
-            command.args[0], "/data/steamrt/_v2-entry-point",
-            "runtime next"
-        );
-        assert_eq!(command.args[1..], PROTON_ARGS, "rest unchanged");
+        assert_eq!(command.args[0], entry_point(), "runtime next");
+        assert_eq!(command.args[1..], proton_args(), "rest unchanged");
     }
 
     #[test]
@@ -462,7 +519,7 @@ mod tests {
         fixture.wrappers.gamescope = true;
         fixture.wrappers.gamescope_args = " -W 1920  -H 1080 ".to_owned();
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
 
         assert_eq!(command.program, "gamescope", "program");
         assert_eq!(
@@ -474,7 +531,7 @@ mod tests {
                 "1080",
                 "--",
                 "gamemoderun",
-                "/data/steamrt/_v2-entry-point"
+                &entry_point()
             ],
             "gamescope args, then gamemode, then the runtime"
         );
@@ -485,14 +542,14 @@ mod tests {
         let mut fixture = Fixture::proton();
         fixture.wrappers.mangohud = true;
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
 
         assert_eq!(
             command.env.get("MANGOHUD").map(String::as_str),
             Some("1"),
             "MANGOHUD"
         );
-        assert_eq!(command.args, PROTON_ARGS, "args unchanged");
+        assert_eq!(command.args, proton_args(), "args unchanged");
     }
 
     #[test]
@@ -500,16 +557,36 @@ mod tests {
         let mut fixture = Fixture::proton();
         fixture.wrappers.command_template = "strace -f %command% 2>/tmp/log".to_owned();
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
+        let quoted = format!(
+            r"'{}' '--verb=waitforexitandrun' '--' '{}' 'waitforexitandrun' 'z:\/games/GI/GenshinImpact.exe' '-screen-fullscreen'",
+            entry_point(),
+            proton_script()
+        );
 
         assert_eq!(command.program, "sh", "program");
         assert_eq!(
             command.args,
-            [
-                "-c",
-                r"strace -f '/data/steamrt/_v2-entry-point' '--verb=waitforexitandrun' '--' '/data/runners/GE-Proton11-17/proton' 'waitforexitandrun' 'z:\/games/GI/GenshinImpact.exe' '-screen-fullscreen' 2>/tmp/log"
-            ],
+            ["-c".to_owned(), format!("strace -f {quoted} 2>/tmp/log")],
             "sh -c line"
+        );
+    }
+
+    #[test]
+    fn a_template_without_command_gets_the_command_appended() {
+        let mut fixture = Fixture::wine();
+        fixture.wrappers.command_template = "env FOO=1".to_owned();
+
+        let command = fixture.launch();
+        let game = shown("/games/GI", "GenshinImpact.exe");
+
+        assert_eq!(
+            command.args,
+            [
+                "-c".to_owned(),
+                format!("env FOO=1 '/usr/bin/wine' '{game}' '-screen-fullscreen'")
+            ],
+            "command after the template"
         );
     }
 
@@ -523,22 +600,22 @@ mod tests {
         let mut fixture = Fixture::wine();
         fixture.wrappers.gamemode = true;
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
 
         assert_eq!(command.program, "gamemoderun", "program");
         assert_eq!(
             command.args,
             [
-                "/usr/bin/wine",
-                "/games/GI/GenshinImpact.exe",
-                "-screen-fullscreen"
+                "/usr/bin/wine".to_owned(),
+                shown("/games/GI", "GenshinImpact.exe"),
+                "-screen-fullscreen".to_owned()
             ],
             "args"
         );
         assert_eq!(
             command.env,
             env_of(&[
-                ("WINEPREFIX", "/data/prefixes/main/pfx"),
+                ("WINEPREFIX", &shown("/data/prefixes/main", "pfx")),
                 ("WINEDLLOVERRIDES", "lsteamclient=d"),
             ]),
             "environment"
@@ -555,7 +632,7 @@ mod tests {
             ("DXVK_HUD", "fps"),
         ]);
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
 
         assert_eq!(
             command.env.get("WINEDLLOVERRIDES").map(String::as_str),
@@ -575,12 +652,27 @@ mod tests {
     }
 
     #[test]
+    fn an_override_naming_several_dlls_merges_per_dll() {
+        let mut fixture = Fixture::proton();
+        fixture.dll_overrides = vec!["dxgi=n,b".to_owned()];
+        fixture.env = env_of(&[("WINEDLLOVERRIDES", "d3d11, DXGI=b")]);
+
+        let command = fixture.launch();
+
+        assert_eq!(
+            command.env.get("WINEDLLOVERRIDES").map(String::as_str),
+            Some("lsteamclient=d;DXGI=b;d3d11=b"),
+            "user's list split, its dxgi in the mod's place"
+        );
+    }
+
+    #[test]
     fn the_user_can_turn_mangohud_back_off() {
         let mut fixture = Fixture::proton();
         fixture.wrappers.mangohud = true;
         fixture.env = env_of(&[("MANGOHUD", "0")]);
 
-        let command = launch_command(&fixture.input());
+        let command = fixture.launch();
 
         assert_eq!(
             command.env.get("MANGOHUD").map(String::as_str),
@@ -590,18 +682,31 @@ mod tests {
     }
 
     #[test]
-    fn the_first_run_boots_the_prefix_under_the_runtime() {
-        let command = first_run_command(&Fixture::proton().input());
+    fn an_install_path_with_a_colon_is_refused_under_proton() {
+        let mut fixture = Fixture::proton();
+        fixture.install_dir = PathBuf::from("/games/Genshin: v6");
 
-        assert_eq!(command.program, "/data/steamrt/_v2-entry-point", "program");
+        let refused = launch_command(&fixture.input());
+
+        assert!(
+            matches!(refused, Err(CompatError::ColonInPath(_))),
+            "refused: {refused:?}"
+        );
+    }
+
+    #[test]
+    fn the_first_run_boots_the_prefix_under_the_runtime() {
+        let command = first_run_command(&Fixture::proton().input()).expect("builds");
+
+        assert_eq!(command.program, entry_point(), "program");
         assert_eq!(
             command.args,
             [
-                "--verb=run",
-                "--",
-                "/data/runners/GE-Proton11-17/proton",
-                "run",
-                "wineboot"
+                "--verb=run".to_owned(),
+                "--".to_owned(),
+                proton_script(),
+                "run".to_owned(),
+                "wineboot".to_owned()
             ],
             "args"
         );
@@ -614,32 +719,47 @@ mod tests {
             "launch environment"
         );
 
-        let wine = first_run_command(&Fixture::wine().input());
+        let wine = first_run_command(&Fixture::wine().input()).expect("builds");
         assert_eq!(wine.args, ["wineboot", "--init"], "system Wine");
     }
 
     #[test]
     fn companions_run_through_proton_run_in_the_prefix() {
         let fixture = Fixture::proton();
+        let exe = Path::new("/data/mods/xxmi").join("XXMI Launcher.exe");
 
-        let command = companion_command(
-            &fixture.input(),
-            Path::new("/data/mods/xxmi/XXMI Launcher.exe"),
-            &["--nogui".to_owned()],
-        );
+        let command =
+            companion_command(&fixture.input(), &exe, &["--nogui".to_owned()]).expect("builds");
 
-        assert_eq!(
-            command.program, "/data/runners/GE-Proton11-17/proton",
-            "program"
-        );
+        assert_eq!(command.program, proton_script(), "program");
         assert_eq!(
             command.args,
-            ["run", r"z:\/data/mods/xxmi/XXMI Launcher.exe", "--nogui"],
+            [
+                "run".to_owned(),
+                format!(r"z:\{}", exe.display()),
+                "--nogui".to_owned()
+            ],
             "args"
         );
         assert_eq!(
             command.env.get("WINEPREFIX").map(String::as_str),
-            Some("/data/prefixes/main/pfx"),
+            Some(shown("/data/prefixes/main", "pfx").as_str()),
+            "same prefix as the game"
+        );
+    }
+
+    #[test]
+    fn companions_under_system_wine_run_the_exe_in_the_prefix() {
+        let fixture = Fixture::wine();
+        let exe = Path::new("/data/mods/unlocker").join("unlocker.exe");
+
+        let command = companion_command(&fixture.input(), &exe, &[]).expect("builds");
+
+        assert_eq!(command.program, "/usr/bin/wine", "program");
+        assert_eq!(command.args, [exe.display().to_string()], "args");
+        assert_eq!(
+            command.env.get("WINEPREFIX").map(String::as_str),
+            Some(shown("/data/prefixes/main", "pfx").as_str()),
             "same prefix as the game"
         );
     }

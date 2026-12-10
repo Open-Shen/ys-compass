@@ -15,6 +15,14 @@
       "digest": "sha256:c2849f62026a494bf6a43a36b35a63b3b796d480d141eea125d117b40f0f4107"
     },
     {
+      "name": "proton-cachyos-11.0-20261015-slr-llvm-x86_64.sha512sum",
+      "browser_download_url": "https://github.com/CachyOS/proton-cachyos/releases/download/cachyos-11.0-20261015-slr/proton-cachyos-11.0-20261015-slr-llvm-x86_64.sha512sum"
+    },
+    {
+      "name": "proton-cachyos-11.0-20261015-slr-llvm-x86_64.tar.xz",
+      "browser_download_url": "https://github.com/CachyOS/proton-cachyos/releases/download/cachyos-11.0-20261015-slr/proton-cachyos-11.0-20261015-slr-llvm-x86_64.tar.xz"
+    },
+    {
       "name": "proton-cachyos-11.0-20261015-slr-x86_64.sha512sum",
       "browser_download_url": "https://github.com/CachyOS/proton-cachyos/releases/download/cachyos-11.0-20261015-slr/proton-cachyos-11.0-20261015-slr-x86_64.sha512sum",
       "digest": "sha256:9d6d0756f8e9fa5485e6039a73fedfb9665fa98be52a499082cb23d930a3e495"

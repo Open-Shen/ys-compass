@@ -3,10 +3,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::launch::{LinuxOptions, find_on_path};
 use super::{CompatError, steam};
+
+/// Sniper's Steam app id, as a Proton's `toolmanifest.vdf` asks for it.
+const SNIPER_APP_ID: &str = "1628350";
+
+/// A download extracts into `<tag>.partial` and is renamed once it's whole.
+pub(super) const PARTIAL_SUFFIX: &str = ".partial";
 
 /// The Proton builds Compass downloads, each from its own GitHub releases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +64,36 @@ pub enum RunnerSource {
     SystemWine,
 }
 
+/// Where Proton runs: inside the pinned sniper runtime, or straight on the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Runtime {
+    Sniper,
+    Host,
+}
+
+impl Runtime {
+    fn of_proton(folder: &Path) -> Self {
+        let path = folder.join("toolmanifest.vdf");
+        match fs::read_to_string(&path) {
+            Ok(manifest) => Self::required_by(&manifest),
+            Err(error) => {
+                debug!("no tool manifest at {}: {error}", path.display());
+                Self::Host
+            }
+        }
+    }
+
+    /// Soldier and steamrt4 builds run on the host too, since only sniper is pinned.
+    fn required_by(manifest: &str) -> Self {
+        let wanted = steam::vdf_values(manifest, "require_tool_appid");
+        if wanted.iter().any(|app_id| app_id.trim() == SNIPER_APP_ID) {
+            Self::Sniper
+        } else {
+            Self::Host
+        }
+    }
+}
+
 /// One Wine or Proton build.
 ///
 /// `path` is the Proton folder, or the `wine` binary for system Wine.
@@ -66,6 +102,7 @@ pub struct Runner {
     pub name: String,
     pub path: PathBuf,
     pub source: RunnerSource,
+    pub runtime: Runtime,
 }
 
 impl Runner {
@@ -83,8 +120,9 @@ impl Runner {
         }
 
         let name = path.file_name()?.to_string_lossy().into_owned();
+        let runtime = Runtime::of_proton(&path);
 
-        Some(Self { name, path, source })
+        Some(Self { name, path, source, runtime })
     }
 }
 
@@ -104,7 +142,7 @@ fn version(name: &str) -> Vec<u64> {
         .collect()
 }
 
-/// The floor a runner falls below, or `None` when it meets it or has no known family or version.
+/// The floor a runner falls below; `None` at or above it, or with no family or version.
 pub fn below_floor(name: &str) -> Option<&'static str> {
     let family = ProtonFamily::of(name)?;
     let found = version(name);
@@ -116,15 +154,18 @@ pub fn below_floor(name: &str) -> Option<&'static str> {
 }
 
 /// Every runner Compass can use: downloaded ones, Steam's Protons and system Wine.
-pub async fn list_runners(runners_dir: &Path) -> Vec<Runner> {
+///
+/// Blocks on disk reads across every Steam library, so keep it off the UI thread.
+pub fn list_runners(runners_dir: &Path) -> Vec<Runner> {
     let mut runners = downloaded_runners(runners_dir);
-    runners.extend(steam::steam_runners_for_user().await);
+    runners.extend(steam::steam_runners_for_user());
 
     if let Some(wine) = find_on_path("wine") {
         runners.push(Runner {
             name: "System Wine".to_owned(),
             path: wine,
             source: RunnerSource::SystemWine,
+            runtime: Runtime::Host,
         });
     }
 
@@ -143,6 +184,12 @@ fn downloaded_runners(runners_dir: &Path) -> Vec<Runner> {
 
     let mut runners: Vec<Runner> = entries
         .flatten()
+        .filter(|entry| {
+            !entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(PARTIAL_SUFFIX)
+        })
         .filter_map(|entry| Runner::proton_folder(entry.path(), RunnerSource::Downloaded))
         .collect();
     runners.sort_by(|left, right| left.name.cmp(&right.name));
@@ -151,11 +198,18 @@ fn downloaded_runners(runners_dir: &Path) -> Vec<Runner> {
 }
 
 /// Deletes a downloaded runner, refusing while any install still uses it.
+///
+/// `name` must be one `list_runners` gave, so it can't reach outside the runners folder.
 pub fn delete_runner<'a>(
     runners_dir: &Path,
     name: &str,
     installs: impl IntoIterator<Item = (&'a str, &'a LinuxOptions)>,
 ) -> Result<(), CompatError> {
+    let listed = downloaded_runners(runners_dir);
+    if !listed.iter().any(|runner| runner.name == name) {
+        return Err(CompatError::UnknownRunner(name.to_owned()));
+    }
+
     let id = RunnerId::Downloaded(name.to_owned());
     if let Some((install, _)) = installs
         .into_iter()
@@ -175,6 +229,11 @@ pub fn delete_runner<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn proton(folder: &Path) {
+        fs::create_dir_all(folder).expect("runner folder");
+        fs::write(folder.join("proton"), "").expect("proton script");
+    }
 
     #[test]
     fn versions_are_the_digit_runs_of_the_name() {
@@ -237,6 +296,7 @@ mod tests {
             fs::create_dir_all(runners_dir.path().join(name)).expect("runner folder");
             fs::write(runners_dir.path().join(name).join("proton"), "").expect("proton script");
         }
+
         fs::create_dir_all(runners_dir.path().join("half-downloaded")).expect("partial folder");
 
         let names: Vec<String> = downloaded_runners(runners_dir.path())
@@ -254,7 +314,7 @@ mod tests {
     #[test]
     fn deleting_a_runner_an_install_uses_is_refused_with_its_name() {
         let runners_dir = tempfile::tempdir().expect("temp dir");
-        fs::create_dir_all(runners_dir.path().join("GE-Proton11-17")).expect("runner folder");
+        proton(&runners_dir.path().join("GE-Proton11-17"));
         let options = LinuxOptions {
             runner: Some(RunnerId::Downloaded("GE-Proton11-17".to_owned())),
             ..LinuxOptions::default()
@@ -287,6 +347,80 @@ mod tests {
             !runners_dir.path().join("GE-Proton11-17").exists(),
             "folder removed"
         );
+    }
+
+    #[test]
+    fn deleting_anything_but_a_listed_runner_is_refused() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let runners_dir = temp.path().join("runners");
+        proton(&runners_dir.join("GE-Proton11-17"));
+        fs::write(temp.path().join("compass.toml"), "").expect("a data file beside the runners");
+        fs::create_dir_all(runners_dir.join("not-a-runner")).expect("folder with no proton");
+
+        for name in ["", ".", "..", "../runners", "not-a-runner", "missing"] {
+            let refused = delete_runner(&runners_dir, name, []);
+            assert!(
+                matches!(refused, Err(CompatError::UnknownRunner(_))),
+                "{name:?} refused: {refused:?}"
+            );
+        }
+
+        let outside = temp.path().display().to_string();
+        assert!(
+            delete_runner(&runners_dir, &outside, []).is_err(),
+            "absolute path refused"
+        );
+        assert!(
+            runners_dir.join("GE-Proton11-17").is_dir()
+                && temp.path().join("compass.toml").is_file(),
+            "nothing deleted"
+        );
+    }
+
+    #[test]
+    fn a_download_still_in_progress_is_not_listed() {
+        let runners_dir = tempfile::tempdir().expect("temp dir");
+        proton(&runners_dir.path().join("GE-Proton11-17.partial"));
+
+        assert!(
+            downloaded_runners(runners_dir.path()).is_empty(),
+            "partial folder skipped"
+        );
+    }
+
+    #[test]
+    fn only_a_sniper_tool_manifest_runs_proton_in_the_runtime() {
+        let sniper = include_str!("../../tests/fixtures/toolmanifest-ge10.vdf");
+        let steamrt4 = include_str!("../../tests/fixtures/toolmanifest-ge11.vdf");
+        let no_runtime = "\"manifest\"\n{\n  \"commandline\" \"/proton %verb%\"\n}\n";
+
+        assert_eq!(Runtime::required_by(sniper), Runtime::Sniper, "GE-Proton10");
+        assert_eq!(Runtime::required_by(steamrt4), Runtime::Host, "GE-Proton11");
+        assert_eq!(
+            Runtime::required_by(no_runtime),
+            Runtime::Host,
+            "no tool id"
+        );
+        assert_eq!(Runtime::required_by(""), Runtime::Host, "no manifest");
+    }
+
+    #[test]
+    fn listing_reads_each_runners_tool_manifest() {
+        let runners_dir = tempfile::tempdir().expect("temp dir");
+        let folder = runners_dir.path().join("GE-Proton10-26");
+        proton(&folder);
+        fs::write(
+            folder.join("toolmanifest.vdf"),
+            include_str!("../../tests/fixtures/toolmanifest-ge10.vdf"),
+        )
+        .expect("manifest");
+
+        let runtimes: Vec<Runtime> = downloaded_runners(runners_dir.path())
+            .into_iter()
+            .map(|runner| runner.runtime)
+            .collect();
+
+        assert_eq!(runtimes, [Runtime::Sniper], "runtime from the manifest");
     }
 
     #[test]
