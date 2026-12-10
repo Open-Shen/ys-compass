@@ -102,12 +102,19 @@ struct Still {
     dominant: Option<Rgb>,
 }
 
+/// Which part of the wanted art is on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Showing {
+    Wanted,
+    /// The custom background failed, so the region's art behind it.
+    Fallback,
+}
+
 pub(crate) struct Backdrop {
     /// `cache/art/`, where accents are saved.
     cache_dir: PathBuf,
     wanted: Option<Wanted>,
-    /// The wanted custom background failed, so its fallback is what's shown.
-    fell_back: bool,
+    showing: Showing,
     /// The window's size in device pixels, which a video is decoded at.
     size: FrameSize,
     shown: Option<Layer>,
@@ -133,7 +140,7 @@ impl Backdrop {
         Self {
             cache_dir,
             wanted: None,
-            fell_back: false,
+            showing: Showing::Wanted,
             size: video::frame_size(0., 0.),
             shown: None,
             leaving: None,
@@ -172,7 +179,7 @@ impl Backdrop {
     pub(crate) fn showing_custom(&self) -> bool {
         self.wanted
             .as_ref()
-            .is_some_and(|wanted| wanted.fallback.is_some() && !self.fell_back)
+            .is_some_and(|wanted| wanted.fallback.is_some() && self.showing == Showing::Wanted)
     }
 
     pub(crate) fn playing_video(&self) -> bool {
@@ -215,7 +222,7 @@ impl Backdrop {
         self.size = size;
         if let Some(next) = wanted.filter(|next| self.wanted.as_ref() != Some(next)) {
             // A custom file that failed once isn't read again for every region art change.
-            let failed = self.fell_back
+            let failed = self.showing == Showing::Fallback
                 && self
                     .wanted
                     .as_ref()
@@ -223,12 +230,11 @@ impl Backdrop {
             self.wanted = Some(next.clone());
             self.player = None;
             self.load = None;
-            match next.fallback.clone().filter(|_| failed) {
-                Some(fallback) => self.display(*fallback, cx),
-                None => {
-                    self.fell_back = false;
-                    self.display(next, cx);
-                }
+            if let Some(fallback) = next.fallback.clone().filter(|_| failed) {
+                self.display(*fallback, cx);
+            } else {
+                self.showing = Showing::Wanted;
+                self.display(next, cx);
             }
         }
 
@@ -358,10 +364,10 @@ impl Backdrop {
             .wanted
             .as_ref()
             .and_then(|wanted| wanted.fallback.clone())
-            .filter(|_| !self.fell_back);
+            .filter(|_| self.showing == Showing::Wanted);
         match fallback {
             Some(fallback) => {
-                self.fell_back = true;
+                self.showing = Showing::Fallback;
                 self.display(*fallback, cx);
             }
             None => cx.notify(),
