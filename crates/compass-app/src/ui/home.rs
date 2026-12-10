@@ -935,12 +935,7 @@ impl Home {
         let actions = Rc::new(QuickActions {
             folder: install.map(|install| install.folder.clone()),
             can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
-            can_remove: install.is_some()
-                && !matches!(
-                    state,
-                    PlayState::Job | PlayState::Running | PlayState::Removing
-                ),
-            can_locate: !matches!(
+            busy: matches!(
                 state,
                 PlayState::Job | PlayState::Running | PlayState::Removing
             ),
@@ -1099,8 +1094,7 @@ impl Home {
 struct QuickActions {
     folder: Option<PathBuf>,
     can_repair: bool,
-    can_remove: bool,
-    can_locate: bool,
+    busy: bool,
     env_ignored: bool,
 }
 
@@ -1130,19 +1124,12 @@ fn quick_settings_flyout(
     let installed = actions.folder.is_some();
     let folder = actions.folder.clone().unwrap_or_default();
     let screenshots = folder.clone();
-    let (repair, remove, locate, settings) =
-        (home.clone(), home.clone(), home.clone(), home.clone());
-    let title = |text: String| {
-        div()
-            .text_size(tokens::TEXT_BODY)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(text)
-    };
+    let settings = home.clone();
 
     v_flex()
         .w(tokens::QUICK_SETTINGS_WIDTH)
         .gap(tokens::CARD_PAD)
-        .child(title(t("home.quick_settings")))
+        .child(flyout_title(t("home.quick_settings")))
         .child(flyout_button(
             "open-game-folder",
             Glyph::Folder,
@@ -1169,49 +1156,9 @@ fn quick_settings_flyout(
             window,
             cx,
         ))
-        .child(title(t("home.game_installation")))
-        .child(flyout_button(
-            "repair-game",
-            Glyph::Repair,
-            t("home.repair_game"),
-            Emphasis::Accent,
-            actions.can_repair.then(|| {
-                dismissing(dismiss, move |_, cx| {
-                    let _ = repair.update(cx, |_, cx| cx.emit(HomeEvent::OpenRepair));
-                })
-            }),
-            window,
-            cx,
-        ))
-        .child(flyout_button(
-            "uninstall-game",
-            Glyph::Delete,
-            t("home.uninstall_game"),
-            Emphasis::Standard,
-            actions.can_remove.then(|| {
-                dismissing(dismiss, move |window, cx| {
-                    let _ = remove.update(cx, |home, cx| home.open_remove(window, cx));
-                })
-            }),
-            window,
-            cx,
-        ))
-        .child(flyout_button(
-            "locate-game",
-            Glyph::Folder,
-            t("add.locate_title"),
-            Emphasis::Standard,
-            actions.can_locate.then(|| {
-                dismissing(dismiss, move |window, cx| {
-                    let _ = locate.update(cx, |home, cx| {
-                        home.open_add_install(Entry::Locate, window, cx);
-                    });
-                })
-            }),
-            window,
-            cx,
-        ))
-        .child(title(t("home.startup_args_group")))
+        .child(flyout_title(t("home.game_installation")))
+        .children(installation_buttons(actions, home, dismiss, window, cx))
+        .child(flyout_title(t("home.startup_args_group")))
         .child(flyout_button(
             "startup-args",
             Glyph::Code,
@@ -1233,6 +1180,72 @@ fn quick_settings_flyout(
                     .child(t("home.env_ignored")),
             )
         })
+}
+
+fn flyout_title(text: String) -> Div {
+    div()
+        .text_size(tokens::TEXT_BODY)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
+}
+
+/// Repair, Uninstall and Locate Game, the flyout's Game Installation group.
+fn installation_buttons(
+    actions: &QuickActions,
+    home: &WeakEntity<Home>,
+    dismiss: &Dismiss,
+    window: &mut Window,
+    cx: &mut App,
+) -> [AnyElement; 3] {
+    let (repair, remove, locate) = (home.clone(), home.clone(), home.clone());
+    let can_remove = actions.folder.is_some() && !actions.busy;
+
+    [
+        flyout_button(
+            "repair-game",
+            Glyph::Repair,
+            t("home.repair_game"),
+            Emphasis::Accent,
+            actions.can_repair.then(|| {
+                dismissing(dismiss, move |_, cx| {
+                    let _ = repair.update(cx, |_, cx| cx.emit(HomeEvent::OpenRepair));
+                })
+            }),
+            window,
+            cx,
+        )
+        .into_any_element(),
+        flyout_button(
+            "uninstall-game",
+            Glyph::Delete,
+            t("home.uninstall_game"),
+            Emphasis::Standard,
+            can_remove.then(|| {
+                dismissing(dismiss, move |window, cx| {
+                    let _ = remove.update(cx, |home, cx| home.open_remove(window, cx));
+                })
+            }),
+            window,
+            cx,
+        )
+        .into_any_element(),
+        flyout_button(
+            "locate-game",
+            Glyph::Folder,
+            t("add.locate_title"),
+            Emphasis::Standard,
+            (!actions.busy).then(|| {
+                dismissing(dismiss, move |window, cx| {
+                    let _ = locate.update(cx, |home, cx| {
+                        home.open_add_install(Entry::Locate, window, cx);
+                    });
+                })
+            }),
+            window,
+            cx,
+        )
+        .into_any_element(),
+    ]
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
