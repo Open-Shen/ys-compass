@@ -9,6 +9,7 @@ pub const GAME_PROXY: &str = "open-shen-game";
 pub const DEFAULT_FRPS_PORT: u16 = 7000;
 /// frpc's admin API. `frpc status` reads it, and frpc tells the remote address nowhere else.
 pub const ADMIN_PORT: u16 = 7400;
+const ADMIN_USER: &str = "compass";
 
 /// One row of `frpc status`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +28,9 @@ pub fn frps_address(text: &str) -> Result<ServerAddress, AddressError> {
 }
 
 /// `frpc.toml` with a TCP proxy for HTTP and a UDP one for the game, each on its own port number.
-pub fn frpc_toml(frps: &ServerAddress, token: &str, ports: Ports) -> String {
+///
+/// `admin_password` locks frpc's admin API: pass a fresh `generate_admin_token()`.
+pub fn frpc_toml(frps: &ServerAddress, token: &str, ports: Ports, admin_password: &str) -> String {
     let quote = |text: &str| toml::Value::String(text.to_owned()).to_string();
     let auth = match token {
         "" => String::new(),
@@ -39,6 +42,8 @@ pub fn frpc_toml(frps: &ServerAddress, token: &str, ports: Ports) -> String {
 serverPort = {server_port}
 {auth}webServer.addr = "127.0.0.1"
 webServer.port = {ADMIN_PORT}
+webServer.user = "{ADMIN_USER}"
+webServer.password = {password}
 
 [[proxies]]
 name = "{HTTP_PROXY}"
@@ -55,6 +60,7 @@ localPort = {game}
 remotePort = {game}
 "#,
         host = quote(&frps.host),
+        password = quote(admin_password),
         server_port = frps.port,
         http = ports.http,
         game = ports.game,
@@ -134,7 +140,7 @@ mod tests {
     #[test]
     fn the_frpc_config_matches_the_golden_file() {
         let frps = frps_address("frps.example.org").expect("valid address");
-        let text = frpc_toml(&frps, "s3cret\"token", PORTS);
+        let text = frpc_toml(&frps, "s3cret\"token", PORTS, "adm1n'pass");
         assert_eq!(text, include_str!("../../tests/fixtures/network/frpc.toml"));
         assert!(text.parse::<toml::Table>().is_ok(), "valid TOML");
     }
@@ -142,7 +148,7 @@ mod tests {
     #[test]
     fn an_empty_token_leaves_auth_out() {
         let frps = frps_address("203.0.113.9:7100").expect("valid address");
-        let text = frpc_toml(&frps, "", PORTS);
+        let text = frpc_toml(&frps, "", PORTS, "pass");
         assert!(!text.contains("auth"), "{text}");
         assert!(
             text.starts_with("serverAddr = \"203.0.113.9\"\nserverPort = 7100\n"),

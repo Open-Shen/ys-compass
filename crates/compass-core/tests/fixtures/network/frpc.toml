@@ -3,6 +3,8 @@ serverPort = 7000
 auth.token = 's3cret"token'
 webServer.addr = "127.0.0.1"
 webServer.port = 7400
+webServer.user = "compass"
+webServer.password = "adm1n'pass"
 
 [[proxies]]
 name = "open-shen-http"
