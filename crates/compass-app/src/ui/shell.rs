@@ -14,9 +14,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FocusHandle, Focusable, FontWeight, MouseButton, ObjectFit, Role,
-    SharedString, Stateful, Subscription, Task, Text, Window, WindowControlArea, div, img, text,
-    transparent_black,
+    AnyElement, App, ClickEvent, Div, Entity, FocusHandle, Focusable, FontWeight, MouseButton,
+    ObjectFit, Role, SharedString, Stateful, Subscription, Task, Text, Window, WindowControlArea,
+    div, img, text, transparent_black,
 };
 use tokio::sync::mpsc;
 use tracing::info;
@@ -800,8 +800,10 @@ fn caption_pill(
                 window,
                 cx,
             )
-            .when(!cfg!(windows), |el| {
-                el.on_click(|_, window, _| window.minimize_window())
+            .on_click(|event, window, _| {
+                if caption_click(event) {
+                    window.minimize_window();
+                }
             }),
         )
         .child(
@@ -815,14 +817,19 @@ fn caption_pill(
                 window,
                 cx,
             )
-            .when(!cfg!(windows), |el| {
-                el.on_click(cx.listener(|this, _, window, cx| {
-                    if this.should_close(window, cx) {
-                        window.remove_window();
-                    }
-                }))
-            }),
+            .on_click(cx.listener(|this, event, window, cx| {
+                if caption_click(event) && this.should_close(window, cx) {
+                    window.remove_window();
+                }
+            })),
         )
+}
+
+/// Should a caption button act on this click?
+///
+/// On Windows the system handles mouse clicks on its caption areas, so only keys count.
+fn caption_click(event: &ClickEvent) -> bool {
+    !cfg!(windows) || event.is_keyboard()
 }
 
 fn no_installs(cx: &mut Context<'_, Shell>, games: &Entity<Games>) -> impl IntoElement {
