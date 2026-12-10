@@ -1,0 +1,19 @@
+# Index of `ys-compass/`
+
+YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
+
+## Notes
+
+<!-- Human-written. Agents read this section and never edit it. -->
+
+---
+
+- `.claude/`: Rules copied from Open Shen and adapted (`rules/`), and the `agent-index` skill.
+- `.gpui-taste/history.json`: The theme dealer's history; keeps the next deal off this one.
+- `AGENTS.md`: Project instructions for every agent; `CLAUDE.md` imports it.
+- `DESIGN.md`: The visual design: the Tasteful deal, shell, Home layout, states, lexicon.
+- `PLAN.md`: Entry point to the plan files in `docs/agents/`.
+- `assets/fonts/`: DM Sans, Space Grotesk and Space Mono, with their OFL licences, for embedding.
+- `docs/CATALOGUE.md`: Features and their in-app checks.
+- `docs/agents/`: Plan files: roadmap, architecture, game, Linux, Open Shen, network, mods, UI, upstream.
+- `themes/`: Kit `ThemeSet` files: `theme.json` and the high-contrast `theme-contrast.json`.

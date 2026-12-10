@@ -1,0 +1,122 @@
+# Human - Linux support
+
+- Create a multi-platform application, such that it works on Linux and Windows (macOS isn't supported natively)
+- Have full Linux support, including managing Proton, Wine prefixes, etc.
+- Instead, use Collapse Launcher as a reference for how to do launcher work (Twintail should be helpful on Linux)
+
+---
+
+# Agent - Linux support
+
+On Linux the game runs through Proton inside the Steam Linux Runtime, the way Twintail does it,
+with plain Wine as the fallback for users who want it. All of this is `compass-core::compat`,
+compiled on Linux only. Phase 2.
+
+## Runners
+
+A runner is one Wine or Proton build. Compass lists three kinds:
+
+- **Downloaded Proton builds**: GE-Proton, Proton-CachyOS and Proton-EM, from their GitHub
+  releases (fischl's `get_github_release`), downloaded and extracted with fischl's
+  `download_runner` into `<data>/runners/<name>/`. `download_runner` refuses an empty checksum,
+  so Compass reads each release's published checksum file first and passes it through.
+- **Steam's own Proton installs**: found by reading `libraryfolders.vdf` with fischl's VDF parser
+  and listing each library's `steamapps/common/Proton*`, plus `compatibilitytools.d`. Used in
+  place, never copied.
+- **System Wine**: `wine` on `PATH`, for users who manage Wine themselves.
+
+Twintail's Genshin manifest sets minimum versions (`10.26-proton-ge`,
+`10.0-20251222-proton-cachyos`, `10.0-33-proton-em`) and turns protonfixes off; Compass uses the
+same floors and warns on a runner below them. Jadeite isn't needed for Genshin: Twintail removed
+it for every HoYoverse title.
+
+Runners aren't tied to installs: one download serves every install that picks it. Deleting a
+runner an install still uses is refused with the install's name.
+
+## Prefixes
+
+One prefix per install, at `<data>/prefixes/<install id>/` unless the user points it elsewhere.
+Compass only creates the folder; the prefix's `pfx/` and its `user.reg` don't exist until
+Proton's first run. Before writing registry keys into a new prefix, Compass runs a short first run
+(`<runner>/proton run wineboot` with the launch environment below) or waits for the first launch.
+With system
+Wine, Compass runs `wineboot --init` once and installs DXVK from its GitHub release into the
+prefix, since plain Wine ships without it. Proton bundles DXVK, so Proton prefixes skip that step.
+
+The installer already writes Open Shen's registry keys into a prefix's `user.reg` as `Z:\` paths
+(`open-shen-install`). Compass reuses that for the Offline mode (`004`) and for the game settings
+page (`002`).
+
+## Launching
+
+Proton runs inside the Steam Linux Runtime (sniper), downloaded with fischl's `download_steamrt`.
+The command, after Twintail's `game_launch_manager.rs`:
+
+```
+<steamrt>/_v2-entry-point --verb=<verb> -- <reaper> SteamLaunch AppId=0 -- <runner>/proton <verb> 'z:\<install folder>/<game exe>' <args>
+```
+
+- `<verb>` is `waitforexitandrun`, or `run` when a companion program (an fps unlocker, the XXMI
+  loader) is enabled: `waitforexitandrun` first waits for the prefix's running Wine processes to
+  exit, and the companion is one of them.
+- `<reaper>` is Steam's process reaper. Twintail ships its own copy of the binary; where Compass
+  gets one is decided in phase 2.
+- `AppId=0`: Twintail reads a Steam app id from Steam's environment and falls back to 0, and
+  Compass never runs under Steam.
+- The game path is the Unix path with `z:\` in front, as Twintail writes it. Twintail switches to
+  an `s:\` drive only for its `gamedrive` compat option, which Genshin's manifest doesn't set.
+
+Environment:
+
+| Variable | Value |
+|---|---|
+| `WINEPREFIX` | `<prefix>/pfx` |
+| `WINEARCH` | `win64` |
+| `SteamOS` | `1` |
+| `STEAM_COMPAT_DATA_PATH` | `<prefix>` |
+| `STEAM_COMPAT_INSTALL_PATH` | the install folder |
+| `STEAM_COMPAT_CLIENT_INSTALL_PATH` | empty |
+| `STEAM_COMPAT_TOOL_PATHS` | `<runner>` |
+| `STEAM_COMPAT_LIBRARY_PATHS` | `<install folder>:<prefix>/pfx` |
+| `STEAM_COMPAT_SHADER_PATH` | `<prefix>/shadercache` |
+| `STEAM_COMPAT_APP_ID`, `SteamGameId` | `0` |
+| `PROTONFIXES_DISABLE` | `1` |
+| `STEAM_COMPAT_CONFIG` | `noxalia` (Twintail's `proton_compat_config` for Genshin) |
+| `WINEDLLOVERRIDES` | `lsteamclient=d`, then the mods' proxy DLLs as `<name>=n,b` (`006`) |
+
+Twintail sets `WINEDLLOVERRIDES` to `lsteamclient=d;KRSDKExternal.exe=d` for every game, Genshin
+included. Compass keeps `lsteamclient=d` and drops the second entry: `KRSDKExternal.exe` belongs to
+Wuthering Waves' SDK, which Genshin doesn't ship.
+
+Plus the install's own variables, which win. System Wine skips the runtime and runs
+`wine <game exe>` with `WINEPREFIX` and the overrides.
+
+Wrappers, each a toggle that's disabled with the reason when its binary isn't on `PATH`:
+`gamemoderun`, `gamescope <args> --`, and `MANGOHUD=1`. A custom command template accepts
+`%command%` for users who need something else.
+
+The launch command is built by one plain function from the install, the runner and the toggles,
+returning the program, its arguments and its environment. That function is what the unit tests
+cover.
+
+## Open Shen under Proton
+
+The client patch is a Windows DLL and runs inside Proton like the game. The Open Shen server is a
+native Linux binary that Compass runs outside the prefix (`004`). Wine shares the host's network,
+so the game reaches a server on `127.0.0.1` with no extra setup. External tools a mod needs (an fps
+unlocker, the XXMI loader) run inside the same prefix through `<runner>/proton run` (`006`).
+
+## Tests
+
+Unit tests: the launch command for Proton with and without each wrapper, for system Wine, and with
+mod overrides merged into user variables; runner version comparison against the floors; reading
+Steam's library folders from a saved `libraryfolders.vdf`. In-app checks (Linux): launch with
+GE-Proton, Proton-CachyOS and system Wine; each wrapper; a Steam-installed Proton detected and
+used.
+
+## Limits
+
+Running Genshin under Wine is outside HoYoverse's support and its terms, and Compass can't change
+that. The plan also assumes the Steam Linux Runtime's entry point keeps the `--verb` interface
+Twintail uses today; Valve has changed runtime layouts before, so the runtime version Compass
+downloads is pinned and moved deliberately.

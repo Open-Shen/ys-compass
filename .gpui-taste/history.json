@@ -1,0 +1,10 @@
+[
+ {
+  "palette": "blueprint",
+  "type": "space",
+  "radius": "sharp",
+  "density": "regular",
+  "signature": "numeral-display",
+  "layout": "board"
+ }
+]

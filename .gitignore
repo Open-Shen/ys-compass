@@ -1,0 +1,5 @@
+/target
+AGENTS.local.md
+.claude/settings.local.json
+.claude/worktrees/
+.gpui-taste/shots/

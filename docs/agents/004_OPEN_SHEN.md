@@ -1,0 +1,167 @@
+# Human - Open Shen
+
+- Allow users to manage the Open Shen server, including having an interactive console they can use to write directly to the stdin, while supporting Open Shen's TTY interface
+- Allow users to manage the client mods they have installed, including the Open Shen client patch & the Open Shen Tools GM user interface
+- The launcher is **Open Shen second**. This means having compatibility for a few things:
+  - Fully offline - This is where the client manages the server. It should just be a dropdown option
+  - Hosted - This is where the user connects to a remote server. The client patch will take in some kind of argument (maybe a `--server` flag?) which is just a single domain name/IP address
+  - Local - This is where the launcher spins up the Open Shen server locally. It should allow the user to manage the server with a full terminal, including color, Open Shen's stdin auto-complete, etc.
+
+---
+
+# Agent - Open Shen
+
+Every install has a server mode, picked in the `Select` beside the play button: Official, Offline,
+Hosted or Local server. Official is `002` alone. The other three need the client patch, and Local
+server adds the server and its terminal. Phase 4. `compass-core::openshen` and `compass-app`'s
+`terminal` module.
+
+## The client patch
+
+The patch is a proxy for the game's `<Data>/Plugins/Astrolabe.dll`: it hooks what it needs, then
+forwards every export to the original, which it loads as `AstrolabeOrig.dll` beside the game's
+executable. Its settings are `config.toml` beside the executable. Compass gets it from autopatch:
+`/manifest/client?edition=<edition>` for the versions (the edition is required),
+`/client/<version>?edition=patch` (Hosted and Local server) or `edition=offline` (Offline) for the
+file, checked against the manifest's sha256.
+
+The patch must never be in place when the game starts on official servers, and the Sophon
+manifests expect the original. So Compass swaps it per launch instead of installing it once. Each
+swap first checks the game isn't running (`is_process_running`) and refuses with that reason if it
+is.
+
+1. Before launch in an Open Shen mode, keep a pristine copy of the original in
+   `<data>/astrolabe/<game version>/Astrolabe.dll` (first time only, checked by hash), copy it to
+   `AstrolabeOrig.dll` beside the executable, and put the patch at `Plugins/Astrolabe.dll`.
+2. When the game exits, and before any job (`002`), put the original back and remove
+   `AstrolabeOrig.dll`.
+3. The swap state is written to the install's entry before the files move, so a Compass crash in
+   the middle is repaired on the next start.
+
+The installer currently renames the original to `Plugins/Astrolabe.dll.orig` instead, which the
+patch can't find. The installer side is changing to the patch's layout (`008`, item 2), and the
+swap logic moves into `open-shen-install` with it, so both apps share one implementation.
+
+## Hosted
+
+The user types one address as `host[:port]`, with no scheme; the port defaults to 8080. Compass
+trims it, rejects whitespace or a scheme inside it, keeps a list of recent addresses per install,
+and launches the game with `--server` and the address as typed. The patch fetches
+everything else from that server. The flag doesn't exist yet (`008`, item 5); until it does, the
+patch's existing `--ps-addr <host> --ps-port <port>` pair is the only way in, and Compass doesn't
+build against it, per the human's instruction.
+
+## Local server
+
+Compass downloads and runs the all-in-one `open-shen` binary itself and hosts its console.
+
+**Files.** The binary from `/bin/<windows-x86|linux-x86|linux-arm64>/<version>` and the resource
+pack from `/resources/<version>`, into the locations `open-shen-install` defines (the binary in
+Open Shen's program folder, `resources.zip` in the user folder), so the installer and Compass share
+one copy. In portable mode both go under the portable data folder instead (`001`). The server's
+working folder is `<user folder>/server/`, or `<data>/server/` in portable mode: its `data/`
+(SQLite databases), `resources/keys/` and the generated `open-shen.toml` live there, because the
+server resolves its data and key paths from its working directory.
+
+**Config.** The server starts only the components whose sections exist and requires
+`[server] region`, so Compass writes a complete `open-shen.toml` from the install's server settings
+with one plain function. Defaults Compass writes: HTTP on `0.0.0.0:8080`, the game's KCP on UDP
+`0.0.0.0:22102`, metrics off, the admin gRPC API on `127.0.0.1:22400` with a 32-byte random token
+Compass keeps in its settings and passes through the environment. The settings page edits the keys
+users need (region name, ports, advertised host from `005`); "Open config file" covers the rest,
+and Compass never overwrites a file the user edited by hand: it writes `open-shen.toml` only when
+the file still matches the hash of the last version it wrote.
+
+**Keys.** The Open Shen release archive ships the stock `resources/keys/`, the ones the stock patch
+expects, but autopatch's `/bin` serves only the bare binary, so a Compass download has no keys.
+Until autopatch serves them or the server embeds the stock keys as its default (`008`, item 6), the
+keys are set up by hand. Generating new keys wouldn't help: they wouldn't match the patch.
+
+**Start.** Compass spawns the server in a pseudo-terminal (the `terminal` module), with `--config`,
+the working folder above, `TERM=xterm-256color` and `COLORTERM=truecolor`. A real terminal is what
+switches on Open Shen's line editor: it checks that stdin and stdout are terminals, `TERM` isn't
+`dumb`, and it owns the terminal's foreground process group, all of which hold for a child spawned
+as the session leader of its own PTY. The server is ready when `/healthz` on the HTTP port answers.
+The `game serving tunnels at` log line is only a hint: it's logged before the gate, SDK and
+dispatch start. Play then launches the game with `--server 127.0.0.1:<http port>`.
+
+**Stop.** Open Shen saves every player before exiting on Ctrl+C at an empty prompt. On Linux
+Compass sends Ctrl+U (clear the line) then Ctrl+C into the PTY. On Windows, where the server has no
+line editor, Ctrl+U would land as a literal byte, so Compass sends Ctrl+C alone. It then waits up
+to the server's `shutdown_timeout_ms` (90 000 ms by default; saves drain within
+`save_drain_timeout_ms`, 60 000 ms in the example config) before offering Force stop. Force stop
+sends a second Ctrl+C first, which makes the server exit with 130, and kills it only if that
+doesn't work.
+Exit codes are 0 (clean), 1 (failed), 2 (bad config, shown with the config error) and 130
+(forced).
+
+**Lifetime.** The server's lifetime is tied to Compass's: closing the window while it runs asks
+whether to stop it. On Windows a kill-on-close job object covers a Compass crash (a hard stop). On
+Linux, `PR_SET_PDEATHSIG` fires when the thread that spawned the child exits, not the process, so
+Compass spawns the PTY from a dedicated thread that lives as long as the server. alacritty's
+`tty::new` may give no pre-exec hook to set it from; phase 4 checks that first, and if it can't be
+set, Compass kills the server's process group itself on exit.
+
+**Windows.** Open Shen's line editor is Unix-only today: on Windows it reads plain lines, so the
+terminal shows colour but no completion, hints or history. Enabling it under ConPTY is with the
+agent doing Open Shen's console work (`008`, item 1).
+
+## The terminal
+
+`compass-app`'s `terminal` module is a GPUI element over `alacritty_terminal` 0.26: alacritty's
+`tty` module opens the PTY
+(Unix PTY or ConPTY, Windows 10 1809 or newer), its event loop thread feeds a `Term` behind a mutex,
+and the element draws the visible grid.
+
+- Rendering: one shaped text run per row, split where the style changes, with quads for cell
+  backgrounds, the cursor and the selection. The renderer is ported from `gpui_xterm` (MIT), which
+  targets an older Kit; Zed's terminal crates are GPL-3.0 and aren't copied from.
+- Input: keystrokes become the escape sequences the terminal's modes ask for (application cursor
+  keys, bracketed paste); Ctrl+Shift+C and Ctrl+Shift+V copy and paste; mouse selection copies.
+- Scrollback of 10,000 lines; resizing the element resizes the PTY.
+- The 16-colour table lives in the module's `theme.rs` (the lint exempts `theme.rs`), derived from
+  the theme's roles where it can be and tuned to hold 4.5:1 on the dark ground (`DESIGN.md`).
+- Focus: the terminal takes keyboard focus when the Server page opens. While it has focus, only
+  Ctrl+Shift chords and Ctrl+Tab reach the app; every other key, Escape included, goes to the
+  server. Ctrl+Tab leaves it.
+
+Above the terminal, a status strip: state, uptime, the two ports, players online as the page's key
+figure (from the admin API: `RunOp` with `OnlineCount`, or `ListServers`' `load` and `max_load`),
+and Start, Stop and Restart.
+
+## Offline
+
+Offline is the patch's job: its offline edition starts the downloaded server itself, finding it
+through the registry keys the installer writes (`HKCU\Software\Open Shen`: `InstallDir`, `UserDir`,
+`GameDir`, `Version`; on Linux, `install.toml` plus the same keys in the prefix's `user.reg`).
+Compass's part is small: download the server and resources as for Local server, write those keys
+through `open-shen-install`, put the offline edition in place with the swap above, and launch with
+no address. The patch side isn't built (`008`, item 9), so the server mode dropdown shows Offline
+disabled with the reason "Needs a client patch release with Offline support" until a patch release
+that supports it is published.
+
+## GM tools
+
+The GM panel is `gm_overlay.dll` from the Open Shen Tools releases. Compass downloads it, places it
+at `<game>/mods/gm_overlay.dll`, and adds `mods/gm_overlay.dll` to the patch's `chainload` list in
+`config.toml`. The GM tools support only the Global 7.2 client (`OSRELWin7.2.0`), so its toggle on
+the Mods page (`006`) is shown only for Global installs in an Open Shen mode. Autopatch doesn't
+serve it yet (`008`, item 7).
+
+## Tests
+
+Unit tests: `open-shen.toml` generation (a golden file per mode), the hand-edit hash check, the
+launch arguments per mode, the readiness log-hint matcher, the Astrolabe swap as a plain function
+from the current file state to the steps to run (including the crash-recovery states), and the
+key-to-escape-sequence table in the `terminal` module.
+
+In-app checks: Hosted against a running server (once the patch takes `--server`); Local server on
+Linux with colour, Tab completion and history; Local server on Windows with colour (completion
+after `008`, item 1); Stop saves and exits 0; a bad config shows the exit-2 error; official launch
+after an Open Shen launch finds the original DLL back; the GM panel opens in game.
+
+## Limits
+
+The swap trusts that nothing else rewrites `Astrolabe.dll` while the game runs. A HoYoPlay update
+started in parallel would; Compass can't prevent that, but the swap state lets it notice on the
+next start and repair the install instead of guessing.
