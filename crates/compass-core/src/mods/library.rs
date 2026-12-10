@@ -226,7 +226,14 @@ impl ModLibrary {
                 continue;
             }
 
-            let id = ModId::try_from(entry.file_name().to_string_lossy().into_owned())?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let id = match ModId::try_from(name) {
+                Ok(id) => id,
+                Err(error) => {
+                    warn!("skipping a folder in the mod library: {error}");
+                    continue;
+                }
+            };
             match self.load(&id) {
                 Ok(loaded) => mods.push(loaded),
                 Err(error) => warn!("skipping mod {id}: {error}"),
@@ -399,6 +406,20 @@ mod tests {
             [added],
             "reads back the same"
         );
+    }
+
+    #[test]
+    fn a_folder_that_isnt_a_mod_doesnt_stop_the_list() {
+        let setup = setup();
+        let source = setup.downloads.join("ReShade64.dll");
+        fs::write(&source, "dll").expect("source");
+        let added = setup
+            .library
+            .add(&source, Preset::ReShade.manifest("ReShade64.dll"), &[], &[])
+            .expect("added");
+        fs::create_dir_all(setup.library.root.join("My Mods")).expect("stray folder");
+
+        assert_eq!(setup.library.list().expect("lists"), [added]);
     }
 
     #[test]
