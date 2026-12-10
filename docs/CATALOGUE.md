@@ -409,7 +409,7 @@ lists every check nobody has run yet.
     shows. `eu` saves, and `compass.toml` holds `region = "eu"` for the install.
   - [ ] **In-app (Linux):** Open Config File is disabled before the first start and opens
     `open-shen.toml` after it.
-  - [x] **In-app (Linux):** in dark, light and both high contrast modes, at Normal and Small, the
+  - [ ] **In-app (Linux):** in dark, light and both high contrast modes, at Normal and Small, the
     page lays out without clipping and the console's ground, text and ANSI colours stay legible.
   - [ ] **In-app (Linux):** start the server; the terminal panel takes focus with an accent
     stroke, the uptime counts, and the Settings tab's boxes are disabled with "Stop the server to
