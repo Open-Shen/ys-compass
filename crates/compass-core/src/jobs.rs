@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fischl::FischlError;
@@ -175,6 +175,15 @@ impl Drop for JobSlot {
     }
 }
 
+/// Stops a job between its steps, before fischl's own cancel check is running.
+fn stop_if_cancelled(cancel: &AtomicBool) -> Result<(), JobError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(JobError::Cancelled);
+    }
+
+    Ok(())
+}
+
 async fn refuse_running(install: &Install) -> Result<(), JobError> {
     let probed = install.clone();
     if tokio::task::spawn_blocking(move || probed.is_running()).await? {
@@ -201,6 +210,7 @@ impl JobSlot {
     ) -> Result<(), JobError> {
         let install = &self.install;
         refuse_running(install).await?;
+        stop_if_cancelled(&cancel)?;
 
         progress.send_replace(JobProgress::default());
         let run = Run { install, client, progress, cancel };
@@ -215,6 +225,7 @@ impl JobSlot {
         .await?;
 
         let branches = client.branches(install.region()).await?;
+        stop_if_cancelled(&run.cancel)?;
 
         match job {
             Job::Install { voice_packs } => run.install(&branches.main, &voice_packs).await,
@@ -238,6 +249,7 @@ struct Run<'a> {
 impl Run<'_> {
     async fn install(&self, live: &Branch, packs: &[VoicePack]) -> Result<(), JobError> {
         let build = self.client.build(self.install.region(), live, None).await?;
+        stop_if_cancelled(&self.cancel)?;
         let manifests = select_manifests(&build.manifests, packs)?;
         let needed = manifests
             .iter()
@@ -400,6 +412,7 @@ impl Run<'_> {
 
     async fn repair(&self, live: &Branch, on_disk: OnDisk) -> Result<(), JobError> {
         let build = self.client.build(self.install.region(), live, None).await?;
+        stop_if_cancelled(&self.cancel)?;
         let packs = self.blocking(Install::voice_packs).await?;
         let manifests = select_manifests(&build.manifests, &packs)?;
 
@@ -717,6 +730,19 @@ mod tests {
             "{refused:?}"
         );
         assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
+    }
+
+    #[tokio::test]
+    async fn a_job_cancelled_before_it_starts_stops_without_touching_the_network() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let install = Install::open(&game_folder(dir.path())).expect("opens");
+        let slot = Jobs::default().claim(&install).expect("claims");
+        let client = HypClient::new(reqwest::Client::new());
+        let (progress, _) = watch::channel(JobProgress::default());
+
+        let cancel = Arc::new(AtomicBool::new(true));
+        let result = slot.run(&client, Job::Repair, &progress, cancel).await;
+        assert!(matches!(result, Err(JobError::Cancelled)), "{result:?}");
     }
 
     #[tokio::test]
