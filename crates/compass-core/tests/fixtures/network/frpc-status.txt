@@ -1,0 +1,10 @@
+Proxy Status...
+
+TCP
+Name            Status   LocalAddr       Plugin  RemoteAddr             Error  
+open-shen-http  running  127.0.0.1:8080          frps.example.org:8080         
+
+UDP
+Name            Status   LocalAddr        Plugin  RemoteAddr              Error  
+open-shen-game  running  127.0.0.1:22102          frps.example.org:22102         
+

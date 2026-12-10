@@ -1,0 +1,4 @@
+200 listnetworks <nwid> <name> <mac> <status> <type> <dev> <ZT assigned ips>
+200 listnetworks 8056c2e21c000001 earth.zerotier.net 02:9b:6b:ae:2a:04 OK PUBLIC ztmjfp7kiq 10.147.17.12/24,fd80:56c2:e21c:0:199:93a2:7d3b:d6ba/88
+200 listnetworks a09acf02337b057b friends 5e:22:31:aa:01:9c OK PRIVATE zt3jnwghuq 172.26.4.9/16
+200 listnetworks 1c33c1ced015c144 - 7a:11:fe:00:aa:01 REQUESTING_CONFIGURATION PRIVATE ztbto5ia3a -

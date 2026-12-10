@@ -1,0 +1,294 @@
+//! frpc and playit, downloaded from their GitHub releases and checked before use.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use reqwest::header::USER_AGENT;
+use serde::Deserialize;
+use tokio::fs;
+use tokio::process::Command;
+
+use crate::openshen::autopatch::{AutopatchError, Platform, download_verified, is_version};
+
+/// frp's checksum asset, `<sha256>  <asset name>` per line.
+pub const FRP_CHECKSUMS: &str = "frp_sha256_checksums.txt";
+/// GitHub's API refuses requests without one.
+const API_USER_AGENT: &str = "ys-compass";
+
+#[derive(Debug, thiserror::Error)]
+pub enum AgentError {
+    #[error("GitHub: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("{0}")]
+    Download(#[from] AutopatchError),
+    #[error("the release has no `{0}`")]
+    MissingAsset(String),
+    #[error("no published checksum for `{0}`")]
+    NoChecksum(String),
+    #[error("release tag `{0}` isn't a version")]
+    BadVersion(String),
+    #[error("unpacking with tar failed: {0}")]
+    Extract(String),
+    #[error("{0}")]
+    Io(#[from] io::Error),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    Frpc,
+    Playit,
+}
+
+impl Tool {
+    const fn repository(self) -> &'static str {
+        match self {
+            Self::Frpc => "fatedier/frp",
+            Self::Playit => "playit-cloud/playit-agent",
+        }
+    }
+
+    const fn folder(self) -> &'static str {
+        match self {
+            Self::Frpc => "frpc",
+            Self::Playit => "playit",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct GithubRelease {
+    pub tag_name: String,
+    pub assets: Vec<GithubAsset>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct GithubAsset {
+    pub name: String,
+    pub size: u64,
+    /// `sha256:<hex>`, filled in by GitHub for assets uploaded since mid-2025.
+    pub digest: Option<String>,
+    pub browser_download_url: String,
+}
+
+impl GithubRelease {
+    pub fn version(&self) -> &str {
+        self.tag_name.strip_prefix('v').unwrap_or(&self.tag_name)
+    }
+
+    fn asset(&self, name: &str) -> Result<&GithubAsset, AgentError> {
+        let asset = self.assets.iter().find(|asset| asset.name == name);
+        asset.ok_or_else(|| AgentError::MissingAsset(name.to_owned()))
+    }
+}
+
+pub fn asset_name(tool: Tool, version: &str, platform: Platform) -> String {
+    match (tool, platform) {
+        (Tool::Frpc, Platform::WindowsX86) => format!("frp_{version}_windows_amd64.zip"),
+        (Tool::Frpc, Platform::LinuxX86) => format!("frp_{version}_linux_amd64.tar.gz"),
+        (Tool::Frpc, Platform::LinuxArm64) => format!("frp_{version}_linux_arm64.tar.gz"),
+        (Tool::Playit, Platform::WindowsX86) => "playit-windows-x86_64-signed.exe".to_owned(),
+        (Tool::Playit, Platform::LinuxX86) => "playit-linux-amd64".to_owned(),
+        (Tool::Playit, Platform::LinuxArm64) => "playit-linux-aarch64".to_owned(),
+    }
+}
+
+/// Where the runnable binary sits inside `<data>/bin/<tool>/<version>/`.
+pub fn binary_path(version_dir: &Path, tool: Tool, version: &str, platform: Platform) -> PathBuf {
+    let exe = if platform == Platform::WindowsX86 {
+        ".exe"
+    } else {
+        ""
+    };
+    match tool {
+        Tool::Frpc => {
+            let archive = asset_name(tool, version, platform);
+            let folder = archive.trim_end_matches(".zip").trim_end_matches(".tar.gz");
+            version_dir.join(folder).join(format!("frpc{exe}"))
+        }
+        Tool::Playit => version_dir.join(format!("playit{exe}")),
+    }
+}
+
+pub fn frp_checksum<'a>(checksums: &'a str, asset: &str) -> Option<&'a str> {
+    checksums.lines().find_map(
+        |line| match line.split_whitespace().collect::<Vec<_>>()[..] {
+            [sha256, name] if name == asset => Some(sha256),
+            _ => None,
+        },
+    )
+}
+
+pub async fn latest_release(
+    client: &reqwest::Client,
+    tool: Tool,
+) -> Result<GithubRelease, AgentError> {
+    let url = format!(
+        "https://api.github.com/repos/{}/releases/latest",
+        tool.repository()
+    );
+    let response = client
+        .get(url)
+        .header(USER_AGENT, API_USER_AGENT)
+        .send()
+        .await?;
+
+    Ok(response.error_for_status()?.json().await?)
+}
+
+/// Puts `tool` from `release` into `<data>/bin/<tool>/<version>/` and returns its binary.
+///
+/// An already installed version is returned without a download.
+pub async fn install(
+    client: &reqwest::Client,
+    data_dir: &Path,
+    tool: Tool,
+    release: &GithubRelease,
+    platform: Platform,
+    progress: impl FnMut(u64, u64),
+) -> Result<PathBuf, AgentError> {
+    let version = release.version();
+    if !is_version(version) {
+        return Err(AgentError::BadVersion(release.tag_name.clone()));
+    }
+
+    let dir = data_dir.join("bin").join(tool.folder()).join(version);
+    let binary = binary_path(&dir, tool, version, platform);
+    if fs::try_exists(&binary).await? {
+        return Ok(binary);
+    }
+
+    fs::create_dir_all(&dir).await?;
+    let name = asset_name(tool, version, platform);
+    let asset = release.asset(&name)?;
+    let url = &asset.browser_download_url;
+    match tool {
+        Tool::Frpc => {
+            let checksums = release.asset(FRP_CHECKSUMS)?;
+            let checksums = client.get(&checksums.browser_download_url).send().await?;
+            let checksums = checksums.error_for_status()?.text().await?;
+            let sha256 = frp_checksum(&checksums, &name)
+                .ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
+
+            let archive = dir.join(&name);
+            download_verified(client, url, &archive, sha256, asset.size, progress).await?;
+            extract(&archive, &dir).await?;
+            fs::remove_file(&archive).await?;
+        }
+        Tool::Playit => {
+            let digest = asset
+                .digest
+                .as_deref()
+                .and_then(|digest| digest.strip_prefix("sha256:"));
+            let sha256 = digest.ok_or_else(|| AgentError::NoChecksum(name.clone()))?;
+
+            download_verified(client, url, &binary, sha256, asset.size, progress).await?;
+            #[cfg(unix)]
+            make_executable(&binary)?;
+        }
+    }
+
+    if !fs::try_exists(&binary).await? {
+        return Err(AgentError::MissingAsset(binary.display().to_string()));
+    }
+
+    Ok(binary)
+}
+
+/// The system `tar`; Windows 10 1803 and newer ship bsdtar, which reads zip too.
+async fn extract(archive: &Path, into: &Path) -> Result<(), AgentError> {
+    let mut command = Command::new("tar");
+    command
+        .arg("-xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(into)
+        .kill_on_drop(true);
+    // CREATE_NO_WINDOW, or tar flashes a console over the launcher.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+
+    let output = command.output().await?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(AgentError::Extract(format!(
+            "{}: {}",
+            output.status,
+            stderr.trim()
+        )));
+    }
+
+    Ok(())
+}
+
+#[cfg(unix)]
+fn make_executable(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CHECKSUMS: &str = include_str!("../../tests/fixtures/network/frp_sha256_checksums.txt");
+    const PLATFORMS: [Platform; 3] = [
+        Platform::WindowsX86,
+        Platform::LinuxX86,
+        Platform::LinuxArm64,
+    ];
+
+    #[test]
+    fn every_frp_asset_name_is_one_the_real_release_publishes_a_checksum_for() {
+        for platform in PLATFORMS {
+            let name = asset_name(Tool::Frpc, "0.72.0", platform);
+            assert!(
+                frp_checksum(CHECKSUMS, &name).is_some(),
+                "{name} not in the checksum file"
+            );
+        }
+        assert_eq!(
+            frp_checksum(CHECKSUMS, "frp_0.72.0_linux_amd64.tar.gz"),
+            Some("daf719b32ca2778770bb92955e231a07414d754378b9af328aa2642862479804")
+        );
+        assert_eq!(frp_checksum(CHECKSUMS, "frp_0.72.0_linux_amd64"), None);
+    }
+
+    #[test]
+    fn every_playit_asset_name_is_in_the_real_release_with_a_digest() {
+        let release: GithubRelease = serde_json::from_str(include_str!(
+            "../../tests/fixtures/network/playit-release.json"
+        ))
+        .expect("release JSON");
+        assert_eq!(release.version(), "2.1.0");
+        for platform in PLATFORMS {
+            let asset = release
+                .asset(&asset_name(Tool::Playit, "2.1.0", platform))
+                .expect("listed");
+            assert!(
+                asset
+                    .digest
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("sha256:")),
+                "{asset:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn frpc_sits_in_the_archive_folder_and_playit_beside_it() {
+        let dir = Path::new("data/bin/frpc/0.72.0");
+        assert_eq!(
+            binary_path(dir, Tool::Frpc, "0.72.0", Platform::LinuxX86),
+            dir.join("frp_0.72.0_linux_amd64").join("frpc")
+        );
+        assert_eq!(
+            binary_path(dir, Tool::Frpc, "0.72.0", Platform::WindowsX86),
+            dir.join("frp_0.72.0_windows_amd64").join("frpc.exe")
+        );
+        assert_eq!(
+            binary_path(dir, Tool::Playit, "2.1.0", Platform::WindowsX86),
+            dir.join("playit.exe")
+        );
+    }
+}

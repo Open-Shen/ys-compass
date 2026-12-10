@@ -1,0 +1,23 @@
+{
+  "tag_name": "v2.1.0",
+  "assets": [
+    {
+      "name": "playit-linux-aarch64",
+      "size": 9418952,
+      "digest": "sha256:b72725a627685e0064ba3c5ccf3ac5ba45278620e3fc1bba1bb5d9f8ec40a538",
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playit-linux-aarch64"
+    },
+    {
+      "name": "playit-linux-amd64",
+      "size": 8948464,
+      "digest": "sha256:86f36c295f281b575269c216d58268c4ebdb7efa7fe9d012542295cc7d043e24",
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playit-linux-amd64"
+    },
+    {
+      "name": "playit-windows-x86_64-signed.exe",
+      "size": 7902304,
+      "digest": "sha256:a39ce69272301b6a5b69b5e0d1bab0cf9348918864e8bd28f87352103908b47b",
+      "browser_download_url": "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playit-windows-x86_64-signed.exe"
+    }
+  ]
+}

@@ -42,6 +42,15 @@ lists every check nobody has run yet.
 
 ### NET: network
 
+- [ ] **NET-1** Router port mapping over UPnP: UDP game and TCP HTTP mapped, renewed, and removed
+  on stop.
+  - [ ] **In-app (Linux):** on a UPnP router, map both ports; the router lists them, and they are
+    gone after Stop.
+- [ ] **NET-2** Tunnel agents: frpc and playit downloaded into `<data>/bin/<tool>/<version>/` and
+  checked before they run.
+  - [ ] **In-app (Linux):** install frpc; it lands under `bin/frpc/<version>/` and runs
+    `frpc --version`.
+
 ### MOD: mods
 
 ### UI: Home and the other screens

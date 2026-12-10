@@ -67,6 +67,33 @@ it, the address to share with a Copy button: the exact string a friend pastes in
 `host[:port]` with no scheme (`004`). Each method above is one row with its state (off, starting,
 active with its address, or failed with the reason).
 
+## Core API
+
+`compass-core::network`, no UI:
+
+- `NetworkSettings`: the enabled `Method` (`LocalOnly` by default, `Lan`, `Upnp`, `Frp`, `Playit`,
+  `Tailscale`, `ZeroTier`), the frps address and token, the playit secret path.
+- `lan::lan_addresses` lists this machine's private IPv4 addresses through `if-addrs` (std has no
+  interface list); `lan::is_behind_cgnat` checks the router's external address.
+- `upnp::PortMapping::map` finds the gateway, refuses behind carrier-grade NAT, maps both ports
+  with a one-hour lease and renews every half lease. `unmap` removes the mappings; `Drop` does it
+  on a spawned task when a tokio runtime is still there.
+- `frp::frpc_toml` writes the config with the admin web server on `127.0.0.1:7400`, because frpc
+  only tells the public address through `frpc status`, never in its log. `parse_frpc_status`
+  reads that table. Remote ports equal the local ones.
+- `playit::parse_playit_output` reads the claim link and the `<public> => <local>` tunnel lines.
+  playit 0.15 prints those lines in `--stdout` mode; 2.x prints them only in its TUI and logs
+  nothing about tunnels in stdout mode, so phase 5 has to pick the agent version or read the
+  tunnels another way (its IPC or the playit API with the agent secret).
+- `private`: `tailscale ip -4` and `zerotier-cli listnetworks`, each with a parse function.
+- `agents::install` puts frpc or playit in `<data>/bin/<tool>/<version>/`: frp checked against
+  its `frp_sha256_checksums.txt` asset and unpacked with the system `tar` (bsdtar reads the zip on
+  Windows 10 1803 and newer), playit checked against the GitHub API's asset digest, since it
+  publishes no checksum file.
+- `choose(active, ports)` turns the active method's result into a `Reach` (the HTTP address to
+  share and the game address), and `advertise(game, bound_port)` into `[gate] advertise_domain`,
+  `advertise_port` and `[sdk] gate_address`.
+
 ## Tests
 
 Unit tests: carrier-grade NAT detection from an address; `frpc.toml` generation (golden file);
