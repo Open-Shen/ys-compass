@@ -453,7 +453,8 @@ impl ModsPage {
                 "mods-companions",
                 t("mods.companion_title"),
                 t("mods.companion_not_started"),
-            );
+            )
+            .wrap();
             bars.push(bar.into_any_element());
         }
 
