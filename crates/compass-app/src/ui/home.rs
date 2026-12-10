@@ -1305,9 +1305,7 @@ fn flyout_title(text: String) -> Div {
         .child(text)
 }
 
-/// Repair, Uninstall and Change Game Location, the flyout's Game Installation group.
-///
-/// Repair and Uninstall are hidden, not disabled, until the game is on disk, as in Collapse.
+/// The Game Installation group; Repair and Uninstall stay hidden until the game is on disk.
 fn installation_buttons(
     actions: &QuickActions,
     home: &WeakEntity<Home>,

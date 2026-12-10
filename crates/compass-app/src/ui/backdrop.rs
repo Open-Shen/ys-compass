@@ -359,7 +359,7 @@ impl Backdrop {
             return;
         }
 
-        // Art already read once decodes without the toast, as Collapse's does.
+        // Art whose accent is saved decodes without the toast.
         self.loading = !accent::is_saved(&self.cache_dir, &path);
         let cache_dir = self.cache_dir.clone();
         let decode_path = path.clone();

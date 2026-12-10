@@ -155,7 +155,6 @@ impl Decoder {
             }
         }
 
-        // It may already be gone, which is fine.
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

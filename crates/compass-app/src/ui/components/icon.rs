@@ -41,10 +41,10 @@ pub(crate) enum Glyph {
     Sync,
     Clock,
     Folder,
-    /// Font Awesome's solid folder-open, on Change Game Location as in Collapse.
+    /// Font Awesome's solid folder-open, on Change Game Location.
     FolderOpen,
     Image,
-    /// Font Awesome's regular image, on App Settings' Select as in Collapse.
+    /// Font Awesome's regular image, on App Settings' Select.
     Picture,
     Delete,
     Code,

@@ -552,7 +552,7 @@ fn check_folder(
     Ok((install.folder().to_owned(), install.region()))
 }
 
-/// The canonical folder Change Game Location saves, which may be any folder, as in Collapse.
+/// The canonical folder Change Game Location saves, unless another install or region claims it.
 fn check_relocation(folder: &Path, region: Region, others: &[PathBuf]) -> Result<PathBuf, Refusal> {
     let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
     if is_listed(others, &folder) {
