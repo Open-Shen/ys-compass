@@ -544,7 +544,7 @@ impl ServerPage {
         });
     }
 
-    /// A second Ctrl+C makes the server exit 130 without saving; a kill follows if it hangs.
+    /// Sends a second Ctrl+C, so the server exits 130 unsaved. A kill follows if it hangs.
     fn force_stop(&mut self, cx: &mut Context<'_, Self>) {
         let Some(session) = &mut self.session else {
             return;

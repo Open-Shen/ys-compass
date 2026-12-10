@@ -1,5 +1,4 @@
-//! A terminal element over alacritty's PTY and grid, for the Local server's console.
-//! Grid drawing and key mapping adapted from `gpui_xterm` (MIT), notice in `LICENSE-gpui_xterm`.
+//! The Local server's console, ported from `gpui_xterm` (MIT, see `LICENSE-gpui_xterm`).
 
 mod input;
 mod pty;
