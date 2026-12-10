@@ -303,6 +303,9 @@ impl Render for AddMod {
         );
 
         let dxvk = cfg!(target_os = "linux") && self.preset.is_some_and(Preset::collides_with_dxvk);
+        let companion = self
+            .preset
+            .is_some_and(|preset| preset.manifest("").companion.is_some());
         let room = window.viewport_size().height - DIALOG_CHROME;
 
         v_flex()
@@ -324,6 +327,9 @@ impl Render for AddMod {
                         .text_color(palette.text_secondary)
                         .child(text!(t("mods.add_dxvk"))),
                 )
+            })
+            .when(companion, |el| {
+                el.child(caption(t("mods.companion_not_started"), cx))
             })
             .when(self.preset.is_none(), |el| el.child(self.other_fields(cx)))
             .child(self.file_field(cx))
@@ -395,7 +401,9 @@ impl AddMod {
                         .ok();
                     },
                 );
-                fields = fields.child(labelled(t("mods.add_start"), starts).w_full());
+                fields = fields
+                    .child(labelled(t("mods.add_start"), starts).w_full())
+                    .child(caption(t("mods.companion_not_started"), cx));
             }
             Kind::Chainload => {}
         }
