@@ -92,12 +92,14 @@ impl Press {
     ) -> Stateful<Div> {
         let Self { role, label, fills, text, disabled, focus } = self;
         let id = id.into();
-        let focus = focus.unwrap_or_else(|| {
-            window
-                .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true))
-                .read(cx)
-                .clone()
-        });
+        let focus = focus
+            .unwrap_or_else(|| {
+                window
+                    .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle())
+                    .read(cx)
+                    .clone()
+            })
+            .tab_stop(!disabled);
         let ring = focus.is_focused(window) && window.last_input_was_keyboard();
 
         div()
@@ -108,6 +110,8 @@ impl Press {
             .flex()
             .flex_shrink_0()
             .items_center()
+            // A press must neither focus the control nor start a window drag, even disabled.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .map(|el| {
                 if disabled {
                     el.bg(fills.disabled).text_color(text.disabled)
@@ -116,8 +120,6 @@ impl Press {
                         .text_color(text.rest)
                         .hover(|style| style.bg(fills.hover).text_color(text.hover))
                         .active(|style| style.bg(fills.pressed).text_color(text.pressed))
-                        // A press must neither focus the control nor start a window drag.
-                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 }
             })
             .when(ring, |el| el.focus_ring_style(window, cx))
