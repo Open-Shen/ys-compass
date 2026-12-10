@@ -5,6 +5,8 @@ use std::time::Duration;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, BoxShadow, Hsla, Pixels, Rems, Size, hsla, point, px, rems, size};
 
+use super::theme;
+
 /// `0xRRGGBBAA` as an [`Hsla`], at compile time.
 #[expect(
     clippy::float_cmp,
@@ -247,8 +249,118 @@ pub(crate) const LIGHT: Palette = Palette {
     accent_fallback: rgba(0x6937_58FF),
 };
 
+/// High contrast: opaque fills, full-strength text and solid strokes.
+pub(crate) const CONTRAST_DARK: Palette = Palette {
+    card: rgba(0x0000_00FF),
+    social_rail: rgba(0x0000_00FF),
+    pill: rgba(0x0000_00FF),
+    combo: rgba(0x0000_00FF),
+    control: rgba(0x0000_00FF),
+    settings_card: rgba(0x0000_00FF),
+    glass_button: rgba(0x0000_00FF),
+    toggle: rgba(0x0000_00FF),
+    nav_pane: rgba(0x0000_00FF),
+    notification_panel: rgba(0x0000_00FF),
+    info_bar: rgba(0x0000_00FF),
+    carousel: rgba(0x0000_00FF),
+    carousel_pips: rgba(0x0000_00FF),
+    progress_disc: rgba(0x0000_00FF),
+    dialog: rgba(0x0000_00FF),
+    caption: rgba(0x0000_00FF),
+    smoke: rgba(0x0000_00FF),
+    window: rgba(0x0000_00FF),
+    combo_disabled: rgba(0x0000_00FF),
+    control_disabled: rgba(0x0000_00FF),
+    glass_button_disabled: rgba(0x0000_00FF),
+    nav_disabled: rgba(0x0000_00FF),
+    accent_disabled: rgba(0x0000_00FF),
+    pill_hover: rgba(0x3D3D_3DFF),
+    combo_hover: rgba(0x3D3D_3DFF),
+    control_hover: rgba(0x3D3D_3DFF),
+    glass_button_hover: rgba(0x3D3D_3DFF),
+    toggle_active: rgba(0x3D3D_3DFF),
+    nav_hover: rgba(0x3D3D_3DFF),
+    nav_selected: rgba(0x3D3D_3DFF),
+    caption_hover: rgba(0x3D3D_3DFF),
+    pill_pressed: rgba(0x5C5C_5CFF),
+    combo_pressed: rgba(0x5C5C_5CFF),
+    control_pressed: rgba(0x5C5C_5CFF),
+    glass_button_pressed: rgba(0x5C5C_5CFF),
+    nav_pressed: rgba(0x5C5C_5CFF),
+    nav_selected_hover: rgba(0x5C5C_5CFF),
+    nav_selected_pressed: rgba(0x5C5C_5CFF),
+    caption_pressed: rgba(0x5C5C_5CFF),
+    text: rgba(0xFFFF_FFFF),
+    text_secondary: rgba(0xFFFF_FFFF),
+    text_tertiary: rgba(0xFFFF_FFFF),
+    text_disabled: rgba(0xBFBF_BFFF),
+    close_hover: rgba(0xE000_00FF),
+    close_pressed: rgba(0xB000_00FF),
+    stroke: rgba(0xFFFF_FFFF),
+    stroke_strong: rgba(0xFFFF_FFFF),
+    divider: rgba(0xFFFF_FFFF),
+    ..DARK
+};
+
+pub(crate) const CONTRAST_LIGHT: Palette = Palette {
+    card: rgba(0xFFFF_FFFF),
+    social_rail: rgba(0xFFFF_FFFF),
+    pill: rgba(0xFFFF_FFFF),
+    combo: rgba(0xFFFF_FFFF),
+    control: rgba(0xFFFF_FFFF),
+    settings_card: rgba(0xFFFF_FFFF),
+    glass_button: rgba(0xFFFF_FFFF),
+    toggle: rgba(0xFFFF_FFFF),
+    nav_pane: rgba(0xFFFF_FFFF),
+    notification_panel: rgba(0xFFFF_FFFF),
+    info_bar: rgba(0xFFFF_FFFF),
+    carousel: rgba(0xFFFF_FFFF),
+    carousel_pips: rgba(0xFFFF_FFFF),
+    progress_disc: rgba(0xFFFF_FFFF),
+    dialog: rgba(0xFFFF_FFFF),
+    caption: rgba(0xFFFF_FFFF),
+    smoke: rgba(0xFFFF_FFFF),
+    window: rgba(0xFFFF_FFFF),
+    combo_disabled: rgba(0xFFFF_FFFF),
+    control_disabled: rgba(0xFFFF_FFFF),
+    glass_button_disabled: rgba(0xFFFF_FFFF),
+    nav_disabled: rgba(0xFFFF_FFFF),
+    accent_disabled: rgba(0xFFFF_FFFF),
+    pill_hover: rgba(0xD6D6_D6FF),
+    combo_hover: rgba(0xD6D6_D6FF),
+    control_hover: rgba(0xD6D6_D6FF),
+    glass_button_hover: rgba(0xD6D6_D6FF),
+    toggle_active: rgba(0xD6D6_D6FF),
+    nav_hover: rgba(0xD6D6_D6FF),
+    nav_selected: rgba(0xD6D6_D6FF),
+    caption_hover: rgba(0xD6D6_D6FF),
+    pill_pressed: rgba(0xB8B8_B8FF),
+    combo_pressed: rgba(0xB8B8_B8FF),
+    control_pressed: rgba(0xB8B8_B8FF),
+    glass_button_pressed: rgba(0xB8B8_B8FF),
+    nav_pressed: rgba(0xB8B8_B8FF),
+    nav_selected_hover: rgba(0xB8B8_B8FF),
+    nav_selected_pressed: rgba(0xB8B8_B8FF),
+    caption_pressed: rgba(0xB8B8_B8FF),
+    text: rgba(0x0000_00FF),
+    text_secondary: rgba(0x0000_00FF),
+    text_tertiary: rgba(0x0000_00FF),
+    text_disabled: rgba(0x5959_59FF),
+    close_hover: rgba(0xFF00_00FF),
+    close_pressed: rgba(0xC000_00FF),
+    stroke: rgba(0x0000_00FF),
+    stroke_strong: rgba(0x0000_00FF),
+    divider: rgba(0x0000_00FF),
+    ..LIGHT
+};
+
 pub(crate) fn palette(cx: &App) -> &'static Palette {
-    if cx.theme().is_dark() { &DARK } else { &LIGHT }
+    match (cx.theme().is_dark(), theme::high_contrast(cx)) {
+        (true, false) => &DARK,
+        (false, false) => &LIGHT,
+        (true, true) => &CONTRAST_DARK,
+        (false, true) => &CONTRAST_LIGHT,
+    }
 }
 
 /// The art's accent once it has loaded, else the fallback; Kit's `primary` carries it.

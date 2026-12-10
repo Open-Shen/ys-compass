@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use compass_core::settings::{Appearance, Launcher};
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
-use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, FontFallbacks, SharedString, Window};
 
 use super::accent::{self, Mode, Rgb};
@@ -73,6 +73,12 @@ pub(crate) fn install_themes(cx: &mut App) {
             .load_themes_from_str(set)
             .expect("theme files are valid Kit ThemeSets");
     }
+}
+
+/// Is one of the high contrast themes showing?
+pub(crate) fn high_contrast(cx: &App) -> bool {
+    let name = cx.theme().theme_name();
+    name == CONTRAST_LIGHT || name == CONTRAST_DARK
 }
 
 pub(crate) fn font_fallbacks() -> FontFallbacks {
