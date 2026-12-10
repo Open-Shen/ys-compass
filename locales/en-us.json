@@ -94,6 +94,9 @@
   "settings.speed_limit_unit": "kB/s",
   "settings.title": "Launcher settings",
   "terminal.label": "Server console",
+  "terminal.paste_confirm": "Paste",
+  "terminal.paste_description": "The server didn't ask for bracketed paste, so each line runs as a command as soon as it lands.",
+  "terminal.paste_title": "Paste text with line breaks?",
   "titlebar.launcher_settings": "Launcher settings",
   "titlebar.notifications": "Notifications"
 }

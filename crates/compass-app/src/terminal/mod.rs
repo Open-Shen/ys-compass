@@ -25,7 +25,7 @@ use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::tty::{self, Options, Shell};
 use compass_core::openshen::readiness::MIN_PTY_COLUMNS;
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, ClipboardItem, Entity, EventEmitter, FocusHandle, Focusable, FontFallbacks, KeyBinding,
@@ -267,21 +267,52 @@ impl Terminal {
         }
     }
 
-    fn paste(&mut self, _: &PasteClipboard, _: &mut Window, cx: &mut Context<'_, Self>) {
+    fn paste(&mut self, _: &PasteClipboard, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             return;
         };
 
         let text = input::paste_text(&text);
         let bracketed = self.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
-        let text = if bracketed {
-            format!("{BRACKETED_PASTE_START}{text}{BRACKETED_PASTE_END}")
+        if bracketed {
+            self.send_input(
+                format!("{BRACKETED_PASTE_START}{text}{BRACKETED_PASTE_END}").into_bytes(),
+            );
+        } else if text.contains('\r') {
+            Self::confirm_paste(text, window, cx);
+            return;
         } else {
-            text
-        };
+            self.send_input(text.into_bytes());
+        }
 
-        self.send_input(text.into_bytes());
         cx.notify();
+    }
+
+    /// Asks first, since without bracketed paste every pasted line runs as soon as it lands.
+    fn confirm_paste(text: String, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+
+        let terminal = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (terminal, text) = (terminal.clone(), text.clone());
+            alert
+                .title(t("terminal.paste_title"))
+                .description(t("terminal.paste_description"))
+                .ok_text(t("terminal.paste_confirm"))
+                .show_cancel(true)
+                .on_ok(move |_, _, cx| {
+                    let bytes = text.clone().into_bytes();
+                    terminal
+                        .update(cx, |terminal, cx| {
+                            terminal.send_input(bytes);
+                            cx.notify();
+                        })
+                        .ok();
+                    true
+                })
+        });
     }
 
     fn mouse_down(
