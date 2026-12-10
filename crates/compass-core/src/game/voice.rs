@@ -1,9 +1,15 @@
+use serde::{Deserialize, Serialize};
+
 /// A voice pack, as `audio_lang_14` names its folder and the API names its category.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum VoicePack {
+    #[serde(rename = "zh-cn")]
     Chinese,
+    #[serde(rename = "en-us")]
     EnglishUs,
+    #[serde(rename = "ja-jp")]
     Japanese,
+    #[serde(rename = "ko-kr")]
     Korean,
 }
 
@@ -83,6 +89,25 @@ mod tests {
     fn unknown_and_repeated_voice_folders_are_skipped() {
         let packs = parse_audio_lang("Korean\nKlingon\n\nKorean\nJapanese");
         assert_eq!(packs, [VoicePack::Korean, VoicePack::Japanese], "parsed");
+    }
+
+    #[test]
+    fn a_bom_before_the_first_folder_is_ignored() {
+        let packs = parse_audio_lang("\u{feff}Japanese\r\nKorean\r\n");
+        assert_eq!(packs, [VoicePack::Japanese, VoicePack::Korean], "parsed");
+    }
+
+    #[test]
+    fn voice_packs_round_trip_through_serde_as_their_codes() {
+        for pack in VoicePack::ALL {
+            let json = serde_json::json!(pack.code());
+            assert_eq!(
+                serde_json::to_value(pack).ok(),
+                Some(json.clone()),
+                "{pack:?}"
+            );
+            assert_eq!(serde_json::from_value(json).ok(), Some(pack), "{pack:?}");
+        }
     }
 
     #[test]

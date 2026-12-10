@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 
 /// A game version such as `7.2.0`, ordered by number so `7.10.0` comes after `7.2.0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -46,6 +46,12 @@ impl TryFrom<String> for Version {
     }
 }
 
+impl Serialize for Version {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
@@ -72,6 +78,16 @@ mod tests {
     #[test]
     fn a_version_round_trips_through_its_text() {
         assert_eq!(version("7.2.0").to_string(), "7.2.0", "display");
+    }
+
+    #[test]
+    fn a_version_round_trips_through_serde_as_its_dotted_text() {
+        let json = serde_json::json!("7.10.2");
+        assert_eq!(
+            serde_json::to_value(version("7.10.2")).ok(),
+            Some(json.clone())
+        );
+        assert_eq!(serde_json::from_value(json).ok(), Some(version("7.10.2")));
     }
 
     #[test]
