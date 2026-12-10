@@ -237,7 +237,8 @@ impl Shell {
             .home
             .as_ref()
             .and_then(|home| home.read(cx).background().map(PathBuf::from));
-        if art == self.art {
+        // A new Home has no art until it loads, so the old art and accent stay up till then.
+        if art == self.art || (art.is_none() && self.home.is_some()) {
             return;
         }
 
