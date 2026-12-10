@@ -78,6 +78,8 @@ pub struct Launcher {
     pub server_config_sha256: Option<String>,
     /// The region whose install the launcher shows.
     pub region: Lenient<Region>,
+    #[serde(deserialize_with = "or_default")]
+    pub window_size: WindowSize,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -94,6 +96,7 @@ impl Default for Launcher {
             next_install_number: 0,
             server_config_sha256: None,
             region: Lenient::Known(Region::Global),
+            window_size: WindowSize::default(),
             extra: toml::Table::new(),
         }
     }
@@ -114,6 +117,15 @@ pub enum CloseBehaviour {
     #[default]
     Quit,
     Minimize,
+}
+
+/// Collapse's two window profiles, 1280x720 and 1024x576.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowSize {
+    #[default]
+    Normal,
+    Small,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -471,6 +483,7 @@ mod tests {
                 next_install_number: 3,
                 server_config_sha256: Some("ab12".to_owned()),
                 region: Lenient::Known(Region::Bilibili),
+                window_size: WindowSize::Small,
                 extra: toml::Table::new(),
             },
             installs: vec![Install {
@@ -627,6 +640,33 @@ mod tests {
         assert_eq!(
             launcher.language, "de-de",
             "the rest of the file still loads"
+        );
+    }
+
+    #[test]
+    fn the_window_size_is_normal_unless_small_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher]\nwindow_size = \"huge\"\n").unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+        assert_eq!(launcher.window_size, WindowSize::Normal, "unknown value");
+        assert_eq!(
+            Launcher::default().window_size,
+            WindowSize::Normal,
+            "missing value"
+        );
+
+        let mut settings = Settings::default();
+        settings.launcher.window_size = WindowSize::Small;
+        settings.save(&path).unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+        assert_eq!(launcher.window_size, WindowSize::Small, "round trip");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("window_size = \"small\""),
+            "lowercase on disk"
         );
     }
 
