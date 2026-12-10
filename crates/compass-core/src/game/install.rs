@@ -423,7 +423,7 @@ fn read_optional(path: &Path) -> Result<Option<String>, GameError> {
 }
 
 /// Writes through a temporary file, so a crash never leaves `path` half written.
-fn write_replacing(path: &Path, text: &str) -> Result<(), GameError> {
+pub(super) fn write_replacing(path: &Path, text: &str) -> Result<(), GameError> {
     let temporary = path.with_extension("compass-tmp");
     fs::write(&temporary, text)?;
     fs::rename(&temporary, path)?;
