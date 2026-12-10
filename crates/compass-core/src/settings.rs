@@ -12,7 +12,7 @@ use tracing::warn;
 pub const SETTINGS_FILE: &str = "compass.toml";
 
 /// A file with this name beside the binary keeps the data folder beside it too.
-pub const PORTABLE_MARKER: &str = "portable";
+const PORTABLE_MARKER: &str = "portable";
 
 const PORTABLE_DATA_DIR: &str = "ys-compass-data";
 const APP_DIR: &str = "ys-compass";
@@ -93,7 +93,7 @@ pub enum CloseBehaviour {
     Minimize,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct InstallId(pub String);
 
