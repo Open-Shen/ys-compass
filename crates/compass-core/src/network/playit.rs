@@ -34,8 +34,9 @@ pub struct PlayitOutput {
     pub tunnels: Vec<PlayitTunnel>,
 }
 
-/// Reads the agent's output so far; its status is reprinted, so the last mention wins.
+/// Reads the agent's output so far.
 ///
+/// It reprints its status, so the last mention wins.
 /// Tunnel lines are `<public> => <local> (proto: <Tcp|Udp|Both>, port count: <n>)`.
 pub fn parse_playit_output(text: &str) -> PlayitOutput {
     let mut output = PlayitOutput::default();

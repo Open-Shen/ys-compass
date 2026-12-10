@@ -37,7 +37,7 @@ pub enum Method {
 #[serde(default)]
 pub struct NetworkSettings {
     pub method: Method,
-    /// `host[:port]` of the user's frps; the port defaults to 7000.
+    /// `host[:port]` of the user's frps, port 7000 when left out.
     pub frps_address: String,
     pub frps_token: String,
     pub playit_secret_path: Option<PathBuf>,

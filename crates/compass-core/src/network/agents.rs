@@ -314,7 +314,9 @@ async fn download(
     Ok(())
 }
 
-/// The system `tar`; Windows 10 1803 and newer ship bsdtar, which reads zip too.
+/// Unpacks with the system `tar`.
+///
+/// Windows 10 1803 and newer ship bsdtar, which reads zip too.
 async fn extract(archive: &Path, into: &Path) -> Result<(), AgentError> {
     let mut command = Command::new("tar");
     command
