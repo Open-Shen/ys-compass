@@ -99,6 +99,7 @@ pub(crate) struct Shell {
     nav_open: bool,
     /// Notifications since the sheet was last opened, for the bell's badge.
     unread: usize,
+    inbox_open: bool,
     /// The art drawn behind the pages, which the accent was last taken from.
     art: Option<PathBuf>,
     focus: FocusHandle,
@@ -135,7 +136,9 @@ impl Shell {
                 window.push_notification(notification(event), cx);
                 if let Some(name) = inbox_name(event) {
                     let text = event_text(event);
-                    this.unread += 1;
+                    if !this.inbox_shown(window, cx) {
+                        this.unread += 1;
+                    }
                     this.inbox.update(cx, |inbox, cx| {
                         inbox.push(Instant::now(), name.to_owned(), text);
                         cx.notify();
@@ -182,6 +185,7 @@ impl Shell {
             history: Vec::new(),
             nav_open: false,
             unread: 0,
+            inbox_open: false,
             art: None,
             focus,
             applied,
@@ -290,13 +294,29 @@ impl Shell {
 
     fn open_notifications(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.unread = 0;
+        self.inbox_open = true;
         cx.notify();
         let inbox = self.inbox.clone();
+        let shell = cx.entity().downgrade();
         window.open_sheet(cx, move |sheet, _, cx| {
+            let shell = shell.clone();
             side_sheet(sheet, cx)
                 .title(SharedString::from(t("titlebar.notifications")))
                 .child(notifications_panel(&inbox, cx))
+                .on_close(move |_, _, cx| {
+                    let _ = shell.update(cx, |this, cx| {
+                        this.inbox_open = false;
+                        cx.notify();
+                    });
+                })
         });
+    }
+
+    /// Is the notifications sheet open?
+    ///
+    /// Asks Kit too, in case the sheet closed without calling back.
+    fn inbox_shown(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.inbox_open && window.has_active_sheet(cx)
     }
 
     /// Answers the close button, minimizing instead when the launcher is set to.
