@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use open_shen_install::paths;
+use open_shen_install::detect;
 
 use super::voice::{audio_lang_text, parse_audio_lang};
 use super::{GameError, Version, VoicePack, config_ini};
@@ -397,23 +397,12 @@ fn refuse_reserved(folder: &Path, home: Option<&Path>) -> Result<(), GameError> 
 }
 
 fn detect_region(folder: &Path) -> Result<Region, GameError> {
-    let Some(data) = paths::game_data_dir(folder) else {
-        return Err(GameError::NotAGameFolder(folder.to_path_buf()));
-    };
-
-    if data.ends_with(Region::Global.data_folder()) {
-        return Ok(Region::Global);
+    match detect::region(folder) {
+        Some(detect::Region::Global) => Ok(Region::Global),
+        Some(detect::Region::Bilibili) => Ok(Region::Bilibili),
+        Some(_) => Ok(Region::Cn),
+        None => Err(GameError::NotAGameFolder(folder.to_path_buf())),
     }
-
-    let text = read_optional(&folder.join(CONFIG_INI))?.unwrap_or_default();
-    let bilibili = config_ini::value(&text, "cps") == Some("bilibili")
-        || config_ini::value(&text, "channel") == Some("14");
-
-    Ok(if bilibili {
-        Region::Bilibili
-    } else {
-        Region::Cn
-    })
 }
 
 /// `channel`, `cps` and `sub_channel` as the official launcher writes them.
