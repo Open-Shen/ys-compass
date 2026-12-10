@@ -309,17 +309,30 @@ impl Shell {
             });
 
         if installs.is_empty() {
-            let add = Button::new("switcher-add-install")
-                .ghost()
-                .icon(IconName::Plus)
-                .disabled(true)
-                .tooltip(t("installs.unavailable"));
-            let add = if rail {
-                add.accessibility_label(t("installs.add"))
-            } else {
-                add.label(t("installs.add")).w_full()
+            let action = |id: &'static str, icon: IconName, label: String| {
+                let button = Button::new(id)
+                    .ghost()
+                    .icon(icon)
+                    .disabled(true)
+                    .tooltip(t("installs.unavailable"));
+                if rail {
+                    button.accessibility_label(label)
+                } else {
+                    button.label(label).w_full()
+                }
             };
-            return column.child(add);
+
+            return column
+                .child(action(
+                    "switcher-add-install",
+                    IconName::Plus,
+                    t("installs.add"),
+                ))
+                .child(action(
+                    "switcher-detect-installs",
+                    IconName::Search,
+                    t("installs.detect"),
+                ));
         }
 
         column.children(installs.iter().enumerate().map(|(index, install)| {
