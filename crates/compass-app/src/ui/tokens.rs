@@ -384,6 +384,11 @@ pub(crate) fn accent(cx: &App) -> Hsla {
 
 /// Corner radii. A one-line control is a pill: [`pill`] of its height.
 pub(crate) const RADIUS_CARD: Pixels = px(20.);
+/// The social rail and the carousel.
+#[expect(dead_code, reason = "the restyled Home body uses it")]
+pub(crate) const RADIUS_PANEL: Pixels = px(16.);
+/// Settings combos and dialog buttons.
+pub(crate) const RADIUS_FIELD: Pixels = px(14.);
 pub(crate) const RADIUS_TILE: Pixels = px(12.);
 pub(crate) const RADIUS_OVERLAY: Pixels = px(8.);
 pub(crate) const RADIUS_CONTROL: Pixels = px(4.);

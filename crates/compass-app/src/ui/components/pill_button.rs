@@ -198,7 +198,11 @@ impl RenderOnce for PillButton {
         }
         .build(self.id, window, cx)
         .h(height)
-        .rounded(tokens::pill(height))
+        .rounded(if self.kind == Kind::Standard {
+            tokens::RADIUS_FIELD
+        } else {
+            tokens::pill(height)
+        })
         .shadow(shadow)
         .text_size(tokens::TEXT_BODY)
         .font_weight(FontWeight::SEMIBOLD)
