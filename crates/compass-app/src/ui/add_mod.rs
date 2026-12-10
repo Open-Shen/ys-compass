@@ -11,7 +11,9 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Entity, PathPromptOptions, Role, WeakEntity, Window, div, text};
 use tracing::debug;
@@ -314,6 +316,7 @@ impl Render for AddMod {
                     .child(
                         Button::new("mod-add-cancel")
                             .label(t("mods.cancel"))
+                            .disabled(self.adding)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
@@ -475,10 +478,14 @@ pub(super) fn open(
 
     let panel = cx.new(|cx| AddMod::new(page, library, target, taken, window, cx));
     let width = window.rem_size() * DIALOG_REM;
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let adding = panel.read(cx).adding;
         dialog
             .title(t("mods.add_title"))
             .w(width)
+            .close_button(!adding)
+            .keyboard(!adding)
+            .overlay_closable(!adding)
             .child(panel.clone())
     });
 }
