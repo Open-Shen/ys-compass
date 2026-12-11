@@ -606,7 +606,9 @@ same binary.
   the binary's folder and the working folder's parent. `keys_dir()` is the installer's
   `keys::dir(user_dir)`, `<working>/resources/keys`.
 - `local::place_keys(paths)` places the keys the server lacks through the installer's
-  `keys::place`, never replacing one, and logs `keys::rejected`'s stray client files as a warning.
+  `keys::place`, never replacing one, one call at a time behind a process-wide lock (the
+  installer's temp file is named by process id), and logs `keys::rejected`'s stray client files
+  as a warning.
   `KeysError` is `UserDir` or `Place { dir, source }`. The decision is the pure
   `keys_target(paths)`: the keys folder, refused as `UserDir` unless `UserDir` is absolute, since
   a relative one would put the keys under Compass's own working folder. Called before a Local
