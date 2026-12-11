@@ -13,3 +13,4 @@ serde_json = "1.0.154"
 prost = "0.14.6"
 ttarchive = { git = "https://github.com/TwintailTeam/ttarchive.git", rev = "4d9d864664885522a2f529c02e0d5a46c204424c" }
 hdiffpatch-rs = { git = "https://github.com/TwintailTeam/hdiffpatch-rs.git", rev = "d58f4553b7d45acccd0b8e3b57badc26b9b04b6e" }
+tracing = "0.1"

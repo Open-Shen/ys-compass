@@ -9,9 +9,11 @@ use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{Mutex, Semaphore, SemaphorePermit};
+use tracing::warn;
 
 pub(crate) const DEFAULT_USER_AGENT: &str = "lib/fischl-rs";
 const DEFAULT_MAX_RETRIES: u32 = 30;
+const BODY_RETRIES: u32 = 3;
 const CHUNK_POLL: Duration = Duration::from_millis(250);
 const MAX_CONCURRENT_DOWNLOADS_UNLIMITED: usize = 24;
 
@@ -49,20 +51,44 @@ async fn backoff(cancel: Option<&AtomicBool>, delay: Duration) -> Result<Duratio
 }
 
 pub async fn fetch_bytes(client: &Client, url: &str, cancel: Option<&AtomicBool>) -> Result<Vec<u8>, DownloadingError> {
-    let mut delay = Duration::from_secs(1);
-    for retry in 0.. {
-        let response = send_with_retry(cancel, DEFAULT_MAX_RETRIES, || client.get(url)).await?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(DownloadingError::Reqwest(format!("HTTP status {status} for {url}")));
-        }
-        match response.bytes().await {
-            Ok(bytes) => return Ok(bytes.to_vec()),
-            Err(error) if retry >= DEFAULT_MAX_RETRIES => return Err(error.into()),
-            Err(_) => delay = backoff(cancel, delay).await?,
-        }
+    let response = send_with_retry(cancel, DEFAULT_MAX_RETRIES, || client.get(url)).await?;
+    if !response.status().is_success() {
+        return Err(DownloadingError::Reqwest(format!("HTTP status {} for {url}", response.status())));
     }
-    Err(DownloadingError::Cancelled)
+    let mut body = Vec::new();
+    let mut outcome = read_body(response, &mut body, url).await;
+    let mut delay = Duration::from_secs(1);
+    for retry in 1..=BODY_RETRIES {
+        match &outcome {
+            Ok(()) | Err(DownloadingError::Cancelled) => break,
+            Err(error) => warn!("fetch of {url} failed after {} bytes, retry {retry} of {BODY_RETRIES}: {error}", body.len()),
+        }
+        delay = backoff(cancel, delay).await?;
+        let range = format!("bytes={}-", body.len());
+        outcome = match send_with_retry(cancel, 0, || client.get(url).header(RANGE, range.as_str())).await {
+            Ok(response) => read_body(response, &mut body, url).await,
+            Err(error) => Err(error),
+        };
+    }
+    outcome.map(|()| body)
+}
+
+async fn read_body(mut response: Response, body: &mut Vec<u8>, url: &str) -> Result<(), DownloadingError> {
+    let (status, start) = (response.status(), body.len());
+    let served = response.headers().get(CONTENT_RANGE).and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned();
+    match status {
+        StatusCode::PARTIAL_CONTENT if served.starts_with(&format!("bytes {start}-")) => (),
+        status if status.is_success() && status != StatusCode::PARTIAL_CONTENT => body.clear(),
+        _ => return Err(DownloadingError::Reqwest(format!("HTTP status {status} with content range {served:?} for bytes={start}- of {url}"))),
+    }
+    let expected = response.content_length().map(|length| body.len() as u64 + length);
+    while let Some(data) = response.chunk().await? {
+        body.extend_from_slice(&data);
+    }
+    match expected {
+        Some(expected) if expected != body.len() as u64 => Err(DownloadingError::ConnectionError(format!("body of {url} ended at {} of {expected} bytes", body.len()))),
+        _ => Ok(()),
+    }
 }
 
 pub(crate) struct SpeedTracker {

@@ -1,0 +1,87 @@
+use fischl::utils::downloader::fetch_bytes;
+use reqwest::Client;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+fn body() -> Vec<u8> {
+    (0..64 * 1024).map(|index| (index % 251) as u8).collect()
+}
+
+fn client() -> Client {
+    Client::builder()
+        .no_proxy()
+        .build()
+        .expect("plain client builds")
+}
+
+async fn listen() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("loopback bind");
+    let url = format!(
+        "http://{}/manifest",
+        listener.local_addr().expect("bound address")
+    );
+
+    (listener, url)
+}
+
+/// Reads one request head and returns it lowercased.
+async fn read_request(stream: &mut TcpStream) -> String {
+    let mut request = Vec::new();
+    let mut buffer = [0; 1024];
+    while !request.ends_with(b"\r\n\r\n") {
+        let read = stream.read(&mut buffer).await.expect("request read");
+        assert!(read > 0, "client hung up mid-request");
+        request.extend_from_slice(&buffer[..read]);
+    }
+
+    String::from_utf8_lossy(&request).to_ascii_lowercase()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_body_read_resumes_from_the_bytes_received() {
+    let (listener, url) = listen().await;
+    let served = body();
+    let half = served.len() / 2;
+
+    let server = tokio::spawn(async move {
+        let (mut first, _) = listener.accept().await.expect("first connection");
+        read_request(&mut first).await;
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+            served.len()
+        );
+        first.write_all(head.as_bytes()).await.expect("first head");
+        first.write_all(&served[..half]).await.expect("first half");
+        drop(first);
+
+        let (mut second, _) = listener.accept().await.expect("second connection");
+        let request = read_request(&mut second).await;
+        let (last, total) = (served.len() - 1, served.len());
+        let head = format!(
+            "HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {half}-{last}/{total}\r\n\
+             content-length: {}\r\n\r\n",
+            total - half
+        );
+        second
+            .write_all(head.as_bytes())
+            .await
+            .expect("second head");
+        second
+            .write_all(&served[half..])
+            .await
+            .expect("second half");
+
+        request
+    });
+
+    let fetched = fetch_bytes(&client(), &url, None).await;
+    let resumed = server.await.expect("server task");
+
+    assert!(
+        resumed.contains(&format!("range: bytes={}-", body().len() / 2)),
+        "the retry asks for the rest: {resumed}"
+    );
+    assert!(fetched == Ok(body()), "the halves join into the whole body");
+}
