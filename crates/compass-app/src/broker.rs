@@ -102,6 +102,10 @@ pub(crate) enum Refusal {
     Missing(PathBuf),
     #[error("{} isn't the game's executable", .0.display())]
     NotTheGame(PathBuf),
+    #[error("{} is a device path", .0.display())]
+    Device(PathBuf),
+    #[error("{} isn't the server's binary", .0.display())]
+    NotTheServer(PathBuf),
     #[error("the game can't take `{0}`, which loads code into it")]
     LoadsCode(String),
 }
@@ -194,17 +198,37 @@ fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
 /// Refuses a registration unless it names an `open-shen` binary by a plain absolute path.
 pub(crate) fn check_register(request: &RegisterRequest) -> Result<ServerPaths, Refusal> {
     for dir in [&request.install_dir, &request.user_dir] {
+        if is_device_path(dir) {
+            return Err(Refusal::Device(dir.clone()));
+        }
+
         if !is_plain_absolute(dir) {
             return Err(Refusal::NotAbsolute(dir.clone()));
         }
     }
 
     let paths = ServerPaths::from_dirs(&request.install_dir, &request.user_dir);
-    if !paths.binary.is_file() {
-        return Err(Refusal::Missing(paths.binary));
+    // Judged by what it resolves to, so a link can't have the broker hash another file.
+    let resolved = fs::canonicalize(&paths.binary)
+        .ok()
+        .filter(|resolved| resolved.is_file())
+        .ok_or_else(|| Refusal::Missing(paths.binary.clone()))?;
+    let expected = paths.binary.file_name().unwrap_or_default();
+    if !resolved
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(expected))
+    {
+        return Err(Refusal::NotTheServer(resolved));
     }
 
     Ok(paths)
+}
+
+/// Is `path` a `\\.\` or `\\?\` path, which reaches pipes and devices as well as files?
+fn is_device_path(path: &Path) -> bool {
+    let text = path.to_string_lossy().replace('/', "\\");
+
+    text.starts_with(r"\\.\") || text.starts_with(r"\\?\")
 }
 
 fn is_plain_absolute(path: &Path) -> bool {
@@ -256,6 +280,15 @@ mod tests {
 
     fn game(program: PathBuf) -> LaunchRequest {
         LaunchRequest { program, args: Vec::new(), env: Vec::new() }
+    }
+
+    fn register(install_dir: PathBuf, user_dir: PathBuf) -> RegisterRequest {
+        RegisterRequest {
+            install_dir,
+            user_dir,
+            layout: Layout::Installed,
+            registry: Registry::Offline,
+        }
     }
 
     fn touch(path: &Path) -> PathBuf {
@@ -517,6 +550,50 @@ mod tests {
         assert!(
             matches!(climbing, Err(Refusal::NotAbsolute(_))),
             "{climbing:?}"
+        );
+    }
+
+    #[test]
+    fn a_registration_refuses_device_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("open-shen");
+        touch(&open_shen_install::paths::server_exe(&folder));
+        let devices = [
+            r"\\.\pipe\open-shen",
+            r"\\?\C:\open-shen",
+            "//./pipe/open-shen",
+            "//?/C:/open-shen",
+        ];
+
+        for device in devices {
+            let install = check_register(&register(PathBuf::from(device), folder.clone()));
+            let user = check_register(&register(folder.clone(), PathBuf::from(device)));
+            assert!(
+                matches!(install, Err(Refusal::Device(_))),
+                "{device}: {install:?}"
+            );
+            assert!(
+                matches!(user, Err(Refusal::Device(_))),
+                "{device}: {user:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_server_linked_to_another_file_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let secret = touch(&root.path().join("elsewhere/secret"));
+        let install_dir = root.path().join("open-shen");
+        fs::create_dir_all(&install_dir).unwrap();
+        let binary = open_shen_install::paths::server_exe(&install_dir);
+        std::os::unix::fs::symlink(&secret, &binary).unwrap();
+
+        let refused = check_register(&register(install_dir, root.path().join("user")));
+
+        assert!(
+            matches!(refused, Err(Refusal::NotTheServer(_))),
+            "{refused:?}"
         );
     }
 }
