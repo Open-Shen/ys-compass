@@ -150,7 +150,8 @@ agent extends it there before writing code.
   - [ ] client patch install and the per-launch DLL swap; Hosted mode (blocked: `008`, item 5)
   - [ ] server download, config and keys; Local server mode with the terminal page (blocked:
     `008`, item 5; the keys need item 6 or hand setup)
-  - [ ] GM tools (blocked: `008`, item 7); Offline mode (blocked: `008`, item 9)
+  - [ ] GM tools (blocked: `008`, item 7); Offline mode (blocked: `008`, item 14, autopatch
+    serving `edition=offline`)
 - [ ] **Phase 5: network** (`005`)
 - [ ] **Phase 6: mods** (`006`)
 - [ ] **Phase 7: the rest of HoYoPlay** (`007`, `002`)
