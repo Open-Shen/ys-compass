@@ -726,9 +726,7 @@ impl Games {
             return;
         }
 
-        let store = self.store.read(cx);
-        let data_dir = store.data_dir().to_owned();
-        let config_sha256 = store.settings().launcher.server_config_sha256.clone();
+        let data_dir = self.store.read(cx).data_dir().to_owned();
         let persist = self.persister(&install.id, cx);
         let (state_sender, mut state) = watch::channel(GameState::Starting);
         let (runtime_sender, mut runtime_progress) = watch::channel(None);
@@ -743,7 +741,6 @@ impl Games {
             let ended = run_launch(
                 launched,
                 data_dir,
-                config_sha256,
                 persist,
                 download,
                 cancelled,
@@ -996,7 +993,18 @@ impl Games {
         let (sender, mut requests) = mpsc::unbounded_channel::<SaveRequest>();
         let (store, id) = (self.store.clone(), id.clone());
         cx.spawn(async move |_, cx| {
-            while let Some((record, landed)) = requests.recv().await {
+            while let Some(request) = requests.recv().await {
+                let (record, landed) = match request {
+                    SaveRequest::Save(record, landed) => (record, landed),
+                    SaveRequest::ServerConfig(answer) => {
+                        let sha256 = store.read_with(cx, |store, _| {
+                            store.settings().launcher.server_config_sha256.clone()
+                        });
+                        answer.send(sha256).ok();
+                        continue;
+                    }
+                };
+
                 let saved = store.update(cx, |store, cx| {
                     match record {
                         Record::Files(files) => store.update_installs(
@@ -1236,10 +1244,14 @@ enum Record {
     ServerConfig(String),
 }
 
-/// A record and the answer to send once its save lands or fails.
-type SaveRequest = (Record, oneshot::Sender<bool>);
+enum SaveRequest {
+    /// A record, and the answer to send once its save lands or fails.
+    Save(Record, oneshot::Sender<bool>),
+    /// Asks for the hash of the last `open-shen.toml` Compass wrote.
+    ServerConfig(oneshot::Sender<Option<String>>),
+}
 
-/// Saves launch records from a blocking thread through the settings store.
+/// Saves launch records from a blocking thread through the settings store, and reads one back.
 #[derive(Clone)]
 struct Persister(mpsc::UnboundedSender<SaveRequest>);
 
@@ -1254,9 +1266,18 @@ impl Persister {
         self.send(Record::ServerConfig(sha256))
     }
 
+    /// Blocks like `save`, reading the hash `save_server_config` stored last.
+    fn server_config_sha256(&self) -> Option<String> {
+        let (answer, sha256) = oneshot::channel();
+        self.0.send(SaveRequest::ServerConfig(answer)).ok()?;
+
+        sha256.blocking_recv().ok().flatten()
+    }
+
     fn send(&self, record: Record) -> bool {
         let (landed, saved) = oneshot::channel();
-        self.0.send((record, landed)).is_ok() && saved.blocking_recv().unwrap_or(false)
+        self.0.send(SaveRequest::Save(record, landed)).is_ok()
+            && saved.blocking_recv().unwrap_or(false)
     }
 }
 
@@ -1281,7 +1302,6 @@ fn write_launch_files(install: &mut Install, files: &LaunchFiles) {
 async fn run_launch(
     launched: Install,
     data_dir: PathBuf,
-    config_sha256: Option<String>,
     persist: Persister,
     download: RuntimeDownload,
     mut cancelled: watch::Receiver<bool>,
@@ -1310,15 +1330,7 @@ async fn run_launch(
         // Held until the game exits, so the Server page can't start or replace the server.
         let _offline = match plan.edition {
             Some(Edition::Offline) => Some(
-                prepare_offline(
-                    &launched,
-                    &data_dir,
-                    config_sha256,
-                    &persist,
-                    &launch_step,
-                    &cancelled,
-                )
-                .await?,
+                prepare_offline(&launched, &data_dir, &persist, &launch_step, &cancelled).await?,
             ),
             _ => None,
         };
@@ -1376,7 +1388,6 @@ async fn plan_and_fetch(
 async fn prepare_offline(
     install: &Install,
     data_dir: &Path,
-    config_sha256: Option<String>,
     persist: &Persister,
     step: &watch::Sender<Option<LaunchStep>>,
     cancelled: &watch::Receiver<bool>,
@@ -1406,11 +1417,18 @@ async fn prepare_offline(
     #[cfg(windows)]
     let layout = Layout::of(data_dir);
     tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
-        let written = offline::write_config(&paths, &settings, config_sha256.as_deref())?;
-        if let WriteOutcome::Written { sha256 } = written
-            && !persist.save_server_config(sha256)
-        {
-            warn!("couldn't save the hash of {}", paths.config().display());
+        // Read just now, so a write since Play (another launch, the Local server) counts.
+        let last_sha256 = persist.server_config_sha256();
+        match offline::write_config(&paths, &settings, last_sha256.as_deref())? {
+            WriteOutcome::Written { sha256 } => {
+                if !persist.save_server_config(sha256) {
+                    warn!("couldn't save the hash of {}", paths.config().display());
+                }
+            }
+            WriteOutcome::HandEdited => warn!(
+                "{} was edited by hand, so Offline's server runs it as it is",
+                paths.config().display()
+            ),
         }
 
         offline::check_ports(&paths)?;
