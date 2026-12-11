@@ -1459,10 +1459,10 @@ async fn download_server(
     cancelled: &watch::Receiver<bool>,
 ) -> Result<(), LaunchError> {
     step.send_replace(Some(LaunchStep::Server(DownloadProgress::default())));
-    let mut stop = cancelled.clone();
+    let mut until_cancelled = cancelled.clone();
     let _one_at_a_time = tokio::select! {
         turn = SERVER_DOWNLOAD.lock() => turn,
-        _ = stop.wait_for(|stop| *stop) => {
+        _ = until_cancelled.wait_for(|stop| *stop) => {
             step.send_replace(None);
             return Err(LaunchError::Cancelled);
         }
