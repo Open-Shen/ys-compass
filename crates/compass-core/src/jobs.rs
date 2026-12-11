@@ -263,13 +263,17 @@ impl Run<'_> {
             .map(|manifest| (build_sophon(manifest, build.tag), options.clone()))
             .collect();
 
+        // The exe lands with the first manifest, so a stop before the last mustn't read as done.
+        self.blocking(|install| Ok(install.mark_patching()?))
+            .await?;
         self.run_manifests(runs, Operation::Download).await?;
 
         self.finish(JobPhase::Finishing);
         let (packs, tag) = (packs.to_vec(), build.tag);
         self.blocking(move |install| {
             install.write_voice_packs(&packs)?;
-            install.write_version(&tag)
+            install.write_version(&tag)?;
+            Ok(install.clear_patching_mark()?)
         })
         .await
     }

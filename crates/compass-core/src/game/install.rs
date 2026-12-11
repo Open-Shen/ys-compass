@@ -17,7 +17,7 @@ const STAGED_PRELOAD: &str = ".patching/compass_preload";
 const AUDIO_LANG: &str = "audio_lang_14";
 const AUDIO_ASSETS: &str = "StreamingAssets/AudioAssets";
 
-/// Present while a patch or repair runs, so a failed one reads as an unknown version.
+/// Present while a job writes game files, so a failed one reads as an unknown version.
 const PATCHING_MARKER: &str = ".compass_patching";
 
 /// Folders in no Sophon manifest: screenshots, and the editor the official launcher installs.
@@ -248,7 +248,7 @@ impl Install {
         fs::write(self.folder.join(PATCHING_MARKER), record_text(record))
     }
 
-    /// Marks a patch or repair under way that only a repair can settle.
+    /// Marks a job under way that only a repair can settle.
     pub(crate) fn mark_patching(&self) -> io::Result<()> {
         fs::write(self.folder.join(PATCHING_MARKER), b"")
     }
