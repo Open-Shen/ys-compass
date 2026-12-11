@@ -1,7 +1,9 @@
-use std::ffi::{OsStr, c_void};
-use std::os::windows::ffi::OsStrExt as _;
+use std::ffi::{OsStr, OsString, c_void};
+use std::fs::{File, OpenOptions};
+use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 use std::{env, io, process, ptr, slice};
@@ -19,8 +21,20 @@ use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
+use windows_sys::Win32::Security::Cryptography::{
+    CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW,
+};
+use windows_sys::Win32::Security::WinTrust::{
+    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
+    WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
+    WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvSignerFromChain,
+    WTHelperProvDataFromStateData, WinVerifyTrust,
+};
 use windows_sys::Win32::Security::{
     GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_NAME_NORMALIZED, FILE_SHARE_READ, GetFinalPathNameByHandleW, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
@@ -32,7 +46,7 @@ use windows_sys::core::BOOL;
 
 use super::{
     LaunchRequest, PIPE_PREFIX, Program, RegisterRequest, Registry, Reply, Request, arguments,
-    check_launch, check_register, parse_arguments, read_frame, write_frame,
+    check_launch, check_register, is_publisher, parse_arguments, read_frame, write_frame,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -423,7 +437,14 @@ fn handle(request: Request, library: &Path) -> Reply {
 
 fn start_program(request: &LaunchRequest, library: &Path) -> Result<u32, String> {
     let checked = check_launch(request, library).map_err(|refusal| refusal.to_string())?;
-    let child = Command::new(without_verbatim_prefix(&checked.program))
+    let program = PathBuf::from(without_verbatim_prefix(&checked.program));
+    // Held until the spawn returns, so the file that runs is the one we checked.
+    let _held = match request.kind {
+        Program::Game => Some(open_signed_game(&program, &checked.program)?),
+        Program::Companion => None,
+    };
+
+    let child = Command::new(&program)
         .args(&request.args)
         .envs(request.env.iter().map(|(name, value)| (name, value)))
         .current_dir(without_verbatim_prefix(&checked.cwd))
@@ -431,6 +452,142 @@ fn start_program(request: &LaunchRequest, library: &Path) -> Result<u32, String>
         .map_err(|error| format!("starting {}: {error}", checked.program.display()))?;
 
     Ok(child.id())
+}
+
+/// Opens the game denying writes and deletes, then checks it's `canonical` and the publisher's.
+///
+/// While the handle is open, neither the file nor a folder above it can be swapped or renamed.
+fn open_signed_game(program: &Path, canonical: &Path) -> Result<File, String> {
+    let shown = program.display();
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(program)
+        .map_err(|error| format!("opening {shown}: {error}"))?;
+
+    // A trailing dot or space in a folder means something else once `\\?\` is gone.
+    let opened = final_path(&file).map_err(|error| format!("resolving {shown}: {error}"))?;
+    if opened != canonical {
+        return Err(format!(
+            "{shown} opens {}, not the file checked",
+            opened.display()
+        ));
+    }
+
+    let signer = signer(&file, program).map_err(|error| format!("{shown}'s signature: {error}"))?;
+    if !is_publisher(&signer) {
+        return Err(format!(
+            "{shown} is signed by {signer:?}, not the game's publisher"
+        ));
+    }
+
+    Ok(file)
+}
+
+fn final_path(file: &File) -> io::Result<PathBuf> {
+    let mut buffer = vec![0_u16; 512];
+    loop {
+        let capacity = u32::try_from(buffer.len()).expect("a path fits in u32 units");
+        // SAFETY: `file` is open and `buffer` holds `capacity` units.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                buffer.as_mut_ptr(),
+                capacity,
+                FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+            )
+        };
+        let length = usize::try_from(length).expect("u32 fits in usize");
+        if length == 0 {
+            return Err(io::Error::last_os_error());
+        }
+
+        // If the buffer is too small, we get the size it needs, counting the NUL.
+        if length < buffer.len() {
+            return Ok(PathBuf::from(OsString::from_wide(&buffer[..length])));
+        }
+
+        buffer.resize(length, 0);
+    }
+}
+
+/// Verifies `file`'s Authenticode signature offline and gives its signer's name.
+///
+/// No revocation check, so no CRL or OCSP fetch can hang a launch.
+fn signer(file: &File, path: &Path) -> io::Result<String> {
+    let path = wide(path);
+    let mut file_info = WINTRUST_FILE_INFO {
+        cbStruct: u32::try_from(size_of::<WINTRUST_FILE_INFO>()).expect("a few bytes"),
+        pcwszFilePath: path.as_ptr(),
+        hFile: file.as_raw_handle(),
+        pgKnownSubject: ptr::null_mut(),
+    };
+    let mut data = WINTRUST_DATA {
+        cbStruct: u32::try_from(size_of::<WINTRUST_DATA>()).expect("a few bytes"),
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 { pFile: &raw mut file_info },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        dwProvFlags: WTD_REVOCATION_CHECK_NONE,
+        ..Default::default()
+    };
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+
+    // SAFETY: `data` and what it points at outlive the call.
+    let status =
+        unsafe { WinVerifyTrust(ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
+    let signer = match status {
+        0 => signer_name(data.hWVTStateData),
+        error => Err(io::Error::from_raw_os_error(error)),
+    };
+
+    // The verify keeps its state open until we close it, failed or not.
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    // SAFETY: as above, and `data` still holds the verify's state.
+    unsafe { WinVerifyTrust(ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
+
+    signer
+}
+
+/// Reads the leaf certificate's subject out of a successful verify's state.
+fn signer_name(state: HANDLE) -> io::Result<String> {
+    let missing = || io::Error::other("the signature names no signer");
+    // SAFETY: `state` is a successful verify's, open until the caller closes it.
+    let provider = unsafe { WTHelperProvDataFromStateData(state) };
+    if provider.is_null() {
+        return Err(missing());
+    }
+
+    // SAFETY: `provider` came from the verify above and lives as long as its state.
+    let signer = unsafe { WTHelperGetProvSignerFromChain(provider, 0, 0, 0) };
+    // SAFETY: a non-null signer points into the same state.
+    let Some(signer) = (unsafe { signer.as_ref() }) else {
+        return Err(missing());
+    };
+    if signer.csCertChain == 0 || signer.pasCertChain.is_null() {
+        return Err(missing());
+    }
+
+    // SAFETY: the chain holds `csCertChain` entries, the leaf first.
+    let leaf = unsafe { (*signer.pasCertChain).pCert };
+    let mut name = [0_u16; 256];
+    let capacity = u32::try_from(name.len()).expect("256 fits");
+    // SAFETY: `leaf` is a live certificate and `name` holds `capacity` units.
+    let length = unsafe {
+        CertGetNameStringW(
+            leaf,
+            CERT_NAME_SIMPLE_DISPLAY_TYPE,
+            0,
+            ptr::null(),
+            name.as_mut_ptr(),
+            capacity,
+        )
+    };
+    let length = usize::try_from(length).expect("u32 fits in usize");
+
+    // The length counts the NUL, so an empty name is 1.
+    Ok(String::from_utf16_lossy(&name[..length.saturating_sub(1)]))
 }
 
 fn write_hklm(request: &RegisterRequest) -> Result<(), String> {

@@ -22,6 +22,9 @@ const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub(crate) const SUBCOMMAND: &str = "--broker";
 const PIPE_PREFIX: &str = r"\\.\pipe\ys-compass-broker-";
 
+/// The leaf certificate's subject on the global and the CN game exes, as their signatures read.
+const PUBLISHERS: [&str; 2] = ["COGNOSPHERE PTE. LTD.", "miHoYo Co.,Ltd."];
+
 /// Variables Windows or the .NET runtime load code from, which an elevated game mustn't take.
 const CODE_LOADING_NAMES: [&str; 4] = [
     "PATH",
@@ -148,6 +151,11 @@ fn is_game(program: &Path) -> bool {
     Region::ALL
         .iter()
         .any(|region| name.eq_ignore_ascii_case(region.executable()))
+}
+
+/// Is `subject` a name the game's publisher signs its exe with?
+fn is_publisher(subject: &str) -> bool {
+    PUBLISHERS.contains(&subject)
 }
 
 fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
@@ -422,6 +430,22 @@ mod tests {
             matches!(refused, Err(Refusal::NotTheGame(_))),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn only_the_publishers_exact_names_sign_the_game() {
+        assert!(is_publisher("COGNOSPHERE PTE. LTD."), "global");
+        assert!(is_publisher("miHoYo Co.,Ltd."), "cn");
+        for subject in [
+            "",
+            "COGNOSPHERE PTE. LTD",
+            "cognosphere pte. ltd.",
+            "COGNOSPHERE PTE. LTD. ",
+            "Evil miHoYo Co.,Ltd.",
+            "miHoYo Co., Ltd.",
+        ] {
+            assert!(!is_publisher(subject), "{subject:?}");
+        }
     }
 
     #[test]
