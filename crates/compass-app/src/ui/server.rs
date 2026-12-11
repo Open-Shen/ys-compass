@@ -1171,6 +1171,7 @@ fn registry_targets(
             linux.prefix_dir(&prefixes, &install.id.0).join("pfx")
         })
         .collect();
+
     let installer = installer.filter(|pfx| !pfxs.contains(pfx));
 
     let mut targets: Vec<Target> = pfxs

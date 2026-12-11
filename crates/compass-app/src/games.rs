@@ -1464,6 +1464,7 @@ async fn download_server(
             }
         }
     };
+
     let downloaded = local::download_all(files, paths, report).await;
     step.send_replace(None);
 

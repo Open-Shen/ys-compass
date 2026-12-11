@@ -106,9 +106,11 @@ pub fn decide(
     let Some(current) = current else {
         return Ok(Registration::Written);
     };
+
     if current == wanted {
         return Ok(Registration::Current);
     }
+
     if layout == Layout::Portable && current.exe != wanted.exe {
         return Err(OfflineError::OtherServer(current.exe.clone()));
     }
@@ -231,6 +233,7 @@ pub fn reregister(
             if registered(pfx).is_none_or(|current| current.exe != paths.binary) {
                 return Ok(None);
             }
+
             pfx
         }
     };

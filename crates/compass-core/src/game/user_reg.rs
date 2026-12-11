@@ -148,6 +148,7 @@ fn unescape(escaped: &str) -> Option<String> {
                     unit = unit * 16 + digit;
                     chars.next();
                 }
+
                 units.push(u16::try_from(unit).ok()?);
             }
             other => units.extend(other.encode_utf16(&mut [0; 2]).iter()),
