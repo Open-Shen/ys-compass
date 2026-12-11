@@ -219,7 +219,6 @@
   "launch_options.env_add": "Thêm biến",
   "launch_options.env_bad_name": "Chưa lưu: tên không hợp lệ",
   "launch_options.env_bad_value": "Chưa lưu: giá trị không hợp lệ",
-  "launch_options.env_description": "Được đặt cho trò chơi và trình chạy của nó mỗi lần khởi chạy",
   "launch_options.env_duplicate": "Chưa lưu: {name} bị trùng",
   "launch_options.env_name": "Tên biến {number}",
   "launch_options.env_name_placeholder": "Tên",

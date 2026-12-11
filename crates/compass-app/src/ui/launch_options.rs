@@ -598,14 +598,9 @@ impl LaunchOptions {
             .max_w(tokens::DIALOG_MAX)
             .gap(tokens::BUTTON_GAP)
             .child(
-                v_flex()
-                    .gap(tokens::LABEL_GAP)
-                    .child(
-                        div()
-                            .text_size(tokens::TEXT_BODY)
-                            .child(text!(id = "launch-env-label", t("launch_options.env"))),
-                    )
-                    .child(help("launch-env", t("launch_options.env_description"), cx)),
+                div()
+                    .text_size(tokens::TEXT_BODY)
+                    .child(text!(id = "launch-env-label", t("launch_options.env"))),
             )
             .children(rows)
             .child(h_flex().child(add))

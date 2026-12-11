@@ -219,7 +219,6 @@
   "launch_options.env_add": "Tambah variabel",
   "launch_options.env_bad_name": "Tidak disimpan: nama tidak valid",
   "launch_options.env_bad_value": "Tidak disimpan: nilai tidak valid",
-  "launch_options.env_description": "Diatur untuk game dan runner-nya setiap kali diluncurkan",
   "launch_options.env_duplicate": "Tidak disimpan: {name} berulang",
   "launch_options.env_name": "Nama variabel {number}",
   "launch_options.env_name_placeholder": "Nama",

@@ -219,7 +219,6 @@
   "launch_options.env_add": "Değişken ekle",
   "launch_options.env_bad_name": "Kaydedilmedi: geçersiz ad",
   "launch_options.env_bad_value": "Kaydedilmedi: geçersiz değer",
-  "launch_options.env_description": "Her başlatmada oyun ve çalıştırıcısı için ayarlanır",
   "launch_options.env_duplicate": "Kaydedilmedi: {name} tekrarlanıyor",
   "launch_options.env_name": "Değişken adı {number}",
   "launch_options.env_name_placeholder": "Ad",

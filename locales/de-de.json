@@ -219,7 +219,6 @@
   "launch_options.env_add": "Variable hinzufügen",
   "launch_options.env_bad_name": "Nicht gespeichert: ungültiger Name",
   "launch_options.env_bad_value": "Nicht gespeichert: ungültiger Wert",
-  "launch_options.env_description": "Bei jedem Start für das Spiel und seinen Runner gesetzt",
   "launch_options.env_duplicate": "Nicht gespeichert: {name} kommt doppelt vor",
   "launch_options.env_name": "Variablenname {number}",
   "launch_options.env_name_placeholder": "Name",

@@ -219,7 +219,6 @@
   "launch_options.env_add": "Добавить переменную",
   "launch_options.env_bad_name": "Не сохранено: недопустимое имя",
   "launch_options.env_bad_value": "Не сохранено: недопустимое значение",
-  "launch_options.env_description": "Задаются для игры и её раннера при каждом запуске",
   "launch_options.env_duplicate": "Не сохранено: {name} повторяется",
   "launch_options.env_name": "Имя переменной {number}",
   "launch_options.env_name_placeholder": "Имя",

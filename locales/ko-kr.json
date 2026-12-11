@@ -219,7 +219,6 @@
   "launch_options.env_add": "변수 추가",
   "launch_options.env_bad_name": "저장 안 됨: 잘못된 이름",
   "launch_options.env_bad_value": "저장 안 됨: 잘못된 값",
-  "launch_options.env_description": "실행할 때마다 게임과 러너에 설정됩니다",
   "launch_options.env_duplicate": "저장 안 됨: {name} 중복",
   "launch_options.env_name": "변수 이름 {number}",
   "launch_options.env_name_placeholder": "이름",

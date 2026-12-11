@@ -219,7 +219,6 @@
   "launch_options.env_add": "変数を追加",
   "launch_options.env_bad_name": "未保存：無効な名前です",
   "launch_options.env_bad_value": "未保存：無効な値です",
-  "launch_options.env_description": "起動のたびにゲームとランナーに設定されます",
   "launch_options.env_duplicate": "未保存：{name} が重複しています",
   "launch_options.env_name": "変数名 {number}",
   "launch_options.env_name_placeholder": "名前",

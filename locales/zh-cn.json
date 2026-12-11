@@ -219,7 +219,6 @@
   "launch_options.env_add": "添加变量",
   "launch_options.env_bad_name": "未保存：名称无效",
   "launch_options.env_bad_value": "未保存：值无效",
-  "launch_options.env_description": "每次启动时为游戏及其运行器设置",
   "launch_options.env_duplicate": "未保存：{name} 重复",
   "launch_options.env_name": "变量名 {number}",
   "launch_options.env_name_placeholder": "名称",

@@ -219,7 +219,6 @@
   "launch_options.env_add": "Aggiungi variabile",
   "launch_options.env_bad_name": "Non salvata: nome non valido",
   "launch_options.env_bad_value": "Non salvata: valore non valido",
-  "launch_options.env_description": "Impostate per il gioco e il suo runner a ogni avvio",
   "launch_options.env_duplicate": "Non salvata: {name} è ripetuta",
   "launch_options.env_name": "Nome della variabile {number}",
   "launch_options.env_name_placeholder": "Nome",
