@@ -631,7 +631,7 @@ impl Games {
             let done = done.await;
             match &done {
                 Ok(Err(JobError::Cancelled) | Ok(())) => {}
-                Ok(Err(error)) => warn!("{} failed on {name}: {error}", kind.label()),
+                Ok(Err(error)) => warn!("{} failed on {name}: {}", kind.label(), error.chain()),
                 Err(_) => warn!("{} on {name} stopped without a result", kind.label()),
             }
             let outcome = job_outcome(done, &cancel_flag);
