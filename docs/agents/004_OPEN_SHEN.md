@@ -92,12 +92,14 @@ renamed over it. For a hand-edited file Compass reads the bound ports back from 
 and `--server`.
 
 **Keys.** The Open Shen release archive ships the stock `resources/keys/`, but autopatch's `/bin`
-serves only the bare binary, so a Compass download has no keys. The installer generates
-`server.der` and `password.der` and places `client/2-5.der` in `<UserDir>/server/resources/keys`,
-never replacing keys already there; anywhere else, until autopatch serves them or the server embeds
-defaults (`008`, item 6), they are set up by hand. Generated keys work: the offline client fetches
-its keys from the server it started, and falls back to the keys built into the patch only when
-that fetch fails with `require_fetched_keys` off.
+serves only the bare binary, so a Compass download has no keys. Compass places them itself with
+the installer's `keys::place`, which generates `server.der` and `password.der` and places
+`client/2-5.der` in `<UserDir>/server/resources/keys`, never replacing a key already there. It
+does so before a Local server start, before an Offline launch, and right after a server download
+on the Server page or in an Offline launch; a start or launch is refused only when placing fails.
+Client key files the server would refuse (`keys::rejected`) are logged as a warning. Generated
+keys work: the offline client fetches its keys from the server it started, and falls back to the
+keys built into the patch only when that fetch fails with `require_fetched_keys` off.
 
 **Start.** Compass spawns the server in a pseudo-terminal (the `terminal` module), with `--config`,
 the working folder above, `TERM=xterm-256color` and `COLORTERM=truecolor`. A real terminal is what
@@ -177,11 +179,11 @@ keys and port 8080.
 
 Compass keeps those values true: before every Offline launch, and right after the Server page
 downloads the server. An Offline launch that finds the binary or `resources.zip` missing downloads
-it first, with its progress on Home; missing keys are a broken install, refused with a pointer to
-the installer. HKLM is admin-only, so on Windows Compass is to run as administrator and writes it
-in-process; without admin rights an Offline launch is refused with that reason. On Linux it edits
-`system.reg` directly, which a running wineserver would undo, so the write waits for the prefix's
-wineserver to exit, and skips the wait when the values already match. The patch writes a default
+it first, with its progress on Home, and places any missing keys (Keys, above). HKLM is
+admin-only, so on Windows Compass is to run as administrator and writes it in-process; without
+admin rights an Offline launch is refused with that reason. On Linux it edits `system.reg`
+directly, which a running wineserver would undo, so the write waits for the prefix's wineserver to
+exit, and skips the wait when the values already match. The patch writes a default
 `open-shen.toml` when none exists; Compass writes its own first, through `write_guarded`.
 
 The Local server and an Offline game never run at once. An Offline launch refuses while the Local
@@ -600,9 +602,16 @@ same binary.
 `compass-core`:
 
 - `ServerPaths::install_dir()` and `user_dir()` give `Server::hash` the installer's inputs:
-  the binary's folder and the working folder's parent. `keys_dir()` is `<working>/resources/keys`.
+  the binary's folder and the working folder's parent. `keys_dir()` is the installer's
+  `keys::dir(user_dir)`, `<working>/resources/keys`.
+- `local::place_keys(paths)` places the keys the server lacks through the installer's
+  `keys::place`, never replacing one, and logs `keys::rejected`'s stray client files as a warning.
+  `KeysError` is `UserDir` or `Place { dir, source }`. The decision is the pure
+  `keys_target(paths)`: the keys folder, refused as `UserDir` unless `UserDir` is absolute, since
+  a relative one would put the keys under Compass's own working folder. Called before a Local
+  start, in an Offline launch after its download, and after a Server page download.
 - `openshen::offline`: `Layout` (`Installed`, `Portable`), `Registration` (`Current`, `Written`)
-  and `OfflineError` (`MissingKeys`, `UserDir`, `LocalServerRunning`, `ServerDownloading`,
+  and `OfflineError` (`Keys`, `UserDir`, `LocalServerRunning`, `ServerDownloading`,
   `PortBusy`, `OtherServer`, `NotAdmin` on Windows, `WineserverRunning` on Linux, `Download`,
   `Registry`, `Config`).
 - `decide(current, wanted, layout)` is the pure rule: equal values are `Current`; a portable
@@ -617,8 +626,8 @@ same binary.
 - `wait_for_wineserver(pfx)` waits up to 5 s for the wineserver serving `pfx` to exit, polling
   through the private `wait_while(running, timeout)`. A wineserver with no `WINEPREFIX` serves its
   `$HOME/.wine`, the installer's usual prefix.
-- `check_files(paths)`: a `UserDir` that isn't an absolute path is `UserDir`, no
-  `resources/keys` folder is `MissingKeys`. A missing binary or pack is the launch's to download.
+- `check_files(paths)`: a `UserDir` that isn't an absolute path is `UserDir`. A missing binary or
+  pack is the launch's to download, missing keys its to place.
 - `check_ports(paths)` reads `open-shen.toml` from disk and refuses `PortBusy` for the first
   listener another program holds: a lingering Offline server, a foreign one.
 - `write_config(paths, settings, last_sha256)`: the install's server settings as Local only,
@@ -640,17 +649,19 @@ same binary.
   `Offline` until its game exits. `Offline` refuses beside `Local` or `Download`, and they refuse
   beside `Offline`.
 - `run_launch`, Offline only, before staging: claim `Offline`, `check_files`, download what's
-  missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `write_config` with the
-  last hash read from the store right before and the new one saved, `check_ports`, then on
-  Windows `register` with no prefix.
+  missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `place_keys`,
+  `write_config` with the last hash read from the store right before and the new one saved,
+  `check_ports`, then on Windows `register` with no prefix.
+- The Server page's Start calls `place_keys` before it writes the config; a failure is the
+  start's error (`server.error_keys`). Its old "stock keys missing" bar is gone.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any
   spawn: when `needs_register` says so, wait for the wineserver (`LaunchStep::Wineserver`, which
   Cancel stops), then `register` into `<prefix>/pfx`. A refusal or Cancel there settles the
   staged files like any failed launch.
 - After any Server page download, `registry_targets`: Windows re-registers HKLM, as an Offline
   install's when one exists; Linux each Offline install's prefix, plus the installer state's
-  `wine_prefix` when no Offline install shares it, on a task the page keeps. Failures go to the
-  log; the next launch tells the user.
+  `wine_prefix` when no Offline install shares it, on a task the page keeps, after
+  `place_keys`. Failures go to the log; the next start or launch tells the user.
 - `OfflineError` reaches the user through `LaunchError::Offline`, one sentence per variant.
 
 Windows, elevated (12-11-2026): Compass stays always-admin, but the `requireAdministrator`
@@ -668,9 +679,12 @@ Unit tests: `decide` (equal, portable over another binary, portable over none or
 installed over another); `ServerPaths` dirs for both layouts; `registered` reading a
 `system.reg` written by `write_server`, with Wine's escaping and non-ASCII; `register` into a
 fake `pfx/system.reg` (written, then `Current`, portable refusal, eight threads racing on one
-file); `needs_register`; `check_files` (keys, `UserDir`); `check_ports` with a held port;
+file); `needs_register`; `check_files` (`UserDir`); `keys_target` (relative and empty
+`UserDir` refused, an absolute one gives `keys_dir()`); `place_keys` into an empty folder and over
+existing keys, which stay byte for byte; `check_ports` with a held port;
 `write_config` writing once and leaving a hand-edited file; `reregister` (Offline target, one
 with no `system.reg`, installer target naming this binary or another); `registry_targets` on
 both OS; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;
 the Offline plan. In-app (OS-8): the Windows HKLM values, the Linux prefix, the download on
-launch, the clashes, the wineserver wait and its Cancel, and a stale hash.
+launch, the clashes, the wineserver wait and its Cancel, a stale hash, and keys placed on a
+Local start, an Offline launch and a download.

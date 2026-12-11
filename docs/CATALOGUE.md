@@ -394,6 +394,17 @@ lists every check nobody has run yet.
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
+  - [ ] **In-app (Linux):** with no `server/resources/keys` folder, press Start; `server.der`,
+    `password.der` and `client/2.der` to `client/5.der` appear there, the log lists them, and the
+    server reaches Ready.
+  - [ ] **In-app (Linux):** with only `server.der` in the keys folder, press Start; it stays byte
+    for byte and the five missing keys are added.
+  - [ ] **In-app (Linux):** with the keys folder's parent read-only and no keys, press Start;
+    nothing is spawned and the page says it couldn't create the server's keys in that folder.
+  - [ ] **In-app (Linux):** with a stray `client/x.der` beside the keys, press Start; the log warns
+    that the server won't start with it.
+  - [ ] **In-app (Windows):** with no keys folder, press Start; the six keys appear and the server
+    reaches Ready.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
     unchanged afterwards.
   - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
@@ -575,9 +586,10 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
     with Line Breaks?" asks in Collapse's dialog.
   - [ ] **In-app (Windows):** the same states and dialogs, with the console under ConPTY.
-- [ ] **OS-8** Offline mode: before an Offline launch Compass downloads a missing server, writes
-  `open-shen.toml` and makes the values the patch trusts (HKLM, or the prefix's `system.reg`)
-  name the server binary and its hash; a server download on the Server page rewrites them.
+- [ ] **OS-8** Offline mode: before an Offline launch Compass downloads a missing server, places
+  missing keys, writes `open-shen.toml` and makes the values the patch trusts (HKLM, or the
+  prefix's `system.reg`) name the server binary and its hash; a server download on the Server
+  page rewrites them.
   - [ ] **In-app (Windows):** with Compass run as administrator, the first Offline launch writes
     the key: `reg query "HKLM\Software\Open Shen" /reg:64` shows `ServerPath` as the server
     binary, `ServerSha256` as `certutil -hashfile <binary> SHA256` prints it, and `UserDir`; the
@@ -618,7 +630,11 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** with no server downloaded, an Offline Start Game downloads it, then
     writes HKLM and starts the game.
   - [ ] **In-app (Linux):** with the server's `resources/keys` folder gone, an Offline Start Game
-    refuses with the keys sentence and downloads nothing.
+    places the six keys before the game starts and leaves any key already there as it was.
+  - [ ] **In-app (Linux):** with the keys folder unwritable and no keys, an Offline Start Game
+    refuses with the couldn't-create-keys sentence and no file in the game folder moves.
+  - [ ] **In-app (Linux):** after a download on the Server page, the keys folder holds the six
+    keys before any start.
   - [ ] **In-app (Linux):** with the install and user folders outside `$HOME` (on `/mnt`), an
     Offline launch's native server starts inside the runtime container; if it can't see
     `ServerPath`, the patch runs the regular edition instead (unconfirmed).
