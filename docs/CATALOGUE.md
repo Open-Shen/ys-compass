@@ -637,6 +637,10 @@ lists every check nobody has run yet.
     a second Offline install refuses with the another-Offline-game sentence and starts nothing.
   - [ ] **In-app (Linux):** with the installer's prefix naming this binary, an Offline launch that
     downloads the server leaves that prefix's `system.reg` holding the new `ServerSha256`.
+  - [ ] **In-app (Linux):** same, pressing Cancel while `resources.zip` downloads; the launch stops,
+    and that prefix's `system.reg` still holds the new binary's `ServerSha256`.
+  - [ ] **In-app (Windows):** with HKLM naming this binary, cancel an Offline launch's download
+    while `resources.zip` downloads; `ServerSha256` matches the new binary.
   - [ ] **In-app (Linux):** after a download on the Server page, the keys folder holds the six
     keys before any start.
   - [ ] **In-app (Linux):** with the install and user folders outside `$HOME` (on `/mnt`), an

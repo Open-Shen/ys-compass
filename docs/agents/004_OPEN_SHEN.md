@@ -654,8 +654,10 @@ same binary.
 - `run_launch`, Offline only, before staging: claim `Offline`, `check_files`, download what's
   missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `place_keys`,
   `write_config` with the last hash read from the store right before and the new one saved,
-  `check_ports`, then on Windows `register` with no prefix. On Linux a launch that downloaded also re-registers the installer state's
-  `wine_prefix` through `reregister`, as the Server page does, unless it is this install's own.
+  `check_ports`, then on Windows `register` with no prefix. A launch whose download landed the binary, even when the rest then failed or
+  was cancelled (`binary_landed`), re-registers the installer's registry through `reregister`, as
+  the Server page does: HKLM on Windows, the installer state's `wine_prefix` on Linux unless it
+  is this install's own.
 - The Server page's Start calls `place_keys` before it writes the config; a failure is the
   start's error (`server.error_keys`). Its old "stock keys missing" bar is gone.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any
@@ -688,7 +690,7 @@ file); `needs_register`; `check_files` (`UserDir`); `keys_target` (relative and 
 existing keys, which stay byte for byte; `check_ports` with a held port;
 `write_config` writing once and leaving a hand-edited file; `reregister` (Offline target, one
 with no `system.reg`, installer target naming this binary or another); `registry_targets` on
-both OS; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;
+both OS; `binary_landed`; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;
 the Offline plan. In-app (OS-8): the Windows HKLM values, the Linux prefix, the download on
 launch, the clashes, the wineserver wait and its Cancel, a stale hash, and keys placed on a
 Local start, an Offline launch and a download.
