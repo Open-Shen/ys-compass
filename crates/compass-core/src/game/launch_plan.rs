@@ -231,7 +231,7 @@ fn place(
 
 /// The backup folder's name for the game's version as `config.ini` gives it.
 fn version_folder(game: &Install) -> String {
-    game.installed_version()
+    game.finished_version()
         .ok()
         .flatten()
         .map_or_else(|| UNKNOWN_VERSION.to_owned(), |version| version.to_string())
@@ -1384,6 +1384,16 @@ mod tests {
             fs::read(bench.path("AstrolabeOrig.dll")).expect("orig"),
             ORIGINAL
         );
+    }
+
+    #[test]
+    fn the_backup_folder_isnt_named_from_the_executable() {
+        let bench = Bench::new();
+        fs::remove_file(bench.path("config.ini")).expect("no ini");
+        fs::write(bench.path("GenshinImpact.exe"), b"\0OSRELWin7.2.0\0").expect("exe");
+
+        assert_eq!(version_folder(&bench.game), UNKNOWN_VERSION);
+        assert!(!bench.path("config.ini").exists(), "nothing written");
     }
 
     #[test]

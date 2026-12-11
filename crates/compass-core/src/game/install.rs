@@ -1,7 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use open_shen_install::detect;
 
@@ -17,7 +19,7 @@ const STAGED_PRELOAD: &str = ".patching/compass_preload";
 const AUDIO_LANG: &str = "audio_lang_14";
 const AUDIO_ASSETS: &str = "StreamingAssets/AudioAssets";
 
-/// Present while a patch or repair runs, so a failed one reads as an unknown version.
+/// Present while a job writes game files, so a failed one reads as an unknown version.
 const PATCHING_MARKER: &str = ".compass_patching";
 
 /// Folders in no Sophon manifest: screenshots, and the editor the official launcher installs.
@@ -26,11 +28,30 @@ const UNLISTED_FOLDERS: [&str; 2] = ["ScreenShot", "BeyondAssets"];
 /// Where fischl stages its jobs, under the game folder.
 const STAGING_FOLDERS: [&str; 3] = [".downloading", ".patching", ".repairing"];
 
+/// fischl's mark of a finished preload, whose `.patching` stays until the update.
+const FINISHED_PRELOAD: &str = ".patching/.preload";
+
 /// The game's hot-update data and `audio_lang_14`, under the data folder.
 const PERSISTENT: &str = "Persistent";
 
 /// Ends the names of the game's file lists, like `Audio_English(US)_pkg_version`.
 const PKG_VERSION: &str = "pkg_version";
+
+const SCAN_CHUNK_BYTES: u64 = 1 << 20;
+
+/// Longer than any release tag, so a tag one read cuts in two is whole in the next.
+const TAG_OVERLAP_BYTES: usize = 64;
+
+/// What each executable's last scan found, so one with no tag isn't reread on every lookup.
+static SCANNED: Mutex<BTreeMap<PathBuf, (ExecutableStamp, Option<Version>)>> =
+    Mutex::new(BTreeMap::new());
+
+/// An executable's size and mtime, which any update or swap of it changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ExecutableStamp {
+    size: u64,
+    modified: SystemTime,
+}
 
 /// The top-level entries of a folder, the game's own apart from everything else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,15 +139,88 @@ impl Install {
         self.folder.join(self.region.data_folder())
     }
 
-    /// The `game_version` in `config.ini`, or `None` when there's no file or no valid value.
+    /// The `game_version` in `config.ini`, or else the executable's, written back to it.
     ///
-    /// Also `None` while a patch is unfinished, so the next update repairs.
+    /// `None` while a job is unfinished, so the next update repairs.
     pub fn installed_version(&self) -> Result<Option<Version>, GameError> {
+        if let Some(version) = self.finished_version()? {
+            return Ok(Some(version));
+        }
+
+        if self.holds_unfinished_job() {
+            return Ok(None);
+        }
+
+        Ok(self.executable_version())
+    }
+
+    /// The `game_version` in `config.ini`, or `None` while a job is unfinished.
+    pub(crate) fn finished_version(&self) -> Result<Option<Version>, GameError> {
         if self.folder.join(PATCHING_MARKER).try_exists()? {
             return Ok(None);
         }
 
         self.written_version()
+    }
+
+    /// The version in the executable's release tag, like `OSRELWin7.2.0`.
+    fn executable_version(&self) -> Option<Version> {
+        let path = self.executable();
+        match self.scan_executable(&path) {
+            Ok(version) => version,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                tracing::warn!("couldn't read a version from {}: {error}", path.display());
+                None
+            }
+        }
+    }
+
+    /// Scans the executable once per build of it, writing what it finds to `config.ini`.
+    fn scan_executable(&self, path: &Path) -> io::Result<Option<Version>> {
+        let metadata = fs::metadata(path)?;
+        let stamp = ExecutableStamp {
+            size: metadata.len(),
+            modified: metadata.modified()?,
+        };
+
+        let remembered = SCANNED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+            .copied();
+        if let Some((seen, version)) = remembered
+            && seen == stamp
+        {
+            return Ok(version);
+        }
+
+        let file = fs::File::open(path)?;
+        let version = scan_release_version(file, release_marker(self.region), SCAN_CHUNK_BYTES)?;
+        if let Some(version) = version {
+            let executable = self.region.executable();
+            tracing::info!("config.ini had no game_version; read {version} from {executable}");
+            if let Err(error) = self.write_version_only(&version) {
+                tracing::warn!("couldn't write game_version: {error}");
+            }
+        }
+
+        SCANNED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf(), (stamp, version));
+
+        Ok(version)
+    }
+
+    /// Did a job stop partway? A finished preload's `.patching` doesn't count.
+    fn holds_unfinished_job(&self) -> bool {
+        let preloaded = self.folder.join(FINISHED_PRELOAD).is_file();
+        self.folder.join(PATCHING_MARKER).exists()
+            || STAGING_FOLDERS.iter().any(|name| {
+                let preload_folder = preloaded && Path::new(FINISHED_PRELOAD).starts_with(name);
+                !preload_folder && self.folder.join(name).exists()
+            })
     }
 
     /// The `game_version` in `config.ini`, even mid-patch.
@@ -146,6 +240,17 @@ impl Install {
                 Ok(None)
             }
         }
+    }
+
+    /// Writes `game_version` alone: with no `config.ini`, a Bilibili folder reads as CN.
+    fn write_version_only(&self, version: &Version) -> Result<(), GameError> {
+        let path = self.folder.join(CONFIG_INI);
+        let text = read_optional(&path)?.unwrap_or_default();
+
+        write_replacing(
+            &path,
+            &config_ini::with_value(&text, GAME_VERSION, &version.to_string()),
+        )
     }
 
     /// Writes `game_version`, keeping every other key, seeding the region's keys when missing.
@@ -217,7 +322,7 @@ impl Install {
         fs::write(self.folder.join(PATCHING_MARKER), record_text(record))
     }
 
-    /// Marks a patch or repair under way that only a repair can settle.
+    /// Marks a job under way that only a repair can settle.
     pub(crate) fn mark_patching(&self) -> io::Result<()> {
         fs::write(self.folder.join(PATCHING_MARKER), b"")
     }
@@ -403,6 +508,62 @@ fn detect_region(folder: &Path) -> Result<Region, GameError> {
         Some(_) => Ok(Region::Cn),
         None => Err(GameError::NotAGameFolder(folder.to_path_buf())),
     }
+}
+
+/// What opens the release tag in the region's executable.
+const fn release_marker(region: Region) -> &'static [u8] {
+    match region {
+        Region::Global => b"OSREL",
+        Region::Cn | Region::Bilibili => b"CNREL",
+    }
+}
+
+/// The one version every release tag in `reader` names, read `chunk` bytes at a time.
+fn scan_release_version(
+    mut reader: impl Read,
+    marker: &[u8],
+    chunk: u64,
+) -> io::Result<Option<Version>> {
+    let mut window = Vec::new();
+    let mut found = None;
+    loop {
+        window.drain(..window.len().saturating_sub(TAG_OVERLAP_BYTES));
+        if reader.by_ref().take(chunk).read_to_end(&mut window)? == 0 {
+            return Ok(found);
+        }
+
+        for version in release_versions(&window, marker) {
+            if found.is_some_and(|seen| seen != version) {
+                return Ok(None);
+            }
+            found = Some(version);
+        }
+    }
+}
+
+/// The version of each `<marker><letters><x.y.z>` tag in `bytes` that a later byte closes.
+fn release_versions<'a>(bytes: &'a [u8], marker: &'a [u8]) -> impl Iterator<Item = Version> + 'a {
+    (0..bytes.len())
+        .filter(move |&start| bytes[start..].starts_with(marker))
+        .filter_map(move |start| tag_version(&bytes[start + marker.len()..]))
+}
+
+/// `7.2.0` from `Win7.2.0\0`, or `None` when the tag is malformed or runs off the end.
+fn tag_version(tail: &[u8]) -> Option<Version> {
+    let letters = tail
+        .iter()
+        .take_while(|byte| byte.is_ascii_alphabetic())
+        .count();
+    if letters == 0 {
+        return None;
+    }
+
+    let number = &tail[letters..];
+    let length = number
+        .iter()
+        .position(|byte| !byte.is_ascii_digit() && *byte != b'.')?;
+
+    str::from_utf8(&number[..length]).ok()?.parse().ok()
 }
 
 /// `channel`, `cps` and `sub_channel` as the official launcher writes them.
@@ -924,6 +1085,193 @@ mod tests {
             Some(version("7.1.0")),
             "known again"
         );
+    }
+
+    const GLOBAL_TAG: &[u8] = b"\0\0OSRELWin7.2.0\0\0";
+
+    fn release_versions_in(bytes: &[u8], region: Region) -> Vec<Version> {
+        release_versions(bytes, release_marker(region)).collect()
+    }
+
+    #[test]
+    fn a_release_tag_gives_its_version() {
+        assert_eq!(
+            release_versions_in(GLOBAL_TAG, Region::Global),
+            [version("7.2.0")]
+        );
+    }
+
+    #[test]
+    fn a_release_tag_of_another_region_is_ignored() {
+        assert_eq!(release_versions_in(GLOBAL_TAG, Region::Cn), [], "cn");
+        assert_eq!(
+            release_versions_in(b"\0CNRELWin7.2.0\0", Region::Global),
+            [],
+            "global"
+        );
+        assert_eq!(
+            release_versions_in(b"\0CNRELWin7.2.0\0", Region::Bilibili),
+            [version("7.2.0")],
+            "bilibili"
+        );
+    }
+
+    #[test]
+    fn bytes_without_a_whole_release_tag_give_no_version() {
+        for bytes in [
+            &b"\0\0nothing here\0"[..],
+            b"\0OSREL7.2.0\0",
+            b"\0OSRELWin7.2\0",
+            b"\0OSRELWin7.2.0",
+        ] {
+            assert_eq!(
+                release_versions_in(bytes, Region::Global),
+                [],
+                "{}",
+                bytes.escape_ascii()
+            );
+        }
+    }
+
+    #[test]
+    fn a_release_tag_split_across_reads_is_read_whole() {
+        let mut bytes = vec![0; 100];
+        bytes.extend_from_slice(b"OSRELWin7.2.10\0");
+        bytes.extend_from_slice(&[0; 100]);
+        for chunk in 1..=bytes.len() as u64 {
+            let found = scan_release_version(&bytes[..], b"OSREL", chunk).expect("reads");
+            assert_eq!(found, Some(version("7.2.10")), "chunk {chunk}");
+        }
+    }
+
+    #[test]
+    fn release_tags_that_disagree_give_no_version() {
+        let mut bytes = GLOBAL_TAG.to_vec();
+        bytes.extend_from_slice(GLOBAL_TAG);
+        let found = scan_release_version(&bytes[..], b"OSREL", 4).expect("reads");
+        assert_eq!(found, Some(version("7.2.0")), "a repeat");
+
+        bytes.extend_from_slice(b"OSRELWin7.3.0\0");
+        let found = scan_release_version(&bytes[..], b"OSREL", 4).expect("reads");
+        assert_eq!(found, None, "two versions");
+    }
+
+    #[test]
+    fn a_missing_game_version_is_read_from_the_executable_and_written() {
+        let dir = game_folder(Region::Global);
+        fs::write(dir.path().join("GenshinImpact.exe"), GLOBAL_TAG).expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0")),
+            "read"
+        );
+
+        let written = fs::read_to_string(dir.path().join(CONFIG_INI)).expect("ini");
+        assert_eq!(
+            config_ini::value(&written, GAME_VERSION),
+            Some("7.2.0"),
+            "version written"
+        );
+        assert_eq!(config_ini::value(&written, "cps"), None, "channel left out");
+    }
+
+    #[test]
+    fn a_cn_executable_writes_only_game_version() {
+        let dir = game_folder(Region::Cn);
+        fs::write(dir.path().join("YuanShen.exe"), b"\0CNRELWin7.2.0\0").expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        assert_eq!(install.region(), Region::Cn, "bilibili reads as cn here");
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0"))
+        );
+
+        let written = fs::read_to_string(dir.path().join(CONFIG_INI)).expect("ini");
+        for key in ["channel", "cps", "sub_channel"] {
+            assert_eq!(config_ini::value(&written, key), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_leftover_job_folder_stops_the_executable_scan() {
+        let dir = game_folder(Region::Global);
+        fs::write(dir.path().join("GenshinImpact.exe"), GLOBAL_TAG).expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        for folder in [".downloading", ".patching", ".repairing"] {
+            let path = dir.path().join(folder);
+            fs::create_dir(&path).expect("job folder");
+            assert_eq!(install.installed_version().ok(), Some(None), "{folder}");
+            assert!(!dir.path().join(CONFIG_INI).exists(), "{folder} wrote");
+            fs::remove_dir(&path).expect("removed");
+        }
+
+        fs::create_dir(dir.path().join(".patching")).expect("preload folder");
+        fs::write(dir.path().join(".patching/.preload"), b"").expect("preload mark");
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0")),
+            "a finished preload"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_executable_gives_no_version() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::create_dir(dir.path().join("GenshinImpact.exe")).expect("a folder for an exe");
+        let install = Install::prepare(dir.path(), Region::Global).expect("ok");
+        assert_eq!(install.installed_version().ok(), Some(None));
+    }
+
+    #[test]
+    fn a_scan_is_remembered_until_the_executable_changes() {
+        let dir = game_folder(Region::Global);
+        let exe = dir.path().join("GenshinImpact.exe");
+        fs::write(&exe, vec![0; GLOBAL_TAG.len()]).expect("untagged exe");
+        let install = Install::open(dir.path()).expect("opens");
+        assert_eq!(install.installed_version().ok(), Some(None), "untagged");
+
+        let modified = fs::metadata(&exe).and_then(|meta| meta.modified());
+        let modified = modified.expect("mtime");
+        fs::write(&exe, GLOBAL_TAG).expect("tagged exe");
+        let set_modified = |time| {
+            let file = fs::File::options().write(true).open(&exe).expect("exe");
+            file.set_modified(time).expect("mtime set");
+        };
+        set_modified(modified);
+        assert_eq!(install.installed_version().ok(), Some(None), "remembered");
+
+        set_modified(modified + std::time::Duration::from_secs(1));
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0")),
+            "rescanned"
+        );
+    }
+
+    #[test]
+    fn the_executable_isnt_read_over_config_ini_or_mid_patch() {
+        let dir = game_folder(Region::Global);
+        fs::write(dir.path().join("GenshinImpact.exe"), GLOBAL_TAG).expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        install.mark_patching().expect("marks");
+        assert_eq!(install.installed_version().ok(), Some(None), "mid-patch");
+        assert!(!dir.path().join(CONFIG_INI).exists(), "nothing written");
+
+        install.clear_patching_mark().expect("clears");
+        install.write_version(&version("7.1.0")).expect("writes");
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.1.0")),
+            "config.ini wins"
+        );
+    }
+
+    #[test]
+    fn a_missing_executable_gives_no_version() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let install = Install::prepare(dir.path(), Region::Global).expect("ok");
+        assert_eq!(install.installed_version().ok(), Some(None));
     }
 
     fn record() -> PatchRecord {

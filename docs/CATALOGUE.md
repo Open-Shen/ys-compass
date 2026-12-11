@@ -248,6 +248,9 @@ lists every check nobody has run yet.
     job reads cancelled and nothing is downloaded.
   - [ ] **In-app (Windows):** pick a folder under `C:\Program Files`; the install refuses as not
     writable before it downloads anything.
+  - [ ] **In-app (Linux):** install with English, and cancel once the game's manifest (1 of 2)
+    finishes; `.compass_patching` is in the folder, no `config.ini` is written, and Home shows
+    Update, not Start Game.
 - [ ] **GAME-2** Update: patches from a version in `diff_tags`, repairs from anything older.
   - [ ] **In-app (Windows):** update a previous-version install; it patches and `game_version`
     reads the live version, with every other `config.ini` key unchanged.
@@ -395,6 +398,15 @@ lists every check nobody has run yet.
     couldn't be repaired and the table lists each with its error.
   - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"; with
     no install in the region on show, the not-installed message.
+- [ ] **GAME-13** Installed version without `config.ini`: read from the executable's release tag
+  (`OSRELWin7.2.0`) and written to `config.ini`, so another launcher's install isn't re-verified.
+  - [x] **In-app (Linux):** on a scratch folder holding a copy of the 7.2.0 `GenshinImpact.exe`,
+    `pkg_version` and an empty `GenshinImpact_Data`, with no `config.ini`, listed as a Global
+    install in `compass.toml` (not through the add flow); once the live version has loaded, Home
+    shows a playable state (Start Game, Pre-Download, or "Choose a Runner…" with no runner set),
+    not Update, the log reads "config.ini had no game_version; read 7.2.0 from
+    GenshinImpact.exe", and `config.ini` holds only `game_version=7.2.0`.
+  - [ ] **In-app (Windows):** same.
 
 ### LINUX: runners and launching
 
