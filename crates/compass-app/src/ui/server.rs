@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
 use compass_core::openshen::local::{
-    self, DownloadFailure, DownloadProgress, LocalError, ServerFile, ServerPaths,
+    self, DownloadFailure, DownloadProgress, KeysError, LocalError, ServerFile, ServerPaths,
 };
 use compass_core::openshen::offline::{self, Layout, Target};
 use compass_core::openshen::readiness::{self, NotReady};
@@ -38,6 +38,7 @@ use super::components::{
     DialogTheme, Glyph, InfoBar, PillButton, ProgressBar, Severity, TextBox, UnderlineTabs,
     dialog_shell, section,
 };
+use super::errors::keys_error_text;
 use super::{network, theme, tokens};
 use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
@@ -332,7 +333,6 @@ pub(crate) struct ServerPage {
     install: Option<InstallId>,
     paths: ServerPaths,
     missing: Vec<ServerFile>,
-    keys_missing: bool,
     download: Option<Download>,
     download_error: Option<String>,
     /// Points the registries at a downloaded binary.
@@ -367,7 +367,6 @@ impl ServerPage {
             install,
             paths,
             missing: Vec::new(),
-            keys_missing: false,
             download: None,
             download_error: None,
             reregistering: None,
@@ -492,7 +491,6 @@ impl ServerPage {
 
     fn check_files(&mut self) {
         self.missing = self.paths.missing();
-        self.keys_missing = !self.paths.keys_dir().is_dir();
         self.config_exists = self.paths.config().is_file();
     }
 
@@ -1003,6 +1001,7 @@ impl ServerPage {
 /// Why a start failed: `describe` for the page, `Display` with the details for the log.
 enum StartFailure {
     Config(ConfigError),
+    Keys(KeysError),
     PortBusy(Listener, u16),
     Spawn(io::Error),
     Other(anyhow::Error),
@@ -1018,6 +1017,7 @@ impl StartFailure {
                 tf("server.error_advertise_host", &[("host", host)])
             }
             Self::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+            Self::Keys(error) => keys_error_text(error),
             Self::PortBusy(listener, port) => tf(
                 "server.port_busy",
                 &[("port", port), ("listener", &listener_name(*listener))],
@@ -1032,6 +1032,7 @@ impl fmt::Display for StartFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config(error) => write!(f, "{error}"),
+            Self::Keys(error) => write!(f, "{error}"),
             Self::PortBusy(listener, port) => write!(f, "{listener:?} port {port} is in use"),
             Self::Spawn(error) => write!(f, "spawn: {error}"),
             Self::Other(error) => write!(f, "{error:#}"),
@@ -1097,7 +1098,7 @@ async fn launch(
     Ok((prepared, spawned))
 }
 
-/// Writes `open-shen.toml`, or reads the hand-edited one, and checks its ports are free.
+/// Places missing keys, writes `open-shen.toml` or reads the hand-edited one, then checks ports.
 fn prepare(
     paths: &ServerPaths,
     server: &ServerSettings,
@@ -1110,6 +1111,7 @@ fn prepare(
     fs::create_dir_all(&paths.working_dir)
         .with_context(|| format!("create {}", paths.working_dir.display()))
         .map_err(StartFailure::Other)?;
+    local::place_keys(paths).map_err(StartFailure::Keys)?;
 
     let settings_ports = Ports { http: server.http_port, game: server.game_port };
     let written = config::write_guarded(&config_path, &generated, last_sha256)
@@ -1441,15 +1443,6 @@ impl ServerPage {
                 "server-hand-edited",
                 t("server.section_config"),
                 t("server.hand_edited"),
-                Severity::Informational,
-            ));
-        }
-        if self.keys_missing && !self.is_running() && self.missing.is_empty() {
-            let folder = self.paths.keys_dir();
-            notes.push(bar(
-                "server-keys-missing",
-                t("server.keys_title"),
-                tf("server.keys_missing", &[("folder", &folder.display())]),
                 Severity::Informational,
             ));
         }

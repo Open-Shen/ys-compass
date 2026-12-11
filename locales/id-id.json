@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml telah diedit secara manual, jadi Compass membiarkannya apa adanya.",
   "server.idle_description": "Jalankan untuk meng-host Open Shen di komputer ini. Konsolnya muncul di sini.",
   "server.idle_title": "Server lokal tidak berjalan",
-  "server.keys_missing": "Letakkan kunci bawaan Open Shen di {folder} sebelum memulai pertama kali.",
-  "server.keys_title": "Kunci Bawaan Tidak Ada",
   "server.listener_admin": "API admin",
   "server.listener_game": "game",
   "server.listener_http": "HTTP",

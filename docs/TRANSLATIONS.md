@@ -153,7 +153,6 @@ Source issues:
 - notify.job_cancelled / job_done / job_failed: `{job}` arrives capitalised ("Cài đặt", "Cập nhật") mid-sentence; reads acceptably but a native should check.
 - add.voice_packs: "Gói lồng tiếng"; game's vi term for voice-over packs not confirmed.
 - home.banner_name / job.part / sizes keys: "X trên Y" for "X of Y"; "X/Y" is a terser alternative.
-- server.keys_missing: "khóa gốc" for "stock keys"; "khóa mặc định" may be clearer.
 - mods.ban_*: "khóa" (lock) used for banning accounts; "cấm" is the literal alternative.
 - mods.*: "nạp" for loading a DLL, since "tải" already means download elsewhere; mods.kind_chainload "DLL nạp chuỗi" is coined.
 
@@ -252,8 +251,7 @@ Source issues:
 
 ## Every locale: the Server page in Collapse's idiom
 
-- server.download_failed, server.error_port, server.keys_title, server.open_config, server.port_admin, server.port_game, server.port_http, server.region_name, server.section_config, server.section_ports, server.section_region, server.settings_locked, server.start_failed, server.tab_console, server.tab_settings, server.views: ours in every locale. Region is Open Shen's server region name, not the game's server region (Global, Mainland China); in zh-tw it must not collide with 伺服器. server.views names the Console and Settings tabs to screen readers.
-- server.keys_title: "stock keys" are the encryption keys the stock client patch expects; not a licence or product key.
+- server.download_failed, server.error_port, server.open_config, server.port_admin, server.port_game, server.port_http, server.region_name, server.section_config, server.section_ports, server.section_region, server.settings_locked, server.start_failed, server.tab_console, server.tab_settings, server.views: ours in every locale. Region is Open Shen's server region name, not the game's server region (Global, Mainland China); in zh-tw it must not collide with 伺服器. server.views names the Console and Settings tabs to screen readers.
 - server.another_ctrl_c, server.force_stop_ellipsis, server.missing_title, server.idle_title, server.force_title, server.quit_title, terminal.paste_title: re-cased to Title Case in English only, as Collapse's page buttons and headers are; the translations keep their own casing.
 
 ## Every locale: launch safety
@@ -298,7 +296,7 @@ Source issues:
 ## Every locale: Offline mode
 
 - launch.offline_admin, launch.offline_failed, launch.offline_other_server, launch.offline_server_running: ours in every locale. "Offline" is the server mode as server_mode.offline names it; es-es, fr-fr and the others that translate the mode keep its translated name. "Register" means writing the server's path and hash where the client patch looks for them (the Windows registry, or the Wine prefix's), not an account sign-up.
-- launch.offline_keys is gone: Compass now creates missing server keys itself.
+- launch.offline_keys, server.keys_missing and server.keys_title are gone: Compass now creates missing server keys itself.
 - server.error_keys: new. Shown when Compass couldn't create the missing server keys, before a Local server start, an Offline launch or after a server download; `{folder}` is the server's `resources/keys` folder. "Keys" are the server's encryption key files, not keyboard keys or settings keys.
 - launch.offline_other_server: `{path}` is another copy's server binary; "portable" is YS Compass run from a folder with a `portable` file beside it, keeping its data there.
 - server_mode.offline_unavailable is gone: Offline is a normal choice in the server mode combo now.

@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml 已被手动编辑，因此 Compass 未作改动。",
   "server.idle_description": "启动后即可在此电脑上运行 Open Shen 服务器。其控制台将显示在这里。",
   "server.idle_title": "本地服务器未在运行",
-  "server.keys_missing": "首次启动前，请将 Open Shen 自带的密钥放入 {folder}。",
-  "server.keys_title": "缺少默认密钥",
   "server.listener_admin": "管理 API",
   "server.listener_game": "游戏",
   "server.listener_http": "HTTP",

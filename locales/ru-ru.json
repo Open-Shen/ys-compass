@@ -480,8 +480,6 @@
   "server.hand_edited": "Файл open-shen.toml изменён вручную, поэтому Compass оставил его как есть.",
   "server.idle_description": "Запустите его, чтобы разместить Open Shen на этом компьютере. Здесь появится его консоль.",
   "server.idle_title": "Локальный сервер не запущен",
-  "server.keys_missing": "Перед первым запуском поместите стандартные ключи Open Shen в {folder}.",
-  "server.keys_title": "Нет стандартных ключей",
   "server.listener_admin": "API администратора",
   "server.listener_game": "игра",
   "server.listener_http": "HTTP",

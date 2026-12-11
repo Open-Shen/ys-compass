@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml elle düzenlenmiş, bu yüzden Compass onu olduğu gibi bıraktı.",
   "server.idle_description": "Open Shen'i bu bilgisayarda barındırmak için başlatın. Konsolu burada görünür.",
   "server.idle_title": "Yerel sunucu çalışmıyor",
-  "server.keys_missing": "İlk başlatmadan önce Open Shen'in varsayılan anahtarlarını şu klasöre koyun: {folder}",
-  "server.keys_title": "Varsayılan Anahtarlar Eksik",
   "server.listener_admin": "yönetici API'si",
   "server.listener_game": "oyun",
   "server.listener_http": "HTTP",

@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml a été modifié à la main, Compass l'a donc laissé tel quel.",
   "server.idle_description": "Démarrez-le pour héberger Open Shen sur cet ordinateur. Sa console s'affiche ici.",
   "server.idle_title": "Le serveur local n'est pas lancé",
-  "server.keys_missing": "Placez les clés d'origine d'Open Shen dans {folder} avant le premier démarrage.",
-  "server.keys_title": "Clés d'origine manquantes",
   "server.listener_admin": "API d'administration",
   "server.listener_game": "jeu",
   "server.listener_http": "HTTP",

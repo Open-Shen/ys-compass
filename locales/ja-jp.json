@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml が手動で編集されているため、Compass は変更していません。",
   "server.idle_description": "開始すると、このコンピューターで Open Shen をホストします。コンソールはここに表示されます。",
   "server.idle_title": "ローカルサーバーは停止中です",
-  "server.keys_missing": "初回起動の前に、Open Shen の標準キーを {folder} に配置してください。",
-  "server.keys_title": "標準キーがありません",
   "server.listener_admin": "管理 API",
   "server.listener_game": "ゲーム",
   "server.listener_http": "HTTP",

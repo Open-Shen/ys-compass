@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml was edited by hand, so Compass left it as it is.",
   "server.idle_description": "Start it to host Open Shen on this computer. Its console appears here.",
   "server.idle_title": "The Local Server Isn't Running",
-  "server.keys_missing": "Put Open Shen's stock keys in {folder} before the first start.",
-  "server.keys_title": "Stock Keys Missing",
   "server.listener_admin": "admin API",
   "server.listener_game": "game",
   "server.listener_http": "HTTP",

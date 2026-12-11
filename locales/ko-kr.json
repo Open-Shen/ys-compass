@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml이 직접 수정되어 Compass가 그대로 두었습니다.",
   "server.idle_description": "시작하면 이 컴퓨터에서 Open Shen을 호스팅합니다. 콘솔은 여기에 표시됩니다.",
   "server.idle_title": "로컬 서버가 실행되고 있지 않습니다",
-  "server.keys_missing": "처음 시작하기 전에 Open Shen의 기본 키를 {folder}에 넣으세요.",
-  "server.keys_title": "기본 키 없음",
   "server.listener_admin": "관리자 API",
   "server.listener_game": "게임",
   "server.listener_http": "HTTP",

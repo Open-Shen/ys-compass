@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml đã được chỉnh sửa thủ công nên Compass giữ nguyên tệp này.",
   "server.idle_description": "Khởi động để chạy Open Shen trên máy tính này. Bảng điều khiển của máy chủ sẽ hiển thị ở đây.",
   "server.idle_title": "Máy chủ cục bộ chưa chạy",
-  "server.keys_missing": "Hãy đặt các khóa gốc của Open Shen vào {folder} trước lần khởi động đầu tiên.",
-  "server.keys_title": "Thiếu khóa mặc định",
   "server.listener_admin": "API quản trị",
   "server.listener_game": "trò chơi",
   "server.listener_http": "HTTP",

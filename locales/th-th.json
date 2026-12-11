@@ -480,8 +480,6 @@
   "server.hand_edited": "open-shen.toml ถูกแก้ไขด้วยตนเอง Compass จึงคงไว้ตามเดิม",
   "server.idle_description": "เริ่มเซิร์ฟเวอร์เพื่อโฮสต์ Open Shen บนคอมพิวเตอร์เครื่องนี้ คอนโซลจะแสดงที่นี่",
   "server.idle_title": "เซิร์ฟเวอร์ภายในเครื่องไม่ได้ทำงาน",
-  "server.keys_missing": "ใส่คีย์มาตรฐานของ Open Shen ไว้ใน {folder} ก่อนเริ่มครั้งแรก",
-  "server.keys_title": "ไม่มีคีย์มาตรฐาน",
   "server.listener_admin": "API ผู้ดูแล",
   "server.listener_game": "เกม",
   "server.listener_http": "HTTP",
