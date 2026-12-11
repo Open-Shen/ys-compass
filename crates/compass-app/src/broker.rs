@@ -57,10 +57,9 @@ const WOF_REPARSE_TAG: u32 = 0x8000_0017;
     all(not(windows), not(test)),
     expect(dead_code, reason = "only Windows has these attributes")
 )]
-const UNSETTLED_ATTRIBUTES: [(u32, &str); 6] = [
+const UNSETTLED_ATTRIBUTES: [(u32, &str); 5] = [
     (REPARSE_POINT, "a reparse point"),
     (0x1000, "offline"),
-    (0x4_0000, "a placeholder recalled on open"),
     (0x40_0000, "only partly on the disk"),
     (0x8_0000, "pinned by a cloud provider"),
     (0x10_0000, "unpinned by a cloud provider"),
@@ -742,7 +741,8 @@ mod tests {
                 "{flag:#x} and archive"
             );
         }
-        for plain in [0, 0x1, 0x20, 0x21, 0x80, 0x800, 0x2000] {
+        // 0x40000 by handle is `FILE_ATTRIBUTE_EA`, which Code Integrity stamps on exes it ran.
+        for plain in [0, 0x1, 0x20, 0x21, 0x80, 0x800, 0x2000, 0x4_0000] {
             assert_eq!(unsettled(plain, 0), None, "{plain:#x}");
         }
     }
@@ -778,7 +778,7 @@ mod tests {
     fn the_unsettled_attributes_match_windows() {
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
-            FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_UNPINNED,
+            FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_UNPINNED,
         };
         use windows_sys::Win32::System::SystemServices::IO_REPARSE_TAG_WOF;
 
@@ -790,7 +790,6 @@ mod tests {
             [
                 FILE_ATTRIBUTE_REPARSE_POINT,
                 FILE_ATTRIBUTE_OFFLINE,
-                FILE_ATTRIBUTE_RECALL_ON_OPEN,
                 FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
                 FILE_ATTRIBUTE_PINNED,
                 FILE_ATTRIBUTE_UNPINNED,
