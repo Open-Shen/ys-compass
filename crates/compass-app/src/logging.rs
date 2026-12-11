@@ -113,6 +113,7 @@ pub(crate) fn set_level(level: LogLevel) {
     let Some(filter) = FILTER.get() else {
         return;
     };
+
     if filter.from_env {
         return;
     }
