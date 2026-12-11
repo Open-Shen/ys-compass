@@ -100,9 +100,10 @@ Background Settings:
 Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use FFmpeg for Video
 Decoding with its install status and Locate & Use Existing Install), Window Size (Normal/Small
 radios with Font Awesome's expand and compress glyphs), App Files (the App Data Folder's path,
-Open Folder), and on Linux, Linux Runners. About holds the name and version, the licence line and
-the not-affiliated disclaimer. Combos are 32 high, radius 14 and at least 256 wide, in WinUI's
-control fill with a 1px stroke; Game Settings and the runner picker use the same combo.
+Open Folder and Save Logs), Additional Settings (Log Level), and on Linux, Linux Runners. About
+holds the name and version, the licence line and the not-affiliated disclaimer. Combos are 32
+high, radius 14 and at least 256 wide, in WinUI's control fill with a 1px stroke; Game Settings and
+the runner picker use the same combo.
 
 ## Values copied
 
@@ -199,6 +200,8 @@ Each one matches Collapse Launcher, the user's direction.
   parallax, video audio with its toggle and volume (no audio dependency), the seek bar, Waifu2X
   upscaling, the swap-chain renderer settings and the per-region custom background.
 - Keep Play Video When Unfocused sits in App Settings, not in the art's context menu.
+- Additional Settings' switches (crash reports, console, multiple instances and the rest): the
+  section holds only a Log Level combo, which Collapse doesn't have.
 - The FFmpeg Decoding Mode combo: FFmpeg is the only decoder, so there's nothing to pick. The
   accent button reads "Locate & Use Existing Install", not "Start New Install or Locate Wizard",
   since it only locates.
