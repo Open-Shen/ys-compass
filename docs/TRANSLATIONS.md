@@ -288,3 +288,9 @@ Source issues:
 - home.open_to_lan: lets players on the same network join the Local Server; "LAN" may stay as is where the locale uses it. home.server_address is the Hosted server's address.
 - home.startup_args is gone: Custom Start-up Arguments now lives only in Game Settings.
 - mods.others_off, reworded in every locale: it sits above the patch row, which can still read Loaded, so it names the Mod Library as mods.library reads and says the client patch (mods.patch) isn't affected.
+
+## Every locale: Hosted server URLs
+
+- game_settings.hosted_help, game_settings.hosted_invalid, game_settings.hosted_placeholder, launch.hosted_invalid: reworded in every locale, replacing the "Launching in the Open Shen modes" rule for them. The address may now be an `http://` or `https://` URL or a bare `host[:port]`; `http://`, `https://`, `host[:port]` and the example addresses stay as written. The help must say that 8080 applies only to `host[:port]` with no port, not to a URL.
+- game_settings.hosted_https_port, launch.hosted_https_port: new. A bare `host:443` is refused, since the patch would send it as plain http to an https port; `{url}` is the `https://` address to type instead. `https` and `443` stay as written.
+- game_settings.hosted_help, reworded again in en-us and fr-fr so 8080 reads as applying only to a `host[:port]` with no port.

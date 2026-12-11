@@ -89,7 +89,7 @@ mod tests {
 
     fn tunnel(host: &str, port: u16, local_port: u16, protocol: Protocol) -> PlayitTunnel {
         PlayitTunnel {
-            public: ServerAddress { host: host.to_owned(), port },
+            public: ServerAddress::new(host.to_owned(), port),
             local_port,
             protocol,
         }
