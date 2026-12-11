@@ -675,7 +675,7 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
     let checked = check_launch(request).map_err(|refusal| refusal.to_string())?;
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
     // Held past the spawn, so the file that runs is the one we checked.
-    let file = checked_game(&program, &checked.program, locks)?;
+    let (file, purged) = checked_game(&program, &checked.program, locks)?;
 
     let child = Command::new(&program)
         .args(&request.args)
@@ -688,7 +688,7 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
     unsafe { AllowSetForegroundWindow(child.id()) };
 
     // `Verify` logged why it can't stay locked, so it's checked every launch.
-    if lockable(&program).is_ok() {
+    if purged.is_ok() && lockable(&program).is_ok() {
         locks.entry(checked.program).or_insert(file);
     }
 
@@ -701,7 +701,8 @@ fn verify_game(request: &GameRequest, locks: &mut Locks) -> Result<(), String> {
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
     lockable(&program)?;
 
-    let file = checked_game(&program, &checked.program, locks)?;
+    let (file, purged) = checked_game(&program, &checked.program, locks)?;
+    purged?;
     locks.entry(checked.program).or_insert(file);
 
     Ok(())
@@ -719,22 +720,41 @@ fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
     }
 }
 
-/// Opens the game and checks it's `canonical` and the publisher's.
+/// Opens the game and checks it's `canonical` and the publisher's, purging its image first.
 ///
-/// The signature is skipped when the handle held in `locks` is on the same file.
-fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<File, String> {
-    let file = open_game(program, canonical)?;
-    if locks
-        .get(canonical)
-        .is_some_and(|held| same_file(held, &file))
-    {
-        return Ok(file);
+/// The signature and the purge are skipped when the handle held in `locks` is on the same file.
+/// A failed purge comes back beside the handle, which then mustn't become the lock.
+fn checked_game(
+    program: &Path,
+    canonical: &Path,
+    locks: &mut Locks,
+) -> Result<(File, Result<(), String>), String> {
+    if let Some(held) = locks.get(canonical) {
+        let file = open_game(program, canonical)?;
+        if same_file(held, &file) {
+            return Ok((file, Ok(())));
+        }
     }
 
+    // Dropped first, since our own deny-write handle would refuse the purge.
     locks.remove(canonical);
+    let purged = purge_image(program);
+    let file = open_game(program, canonical)?;
     check_publisher(&file, program)?;
 
-    Ok(file)
+    Ok((file, purged))
+}
+
+/// Opens the game for writing and closes it, so NTFS drops an image cached from other bytes.
+///
+/// Fails instead while that image is mapped, the running game's included.
+fn purge_image(program: &Path) -> Result<(), String> {
+    OpenOptions::new()
+        .write(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(program)
+        .map(drop)
+        .map_err(|error| format!("{} can't open for writing: {error}", program.display()))
 }
 
 /// Refuses to lock a game anywhere but a local fixed disk, where a share's server could write it.
