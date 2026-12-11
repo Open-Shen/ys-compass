@@ -1414,6 +1414,8 @@ async fn prepare_offline(
 
     if !missing.is_empty() {
         download_server(&paths, step, cancelled).await?;
+        #[cfg(not(windows))]
+        reregister_installer(install, data_dir, &paths).await;
     }
 
     let (settings, persist) = (install.server.clone(), persist.clone());
@@ -1497,6 +1499,35 @@ async fn download_server(
     }
 
     downloaded.map_err(|error| LaunchError::Offline(error.into()))
+}
+
+/// Rehashes the installer's prefix after a launch's download, as a Server page download does.
+///
+/// This install's own prefix is left to the launch. A failure only logs.
+#[cfg(not(windows))]
+async fn reregister_installer(install: &Install, data_dir: &Path, paths: &ServerPaths) {
+    let linux = install.linux.get_or_default();
+    let own = linux
+        .prefix_dir(&prefixes_dir(data_dir), &install.id.0)
+        .join("pfx");
+    let (layout, paths) = (Layout::of(data_dir), paths.clone());
+
+    let reregistered = tokio::task::spawn_blocking(move || {
+        let Some(pfx) = offline::installer_prefix().filter(|pfx| *pfx != own) else {
+            return Ok(None);
+        };
+
+        offline::reregister(&paths, layout, &offline::Target::Installer(Some(pfx)))
+    })
+    .await;
+
+    let error = match reregistered {
+        Ok(Ok(_)) => return,
+        Ok(Err(error)) => error.to_string(),
+        Err(error) => error.to_string(),
+    };
+
+    warn!("couldn't register the new server in the installer's prefix: {error}");
 }
 
 /// Puts the plan's patch and mods in the game folder.
