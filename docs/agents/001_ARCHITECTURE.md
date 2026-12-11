@@ -50,7 +50,7 @@ Outside dependencies the plan commits to:
 | `tracing`, `tracing-subscriber` | Logging, to a rolling file in the data folder |
 | `tracing-appender` | The daily rolling log file |
 | `sys-locale` | The system language, for the first start's pick |
-| `windows-sys` | A message box for startup failures, which a Windows release build can't print |
+| `windows-sys` | A message box for startup failures, which a Windows release build can't print; the elevated broker's UAC prompt, pipe ACL and pipe peer checks (`004`) |
 | `thiserror`, `anyhow` | Errors, per `rust.md` |
 | `self-replace` | Swapping the running binary during self-update |
 
@@ -132,6 +132,10 @@ socket and exits, and the first raises its window. The socket name goes in `comp
 the lock, since Windows won't let another process read a locked file. On Wayland a window can only
 raise itself with an activation token; GPUI 0.3.15 can't hand one to an open window, so the second
 launch doesn't forward `XDG_ACTIVATION_TOKEN` until it can.
+
+On Windows, `ys-compass --broker <pipe> <pid>` is the elevated broker (`004`, "Elevated broker").
+`main` hands it off before the data folder, the log, the lock or any window, and the first
+instance starts it only once it holds the lock, so a second launch never prompts.
 
 ## Build and release
 

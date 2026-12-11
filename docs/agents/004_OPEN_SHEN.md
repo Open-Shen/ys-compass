@@ -808,6 +808,10 @@ Limits, plainly:
 - The broker is Compass's own exe. In a folder the user can write (a portable copy, the
   installer's default under `%LOCALAPPDATA%`), an exe or DLL planted there runs elevated on the
   startup prompt, as with any `runas` of a user-writable program.
+- Over the shoulder (the prompt answered with another account), the broker runs as that account:
+  the game starts under its profile, as a `runas` launch did before, and an installed Compass's
+  companions are refused, since the broker's own `%LOCALAPPDATA%` holds another mod library.
+- A launch made while a prompt is still unanswered waits on it; Cancel doesn't reach it.
 
 Tests: frames (round trip, oversized, malformed, unknown variant or field); the `--broker`
 arguments; `check_launch` (either game name in any case, another name, a relative path, a

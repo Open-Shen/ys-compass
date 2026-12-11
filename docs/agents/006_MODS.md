@@ -226,3 +226,5 @@ Tests: the target per server mode, the conflict check on the would-be set and on
 whether a mod shows on a target, and the manifest Other builds; in core, the id that skips
 enabled ids and the game folder guard, a launch with `others_enabled` off placing nothing, and an
 old mods table reading it as on. The rest is in-app (MOD-3).
+
+[12-11-2026] On Windows, companions now start through the elevated broker (`004`, "Elevated broker") instead of `launch_elevated`: no prompt of their own, still no environment and their exe's folder as the working folder, and the broker refuses an exe outside the mod library.
