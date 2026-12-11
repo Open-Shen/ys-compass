@@ -6,8 +6,7 @@ use std::fs;
 use std::io;
 use std::net::SocketAddr;
 use std::ops::ControlFlow;
-#[cfg(windows)]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,12 +14,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use compass_core::network::{Method, Ports};
-use compass_core::openshen::ServerSettings;
 use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
-use compass_core::openshen::local::{self, DownloadFailure, LocalError, ServerFile, ServerPaths};
+use compass_core::openshen::local::{
+    self, DownloadFailure, DownloadProgress, KeysError, LocalError, ServerFile, ServerPaths,
+};
+use compass_core::openshen::offline::{self, Layout, Target};
 use compass_core::openshen::readiness::{self, NotReady};
 use compass_core::openshen::stop::{Os, StopPlan};
-use compass_core::settings::InstallId;
+use compass_core::openshen::{ServerMode, ServerSettings};
+use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
@@ -36,16 +38,17 @@ use super::components::{
     DialogTheme, Glyph, InfoBar, PillButton, ProgressBar, Severity, TextBox, UnderlineTabs,
     dialog_shell, section,
 };
+use super::errors::keys_error_text;
 use super::{network, theme, tokens};
 use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
+use crate::server_use::{self, Claim, ServerUse};
 use crate::store::SettingsStore;
 use crate::terminal::{Command, Spawned, Terminal, TerminalEvent};
 
 /// Loading the resource pack takes a while on a slow disk, and `/healthz` waits for all of it.
 const READY_TIMEOUT: Duration = Duration::from_secs(300);
 const TICK: Duration = Duration::from_millis(500);
-const KEYS_DIR: &str = "resources/keys";
 const BYTES_PER_MB: f64 = 1_000_000.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -272,7 +275,7 @@ impl Fields {
     }
 }
 
-fn listener_name(listener: Listener) -> String {
+pub(crate) fn listener_name(listener: Listener) -> String {
     match listener {
         Listener::Http => t("server.listener_http"),
         Listener::Game => t("server.listener_game"),
@@ -295,7 +298,7 @@ fn uptime(elapsed: Duration) -> String {
     clippy::cast_precision_loss,
     reason = "a download is far below 2^52 bytes"
 )]
-fn megabytes(bytes: u64) -> String {
+pub(crate) fn megabytes(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / BYTES_PER_MB)
 }
 
@@ -317,16 +320,10 @@ struct Session {
     _events: Subscription,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct DownloadProgress {
-    file: Option<ServerFile>,
-    done: u64,
-    total: Option<u64>,
-}
-
 struct Download {
     progress: DownloadProgress,
     cancel: Arc<AtomicBool>,
+    _claim: Claim,
     _task: RuntimeTask<()>,
     _progress: Task<()>,
 }
@@ -336,13 +333,16 @@ pub(crate) struct ServerPage {
     install: Option<InstallId>,
     paths: ServerPaths,
     missing: Vec<ServerFile>,
-    keys_missing: bool,
     download: Option<Download>,
     download_error: Option<String>,
+    /// Places keys and points the registries at a downloaded binary.
+    reregistering: Option<Task<()>>,
     phase: Phase,
     session: Option<Session>,
     /// The install a start is under way for, from the press of Start until it spawns or fails.
     launching: Option<(InstallId, Task<()>)>,
+    /// Held from the press of Start until the server exits, so no Offline game starts beside it.
+    claim: Option<Claim>,
     /// The window to focus the new console in, when a click started it.
     focus_after_start: Option<AnyWindowHandle>,
     after_stop: AfterStop,
@@ -367,12 +367,13 @@ impl ServerPage {
             install,
             paths,
             missing: Vec::new(),
-            keys_missing: false,
             download: None,
             download_error: None,
+            reregistering: None,
             phase: Phase::Idle,
             session: None,
             launching: None,
+            claim: None,
             focus_after_start: None,
             after_stop: AfterStop::Nothing,
             queued: Vec::new(),
@@ -490,7 +491,6 @@ impl ServerPage {
 
     fn check_files(&mut self) {
         self.missing = self.paths.missing();
-        self.keys_missing = !self.paths.working_dir.join(KEYS_DIR).is_dir();
         self.config_exists = self.paths.config().is_file();
     }
 
@@ -508,6 +508,12 @@ impl ServerPage {
         if self.is_running() || self.launching.is_some() {
             return;
         }
+
+        let Ok(claim) = server_use::claim(ServerUse::Local) else {
+            self.phase = Phase::Failed(t("server.offline_running"));
+            cx.notify();
+            return;
+        };
 
         self.check_files();
         let Some((install, server)) = install
@@ -530,6 +536,7 @@ impl ServerPage {
                 .ok();
         });
         self.launching = Some((started, task));
+        self.claim = Some(claim);
         cx.notify();
     }
 
@@ -556,6 +563,7 @@ impl ServerPage {
             }
             Err(failure) => {
                 warn!("couldn't start the Local server: {failure}");
+                self.claim = None;
                 self.focus_after_start = None;
                 self.phase = Phase::Failed(failure.describe());
                 self.save_queued(cx);
@@ -659,6 +667,7 @@ impl ServerPage {
         info!("the Local server exited: {exit:?}");
         self.phase = Phase::Exited(exit);
         self.ticker = None;
+        self.claim = None;
         if let Some(session) = &self.session {
             session.exited.send_replace(true);
         }
@@ -874,6 +883,21 @@ impl ServerPage {
             return;
         }
 
+        // A relative one would land the files under Compass's own working folder.
+        if !self.paths.user_dir().is_absolute() {
+            self.download_error = Some(t("launch.offline_user_dir"));
+            cx.notify();
+            return;
+        }
+
+        let Ok(claim) = server_use::claim(ServerUse::Download) else {
+            self.download_error = Some(t("server.offline_running"));
+            cx.notify();
+            return;
+        };
+
+        // An Offline launch may have downloaded them since the page last looked.
+        self.check_files();
         let files = self.missing.clone();
         let paths = self.paths.clone();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -883,7 +907,15 @@ impl ServerPage {
         let task = runtime::spawn(cx, {
             let cancel = Arc::clone(&cancel);
             async move {
-                let _ = done.send(download_all(files, &paths, &progress, &cancel).await);
+                let report = move |now| {
+                    progress.send_replace(now);
+                    if cancel.load(Ordering::Relaxed) {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                };
+                let _ = done.send(local::download_all(files, &paths, report).await);
             }
         });
         let watch_progress = cx.spawn(async move |page, cx| {
@@ -909,6 +941,7 @@ impl ServerPage {
         self.download = Some(Download {
             progress: DownloadProgress::default(),
             cancel,
+            _claim: claim,
             _task: task,
             _progress: watch_progress,
         });
@@ -924,13 +957,47 @@ impl ServerPage {
             .download
             .take()
             .is_some_and(|download| download.cancel.load(Ordering::Relaxed));
-        if let Some(Err(error)) = result.filter(|_| !cancelled) {
-            warn!("couldn't download the Local server: {error:?}");
-            self.download_error = Some(describe_download_failure(error.failure()));
+        match result.filter(|_| !cancelled) {
+            Some(Err(error)) => {
+                warn!("couldn't download the Local server: {error:?}");
+                self.download_error = Some(describe_download_failure(error.failure()));
+            }
+            Some(Ok(())) => self.after_download(cx),
+            None => {}
         }
 
         self.check_files();
         cx.notify();
+    }
+
+    /// Places missing keys and points every registry that trusts the server at the new binary.
+    ///
+    /// A failure only logs: the next start or Offline launch tries again and says why.
+    fn after_download(&mut self, cx: &mut Context<'_, Self>) {
+        let paths = self.paths.clone();
+        let store = self.store.read(cx);
+        let data_dir = store.data_dir().to_owned();
+        let offline_installs: Vec<Install> = store
+            .settings()
+            .installs
+            .iter()
+            .filter(|install| install.server_mode == Lenient::Known(ServerMode::Offline))
+            .cloned()
+            .collect();
+
+        self.reregistering = Some(cx.background_spawn(async move {
+            if let Err(error) = local::place_keys(&paths) {
+                warn!("couldn't place the keys after a download: {error}");
+            }
+
+            let layout = Layout::of(&data_dir);
+            let installer = offline::installer_prefix();
+            for target in registry_targets(&offline_installs, &data_dir, installer) {
+                if let Err(error) = offline::reregister(&paths, layout, &target) {
+                    warn!("couldn't register the new server in {target:?}: {error}");
+                }
+            }
+        }));
     }
 
     fn cancel_download(&mut self, cx: &mut Context<'_, Self>) {
@@ -945,6 +1012,7 @@ impl ServerPage {
 /// Why a start failed: `describe` for the page, `Display` with the details for the log.
 enum StartFailure {
     Config(ConfigError),
+    Keys(KeysError),
     PortBusy(Listener, u16),
     Spawn(io::Error),
     Other(anyhow::Error),
@@ -960,6 +1028,7 @@ impl StartFailure {
                 tf("server.error_advertise_host", &[("host", host)])
             }
             Self::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+            Self::Keys(error) => keys_error_text(error),
             Self::PortBusy(listener, port) => tf(
                 "server.port_busy",
                 &[("port", port), ("listener", &listener_name(*listener))],
@@ -974,6 +1043,7 @@ impl fmt::Display for StartFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config(error) => write!(f, "{error}"),
+            Self::Keys(error) => write!(f, "{error}"),
             Self::PortBusy(listener, port) => write!(f, "{listener:?} port {port} is in use"),
             Self::Spawn(error) => write!(f, "spawn: {error}"),
             Self::Other(error) => write!(f, "{error:#}"),
@@ -981,7 +1051,7 @@ impl fmt::Display for StartFailure {
     }
 }
 
-fn describe_download_failure(failure: DownloadFailure) -> String {
+pub(crate) fn describe_download_failure(failure: DownloadFailure) -> String {
     match failure {
         DownloadFailure::Network => t("server.download_error_network"),
         DownloadFailure::Damaged => t("server.download_error_damaged"),
@@ -1039,7 +1109,7 @@ async fn launch(
     Ok((prepared, spawned))
 }
 
-/// Writes `open-shen.toml`, or reads the hand-edited one, and checks its ports are free.
+/// Places missing keys, writes `open-shen.toml` or reads the hand-edited one, then checks ports.
 fn prepare(
     paths: &ServerPaths,
     server: &ServerSettings,
@@ -1049,6 +1119,8 @@ fn prepare(
     let config_path = paths.config();
     let generated =
         config::open_shen_toml(server, &paths.resources, method).map_err(StartFailure::Config)?;
+    // First, since it refuses a relative user folder before anything lands in Compass's own.
+    local::place_keys(paths).map_err(StartFailure::Keys)?;
     fs::create_dir_all(&paths.working_dir)
         .with_context(|| format!("create {}", paths.working_dir.display()))
         .map_err(StartFailure::Other)?;
@@ -1084,6 +1156,47 @@ fn prepare(
     Ok(prepared)
 }
 
+/// Picks HKLM as an Offline install's target while one exists, else as the installer's.
+#[cfg(windows)]
+fn registry_targets(
+    offline_installs: &[Install],
+    _data_dir: &Path,
+    _installer: Option<PathBuf>,
+) -> Vec<Target> {
+    if offline_installs.is_empty() {
+        vec![Target::Installer(None)]
+    } else {
+        vec![Target::Offline(None)]
+    }
+}
+
+/// Lists each Offline install's `pfx`, then the installer's when no Offline install shares it.
+#[cfg(not(windows))]
+fn registry_targets(
+    offline_installs: &[Install],
+    data_dir: &Path,
+    installer: Option<PathBuf>,
+) -> Vec<Target> {
+    let prefixes = crate::games::prefixes_dir(data_dir);
+    let pfxs: Vec<PathBuf> = offline_installs
+        .iter()
+        .map(|install| {
+            let linux = install.linux.get_or_default();
+            linux.prefix_dir(&prefixes, &install.id.0).join("pfx")
+        })
+        .collect();
+
+    let installer = installer.filter(|pfx| !pfxs.contains(pfx));
+
+    let mut targets: Vec<Target> = pfxs
+        .into_iter()
+        .map(|pfx| Target::Offline(Some(pfx)))
+        .collect();
+    targets.extend(installer.map(|pfx| Target::Installer(Some(pfx))));
+
+    targets
+}
+
 fn server_command(paths: &ServerPaths, admin_token: String) -> Command {
     Command {
         program: paths.binary.clone(),
@@ -1099,30 +1212,6 @@ fn server_command(paths: &ServerPaths, admin_token: String) -> Command {
         ]),
         watch: readiness::is_shutdown_requested,
     }
-}
-
-/// Downloads each missing file in turn, stopping at the first failure or a cancel.
-async fn download_all(
-    files: Vec<ServerFile>,
-    paths: &ServerPaths,
-    progress: &watch::Sender<DownloadProgress>,
-    cancel: &Arc<AtomicBool>,
-) -> Result<(), LocalError> {
-    for file in files {
-        let progress = progress.clone();
-        let cancel = Arc::clone(cancel);
-        local::download(file, paths, move |done, total| {
-            progress.send_replace(DownloadProgress { file: Some(file), done, total });
-            if cancel.load(Ordering::Relaxed) {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })
-        .await?;
-    }
-
-    Ok(())
 }
 
 impl Render for ServerPage {
@@ -1366,15 +1455,6 @@ impl ServerPage {
                 "server-hand-edited",
                 t("server.section_config"),
                 t("server.hand_edited"),
-                Severity::Informational,
-            ));
-        }
-        if self.keys_missing && !self.is_running() && self.missing.is_empty() {
-            let folder = self.paths.working_dir.join(KEYS_DIR);
-            notes.push(bar(
-                "server-keys-missing",
-                t("server.keys_title"),
-                tf("server.keys_missing", &[("folder", &folder.display())]),
                 Severity::Informational,
             ));
         }
@@ -1648,6 +1728,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_relative_user_folder_is_refused_before_anything_is_created() {
+        let user_dir = Path::new("compass-test-relative-user-folder");
+        let paths = ServerPaths {
+            binary: PathBuf::from("/opt/os/open-shen"),
+            resources: user_dir.join("resources.zip"),
+            working_dir: user_dir.join("server"),
+        };
+
+        let prepared = prepare(&paths, &ServerSettings::default(), Method::LocalOnly, None);
+
+        assert!(matches!(
+            prepared,
+            Err(StartFailure::Keys(KeysError::UserDir(_)))
+        ));
+        assert!(!user_dir.exists(), "nothing created");
+    }
+
+    #[test]
     fn exit_codes_take_open_shen_meanings() {
         assert_eq!(Exit::from_code(Some(0)), Exit::Clean, "0");
         assert_eq!(Exit::from_code(Some(1)), Exit::Failed, "1");
@@ -1799,5 +1897,50 @@ mod tests {
     fn uptime_shows_hours_only_once_there_are_some() {
         assert_eq!(uptime(Duration::from_secs(65)), "01:05", "minutes");
         assert_eq!(uptime(Duration::from_secs(3723)), "1:02:03", "hours");
+    }
+
+    fn offline(id: &str) -> Install {
+        Install {
+            id: InstallId(id.to_owned()),
+            server_mode: Lenient::Known(ServerMode::Offline),
+            ..Install::default()
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_new_binary_goes_to_each_offline_prefix_and_the_installers_once() {
+        let data = Path::new("/data");
+        let installs = [offline("a"), offline("b")];
+        let pfx = |id: &str| PathBuf::from(format!("/data/prefixes/{id}/pfx"));
+
+        let shared = registry_targets(&installs, data, Some(pfx("a")));
+        let own = registry_targets(&installs, data, Some(PathBuf::from("/home/me/.wine")));
+        let none = registry_targets(&[], data, None);
+
+        let offline_targets = [
+            Target::Offline(Some(pfx("a"))),
+            Target::Offline(Some(pfx("b"))),
+        ];
+        assert_eq!(shared, offline_targets, "shares an Offline prefix");
+        assert_eq!(own[..2], offline_targets, "offline first");
+        assert_eq!(
+            own[2..],
+            [Target::Installer(Some(PathBuf::from("/home/me/.wine")))],
+            "its own prefix"
+        );
+        assert_eq!(none, [], "nothing to register");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn hklm_is_registered_for_offline_while_an_install_uses_it() {
+        let data = Path::new(r"C:\data");
+
+        let used = registry_targets(&[offline("a")], data, None);
+        let unused = registry_targets(&[], data, None);
+
+        assert_eq!(used, [Target::Offline(None)], "an Offline install");
+        assert_eq!(unused, [Target::Installer(None)], "only the installer's");
     }
 }

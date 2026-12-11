@@ -3,11 +3,12 @@
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use super::stop::Os;
 use super::{DEFAULT_GAME_PORT, ServerSettings, is_host_name, to_hex};
 use crate::network::{Method, Ports};
 
@@ -197,21 +198,33 @@ pub fn write_guarded(
     contents: &str,
     last_sha256: Option<&str>,
 ) -> Result<WriteOutcome, ConfigError> {
-    let sha256 = sha256_hex(contents.as_bytes());
-    match fs::read(path) {
-        Ok(current) => {
-            let current = sha256_hex(&current);
-            if current != sha256 && Some(current.as_str()) != last_sha256 {
-                return Ok(WriteOutcome::HandEdited);
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+    if hand_edited(path, contents, last_sha256)?.is_some() {
+        return Ok(WriteOutcome::HandEdited);
     }
 
     replace(path, contents.as_bytes())?;
 
-    Ok(WriteOutcome::Written { sha256 })
+    Ok(WriteOutcome::Written { sha256: sha256_hex(contents.as_bytes()) })
+}
+
+/// The file at `path` when `write_guarded` would keep it as hand-edited, else None.
+pub fn hand_edited(
+    path: &Path,
+    contents: &str,
+    last_sha256: Option<&str>,
+) -> Result<Option<String>, ConfigError> {
+    let current = match fs::read(path) {
+        Ok(current) => current,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+
+    let sha256 = sha256_hex(&current);
+    if sha256 == sha256_hex(contents.as_bytes()) || Some(sha256.as_str()) == last_sha256 {
+        return Ok(None);
+    }
+
+    Ok(Some(String::from_utf8_lossy(&current).into_owned()))
 }
 
 /// Writes a temp file beside `path` and renames it over, so a crash never leaves half a file.
@@ -293,13 +306,31 @@ pub fn listeners(config_text: &str) -> Vec<(Listener, SocketAddr)> {
 
 /// The first of `listeners` another program already holds.
 pub fn busy_listener(listeners: &[(Listener, SocketAddr)]) -> Option<(Listener, SocketAddr)> {
-    listeners
-        .iter()
-        .copied()
-        .find(|(listener, addr)| match listener {
-            Listener::Http | Listener::Admin => TcpListener::bind(addr).is_err(),
-            Listener::Game => UdpSocket::bind(addr).is_err(),
-        })
+    listeners.iter().copied().find(|(listener, addr)| {
+        probes(*addr, Os::CURRENT)
+            .into_iter()
+            .any(|probe| match listener {
+                Listener::Http | Listener::Admin => TcpListener::bind(probe).is_err(),
+                Listener::Game => UdpSocket::bind(probe).is_err(),
+            })
+    })
+}
+
+/// The addresses a probe binds for a listener on `addr`.
+///
+/// Windows lets a loopback bind succeed beside another program's `0.0.0.0`, so it tries that too.
+fn probes(addr: SocketAddr, os: Os) -> Vec<SocketAddr> {
+    let unspecified = match addr.ip() {
+        IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+    };
+    let wildcard = SocketAddr::new(unspecified, addr.port());
+
+    if os == Os::Windows && wildcard != addr {
+        vec![addr, wildcard]
+    } else {
+        vec![addr]
+    }
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -624,6 +655,30 @@ mod tests {
                 (Listener::Game, addr("0.0.0.0:22102")),
             ],
             "the game's default port, no admin API"
+        );
+    }
+
+    #[test]
+    fn windows_probes_the_wildcard_too_since_it_lets_loopback_bind_beside_it() {
+        let loopback: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let v6: SocketAddr = "[::1]:8080".parse().unwrap();
+        let wildcard: SocketAddr = "0.0.0.0:8080".parse().unwrap();
+
+        assert_eq!(probes(loopback, Os::Unix), [loopback], "Unix");
+        assert_eq!(
+            probes(loopback, Os::Windows),
+            [loopback, wildcard],
+            "Windows"
+        );
+        assert_eq!(
+            probes(v6, Os::Windows),
+            [v6, "[::]:8080".parse().unwrap()],
+            "IPv6"
+        );
+        assert_eq!(
+            probes(wildcard, Os::Windows),
+            [wildcard],
+            "already the wildcard"
         );
     }
 

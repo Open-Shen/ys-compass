@@ -3,11 +3,12 @@
 use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use open_shen_install::config::LATEST;
-use open_shen_install::locations;
 use open_shen_install::net::Stream;
-use open_shen_install::paths;
+use open_shen_install::{keys, locations, paths};
+use tracing::info;
 
 use super::autopatch::{self, AutopatchError};
 use crate::settings;
@@ -16,12 +17,28 @@ const CONFIG_FILE: &str = "open-shen.toml";
 const RESOURCES_FILE: &str = "resources.zip";
 const SERVER_DIR: &str = "server";
 
+/// The installer's `keys::place` names its temp file by process id, so two calls clobber it.
+static PLACING: Mutex<()> = Mutex::new(());
+
 #[derive(Debug, thiserror::Error)]
 pub enum LocalError {
     #[error(transparent)]
     Autopatch(#[from] AutopatchError),
     #[error("couldn't make {path} executable: {source}")]
     Executable { path: PathBuf, source: io::Error },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum KeysError {
+    #[error("the server's user folder {:?} isn't an absolute path", .0)]
+    UserDir(PathBuf),
+    #[error("couldn't place the server's keys in {}: {source}", .dir.display())]
+    Place {
+        dir: PathBuf,
+        source: Box<open_shen_install::Error>,
+    },
+    #[error("the server won't start with {:?} in its client keys", .0)]
+    Rejected(Vec<PathBuf>),
 }
 
 /// What went wrong with a download, in the terms the UI explains it.
@@ -62,6 +79,14 @@ pub enum ServerFile {
     Resources,
 }
 
+/// How far a `download_all` has come: the file under way, none while the manifest loads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub file: Option<ServerFile>,
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
 /// The server binary, its resource pack and the folder it runs in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerPaths {
@@ -94,6 +119,24 @@ impl ServerPaths {
 
     pub fn config(&self) -> PathBuf {
         self.working_dir.join(CONFIG_FILE)
+    }
+
+    pub fn keys_dir(&self) -> PathBuf {
+        keys::dir(self.user_dir())
+    }
+
+    /// The installer's `install_dir`, where `Server::hash` finds the binary.
+    pub fn install_dir(&self) -> &Path {
+        self.binary
+            .parent()
+            .expect("`server_exe` joins a file name")
+    }
+
+    /// The installer's `user_dir`, the patch's `UserDir`.
+    pub fn user_dir(&self) -> &Path {
+        self.working_dir
+            .parent()
+            .expect("`from_dirs` joins the server folder")
     }
 
     /// The files not on disk, counting a binary without its execute bit on Unix.
@@ -158,6 +201,55 @@ pub async fn download(
     Ok(())
 }
 
+/// Downloads each of `files` in turn, stopping at the first failure or when `progress` breaks.
+pub async fn download_all(
+    files: Vec<ServerFile>,
+    paths: &ServerPaths,
+    progress: impl Fn(DownloadProgress) -> ControlFlow<()> + Clone + Send + 'static,
+) -> Result<(), LocalError> {
+    for file in files {
+        let progress = progress.clone();
+        download(file, paths, move |done, total| {
+            progress(DownloadProgress { file: Some(file), done, total })
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+/// The folder `place_keys` writes to.
+///
+/// Refused unless `UserDir` is absolute: a relative one lands under Compass's working folder.
+fn keys_target(paths: &ServerPaths) -> Result<PathBuf, KeysError> {
+    if paths.user_dir().is_absolute() {
+        Ok(paths.keys_dir())
+    } else {
+        Err(KeysError::UserDir(paths.user_dir().to_owned()))
+    }
+}
+
+/// Places the server keys `paths` lacks as the installer does, never replacing one.
+///
+/// Refuses, writing nothing, while a client key file would stop the server from starting.
+pub fn place_keys(paths: &ServerPaths) -> Result<(), KeysError> {
+    let dir = keys_target(paths)?;
+    // `place` never adds a file `rejected` lists, so one check up front covers both.
+    let rejected = keys::rejected(&dir);
+    if !rejected.is_empty() {
+        return Err(KeysError::Rejected(rejected));
+    }
+
+    let _one_at_a_time = PLACING.lock().unwrap_or_else(PoisonError::into_inner);
+    let written = keys::place(&dir)
+        .map_err(|source| KeysError::Place { dir: dir.clone(), source: Box::new(source) })?;
+    if !written.is_empty() {
+        info!("placed the server keys {written:?}");
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -174,6 +266,8 @@ mod tests {
         assert_eq!(paths.resources, data.join("resources.zip"), "resources");
         assert_eq!(paths.working_dir, data.join("server"), "working folder");
         assert_eq!(paths.config(), data.join("server/open-shen.toml"), "config");
+        assert_eq!(paths.install_dir(), data, "install folder");
+        assert_eq!(paths.user_dir(), data, "user folder");
     }
 
     #[test]
@@ -195,6 +289,8 @@ mod tests {
             Path::new("/home/me/os/server"),
             "working folder"
         );
+        assert_eq!(paths.install_dir(), Path::new("/opt/os"), "install folder");
+        assert_eq!(paths.user_dir(), Path::new("/home/me/os"), "user folder");
     }
 
     #[test]
@@ -262,6 +358,66 @@ mod tests {
             executable.failure(),
             DownloadFailure::NotExecutable,
             "chmod"
+        );
+    }
+
+    #[test]
+    fn keys_go_only_into_an_absolute_user_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let in_user_dir = |user_dir: &Path| ServerPaths::from_dirs(root.path(), user_dir);
+
+        for user_dir in ["", "os"] {
+            let target = keys_target(&in_user_dir(Path::new(user_dir)));
+
+            assert!(
+                matches!(&target, Err(KeysError::UserDir(dir)) if dir == Path::new(user_dir)),
+                "{user_dir:?}: {target:?}"
+            );
+        }
+        assert_eq!(
+            keys_target(&in_user_dir(root.path())).unwrap(),
+            root.path().join("server").join("resources").join("keys")
+        );
+    }
+
+    #[test]
+    fn keys_placed_from_many_threads_at_once_all_land() {
+        for _ in 0..5 {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = ServerPaths::from_dirs(dir.path(), dir.path());
+
+            let failures = std::thread::scope(|scope| {
+                let racers: Vec<_> = (0..8)
+                    .map(|_| scope.spawn(|| place_keys(&paths).is_err()))
+                    .collect();
+
+                racers
+                    .into_iter()
+                    .filter_map(|racer| racer.join().unwrap().then_some(()))
+                    .count()
+            });
+
+            assert_eq!(failures, 0);
+        }
+    }
+
+    #[test]
+    fn a_client_key_the_server_refuses_stops_placing_before_any_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ServerPaths::from_dirs(dir.path(), dir.path());
+        let stray = paths.keys_dir().join("client").join("x.der");
+        fs::create_dir_all(stray.parent().unwrap()).unwrap();
+        fs::write(&stray, "mine").unwrap();
+
+        let placed = place_keys(&paths);
+
+        assert!(
+            matches!(&placed, Err(KeysError::Rejected(files)) if *files == [stray]),
+            "{placed:?}"
+        );
+        assert!(
+            !paths.keys_dir().join("server.der").exists(),
+            "nothing written"
         );
     }
 }

@@ -57,8 +57,8 @@ overlays and popup menu.
 - Selector pill: the first combo lists every install by name (with its folder's name when two
   share one), then "Add an Install…" after a separator, which leaves no install on show so Home
   offers Install Game; with no install listed it's the plain game name. The second is the
-  install's server mode: Official, Hosted, Local server, then Offline disabled with its reason
-  under it. With no install on show it's the region a new install takes, as before.
+  install's server mode: Official, Offline, Hosted, Local server. With no install on show it's the
+  region a new install takes, as before.
 - Navigation rail, 48px: menu button, Launcher, then Game Repair and Mods under Utilities, then
   Server and Network under Open Shen while the install on show is in Local server mode or the
   server runs; Game Settings and App Settings pinned to the bottom. Headers show only in the open
@@ -349,7 +349,7 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | Video background | n/a | the current art until the first frame | its poster, warning in the log | static image when ffmpeg is missing, Use FFmpeg is off, or Force Static or reduced motion is on; its poster while paused |
 | Back | n/a | n/a | n/a | until a page has been left |
 | Install combo | the game's name, no menu | n/a | n/a | n/a |
-| Server mode combo | the region combo while no install is on show | n/a | n/a | Offline, with its reason |
+| Server mode combo | the region combo while no install is on show | n/a | n/a | n/a |
 | Bell | no badge, "No new notifications" in the drawer | n/a | n/a | n/a |
 | Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
 | Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |

@@ -1,0 +1,166 @@
+//! What uses the Open Shen server's files and ports, so two uses that clash never overlap.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+#[cfg(any(not(windows), test))]
+use std::time::Duration;
+use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ServerUse {
+    /// The Server page's server, from the press of Start until it exits.
+    Local,
+    /// An Offline launch, from its checks until the game exits.
+    Offline,
+    /// The Server page's download.
+    Download,
+}
+
+#[derive(Debug, Default)]
+struct Users {
+    local: bool,
+    offline: bool,
+    download: bool,
+}
+
+impl Users {
+    /// The use already under way that `wanted` can't run beside, if any.
+    fn clash(&self, wanted: ServerUse) -> Option<ServerUse> {
+        match wanted {
+            ServerUse::Offline if self.local => Some(ServerUse::Local),
+            ServerUse::Offline if self.download => Some(ServerUse::Download),
+            ServerUse::Local | ServerUse::Download | ServerUse::Offline => {
+                self.offline.then_some(ServerUse::Offline)
+            }
+        }
+    }
+
+    fn take(&mut self, wanted: ServerUse) -> Result<(), ServerUse> {
+        if let Some(clash) = self.clash(wanted) {
+            return Err(clash);
+        }
+
+        match wanted {
+            ServerUse::Local => self.local = true,
+            ServerUse::Offline => self.offline = true,
+            ServerUse::Download => self.download = true,
+        }
+
+        Ok(())
+    }
+
+    fn give_back(&mut self, used: ServerUse) {
+        match used {
+            ServerUse::Local => self.local = false,
+            ServerUse::Offline => self.offline = false,
+            ServerUse::Download => self.download = false,
+        }
+    }
+}
+
+static USERS: Mutex<Users> = Mutex::new(Users { local: false, offline: false, download: false });
+
+/// A use under way, until it's dropped.
+#[derive(Debug)]
+pub(crate) struct Claim(ServerUse);
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        users().give_back(self.0);
+    }
+}
+
+/// Starts a `wanted` use, or names the one under way it would clash with.
+pub(crate) fn claim(wanted: ServerUse) -> Result<Claim, ServerUse> {
+    users().take(wanted).map(|()| Claim(wanted))
+}
+
+fn users() -> MutexGuard<'static, Users> {
+    USERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Under Wine the patch stops its server on a heartbeat, a few seconds after the game exits.
+#[cfg(any(not(windows), test))]
+const LINGER: Duration = Duration::from_secs(15);
+
+static OFFLINE_ENDED: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub(crate) fn offline_game_ended() {
+    *OFFLINE_ENDED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+}
+
+/// Has an Offline game ended so recently that its server may still hold the ports?
+#[cfg(not(windows))]
+pub(crate) fn offline_server_lingers() -> bool {
+    let ended = *OFFLINE_ENDED.lock().unwrap_or_else(PoisonError::into_inner);
+
+    lingers(ended, Instant::now())
+}
+
+#[cfg(any(not(windows), test))]
+fn lingers(ended: Option<Instant>, now: Instant) -> bool {
+    ended.is_some_and(|ended| now.saturating_duration_since(ended) < LINGER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_local_server_and_an_offline_game_refuse_each_other() {
+        let mut users = Users::default();
+
+        users.take(ServerUse::Local).unwrap();
+        let offline = users.take(ServerUse::Offline);
+        users.give_back(ServerUse::Local);
+        users.take(ServerUse::Offline).unwrap();
+        let local = users.take(ServerUse::Local);
+
+        assert_eq!(offline, Err(ServerUse::Local), "Offline while Local runs");
+        assert_eq!(local, Err(ServerUse::Offline), "Local while Offline plays");
+    }
+
+    #[test]
+    fn a_download_and_an_offline_game_refuse_each_other() {
+        let mut users = Users::default();
+
+        users.take(ServerUse::Download).unwrap();
+        let offline = users.take(ServerUse::Offline);
+        users.give_back(ServerUse::Download);
+        users.take(ServerUse::Offline).unwrap();
+        let download = users.take(ServerUse::Download);
+
+        assert_eq!(
+            offline,
+            Err(ServerUse::Download),
+            "Offline while downloading"
+        );
+        assert_eq!(
+            download,
+            Err(ServerUse::Offline),
+            "download while Offline plays"
+        );
+    }
+
+    #[test]
+    fn a_second_offline_game_waits_for_the_first_to_end() {
+        let mut users = Users::default();
+
+        users.take(ServerUse::Offline).unwrap();
+        let second = users.take(ServerUse::Offline);
+        users.give_back(ServerUse::Offline);
+        let after = users.take(ServerUse::Offline);
+
+        assert_eq!(second, Err(ServerUse::Offline), "two Offline games");
+        assert_eq!(after, Ok(()), "the first ended");
+    }
+
+    #[test]
+    fn only_a_game_that_just_ended_may_leave_its_server_behind() {
+        let now = Instant::now();
+        let ago = |seconds| now.checked_sub(Duration::from_secs(seconds));
+
+        assert!(lingers(ago(3), now), "3 s ago");
+        assert!(!lingers(ago(60), now), "a minute ago");
+        assert!(!lingers(None, now), "none since Compass started");
+    }
+}

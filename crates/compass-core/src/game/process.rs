@@ -128,7 +128,7 @@ fn on_wine_drive(_arg: &str, _prefix: Option<&Path>, _folder: &Path) -> bool {
 
 /// Is a `wineserver` of this user serving `pfx`? It rewrites `user.reg` from memory when it saves.
 #[cfg(not(windows))]
-pub(super) fn wineserver_running(pfx: &Path) -> bool {
+pub(crate) fn wineserver_running(pfx: &Path) -> bool {
     let Ok(processes) = fs::read_dir("/proc") else {
         return false;
     };
@@ -142,16 +142,23 @@ pub(super) fn wineserver_running(pfx: &Path) -> bool {
     })
 }
 
-/// Does a `/proc/<pid>/environ` buffer set `WINEPREFIX` to `pfx`?
+/// Does a `/proc/<pid>/environ` buffer serve `pfx`, as `WINEPREFIX` or Wine's `$HOME/.wine`?
 #[cfg(not(windows))]
 fn serves_prefix(environ: &[u8], pfx: &Path) -> bool {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
 
-    environ
-        .split(|&byte| byte == 0)
-        .filter_map(|variable| variable.strip_prefix(b"WINEPREFIX="))
-        .any(|value| Path::new(OsStr::from_bytes(value)) == pfx)
+    let variable = |name: &[u8]| {
+        environ
+            .split(|&byte| byte == 0)
+            .find_map(|variable| variable.strip_prefix(name))
+            .map(|value| Path::new(OsStr::from_bytes(value)))
+    };
+
+    match variable(b"WINEPREFIX=") {
+        Some(prefix) => prefix == pfx,
+        None => variable(b"HOME=").is_some_and(|home| home.join(".wine") == pfx),
+    }
 }
 
 fn ends_with_ignoring_case(text: &str, suffix: &str) -> bool {
@@ -372,6 +379,25 @@ mod tests {
             "another variable"
         );
         assert!(!serves_prefix(b"", pfx), "unreadable");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_wineserver_without_wineprefix_serves_its_homes_wine_folder() {
+        let environ = b"HOME=/home/a\0LANG=C\0";
+
+        assert!(
+            serves_prefix(environ, Path::new("/home/a/.wine")),
+            "default"
+        );
+        assert!(
+            !serves_prefix(environ, Path::new("/home/b/.wine")),
+            "another home"
+        );
+        assert!(
+            !serves_prefix(environ, Path::new("/data/prefixes/main/pfx")),
+            "a Compass prefix"
+        );
     }
 
     #[cfg(windows)]

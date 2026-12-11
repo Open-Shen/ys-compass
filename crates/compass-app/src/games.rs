@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,9 +21,11 @@ use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
-use compass_core::openshen::local::ServerPaths;
+use compass_core::openshen::config::{self, WriteOutcome};
+use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
+use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
-use compass_core::openshen::{ServerMode, config};
+use compass_core::openshen::{Edition, ServerMode};
 use compass_core::settings::{Install, InstallId, Launcher, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use tokio::sync::oneshot::error::RecvError;
@@ -32,6 +35,7 @@ use tracing::{info, warn};
 
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
+use crate::server_use::{self, Claim, ServerUse};
 use crate::store::SettingsStore;
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -130,7 +134,7 @@ pub(crate) enum JobFailure {
 )]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LaunchError {
-    #[error("the launch was cancelled before any file moved")]
+    #[error("the launch was cancelled before the game started")]
     Cancelled,
     #[error("the Local server didn't get ready")]
     ServerNotReady,
@@ -167,6 +171,8 @@ pub(crate) enum LaunchError {
     Task(#[from] JoinError),
     #[error(transparent)]
     Refused(#[from] LaunchRefusal),
+    #[error("offline: {0}")]
+    Offline(#[from] OfflineError),
     #[error("mod library: {0}")]
     Mods(#[from] ModsError),
     #[error("client patch download: {0}")]
@@ -250,13 +256,28 @@ pub(crate) struct ActiveJob {
     _run: RuntimeTask<()>,
 }
 
+/// What a launch waits on before the game starts, shown with a Cancel button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LaunchStep {
+    /// Bytes done and total of the runner's runtime.
+    #[cfg_attr(
+        windows,
+        expect(dead_code, reason = "Windows launches need no runtime")
+    )]
+    Runtime(u64, u64),
+    /// The Open Shen server an Offline launch found missing.
+    Server(DownloadProgress),
+    /// The prefix's wineserver, before an Offline launch edits its `system.reg`.
+    #[cfg_attr(windows, expect(dead_code, reason = "Windows has no wineserver"))]
+    Wineserver,
+}
+
 struct Session {
     /// When the watch first saw the game, for the play time of a session cut short by quitting.
     started: Option<Instant>,
-    /// Bytes done and total while the runner's runtime downloads.
-    runtime: Option<(u64, u64)>,
-    /// Stops the launch, until its first file moves.
-    cancel: Option<oneshot::Sender<()>>,
+    step: Option<LaunchStep>,
+    /// Stops the launch while it waits on a `LaunchStep`.
+    cancel: watch::Sender<bool>,
     _run: RuntimeTask<()>,
 }
 
@@ -268,7 +289,7 @@ struct Session {
 struct RuntimeDownload {
     /// One runtime download at a time, so two launches never extract into one folder.
     lock: Arc<tokio::sync::Mutex<()>>,
-    progress: watch::Sender<Option<(u64, u64)>>,
+    progress: watch::Sender<Option<LaunchStep>>,
 }
 
 pub(crate) struct Games {
@@ -352,9 +373,8 @@ impl Games {
             .is_some_and(|session| session.started.is_some())
     }
 
-    /// Bytes done and total of the runtime a launch is downloading, if any.
-    pub(crate) fn runtime_download(&self, id: &InstallId) -> Option<(u64, u64)> {
-        self.sessions.get(id).and_then(|session| session.runtime)
+    pub(crate) fn launch_step(&self, id: &InstallId) -> Option<LaunchStep> {
+        self.sessions.get(id).and_then(|session| session.step)
     }
 
     /// Is the install's settle waiting for its game to close before it moves a file?
@@ -372,13 +392,12 @@ impl Games {
         }
     }
 
-    /// Stops a launch that hasn't moved a file yet; later on, the game starts anyway.
-    pub(crate) fn stop_launch(&mut self, id: &InstallId) {
-        if let Some(session) = self.sessions.get_mut(id)
+    /// Stops a launch still waiting on a `LaunchStep`; past those, the game starts anyway.
+    pub(crate) fn stop_launch(&self, id: &InstallId) {
+        if let Some(session) = self.sessions.get(id)
             && session.started.is_none()
-            && let Some(cancel) = session.cancel.take()
         {
-            cancel.send(()).ok();
+            session.cancel.send_replace(true);
         }
     }
 
@@ -684,6 +703,13 @@ impl Games {
         cx.emit(GamesEvent::LaunchFailed { name, error });
     }
 
+    /// Says why a launch was refused before anything started.
+    pub(crate) fn refuse(install: &Install, error: LaunchError, cx: &mut Context<'_, Self>) {
+        warn!("not launching {}: {error}", install.name);
+        let name = install.name.clone();
+        cx.emit(GamesEvent::LaunchFailed { name, error });
+    }
+
     fn listed(&self, id: &InstallId, cx: &App) -> Option<Install> {
         self.store
             .read(cx)
@@ -708,7 +734,7 @@ impl Games {
             lock: Arc::clone(&self.steamrt_lock),
             progress: runtime_sender,
         };
-        let (cancel, cancelled) = oneshot::channel::<()>();
+        let (cancel, cancelled) = watch::channel(false);
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
         let run = runtime::spawn(cx, async move {
@@ -723,12 +749,7 @@ impl Games {
             done_sender.send(ended.await).ok();
         });
 
-        let session = Session {
-            started: None,
-            runtime: None,
-            cancel: Some(cancel),
-            _run: run,
-        };
+        let session = Session { started: None, step: None, cancel, _run: run };
         self.sessions.insert(install.id.clone(), session);
         cx.notify();
 
@@ -738,7 +759,7 @@ impl Games {
                 let latest = *runtime_progress.borrow_and_update();
                 let updated = this.update(cx, |games, cx| {
                     if let Some(session) = games.sessions.get_mut(&id) {
-                        session.runtime = latest;
+                        session.step = latest;
                         cx.notify();
                     }
                 });
@@ -972,16 +993,33 @@ impl Games {
         let (sender, mut requests) = mpsc::unbounded_channel::<SaveRequest>();
         let (store, id) = (self.store.clone(), id.clone());
         cx.spawn(async move |_, cx| {
-            while let Some((files, landed)) = requests.recv().await {
+            while let Some(request) = requests.recv().await {
+                let (record, landed) = match request {
+                    SaveRequest::Save(record, landed) => (record, landed),
+                    SaveRequest::ServerConfig(answer) => {
+                        let sha256 = store.read_with(cx, |store, _| {
+                            store.settings().launcher.server_config_sha256.clone()
+                        });
+                        answer.send(sha256).ok();
+                        continue;
+                    }
+                };
+
                 let saved = store.update(cx, |store, cx| {
-                    store.update_installs(
-                        |installs| {
-                            if let Some(install) = installs.iter_mut().find(|i| i.id == id) {
-                                write_launch_files(install, &files);
-                            }
-                        },
-                        cx,
-                    );
+                    match record {
+                        Record::Files(files) => store.update_installs(
+                            |installs| {
+                                if let Some(install) = installs.iter_mut().find(|i| i.id == id) {
+                                    write_launch_files(install, &files);
+                                }
+                            },
+                            cx,
+                        ),
+                        Record::ServerConfig(sha256) => store.update_launcher(
+                            |launcher| launcher.server_config_sha256 = Some(sha256),
+                            cx,
+                        ),
+                    }
                     store.saved(cx)
                 });
                 landed.send(saved.await).ok();
@@ -1199,18 +1237,47 @@ impl Games {
     }
 }
 
-/// A launch record and the answer to send once its save lands or fails.
-type SaveRequest = (LaunchFiles, oneshot::Sender<bool>);
+/// What a launch saves through the settings store.
+enum Record {
+    Files(LaunchFiles),
+    /// The hash of the `open-shen.toml` an Offline launch wrote.
+    ServerConfig(String),
+}
 
-/// Saves launch records from a blocking thread through the settings store.
+enum SaveRequest {
+    /// A record, and the answer to send once its save lands or fails.
+    Save(Record, oneshot::Sender<bool>),
+    /// Asks for the hash of the last `open-shen.toml` Compass wrote.
+    ServerConfig(oneshot::Sender<Option<String>>),
+}
+
+/// Saves launch records from a blocking thread through the settings store, and reads one back.
 #[derive(Clone)]
 struct Persister(mpsc::UnboundedSender<SaveRequest>);
 
 impl Persister {
     /// Blocks until the save lands, so only call it off the async threads.
     fn save(&self, files: &LaunchFiles) -> bool {
+        self.send(Record::Files(files.clone()))
+    }
+
+    /// Blocks like `save`, storing the hash as the last `open-shen.toml` Compass wrote.
+    fn save_server_config(&self, sha256: String) -> bool {
+        self.send(Record::ServerConfig(sha256))
+    }
+
+    /// Blocks like `save`, reading the hash `save_server_config` stored last.
+    fn server_config_sha256(&self) -> Option<String> {
+        let (answer, sha256) = oneshot::channel();
+        self.0.send(SaveRequest::ServerConfig(answer)).ok()?;
+
+        sha256.blocking_recv().ok().flatten()
+    }
+
+    fn send(&self, record: Record) -> bool {
         let (landed, saved) = oneshot::channel();
-        self.0.send((files.clone(), landed)).is_ok() && saved.blocking_recv().unwrap_or(false)
+        self.0.send(SaveRequest::Save(record, landed)).is_ok()
+            && saved.blocking_recv().unwrap_or(false)
     }
 }
 
@@ -1237,7 +1304,7 @@ async fn run_launch(
     data_dir: PathBuf,
     persist: Persister,
     download: RuntimeDownload,
-    cancelled: oneshot::Receiver<()>,
+    mut cancelled: watch::Receiver<bool>,
     state: watch::Sender<GameState>,
 ) -> (Result<GameState, LaunchError>, Option<LaunchFilesError>) {
     let game = match open_or_prepare(launched.folder.clone(), None).await {
@@ -1247,6 +1314,7 @@ async fn run_launch(
 
     let backup_root = swap::backup_root(&data_dir, &launched.id.0);
     let mut files = launch_files(&launched);
+    let launch_step = download.progress.clone();
     let result = async {
         let ready = async {
             let (plan, client) = plan_and_fetch(&launched, &data_dir).await?;
@@ -1256,17 +1324,38 @@ async fn run_launch(
         // Nothing has moved yet, so a cancel here leaves the folder as it was.
         let (plan, client, prepared) = tokio::select! {
             ready = ready => ready?,
-            _ = cancelled => return Err(LaunchError::Cancelled),
+            _ = cancelled.wait_for(|stop| *stop) => return Err(LaunchError::Cancelled),
+        };
+
+        // Held until the game exits, so the Server page can't start or replace the server.
+        let offline = match plan.edition {
+            Some(Edition::Offline) => Some(
+                prepare_offline(&launched, &data_dir, &persist, &launch_step, &cancelled).await?,
+            ),
+            _ => None,
         };
 
         stage_files(
             &launched, &game, &data_dir, &plan, client, &mut files, &persist,
         )
         .await?;
-        let stop = launch(&launched, &game, &data_dir, &plan, prepared).await?;
+        let stop = launch(
+            &launched,
+            &game,
+            &data_dir,
+            &plan,
+            prepared,
+            &launch_step,
+            &cancelled,
+        )
+        .await?;
         info!("started the game from {}", game.folder().display());
 
         let ended = watch_game(&game, &state).await;
+        if offline.is_some() {
+            server_use::offline_game_ended();
+        }
+
         if let Some(stop) = stop
             && let Err(error) = stop.run().await
         {
@@ -1297,6 +1386,165 @@ async fn plan_and_fetch(
     };
 
     Ok((plan, client))
+}
+
+/// Readies the server the offline patch starts: its files, its config and, on Windows, HKLM.
+async fn prepare_offline(
+    install: &Install,
+    data_dir: &Path,
+    persist: &Persister,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
+) -> Result<Claim, LaunchError> {
+    let claim = server_use::claim(ServerUse::Offline).map_err(|clash| match clash {
+        ServerUse::Download => OfflineError::ServerDownloading,
+        ServerUse::Local => OfflineError::LocalServerRunning,
+        ServerUse::Offline => OfflineError::OfflineRunning,
+    })?;
+
+    let (paths, missing) = {
+        let data_dir = data_dir.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let paths = ServerPaths::locate(&data_dir);
+            offline::check_files(&paths).map(|()| {
+                let missing = paths.missing();
+                (paths, missing)
+            })
+        })
+        .await??
+    };
+
+    if !missing.is_empty() {
+        let downloaded = download_server(&paths, missing.clone(), step, cancelled).await;
+        reregister_installer(install, data_dir, &paths, missing).await;
+        downloaded?;
+    }
+
+    #[cfg(not(windows))]
+    if server_use::offline_server_lingers() {
+        offline::wait_for_ports(&paths).await;
+    }
+
+    let (settings, persist) = (install.server.clone(), persist.clone());
+    #[cfg(windows)]
+    let layout = Layout::of(data_dir);
+    tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
+        local::place_keys(&paths)?;
+
+        #[cfg(windows)]
+        offline::register(&paths, layout, None)?;
+
+        // Read just now, so a write since Play (another launch, the Local server) counts.
+        let last_sha256 = persist.server_config_sha256();
+        match offline::write_config(&paths, &settings, last_sha256.as_deref())? {
+            WriteOutcome::Written { sha256 } => {
+                if !persist.save_server_config(sha256) {
+                    warn!("couldn't save the hash of {}", paths.config().display());
+                }
+            }
+            WriteOutcome::HandEdited => warn!(
+                "{} was edited by hand, so Offline's server runs it as it is",
+                paths.config().display()
+            ),
+        }
+
+        Ok(())
+    })
+    .await??;
+
+    Ok(claim)
+}
+
+/// Downloads the server's missing `files`, as the Server page does.
+async fn download_server(
+    paths: &ServerPaths,
+    files: Vec<ServerFile>,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
+) -> Result<(), LaunchError> {
+    info!("downloading the Open Shen server's {files:?} for Offline");
+
+    let report = {
+        let (step, cancelled) = (step.clone(), cancelled.clone());
+        move |now| {
+            step.send_replace(Some(LaunchStep::Server(now)));
+            if *cancelled.borrow() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }
+    };
+
+    step.send_replace(Some(LaunchStep::Server(DownloadProgress::default())));
+    let downloaded = local::download_all(files, paths, report).await;
+    step.send_replace(None);
+
+    if *cancelled.borrow() {
+        return Err(LaunchError::Cancelled);
+    }
+
+    downloaded.map_err(|error| LaunchError::Offline(error.into()))
+}
+
+/// Did a download of `files` land the binary, whatever `still_missing` after it?
+fn binary_landed(files: &[ServerFile], still_missing: &[ServerFile]) -> bool {
+    files.contains(&ServerFile::Binary) && !still_missing.contains(&ServerFile::Binary)
+}
+
+/// Rehashes the installer's registry once a launch's download of `files` landed the binary.
+///
+/// Runs even when the rest of the download failed. A failure only logs.
+async fn reregister_installer(
+    install: &Install,
+    data_dir: &Path,
+    paths: &ServerPaths,
+    files: Vec<ServerFile>,
+) {
+    let (install, data_dir) = (install.clone(), data_dir.to_owned());
+    let (layout, paths) = (Layout::of(&data_dir), paths.clone());
+
+    let reregistered = tokio::task::spawn_blocking(move || {
+        if !binary_landed(&files, &paths.missing()) {
+            return Ok(None);
+        }
+
+        match installer_target(&install, &data_dir) {
+            Some(target) => offline::reregister(&paths, layout, &target),
+            None => Ok(None),
+        }
+    })
+    .await;
+
+    let error = match reregistered {
+        Ok(Ok(_)) => return,
+        Ok(Err(error)) => error.to_string(),
+        Err(error) => error.to_string(),
+    };
+
+    warn!("couldn't register the new server in the installer's registry: {error}");
+}
+
+#[cfg(windows)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Linux may find no installer prefix"
+)]
+fn installer_target(_install: &Install, _data_dir: &Path) -> Option<offline::Target> {
+    Some(offline::Target::Installer(None))
+}
+
+/// The installer state's prefix, skipped when it's this install's own: the launch registers that.
+#[cfg(not(windows))]
+fn installer_target(install: &Install, data_dir: &Path) -> Option<offline::Target> {
+    let linux = install.linux.get_or_default();
+    let own = linux
+        .prefix_dir(&prefixes_dir(data_dir), &install.id.0)
+        .join("pfx");
+
+    offline::installer_prefix()
+        .filter(|pfx| *pfx != own)
+        .map(|pfx| offline::Target::Installer(Some(pfx)))
 }
 
 /// Puts the plan's patch and mods in the game folder.
@@ -1768,7 +2016,7 @@ async fn prepare(
         let _one_at_a_time = download.lock.lock().await;
         let progress = download.progress.clone();
         let report = move |current, total, _, _| {
-            progress.send_replace(Some((current, total)));
+            progress.send_replace(Some(LaunchStep::Runtime(current, total)));
         };
         let downloaded = download_steamrt(runtime, &steamrt_dir(data_dir), report, |_, _| {}).await;
         download.progress.send_replace(None);
@@ -1824,6 +2072,8 @@ async fn launch(
     _data_dir: &Path,
     plan: &LaunchPlan,
     Prepared: Prepared,
+    _step: &watch::Sender<Option<LaunchStep>>,
+    _cancelled: &watch::Receiver<bool>,
 ) -> Result<Option<LaunchCommand>, LaunchError> {
     if !install.env.is_empty() {
         warn!(
@@ -1875,6 +2125,8 @@ async fn launch(
     data_dir: &Path,
     plan: &LaunchPlan,
     Prepared(runner): Prepared,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
 ) -> Result<Option<LaunchCommand>, LaunchError> {
     use compass_core::compat::{
         Companion, LaunchInput, companion_command, first_run_command, launch_command,
@@ -1924,6 +2176,11 @@ async fn launch(
             .map_err(LaunchError::FirstRun)?;
     }
 
+    // After the first run, which creates `system.reg`.
+    if plan.edition == Some(Edition::Offline) {
+        register_offline(data_dir, &prefix.join("pfx"), step, cancelled).await?;
+    }
+
     // Every command is built before any spawns, so a build error leaves nothing running.
     let mut commands = Vec::new();
     for start in start_order(&plan.mods.companions) {
@@ -1942,6 +2199,48 @@ async fn launch(
     Ok((!plan.mods.companions.is_empty()).then(|| stop_prefix_command(&input)))
 }
 
+/// Registers the server in the prefix's `system.reg`, once its wineserver has exited if it must.
+#[cfg(not(windows))]
+async fn register_offline(
+    data_dir: &Path,
+    pfx: &Path,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
+) -> Result<(), LaunchError> {
+    let layout = Layout::of(data_dir);
+    let (paths, needed) = {
+        let (data_dir, pfx) = (data_dir.to_owned(), pfx.to_owned());
+        tokio::task::spawn_blocking(move || {
+            let paths = ServerPaths::locate(&data_dir);
+            let needed = offline::needs_register(&paths, layout, Some(&pfx));
+            needed.map(|needed| (paths, needed))
+        })
+        .await??
+    };
+
+    if !needed {
+        return Ok(());
+    }
+
+    step.send_replace(Some(LaunchStep::Wineserver));
+    let mut cancelled = cancelled.clone();
+    let stopped = tokio::select! {
+        () = offline::wait_for_wineserver(pfx) => false,
+        _ = cancelled.wait_for(|stop| *stop) => true,
+    };
+
+    step.send_replace(None);
+
+    if stopped {
+        return Err(LaunchError::Cancelled);
+    }
+
+    let pfx = pfx.to_owned();
+    tokio::task::spawn_blocking(move || offline::register(&paths, layout, Some(&pfx))).await??;
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use compass_core::mods::{CompanionStep, ModId};
@@ -1956,6 +2255,25 @@ mod tests {
             args: Vec::new(),
             start,
         }
+    }
+
+    #[test]
+    fn the_installer_is_rehashed_whenever_the_binary_landed() {
+        use ServerFile::{Binary, Resources};
+
+        assert!(binary_landed(&[Binary, Resources], &[]), "both landed");
+        assert!(
+            binary_landed(&[Binary, Resources], &[Resources]),
+            "the pack failed or was cancelled"
+        );
+        assert!(
+            !binary_landed(&[Binary, Resources], &[Binary, Resources]),
+            "nothing landed"
+        );
+        assert!(
+            !binary_landed(&[Resources], &[]),
+            "only the pack was missing"
+        );
     }
 
     #[test]

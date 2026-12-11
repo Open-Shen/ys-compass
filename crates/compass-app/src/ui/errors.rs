@@ -6,8 +6,12 @@ use compass_core::hyp::HypError;
 use compass_core::jobs::JobError;
 use compass_core::mods::ModsError;
 use compass_core::openshen::AddressError;
+use compass_core::openshen::config::ConfigError;
+use compass_core::openshen::local::KeysError;
+use compass_core::openshen::offline::OfflineError;
 
 use super::play::gigabytes;
+use super::server::{describe_download_failure, listener_name};
 use crate::games::{JobFailure, LaunchError, Leftover, RemoveError};
 use crate::i18n::{t, tf};
 
@@ -40,6 +44,7 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Job(error) => job_error_text(error),
         LaunchError::Compat(_) | LaunchError::Task(_) => t("job.error_other"),
         LaunchError::Refused(refusal) => refusal_text(refusal),
+        LaunchError::Offline(error) => offline_error_text(error),
         LaunchError::Mods(_) => t("launch.files_failed"),
         LaunchError::Client(_) => t("launch.client_failed"),
         LaunchError::Files(error) => files_error_text(error),
@@ -75,7 +80,6 @@ pub(crate) fn leftover_text(leftover: Leftover) -> String {
 fn refusal_text(refusal: &LaunchRefusal) -> String {
     match refusal {
         LaunchRefusal::UnknownMode => t("launch.mode_unknown"),
-        LaunchRefusal::OfflineUnavailable => t("server_mode.offline_unavailable"),
         LaunchRefusal::Hosted(AddressError::Empty) => t("launch.hosted_missing"),
         LaunchRefusal::Hosted(AddressError::BareHttpsPort(url)) => {
             tf("launch.hosted_https_port", &[("url", url)])
@@ -91,6 +95,54 @@ fn refusal_text(refusal: &LaunchRefusal) -> String {
             &[("holder", holder), ("other", other)],
         ),
         LaunchRefusal::Mods(_) => t("launch.files_failed"),
+    }
+}
+
+fn offline_error_text(error: &OfflineError) -> String {
+    match error {
+        OfflineError::UserDir(_) => t("launch.offline_user_dir"),
+        OfflineError::LocalServerRunning => t("launch.offline_server_running"),
+        OfflineError::OfflineRunning => t("launch.offline_game_running"),
+        OfflineError::ServerDownloading => t("launch.offline_downloading"),
+        OfflineError::Download(error) => describe_download_failure(error.failure()),
+        OfflineError::PortBusy(listener, port) => tf(
+            "server.port_busy",
+            &[("port", port), ("listener", &listener_name(*listener))],
+        ),
+        OfflineError::OtherServer(path) => {
+            tf("launch.offline_other_server", &[("path", &path.display())])
+        }
+        #[cfg(windows)]
+        OfflineError::NotAdmin => t("launch.offline_admin"),
+        #[cfg(not(windows))]
+        OfflineError::WineserverRunning(_) => t("game_settings.wineserver_running"),
+        OfflineError::Config(ConfigError::Region(region)) => {
+            tf("server.error_region", &[("region", region)])
+        }
+        OfflineError::Config(ConfigError::AdvertiseHost(host)) => {
+            tf("server.error_advertise_host", &[("host", host)])
+        }
+        OfflineError::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+        OfflineError::Config(ConfigError::Io(_)) => t("server.error_files"),
+        OfflineError::Registry(_) => t("launch.offline_failed"),
+        OfflineError::Keys(error) => keys_error_text(error),
+    }
+}
+
+pub(crate) fn keys_error_text(error: &KeysError) -> String {
+    match error {
+        KeysError::UserDir(_) => t("launch.offline_user_dir"),
+        KeysError::Place { dir, .. } => tf("server.error_keys", &[("folder", &dir.display())]),
+        KeysError::Rejected(files) => {
+            let files: Vec<String> = files
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect();
+            tf(
+                "server.error_keys_rejected",
+                &[("files", &files.join(", "))],
+            )
+        }
     }
 }
 

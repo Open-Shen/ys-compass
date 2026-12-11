@@ -7,6 +7,7 @@ mod instance;
 mod logging;
 mod news;
 mod runtime;
+mod server_use;
 mod store;
 mod terminal;
 mod ui;

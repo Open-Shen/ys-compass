@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use compass_core::game::needs_ban_risk_notice;
 use compass_core::openshen::ServerMode;
+use compass_core::openshen::offline::OfflineError;
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::prelude::*;
@@ -13,7 +14,7 @@ use super::components::{DialogTheme, PillButton, dialog_shell};
 use super::errors::leftover_text;
 use super::server::ServerPage;
 use super::tokens;
-use crate::games::{Games, Leftover};
+use crate::games::{Games, LaunchError, Leftover};
 use crate::i18n::t;
 use crate::store::SettingsStore;
 
@@ -104,7 +105,15 @@ fn accept_and_play(
 /// Plays, starting the Local Server first when the install needs it and it doesn't answer yet.
 ///
 /// One server runs at a time, so a launch while it serves another install is refused.
+/// Offline's patch starts its own on the same ports, so it's refused while this one runs at all.
 fn start(install: &Install, games: &Entity<Games>, server: &Entity<ServerPage>, cx: &mut App) {
+    let offline = install.server_mode == Lenient::Known(ServerMode::Offline);
+    if offline && server.read(cx).serving().is_some() {
+        let error = LaunchError::Offline(OfflineError::LocalServerRunning);
+        games.update(cx, |_, cx| Games::refuse(install, error, cx));
+        return;
+    }
+
     let local = install.server_mode == Lenient::Known(ServerMode::LocalServer);
     let other = server
         .read(cx)

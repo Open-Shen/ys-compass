@@ -162,9 +162,9 @@ lists every check nobody has run yet.
     then picks a listed install again, back on its own region.
   - [ ] **In-app (Linux):** after "Add an Install…", cancel the install flow; Install Game stays on
     show.
-  - [x] **In-app (Linux):** open the server mode combo; Official, Hosted and Local server are
-    listed, the install's own checked, and Offline is disabled with the reason under it. Picking
-    Local server writes `server_mode = "local_server"` for that install only.
+  - [x] **In-app (Linux):** open the server mode combo; Official, Offline, Hosted and Local server
+    are listed, the install's own checked. Picking Local server writes
+    `server_mode = "local_server"` for that install only, and Offline `server_mode = "offline"`.
   - [ ] **In-app (Linux):** with a Global install, Change Game Location on a second Global game
     folder re-points that install; `compass.toml` still lists one Global install.
   - [ ] **In-app (Linux):** start with two Global installs in `compass.toml`; Home shows the first,
@@ -394,6 +394,21 @@ lists every check nobody has run yet.
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
+  - [x] **In-app (Linux):** with no `server/resources/keys` folder, press Start; `server.der`,
+    `password.der` and `client/2.der` to `client/5.der` appear there, the log lists them, and the
+    server reaches Ready.
+  - [x] **In-app (Linux):** after that start, `/starlight/patchConfig` answers with `sdkKey` from
+    the generated `password.der` and `checkSignKey` from the generated `server.der`.
+  - [ ] **In-app (Linux):** with a server built from Open Shen main at 65b5f850f or later, after
+    that start `/server.json` answers instead of 404.
+  - [x] **In-app (Linux):** with only `server.der` in the keys folder, press Start; it stays byte
+    for byte and the five missing keys are added.
+  - [x] **In-app (Linux):** with the keys folder's parent read-only and no keys, press Start;
+    nothing is spawned and the page says it couldn't create the server's keys in that folder.
+  - [x] **In-app (Linux):** with a stray `client/x.der` beside the keys, press Start; nothing is
+    spawned, no key is written, and the page names that file.
+  - [ ] **In-app (Windows):** with no keys folder, press Start; the six keys appear and the server
+    reaches Ready.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
     unchanged afterwards.
   - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
@@ -414,12 +429,12 @@ lists every check nobody has run yet.
     with the bound ports and an uptime figure once `/healthz` answers.
   - [ ] **In-app (Linux):** with the server running, press Stop and then Force stop…; the dialog
     warns about unsaved progress.
-  - [x] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
+  - [ ] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
     the process is gone and its ports are free.
   - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks in
     Collapse's dialog, and confirming cancels the download and stops the server with exit 0
     before Compass closes.
-  - [x] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
+  - [ ] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
     ends too.
   - [ ] **In-app (Windows):** with the server running, quit Compass and confirm; the server
     stops with exit 0 and no console window is left behind.
@@ -461,7 +476,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** paste two lines; Compass asks before sending them.
 - [x] **OS-6** Launch in an Open Shen mode: the client patch is swapped in for the launch and the
   original is back after it; Hosted and Local server pass `--server`.
-  - [x] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
+  - [ ] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
     server running; while the game runs `Plugins/Astrolabe.dll` is the patch and `AstrolabeOrig.dll`
     sits beside the exe; after it exits the original is back and `AstrolabeOrig.dll` is gone.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, on a
@@ -570,11 +585,90 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Stop, then wait past 2 s without the shutdown line; "Send Ctrl+C
     Again" shows with the data-loss line, and after the wait "Force Stop…" opens the Error dialog
     with Cancel as the accent.
-  - [x] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
+  - [ ] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
     Collapse's dialog and Stop and quit waits for the exit.
   - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
     with Line Breaks?" asks in Collapse's dialog.
   - [ ] **In-app (Windows):** the same states and dialogs, with the console under ConPTY.
+- [ ] **OS-8** Offline mode: before an Offline launch Compass downloads a missing server, places
+  missing keys, writes `open-shen.toml` and makes the values the patch trusts (HKLM, or the
+  prefix's `system.reg`) name the server binary and its hash; a server download on the Server
+  page rewrites them.
+  - [ ] **In-app (Windows):** with Compass run as administrator, the first Offline launch writes
+    the key: `reg query "HKLM\Software\Open Shen" /reg:64` shows `ServerPath` as the server
+    binary, `ServerSha256` as `certutil -hashfile <binary> SHA256` prints it, and `UserDir`; the
+    game starts and the patch starts the server.
+  - [ ] **In-app (Windows):** started without administrator rights, an Offline launch says to run
+    YS Compass as administrator, and the game folder is as it was.
+  - [ ] **In-app (Windows):** with the values already matching, a second Offline launch starts with
+    no write: the key's last-write time doesn't change.
+  - [ ] **In-app (Windows):** delete the server binary and download it again on the Server page;
+    `ServerSha256` matches the new file before any launch, and the next Offline launch starts
+    without the patch's hash error.
+  - [ ] **In-app (Windows):** a portable YS Compass, with HKLM naming the installer's server,
+    refuses Offline with "already registered" and leaves HKLM alone.
+  - [ ] **In-app (Linux):** on a scratch game folder's prefix, an Offline launch writes
+    `[Software\\Open Shen]` into `pfx/system.reg` with `Z:\` paths; the native server starts
+    through the patch's sh wrapper and stops when the game exits.
+  - [ ] **In-app (Linux):** with a program still running in the prefix, an Offline launch waits
+    about 5 s with Cancel on the start button, then refuses with the Wine-still-running sentence
+    and puts the patch back.
+  - [ ] **In-app (Linux):** same, pressing Cancel during the wait; the launch stops at once with
+    no notice and the patch is put back.
+  - [ ] **In-app (Linux):** with the values already matching and a program still running in the
+    prefix, an Offline launch starts with no wait.
+  - [ ] **In-app (Linux):** hand-edit `ServerSha256` in `pfx/system.reg`; the next Offline launch
+    rewrites it before the game starts, and the game reaches the world.
+  - [ ] **In-app (Linux):** with the Local Server running, Start Game on an Offline install refuses
+    with the Local Server sentence and starts nothing.
+  - [ ] **In-app (Linux):** with the Server page downloading the server, Start Game on an Offline
+    install refuses with the downloading sentence and starts nothing.
+  - [ ] **In-app (Linux):** with an Offline game running, the Server page's Start and Download
+    each say an Offline game is using the server, and start nothing.
+  - [ ] **In-app (Linux):** with another program listening on the install's HTTP port, Start Game
+    on an Offline install refuses naming that port, `open-shen.toml` keeps its last-modified time,
+    and no file in the game folder moves.
+  - [ ] **In-app (Linux):** with no server downloaded, an Offline Start Game shows the download in
+    Home's card with Cancel, then registers and starts the game.
+  - [ ] **In-app (Linux):** same, pressing Cancel during the download; the launch stops with no
+    notice, no `.part` file is left and no file in the game folder moves.
+  - [ ] **In-app (Windows):** with no server downloaded, an Offline Start Game downloads it, then
+    writes HKLM and starts the game.
+  - [ ] **In-app (Linux):** with the server's `resources/keys` folder gone, an Offline Start Game
+    places the six keys before the game starts and leaves any key already there as it was.
+  - [ ] **In-app (Linux):** on keys Compass generated, an Offline game logs in to the server the
+    patch started.
+  - [ ] **In-app (Linux):** with the keys folder unwritable and no keys, an Offline Start Game
+    refuses with the couldn't-create-keys sentence and no file in the game folder moves.
+  - [ ] **In-app (Linux):** with a stray `client/x.der` beside the keys, an Offline Start Game
+    refuses naming that file, and no file in the game folder moves.
+  - [ ] **In-app (Linux):** quit an Offline game and press Start Game again within a few seconds;
+    the launch waits for the last game's server to free its ports, then starts the game.
+  - [ ] **In-app (Windows):** with another program listening on `0.0.0.0` at the install's HTTP
+    port, Start Game on an Offline install refuses naming that port; the Server page's Start
+    refuses the same way.
+  - [ ] **In-app (Linux):** with the installer's `UserDir` relative, the Server page's Download and
+    Start each say the user folder isn't usable, and no `server` folder appears beside Compass.
+  - [ ] **In-app (Linux):** while one Offline install downloads the server or plays, Start Game on
+    a second Offline install refuses with the another-Offline-game sentence and starts nothing.
+  - [ ] **In-app (Linux):** with the installer's prefix naming this binary, an Offline launch that
+    downloads the server leaves that prefix's `system.reg` holding the new `ServerSha256`.
+  - [ ] **In-app (Linux):** same, pressing Cancel while `resources.zip` downloads; the launch stops,
+    and that prefix's `system.reg` still holds the new binary's `ServerSha256`.
+  - [ ] **In-app (Windows):** with HKLM naming this binary, cancel an Offline launch's download
+    while `resources.zip` downloads; `ServerSha256` matches the new binary.
+  - [ ] **In-app (Linux):** after a download on the Server page, the keys folder holds the six
+    keys before any start.
+  - [ ] **In-app (Linux):** with the install and user folders outside `$HOME` (on `/mnt`), an
+    Offline launch's native server starts inside the runtime container; if it can't see
+    `ServerPath`, the patch runs the regular edition instead (unconfirmed).
+  - [ ] **In-app (Linux):** with an Offline install whose prefix doesn't exist yet, a download on
+    the Server page logs no warning for it, and its first launch registers.
+  - [ ] **In-app (Linux):** with a Wine program running in `~/.wine` and the installer's prefix
+    there, a download on the Server page leaves `~/.wine/system.reg` alone and logs why.
+  - [ ] **In-app (Linux):** after downloading the server on the Server page, each Offline
+    install's `pfx/system.reg`, and the installer's prefix when it named this binary, hold the new
+    `ServerSha256`.
 
 ### NET: network
 

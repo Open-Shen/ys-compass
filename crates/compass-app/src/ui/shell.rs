@@ -26,7 +26,7 @@ use super::accent::{self, ArtColour};
 use super::backdrop::{self, Backdrop, FfmpegStatus, Layer};
 use super::components::{
     DialogTheme, Fills, Glyph, NavHeader, NavItem, NavRail, PillButton, Press, Segment,
-    SelectorPill, Severity, action_item, blocked_item, dialog_shell, side_sheet, tooltip,
+    SelectorPill, Severity, action_item, dialog_shell, side_sheet, tooltip,
 };
 use super::errors::{
     job_failure_text, launch_error_text, leftover_text, remove_error_text, restore_error_text,
@@ -843,7 +843,7 @@ impl Shell {
     fn server_segment(&self, install: &Install) -> Segment {
         let store = self.store.clone();
         let id = install.id.clone();
-        let options = SERVER_MODES
+        let options = ServerMode::ALL
             .map(|mode| server_mode_name(Some(mode)).into())
             .to_vec();
 
@@ -859,7 +859,7 @@ impl Shell {
                         |installs| {
                             let picked = installs.iter_mut().find(|install| install.id == id);
                             if let Some(install) = picked {
-                                install.server_mode = Lenient::Known(SERVER_MODES[index]);
+                                install.server_mode = Lenient::Known(ServerMode::ALL[index]);
                             }
                         },
                         cx,
@@ -867,12 +867,6 @@ impl Shell {
                 });
             },
         )
-        .tail(|menu| {
-            menu.item(blocked_item(
-                server_mode_name(Some(ServerMode::Offline)).into(),
-                t("server_mode.offline_unavailable").into(),
-            ))
-        })
     }
 
     /// The region a new install takes, while none is on show.
@@ -1468,13 +1462,6 @@ fn inbox_name(event: &GamesEvent) -> Option<&str> {
     }
 }
 
-/// The server modes the band offers; Offline follows them, disabled until the patch supports it.
-const SERVER_MODES: [ServerMode; 3] = [
-    ServerMode::Official,
-    ServerMode::Hosted,
-    ServerMode::LocalServer,
-];
-
 /// Each install's name, with its folder's name after any name another install shares.
 fn install_labels(installs: &[Install]) -> Vec<SharedString> {
     installs
@@ -1497,10 +1484,10 @@ fn install_labels(installs: &[Install]) -> Vec<SharedString> {
         .collect()
 }
 
-/// The band's item for `mode`, none for Offline or a mode this version can't read.
+/// The band's item for `mode`, none for a mode this version can't read.
 fn server_choice(mode: &Lenient<ServerMode>) -> Option<usize> {
     let mode = mode.known()?;
-    SERVER_MODES.iter().position(|known| known == mode)
+    ServerMode::ALL.iter().position(|known| known == mode)
 }
 
 /// Should a change of the install on show, or of its server mode, leave `page` for Home?
@@ -1620,7 +1607,7 @@ mod tests {
 
     #[test]
     fn each_pickable_server_mode_is_one_band_item_and_the_rest_are_none() {
-        for (index, mode) in SERVER_MODES.into_iter().enumerate() {
+        for (index, mode) in ServerMode::ALL.into_iter().enumerate() {
             assert_eq!(
                 server_choice(&Lenient::Known(mode)),
                 Some(index),
@@ -1628,8 +1615,6 @@ mod tests {
             );
         }
 
-        let offline = Lenient::Known(ServerMode::Offline);
-        assert_eq!(server_choice(&offline), None, "offline");
         let unknown = serde_json::from_str("\"lan_party\"").expect("any string");
         assert_eq!(server_choice(&unknown), None, "unknown");
     }

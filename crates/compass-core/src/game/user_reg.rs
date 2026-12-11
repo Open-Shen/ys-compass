@@ -1,4 +1,4 @@
-//! Reading and editing single values in a Wine prefix's `user.reg`.
+//! Reading and editing single values in a Wine prefix's `user.reg` or `system.reg`.
 
 use std::fmt::Write as _;
 use std::ops::Range;

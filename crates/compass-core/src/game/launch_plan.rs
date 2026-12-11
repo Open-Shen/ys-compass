@@ -39,8 +39,6 @@ pub struct LaunchPlan {
 pub enum LaunchRefusal {
     #[error("the server mode was set by a newer version")]
     UnknownMode,
-    #[error("no client patch release supports Offline yet")]
-    OfflineUnavailable,
     #[error("hosted address: {0}")]
     Hosted(#[from] AddressError),
     #[error("mods are enabled on official servers and the ban-risk notice isn't accepted")]
@@ -122,9 +120,6 @@ pub fn launch_plan(
     let Some(&mode) = install.server_mode.known() else {
         return Err(LaunchRefusal::UnknownMode);
     };
-    if mode == ServerMode::Offline {
-        return Err(LaunchRefusal::OfflineUnavailable);
-    }
     if needs_ban_risk_notice(install) {
         return Err(LaunchRefusal::BanRisk);
     }
@@ -714,17 +709,20 @@ mod tests {
     }
 
     #[test]
-    fn offline_and_a_mode_this_version_cant_read_are_refused() {
+    fn offline_swaps_in_its_own_edition_with_no_server_address() {
+        let plan = launch_plan(&install(ServerMode::Offline), &[], LOCAL).expect("plans");
+
+        assert_eq!(plan.edition, Some(Edition::Offline), "edition");
+        assert_eq!(plan.args, args_with(&[]), "no --server");
+    }
+
+    #[test]
+    fn a_mode_this_version_cant_read_is_refused() {
         let mut unknown = install(ServerMode::Official);
         unknown.server_mode = Lenient::Unknown(toml::Value::from("lan"));
 
-        let offline = launch_plan(&install(ServerMode::Offline), &[], LOCAL);
         let unknown = launch_plan(&unknown, &[], LOCAL);
 
-        assert!(
-            matches!(offline, Err(LaunchRefusal::OfflineUnavailable)),
-            "offline: {offline:?}"
-        );
         assert!(
             matches!(unknown, Err(LaunchRefusal::UnknownMode)),
             "unknown: {unknown:?}"
