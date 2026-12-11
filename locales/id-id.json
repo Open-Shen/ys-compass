@@ -518,7 +518,6 @@
   "server_mode.local": "Server lokal",
   "server_mode.official": "Resmi",
   "server_mode.offline": "Offline",
-  "server_mode.offline_unavailable": "Memerlukan rilis patch klien yang mendukung mode Offline",
   "server_mode.unknown": "Mode tidak diketahui",
   "settings.about": "Tentang",
   "settings.about_license": "Dilisensikan di bawah GNU Affero General Public License, versi 3.",

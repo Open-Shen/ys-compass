@@ -518,7 +518,6 @@
   "server_mode.local": "Servidor local",
   "server_mode.official": "Oficial",
   "server_mode.offline": "Sin conexión",
-  "server_mode.offline_unavailable": "Requiere una versión del parche del cliente compatible con el modo sin conexión",
   "server_mode.unknown": "Modo desconocido",
   "settings.about": "Acerca de",
   "settings.about_license": "Con licencia GNU Affero General Public License, versión 3.",

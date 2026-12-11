@@ -518,7 +518,6 @@
   "server_mode.local": "ローカルサーバー",
   "server_mode.official": "公式",
   "server_mode.offline": "オフライン",
-  "server_mode.offline_unavailable": "オフライン対応のクライアントパッチのリリースが必要です",
   "server_mode.unknown": "不明なモード",
   "settings.about": "情報",
   "settings.about_license": "GNU Affero General Public License バージョン 3 の下でライセンスされています。",

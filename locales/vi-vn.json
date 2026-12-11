@@ -518,7 +518,6 @@
   "server_mode.local": "Máy chủ cục bộ",
   "server_mode.official": "Chính thức",
   "server_mode.offline": "Ngoại tuyến",
-  "server_mode.offline_unavailable": "Cần bản vá máy khách có hỗ trợ chế độ ngoại tuyến",
   "server_mode.unknown": "Chế độ không rõ",
   "settings.about": "Giới thiệu",
   "settings.about_license": "Được cấp phép theo GNU Affero General Public License, phiên bản 3.",

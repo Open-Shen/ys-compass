@@ -518,7 +518,6 @@
   "server_mode.local": "Yerel sunucu",
   "server_mode.official": "Resmî",
   "server_mode.offline": "Çevrimdışı",
-  "server_mode.offline_unavailable": "Çevrimdışı desteği olan bir istemci yaması sürümü gerekir",
   "server_mode.unknown": "Bilinmeyen mod",
   "settings.about": "Hakkında",
   "settings.about_license": "GNU Affero Genel Kamu Lisansı, sürüm 3 ile lisanslanmıştır.",

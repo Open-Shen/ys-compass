@@ -518,7 +518,6 @@
   "server_mode.local": "本機伺服器",
   "server_mode.official": "官方",
   "server_mode.offline": "離線",
-  "server_mode.offline_unavailable": "需要支援離線模式的用戶端修補程式版本",
   "server_mode.unknown": "未知模式",
   "settings.about": "關於",
   "settings.about_license": "依據 GNU Affero 通用公共授權條款第 3 版授權。",

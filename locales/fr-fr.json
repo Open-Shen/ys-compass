@@ -518,7 +518,6 @@
   "server_mode.local": "Serveur local",
   "server_mode.official": "Officiel",
   "server_mode.offline": "Hors ligne",
-  "server_mode.offline_unavailable": "Nécessite une version du correctif client prenant en charge le mode hors ligne",
   "server_mode.unknown": "Mode inconnu",
   "settings.about": "À propos",
   "settings.about_license": "Sous licence GNU Affero General Public License, version 3.",

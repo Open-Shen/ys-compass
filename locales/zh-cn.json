@@ -518,7 +518,6 @@
   "server_mode.local": "本地服务器",
   "server_mode.official": "官方",
   "server_mode.offline": "离线",
-  "server_mode.offline_unavailable": "需要支持离线模式的客户端补丁版本",
   "server_mode.unknown": "未知模式",
   "settings.about": "关于",
   "settings.about_license": "依据 GNU Affero 通用公共许可证第 3 版授权。",

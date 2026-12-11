@@ -518,7 +518,6 @@
   "server_mode.local": "Server locale",
   "server_mode.official": "Ufficiale",
   "server_mode.offline": "Offline",
-  "server_mode.offline_unavailable": "Richiede una versione della patch del client con supporto offline",
   "server_mode.unknown": "Modalità sconosciuta",
   "settings.about": "Informazioni",
   "settings.about_license": "Distribuito con licenza GNU Affero General Public License, versione 3.",

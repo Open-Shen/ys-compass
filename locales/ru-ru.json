@@ -518,7 +518,6 @@
   "server_mode.local": "Локальный сервер",
   "server_mode.official": "Официальный",
   "server_mode.offline": "Офлайн",
-  "server_mode.offline_unavailable": "Нужна версия патча клиента с поддержкой офлайн-режима",
   "server_mode.unknown": "Неизвестный режим",
   "settings.about": "О программе",
   "settings.about_license": "Распространяется по лицензии GNU Affero General Public License версии 3.",

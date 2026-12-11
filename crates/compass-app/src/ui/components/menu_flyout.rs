@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, Selectable, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Selectable, Sizable as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, Interactivity, SharedString, Stateful, StyleRefinement, Window, div, px};
 
@@ -94,28 +94,6 @@ pub(crate) fn action_item(
         .icon(Icon::empty().with_size(px(0.)))
         .accessibility_label(label)
         .on_click(move |_, window, cx| action(window, cx))
-}
-
-/// An option that can't be picked, with the reason under its label.
-pub(crate) fn blocked_item(label: SharedString, reason: SharedString) -> PopupMenuItem {
-    let name = SharedString::from(format!("{label}: {reason}"));
-    PopupMenuItem::element(move |_, cx| {
-        let palette = tokens::palette(cx);
-        v_flex()
-            .ml(-tokens::MENU_ROW_REACH)
-            .pl(tokens::MENU_ITEM_INSET)
-            .py(tokens::MENU_ITEM_INSET)
-            .child(label.clone())
-            .child(
-                div()
-                    .text_size(tokens::TEXT_CAPTION)
-                    .text_color(palette.text_secondary)
-                    .child(reason.clone()),
-            )
-    })
-    .icon(Icon::empty().with_size(px(0.)))
-    .accessibility_label(name)
-    .disabled(true)
 }
 
 /// One option, reaching over Kit's item padding so the picked fill covers the whole item.
