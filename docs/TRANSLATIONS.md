@@ -323,4 +323,7 @@ Source issues:
 - launch_options.env_name_placeholder, launch_options.env_value_placeholder: new. Placeholder text inside the two boxes of a row.
 - launch_options.env_no_name, launch_options.env_bad_name, launch_options.env_bad_value, launch_options.env_duplicate: new. Errors under a row, each opening with "Not saved" because that row's change isn't written; the other rows still save. `{name}` is the variable's name.
 - launch_options.env_prefix, launch_options.env_reserved: new. Errors under a row whose name Compass sets itself. env_prefix points at the Wine Prefix box above the list, so it uses launch_options.prefix's own wording; env_reserved says Compass sets that variable.
+
+## Every locale: Wine prefix picker
+
 - launch_options.prefix_browse: new. The button beside the Wine Prefix box that opens the system folder picker.
