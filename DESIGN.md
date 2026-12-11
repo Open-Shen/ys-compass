@@ -294,18 +294,18 @@ GE-Proton download belongs to the shell, so it carries on through page rebuilds;
 ## Mods
 
 App Settings' idiom: the Mods title, then info bars, then two sections. The bars: Warning while a
-mod loads on the official servers, Error for an unreadable library, Informational for a mods
-table a newer version wrote or for Enable Other Mods turned off in Quick Settings, and one closable bar for the last failed remove or a new mod that
-shows on other installs. Open Shen holds the client patch (name over its state caption) and, on a
-Global install in an Open Shen mode, the GM panel with its disabled switch. Mod Library holds
-Add Mod… (a plain button), then each mod: its name in SemiBold, how it loads as a caption, then
-its switch with Enabled or Disabled and a round Remove button. A refused switch gets an Error
-bar under its row. Turning a mod on for the official servers, and removing one, open Collapse's
-Error dialog with Cancel as the accent default. Add a Mod is an Informational dialog: the preset
-combo, as Collapse's download settings dialog picks from a list, Other's Fluent text boxes for the
-name and the file the game loads, kind and start radios, Choose file… beside the path, and "Copy
-its whole folder" as a switch. The Warning bar takes WinUI's caution fill
-(`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
+mod loads on the official servers, Error for an unreadable library, Informational for a mods table a
+newer version wrote or for Enable Other Mods turned off in Quick Settings, and one closable bar for
+the last failed remove or a new mod that shows on other installs. Open Shen holds the client patch
+(name over its state caption) and, on a Global install in an Open Shen mode, the GM panel with its
+disabled switch. Mod Library holds Add Mod… (a plain button), then each mod: its name in SemiBold,
+how it loads as a caption, then its switch with Enabled or Disabled and a round Remove button. A
+refused switch gets an Error bar under its row. Turning a mod on for the official servers, and
+removing one, open Collapse's Error dialog with Cancel as the accent default. Add a Mod is an
+Informational dialog: the preset combo, as Collapse's download settings dialog picks from a list,
+Other's Fluent text boxes for the name and the file the game loads, kind and start radios, Choose
+file… beside the path, and "Copy its whole folder" as a switch. The Warning bar takes WinUI's
+caution fill (`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
 
 ## Network
 
