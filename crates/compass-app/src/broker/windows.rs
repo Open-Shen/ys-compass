@@ -97,9 +97,8 @@ impl Drop for Unlocked {
     }
 }
 
-/// Starts the broker for the session behind one UAC prompt, then has it lock each game.
+/// Starts the broker for the session behind one UAC prompt, then has it lock each listed game.
 ///
-/// `folders` are the listed installs'.
 /// A decline or a refusal only logs.
 pub(crate) async fn start_for_session(folders: Vec<PathBuf>) {
     let mut broker = BROKER.lock().await;
