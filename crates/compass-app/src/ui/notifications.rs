@@ -150,12 +150,16 @@ pub(crate) fn panel(
     });
     let clear =
         PillButton::standard("notifications-clear", t("notifications.clear_all")).on_click({
-            let inbox = inbox.clone();
-            move |_, _, cx| {
+            let (inbox, sheet) = (inbox.clone(), sheet.clone());
+            move |_, window, cx| {
+                let inside = sheet.contains_focused(window, cx);
                 inbox.update(cx, |inbox, cx| {
                     inbox.clear();
                     cx.notify();
                 });
+                if inside {
+                    sheet.focus(window, cx);
+                }
             }
         });
 
