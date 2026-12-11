@@ -5,15 +5,14 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use open_shen_install::config::LATEST;
-use open_shen_install::locations;
 use open_shen_install::net::Stream;
-use open_shen_install::paths;
+use open_shen_install::{keys, locations, paths};
+use tracing::{info, warn};
 
 use super::autopatch::{self, AutopatchError};
 use crate::settings;
 
 const CONFIG_FILE: &str = "open-shen.toml";
-const KEYS_DIR: &str = "resources/keys";
 const RESOURCES_FILE: &str = "resources.zip";
 const SERVER_DIR: &str = "server";
 
@@ -23,6 +22,17 @@ pub enum LocalError {
     Autopatch(#[from] AutopatchError),
     #[error("couldn't make {path} executable: {source}")]
     Executable { path: PathBuf, source: io::Error },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum KeysError {
+    #[error("the server's user folder {:?} isn't an absolute path", .0)]
+    UserDir(PathBuf),
+    #[error("couldn't place the server's keys in {}: {source}", .dir.display())]
+    Place {
+        dir: PathBuf,
+        source: open_shen_install::Error,
+    },
 }
 
 /// What went wrong with a download, in the terms the UI explains it.
@@ -106,7 +116,7 @@ impl ServerPaths {
     }
 
     pub fn keys_dir(&self) -> PathBuf {
-        self.working_dir.join(KEYS_DIR)
+        keys::dir(self.user_dir())
     }
 
     /// The installer's `install_dir`, where `Server::hash` finds the binary.
@@ -197,6 +207,38 @@ pub async fn download_all(
             progress(DownloadProgress { file: Some(file), done, total })
         })
         .await?;
+    }
+
+    Ok(())
+}
+
+/// The folder `place_keys` writes to.
+///
+/// Refused unless `UserDir` is absolute: a relative one lands under Compass's working folder.
+fn keys_target(paths: &ServerPaths) -> Result<PathBuf, KeysError> {
+    if paths.user_dir().is_absolute() {
+        Ok(paths.keys_dir())
+    } else {
+        Err(KeysError::UserDir(paths.user_dir().to_owned()))
+    }
+}
+
+/// Places the server keys `paths` lacks as the installer does, never replacing one.
+///
+/// Logs the client key files the server would refuse to start with.
+pub fn place_keys(paths: &ServerPaths) -> Result<(), KeysError> {
+    let dir = keys_target(paths)?;
+    let written =
+        keys::place(&dir).map_err(|source| KeysError::Place { dir: dir.clone(), source })?;
+    if !written.is_empty() {
+        info!("placed the server keys {written:?}");
+    }
+
+    for stray in keys::rejected(&dir) {
+        warn!(
+            "the server won't start with {} in its client keys",
+            stray.display()
+        );
     }
 
     Ok(())
@@ -311,5 +353,42 @@ mod tests {
             DownloadFailure::NotExecutable,
             "chmod"
         );
+    }
+
+    #[test]
+    fn keys_go_only_into_an_absolute_user_folder() {
+        let in_user_dir =
+            |user_dir: &str| ServerPaths::from_dirs(Path::new("/opt/os"), Path::new(user_dir));
+        let absolute = in_user_dir("/home/me/os");
+
+        for user_dir in ["", "os"] {
+            let target = keys_target(&in_user_dir(user_dir));
+
+            assert!(
+                matches!(&target, Err(KeysError::UserDir(dir)) if dir == Path::new(user_dir)),
+                "{user_dir:?}: {target:?}"
+            );
+        }
+        assert_eq!(
+            keys_target(&absolute).unwrap(),
+            Path::new("/home/me/os/server/resources/keys")
+        );
+    }
+
+    #[test]
+    fn missing_keys_are_placed_and_existing_ones_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ServerPaths::from_dirs(dir.path(), dir.path());
+        let keys = paths.keys_dir();
+
+        place_keys(&paths).unwrap();
+        let server = fs::read(keys.join("server.der")).unwrap();
+        fs::remove_file(keys.join("password.der")).unwrap();
+        fs::remove_file(keys.join("client/3.der")).unwrap();
+        place_keys(&paths).unwrap();
+
+        assert_eq!(fs::read(keys.join("server.der")).unwrap(), server, "kept");
+        assert!(keys.join("password.der").is_file(), "password key back");
+        assert!(keys.join("client/3.der").is_file(), "client key back");
     }
 }
