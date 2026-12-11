@@ -226,6 +226,7 @@ fn place(
     let backup = backup_root.join(&game_version);
     fs::create_dir_all(&backup)?;
     astrolabe::patch_game(game.folder(), client, &backup, None, &log_note)?;
+    astrolabe::back_up(game.folder(), &backup)?;
     for entry in &chainload {
         patch_config::set_chainload_in_file(&config, entry, Change::Add)?;
     }
