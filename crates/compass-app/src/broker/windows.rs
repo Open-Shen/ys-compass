@@ -51,7 +51,8 @@ use windows_sys::core::BOOL;
 
 use super::{
     BrokerError, LaunchRequest, PIPE_PREFIX, RegisterRequest, Registry, Reply, Request, arguments,
-    check_launch, check_register, is_publisher, parse_arguments, read_frame, write_frame,
+    check_launch, check_register, encode_frame, is_publisher, parse_arguments, read_frame, send,
+    write_frame,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -132,19 +133,18 @@ pub(crate) async fn register(
 
 /// Sends `request` and waits for the reply, starting a broker first if there's none.
 async fn exchange(request: &Request) -> Result<Reply, BrokerError> {
+    let frame = encode_frame(request).map_err(BrokerError::Unsendable)?;
     let mut broker = BROKER.lock().await;
     let mut pipe = match broker.take() {
         Some(pipe) => pipe,
         None => start().await?,
     };
 
-    // A write fails only once the broker has exited, so it never saw the request.
-    if let Err(error) = write_frame(&mut pipe, request).await {
+    // The size is checked, so a failed write means the broker exited without reading it.
+    if let Err(error) = send(&mut pipe, &frame).await {
         info!("the elevated helper is gone ({error}), starting another");
         pipe = start().await?;
-        write_frame(&mut pipe, request)
-            .await
-            .map_err(BrokerError::Lost)?;
+        send(&mut pipe, &frame).await.map_err(BrokerError::Lost)?;
     }
 
     let reply = time::timeout(REPLY_TIMEOUT, read_frame(&mut pipe))

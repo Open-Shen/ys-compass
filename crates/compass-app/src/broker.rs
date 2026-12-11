@@ -88,6 +88,8 @@ pub(crate) enum BrokerError {
     TimedOut,
     #[error("the elevated helper refused: {0}")]
     Refused(String),
+    #[error("the request can't be sent: {0}")]
+    Unsendable(io::Error),
     #[error(transparent)]
     Offline(#[from] OfflineError),
 }
@@ -209,21 +211,27 @@ fn is_plain_absolute(path: &Path) -> bool {
     path.is_absolute() && !path.components().any(|part| part == Component::ParentDir)
 }
 
-async fn write_frame<T: Serialize>(
-    stream: &mut (impl AsyncWrite + Unpin),
-    message: &T,
-) -> io::Result<()> {
+/// Frames `message` as its length, then its JSON, refusing one over the limit.
+fn encode_frame<T: Serialize>(message: &T) -> io::Result<Vec<u8>> {
     let body = serde_json::to_vec(message)?;
     let length = u32::try_from(body.len())
         .ok()
         .filter(|_| body.len() <= MAX_FRAME_BYTES)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "message too large"))?;
 
-    stream
-        .write_all(&[&length.to_le_bytes()[..], &body].concat())
-        .await?;
+    Ok([&length.to_le_bytes()[..], &body].concat())
+}
 
+async fn send(stream: &mut (impl AsyncWrite + Unpin), frame: &[u8]) -> io::Result<()> {
+    stream.write_all(frame).await?;
     stream.flush().await
+}
+
+async fn write_frame<T: Serialize>(
+    stream: &mut (impl AsyncWrite + Unpin),
+    message: &T,
+) -> io::Result<()> {
+    send(stream, &encode_frame(message)?).await
 }
 
 /// Reads one message, refusing an oversized frame before allocating for it.
@@ -307,14 +315,18 @@ mod tests {
     async fn an_oversized_frame_is_refused_both_ways() {
         let huge = u32::try_from(MAX_FRAME_BYTES + 1).expect("fits");
         let read = read_bytes(&huge.to_le_bytes()).await;
-        let written = round_trip(&Reply::Refused("x".repeat(MAX_FRAME_BYTES))).await;
+        let encoded = encode_frame(&Reply::Refused("x".repeat(MAX_FRAME_BYTES)));
 
         assert_eq!(
             read.map_err(|error| error.kind()),
             Err(io::ErrorKind::InvalidData),
             "read"
         );
-        assert!(written.is_err(), "written");
+        assert_eq!(
+            encoded.err().map(|error| error.kind()),
+            Some(io::ErrorKind::InvalidInput),
+            "encoded"
+        );
     }
 
     #[tokio::test]
