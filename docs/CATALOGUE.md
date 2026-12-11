@@ -685,6 +685,10 @@ lists every check nobody has run yet.
     placed file.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
     placed files are removed.
+  - [ ] **In-app (Linux):** with ReShade on and Quick Settings' Enable Other Mods off, start the
+    game on a scratch copy; no `dxgi.dll` is placed, and no ban-risk dialog opens in Official.
+    Turned back on, ReShade loads again.
+  - [ ] **In-app (Windows):** same as the Enable Other Mods check above.
 - [x] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
   install, the ban-risk notice, Add Mod… and Remove.
   - [ ] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
@@ -719,11 +723,11 @@ lists every check nobody has run yet.
     "Copying the mod…" shows, and Escape or a press outside leaves the dialog open.
   - [x] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
     says a newer version set the mode.
-  - [x] **In-app (Linux):** with Enable Other Mods off in Quick Settings, the page shows the Mods
-    Off bar.
+  - [ ] **In-app (Windows):** same as the ban-risk check.
+  - [ ] **In-app (Linux):** with Enable Other Mods off in Quick Settings, the page shows the Mods
+    Off bar, saying the client patch isn't affected.
   - [ ] **In-app (Linux):** with Enable Other Mods off on an Official install with a mod on, the Ban
     Risk bar is gone and the mod switches still toggle.
-  - [ ] **In-app (Windows):** same as the ban-risk check.
   - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page shows the Mods title,
     the Open Shen and Mod Library sections with 20px headers, each mod's name, caption, Collapse
     switch and round Remove button, and no Kit-styled control.
@@ -808,7 +812,7 @@ lists every check nobody has run yet.
     Screenshot Folder open in the file manager.
   - [ ] **In-app (Linux):** Quick Settings opens a 280 wide flyout: Quick Settings, Game
     Installation, Start-up and, in an Open Shen mode, Custom Server titles, the first button of
-    each in the accent.
+    Quick Settings and of Game Installation in the accent.
   - [ ] **In-app (Linux):** Change Game Location shows Font Awesome's solid folder-open, unlike
     Open Game Folder's, and opens the system folder picker with no detection dialog.
   - [ ] **In-app (Linux):** Repair Game opens the Game Repair page.
@@ -817,27 +821,33 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with no install for the region, or one listed in an empty folder, Open
     Game Folder is disabled, Open Screenshot Folder, Repair Game, Uninstall Game, Start-up and
     Custom Server are hidden, and Change Game Location stays enabled.
-  - [x] **In-app (Linux):** Open Screenshot Folder shows on an install whose folder holds
+  - [ ] **In-app (Linux):** Open Screenshot Folder shows on an install whose folder holds
     `ScreenShot` and is hidden on one without it.
-  - [x] **In-app (Linux):** at Small, the flyout sits above its pill and the wheel scrolls it down
-    to the last group.
-  - [x] **In-app (Linux):** Enable Other Mods off saves `others_enabled = false` for that install
+  - [ ] **In-app (Linux):** with the install's folder holding `screenshot` in lower case, Open
+    Screenshot Folder shows; made while the flyout is closed, it shows on the next open.
+  - [ ] **In-app (Linux):** at Small, the flyout sits above its pill, clear of the top band, and
+    the wheel scrolls it down to the last group.
+  - [ ] **In-app (Linux):** at Normal, the flyout stops at 474 high and scrolls.
+  - [ ] **In-app (Linux):** Enable Other Mods off saves `others_enabled = false` for that install
     only, and its switch reads Disabled.
-  - [ ] **In-app (Linux):** with ReShade on and Enable Other Mods off, start the game on a scratch
-    copy; no `dxgi.dll` is placed, and no ban-risk dialog opens in Official. Turned back on,
-    ReShade loads again.
-  - [x] **In-app (Linux):** a Global Local Server install shows Custom Server with Enable GM UI
+  - [ ] **In-app (Linux):** with the install's `mods` table set to a string in `compass.toml`,
+    Enable Other Mods reads Disabled, is disabled, and shows the newer-version note.
+  - [ ] **In-app (Linux):** a Global Local Server install shows Custom Server with Enable GM UI
     disabled under the Mods page's caption, and Open to LAN; ticking it saves `method = "lan"`,
     unticking saves `local_only`.
-  - [x] **In-app (Linux):** with frp picked on the Network page, Open to LAN shows ticked;
+  - [ ] **In-app (Linux):** with frp picked on the Network page, Open to LAN shows ticked;
     unticking it saves `local_only`.
   - [ ] **In-app (Linux):** while the Local server runs, Open to LAN is disabled and its caption is
     the Network page's lock note.
-  - [x] **In-app (Linux):** on a Hosted install, Server Address with `http://bad` and Enter shows
+  - [ ] **In-app (Linux):** with `[network]` holding a `method` this version can't read, Open to
+    LAN is disabled and its caption is the Network page's newer-version note.
+  - [ ] **In-app (Linux):** on a Hosted install, Server Address with `http://bad` and Enter shows
     the red error line; `play.test.org` and Enter saves `play.test.org:8080`, which Game
     Settings' Server box then shows.
-  - [x] **In-app (Linux):** an Official install shows no Custom Server group.
-  - [ ] **In-app (Windows):** same as the first two, and the ReShade check above.
+  - [ ] **In-app (Linux):** on a Hosted install, type an address in Server Address, then press
+    Escape; `compass.toml` holds it. Typed again, a press outside the flyout saves it too.
+  - [ ] **In-app (Linux):** an Official install shows no Custom Server group.
+  - [ ] **In-app (Windows):** same as the first two.
 - [ ] **UI-4** Backgrounds: cross-faded art switches, the accent cached per art file, the loading
   toast, and video backgrounds through the user's `ffmpeg`.
   - [x] **In-app (Linux):** with the art cached, a pager chevron cross-fades to the next background
