@@ -773,10 +773,18 @@ mod tests {
 
         assert!(!needs_ban_risk_notice(&install), "no notice");
         assert_eq!(plan.mods, Plan::default(), "nothing placed");
+
+        if let Lenient::Known(mods) = &mut install.mods {
+            mods.others_enabled = true;
+            mods.ban_risk_accepted = true;
+        }
+
+        let replanned = launch_plan(&install, &library, LOCAL).expect("plans");
+
         assert_eq!(
-            install.mods.known().map(|mods| mods.enabled.len()),
-            Some(1),
-            "the enabled list is kept"
+            replanned.mods.dll_overrides,
+            ["dxgi=n,b"],
+            "switched back on, reshade loads"
         );
     }
 
