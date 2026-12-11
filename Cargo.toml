@@ -32,6 +32,7 @@ sys-locale = "0.3"
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 tempfile = "3"
 thiserror = "2"
+time = { version = "0.3", features = ["macros", "parsing"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "process"] }
 toml = "0.8"
 toml_edit = "0.25"

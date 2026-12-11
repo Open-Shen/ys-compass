@@ -7,6 +7,9 @@ use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result};
 use compass_core::settings::LogLevel;
+use time::Date;
+use time::format_description::BorrowedFormatItem;
+use time::macros::format_description;
 use tracing::warn;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -17,6 +20,8 @@ const KEPT_LOG_FILES: usize = 7;
 const LOG_DIR: &str = "logs";
 const LOG_PREFIX: &str = "compass";
 const LOG_SUFFIX: &str = "log";
+/// Keep in sync with `tracing_appender`'s daily file names.
+const LOG_DATE: &[BorrowedFormatItem<'_>] = format_description!("[year]-[month]-[day]");
 
 /// The crates Debug and Trace turn up, `ys_compass` being this binary.
 const OUR_CRATES: [&str; 3] = [
@@ -147,30 +152,32 @@ fn copy_newest(logs: &Path, downloads: &Path) -> Result<PathBuf, SaveLogError> {
     Ok(path)
 }
 
-/// The `<date>` of the newest `compass.<date>.log`, which sorts by name.
-fn newest_log_date(logs: &Path) -> io::Result<Option<String>> {
+/// Finds the date of the newest `compass.<date>.log` in `logs`.
+fn newest_log_date(logs: &Path) -> io::Result<Option<Date>> {
     let entries = match fs::read_dir(logs) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
 
-    let mut newest: Option<String> = None;
+    let mut newest = None;
     for entry in entries {
-        let name = entry?.file_name();
-        let Some(date) = name
-            .to_str()
-            .and_then(|name| name.strip_prefix(LOG_PREFIX)?.strip_prefix('.'))
-            .and_then(|name| name.strip_suffix(LOG_SUFFIX)?.strip_suffix('.'))
-        else {
-            continue;
-        };
-        if newest.as_deref() < Some(date) {
-            newest = Some(date.to_owned());
-        }
+        let date = entry?.file_name().to_str().and_then(log_date);
+        newest = newest.max(date);
     }
 
     Ok(newest)
+}
+
+/// Reads the date out of a `compass.YYYY-MM-DD.log` name.
+fn log_date(name: &str) -> Option<Date> {
+    let date = name
+        .strip_prefix(LOG_PREFIX)?
+        .strip_prefix('.')?
+        .strip_suffix(LOG_SUFFIX)?
+        .strip_suffix('.')?;
+
+    Date::parse(date, LOG_DATE).ok()
 }
 
 /// Creates `<stem>.log` in `dir`, or `<stem> (2).log` and up when that's taken.
@@ -249,6 +256,27 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&first).unwrap(), "edited by the user");
         assert_eq!(fs::read_to_string(&third).unwrap(), "new");
+    }
+
+    #[test]
+    fn only_logs_named_for_a_real_date_count() {
+        let (logs, downloads) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        fs::write(logs.path().join("compass.2026-12-10.log"), "today").unwrap();
+        for stray in [
+            "compass.backup.log",
+            "compass.old.log",
+            "compass.2026-12-1.log",
+            "compass.2026-13-01.log",
+            "compass.20261-2-10.log",
+            "compass.2026-12-10.log.bak",
+        ] {
+            fs::write(logs.path().join(stray), "stray").unwrap();
+        }
+
+        let copy = copy_newest(logs.path(), downloads.path()).unwrap();
+
+        assert_eq!(copy, downloads.path().join("ys-compass-2026-12-10.log"));
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "today");
     }
 
     #[test]
