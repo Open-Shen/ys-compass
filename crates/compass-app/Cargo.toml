@@ -13,6 +13,7 @@ path = "src/main.rs"
 alacritty_terminal = { workspace = true }
 anyhow = { workspace = true }
 compass-core = { workspace = true }
+dirs = { workspace = true }
 gpui-kit = { workspace = true }
 image = { workspace = true }
 interprocess = { workspace = true }
@@ -24,6 +25,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 sys-locale = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
 tokio = { workspace = true, features = ["net"] }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }

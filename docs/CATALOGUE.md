@@ -236,6 +236,33 @@ lists every check nobody has run yet.
     \\.\pipe\ys-compass-broker-00 $PID`; it exits straight away, since its parent is
     PowerShell, not Compass's exe.
   - [x] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
+- [x] **APP-9** Logs: Additional Settings' Log Level (Error to Trace, Info by default) applies at
+  once, and App Files' Save Logs copies the newest log to the Downloads folder.
+  - [x] **In-app (Linux):** at Info, hold a connection to `compass.socket`'s socket past 2 s; no
+    line is logged. Pick Debug and do it again; "a second launch stalled for 2s" is logged at DEBUG
+    without a restart, and `compass.toml` reads `log_level = "debug"`.
+  - [x] **In-app (Linux):** restart with Debug saved; Compass's own DEBUG lines are logged from
+    the start, dependencies keep their INFO lines (`gpui_wgpu`, `wgpu_hal`), and none logs below
+    INFO.
+  - [x] **In-app (Linux):** start with `RUST_LOG=info`; the note under Log Level says `RUST_LOG`
+    decides the level, the combo is disabled at its width and opens no menu, and the saved Debug
+    logs nothing at DEBUG.
+  - [x] **In-app (Linux):** start with `RUST_LOG` empty; there's no note, and the saved Debug
+    applies. Start with `RUST_LOG=debug,wgpu=loud`; a WARN says `RUST_LOG` is ignored, there's no
+    note, and the saved Debug applies.
+  - [x] **In-app (Linux):** with `user-dirs.dirs` pointing Downloads at a scratch folder and the
+    day before's `compass.<date>.log` present, press Save Logs; `ys-compass-<date>.log` lands
+    there holding the day before's file, then the newest, and a notification gives its path. A
+    second press saves `ys-compass-<date> (2).log`. A stray `compass.old.log` is never copied.
+  - [x] **In-app (Linux):** while a save is held (the day before's log is a FIFO), Save Logs is
+    disabled and further presses do nothing; once it finishes, one ` (3)` copy exists and the
+    button is enabled again.
+  - [x] **In-app (Linux):** with Downloads pointing at a missing folder, Save Logs says there's no
+    Downloads folder and writes nothing.
+  - [ ] **In-app (Linux):** with `RUST_LOG` set and Orca running, reach the disabled Log Level
+    combo with Orca's review keys (Tab skips it); Orca reads the `RUST_LOG` note after the level.
+  - [ ] **In-app (Windows):** Save Logs saves to the Downloads known folder, a second press adds
+    ` (2)`, and picking Debug logs DEBUG lines without a restart.
 
 ### GAME: installs and jobs
 

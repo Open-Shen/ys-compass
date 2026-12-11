@@ -319,3 +319,12 @@ Source issues:
 ## Every locale: choosing a custom background
 
 - settings.select_image: new, replacing settings.select. The button under App Settings' Use Custom Background that opens the file picker for the background image or video; "image" is that picture file, not a disk image.
+
+## Every locale: log level and Save Logs
+
+- settings.log_level, settings.log_level_*, settings.save_logs, settings.save_logs_*: ours in every locale. `RUST_LOG`, `{path}` and `{error}` stay as written; `{error}` is the system's own reason, in English on Linux and in the user's language on Windows.
+- settings.log_level_debug, settings.log_level_trace: id-id, it-it and de-de keep the English "Debug" and "Trace" as developer terms; check whether the others' translated words (Depuración, 调试, 追蹤...) read as log levels.
+- settings.save_logs_no_downloads: names the system's Downloads folder as each OS shows it (Descargas, Téléchargements, Transferências, «Загрузки», 下载...); confirm the name on a localised system.
+- pt-pt: "registo" for log, as the launch errors say it; the job errors say "log", so pick one.
+- settings.additional_settings: the App Settings section heading above Log Level, worded as Collapse's own translations word its "Additional Settings" section; tr-tr "Ek Ayarlar" is ours, since Collapse has no Turkish.
+- settings.save_logs_done: ends in a full stop like the other notifications, except th-th, which uses none.

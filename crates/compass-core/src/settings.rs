@@ -89,6 +89,8 @@ pub struct Launcher {
     #[serde(deserialize_with = "or_default")]
     pub window_size: WindowSize,
     pub background: Lenient<BackgroundSettings>,
+    #[serde(deserialize_with = "or_default")]
+    pub log_level: LogLevel,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -108,6 +110,7 @@ impl Default for Launcher {
             install: None,
             window_size: WindowSize::default(),
             background: Lenient::default(),
+            log_level: LogLevel::default(),
             extra: toml::Table::new(),
         }
     }
@@ -194,6 +197,17 @@ pub enum WindowSize {
     #[default]
     Normal,
     Small,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    Warning,
+    #[default]
+    Info,
+    Debug,
+    Trace,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -565,6 +579,7 @@ mod tests {
                     paused: vec![Region::Cn],
                     extra: toml::Table::new(),
                 }),
+                log_level: LogLevel::Debug,
                 extra: toml::Table::new(),
             },
             installs: vec![Install {
@@ -792,6 +807,33 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(
             text.contains("window_size = \"small\""),
+            "lowercase on disk"
+        );
+    }
+
+    #[test]
+    fn the_log_level_is_info_in_an_old_file_and_survives_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher]\nlanguage = \"en-us\"\n").unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+        assert_eq!(launcher.log_level, LogLevel::Info, "old file");
+        assert_eq!(Launcher::default().log_level, LogLevel::Info, "default");
+
+        fs::write(&path, "[launcher]\nlog_level = \"loud\"\n").unwrap();
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+        assert_eq!(launcher.log_level, LogLevel::Info, "unknown value");
+
+        let mut settings = Settings::default();
+        settings.launcher.log_level = LogLevel::Warning;
+        settings.save(&path).unwrap();
+
+        let launcher = Settings::load(&path).unwrap().unwrap().launcher;
+        assert_eq!(launcher.log_level, LogLevel::Warning, "round trip");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("log_level = \"warning\""),
             "lowercase on disk"
         );
     }

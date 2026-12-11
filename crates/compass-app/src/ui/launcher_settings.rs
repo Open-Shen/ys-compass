@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use compass_core::compat::{Runner, list_runners};
 use compass_core::settings::{
-    Appearance, BackgroundSettings, CloseBehaviour, Launcher, WindowSize,
+    Appearance, BackgroundSettings, CloseBehaviour, Launcher, LogLevel, WindowSize,
 };
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
@@ -23,13 +23,21 @@ use super::components::{
 use super::shell::Quit;
 use super::tokens::{self, WindowProfile};
 use crate::games::runners_dir;
-use crate::i18n::{Locale, t};
+use crate::i18n::{Locale, t, tf};
+use crate::logging::{self, SaveLogError};
 use crate::store::SettingsStore;
 use crate::video;
 
 const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
 const CLOSE_BEHAVIOURS: [CloseBehaviour; 2] = [CloseBehaviour::Quit, CloseBehaviour::Minimize];
 const WINDOW_SIZES: [WindowSize; 2] = [WindowSize::Normal, WindowSize::Small];
+const LOG_LEVELS: [LogLevel; 5] = [
+    LogLevel::Error,
+    LogLevel::Warning,
+    LogLevel::Info,
+    LogLevel::Debug,
+    LogLevel::Trace,
+];
 /// Keep in sync with the `image` features in the root `Cargo.toml`.
 const IMAGE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 const LICENCE_URL: &str = "https://www.gnu.org/licenses/agpl-3.0.html";
@@ -42,6 +50,8 @@ pub(crate) struct LauncherSettings {
     _list: Option<Task<()>>,
     /// The open file or folder picker, if any.
     pick: Option<Task<()>>,
+    /// The running Save Logs copy, if any.
+    log_copy: Option<Task<()>>,
 }
 
 impl LauncherSettings {
@@ -70,6 +80,7 @@ impl LauncherSettings {
             _subscriptions: subscriptions,
             _list: list,
             pick: None,
+            log_copy: None,
         }
     }
 }
@@ -378,17 +389,92 @@ impl LauncherSettings {
         section("section-window-size", t("settings.window_size")).child(sizes)
     }
 
-    fn app_files(&self, cx: &App) -> Div {
+    fn app_files(&self, cx: &mut Context<'_, Self>) -> Div {
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let open = PillButton::standard("open-data-folder", t("settings.open_folder"))
             .on_click(move |_, _, cx| cx.open_with_system(&data_dir));
+        let save_logs = PillButton::standard("save-logs", t("settings.save_logs"))
+            .when(self.log_copy.is_some(), PillButton::disabled)
+            .on_click(cx.listener(|this, _, window, cx| this.save_logs(window, cx)));
 
         section("section-app-files", t("settings.app_files"))
             .child(labelled(
                 t("settings.data_folder"),
                 path_text(self.store.read(cx).data_dir(), cx),
             ))
-            .child(h_flex().child(open))
+            .child(
+                h_flex()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(open)
+                    .child(save_logs),
+            )
+    }
+
+    fn additional(&self, launcher: &Launcher, cx: &App) -> Div {
+        let from_env = logging::level_from_env();
+        let store = self.store.clone();
+        let combo = ComboBox::new(
+            "log-level",
+            t("settings.log_level"),
+            vec![
+                t("settings.log_level_error").into(),
+                t("settings.log_level_warning").into(),
+                t("settings.log_level_info").into(),
+                t("settings.log_level_debug").into(),
+                t("settings.log_level_trace").into(),
+            ],
+            LOG_LEVELS
+                .iter()
+                .position(|level| *level == launcher.log_level),
+            move |index, _, cx| {
+                let level = LOG_LEVELS[index];
+                save(&store, |launcher| launcher.log_level = level, cx);
+                logging::set_level(level);
+            },
+        )
+        .when(from_env, |combo| {
+            combo
+                .disabled()
+                .description(t("settings.log_level_from_env"))
+        });
+
+        // Not stretched, or the `RUST_LOG` note would widen the combo.
+        let level = labelled(t("settings.log_level"), combo)
+            .items_start()
+            .when(from_env, |el| {
+                el.child(note(t("settings.log_level_from_env"), cx))
+            });
+
+        section("section-additional", t("settings.additional_settings")).child(level)
+    }
+
+    /// Copies the newest log to Downloads off the UI thread, then says where it went.
+    fn save_logs(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let data_dir = self.store.read(cx).data_dir().to_owned();
+        let saving = cx.background_spawn(async move { logging::save_latest(&data_dir) });
+
+        self.log_copy = Some(cx.spawn_in(window, async move |this, cx| {
+            let notification = match saving.await {
+                Ok(path) => Notification::success(tf(
+                    "settings.save_logs_done",
+                    &[("path", &path.display())],
+                )),
+                Err(error) => {
+                    tracing::warn!("couldn't save the log: {error}");
+                    Notification::error(save_logs_failure(&error))
+                }
+            };
+
+            cx.update(|window, cx| window.push_notification(notification, cx))
+                .ok();
+            this.update(cx, |this, cx| {
+                this.log_copy = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+
+        cx.notify();
     }
 
     fn runners(&self, cx: &App) -> Div {
@@ -485,6 +571,7 @@ impl Render for LauncherSettings {
             .child(self.app_background(&launcher, cx))
             .child(self.window_size(window))
             .child(self.app_files(cx))
+            .child(self.additional(&launcher, cx))
             .when(cfg!(target_os = "linux"), |el| el.child(self.runners(cx)));
 
         div()
@@ -531,6 +618,14 @@ fn path_text(path: &Path, cx: &App) -> Div {
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(tokens::palette(cx).text_secondary)
         .child(text!(path.display().to_string()))
+}
+
+fn save_logs_failure(error: &SaveLogError) -> String {
+    match error {
+        SaveLogError::NoDownloads => t("settings.save_logs_no_downloads"),
+        SaveLogError::NoLog => t("settings.save_logs_no_log"),
+        SaveLogError::Io(error) => tf("settings.save_logs_failed", &[("error", error)]),
+    }
 }
 
 /// Can `compass.toml` hold this path? TOML is UTF-8, so a Latin-1 name would fail every save.

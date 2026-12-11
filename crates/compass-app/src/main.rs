@@ -66,6 +66,7 @@ fn run() -> Result<()> {
 
     let settings_path = data_dir.join(SETTINGS_FILE);
     let settings = load_settings(&settings_path)?;
+    logging::set_level(settings.launcher.log_level);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("compass-tokio")
