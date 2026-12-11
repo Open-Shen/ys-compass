@@ -9,13 +9,13 @@ use std::path::{Component, Path, PathBuf};
 
 use compass_core::hyp::Region;
 use compass_core::openshen::local::ServerPaths;
-use compass_core::openshen::offline::Layout;
+use compass_core::openshen::offline::{Layout, OfflineError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 #[cfg(windows)]
-pub(crate) use windows::{BrokerError, launch, ready, register, serve, start_for_session};
+pub(crate) use windows::{launch, ready, register, serve, start_for_session};
 
 /// Far above any launch's arguments and environment, far below what a flood could make us hold.
 const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -70,6 +70,26 @@ pub(crate) enum Reply {
     Launched { pid: u32 },
     Registered,
     Refused(String),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum BrokerError {
+    #[error("the administrator prompt was declined")]
+    Declined,
+    #[error("starting the elevated helper: {0}")]
+    Start(io::Error),
+    #[error("the elevated helper didn't connect in time")]
+    NotConnected,
+    #[error("pid {0}, not the elevated helper, took its pipe")]
+    Foreign(u32),
+    #[error("lost the elevated helper: {0}")]
+    Lost(io::Error),
+    #[error("the elevated helper didn't answer in time")]
+    TimedOut,
+    #[error("the elevated helper refused: {0}")]
+    Refused(String),
+    #[error(transparent)]
+    Offline(#[from] OfflineError),
 }
 
 #[derive(Debug, thiserror::Error)]

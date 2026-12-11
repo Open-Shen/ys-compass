@@ -11,7 +11,7 @@ use std::{env, io, process, ptr, slice};
 use compass_core::game::{LaunchSpec, without_verbatim_prefix};
 use compass_core::openshen;
 use compass_core::openshen::local::ServerPaths;
-use compass_core::openshen::offline::{self, Layout, OfflineError, Target};
+use compass_core::openshen::offline::{self, Layout, Target};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
 use tokio::sync::Mutex;
 use tokio::time;
@@ -50,8 +50,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows_sys::core::BOOL;
 
 use super::{
-    LaunchRequest, PIPE_PREFIX, RegisterRequest, Registry, Reply, Request, arguments, check_launch,
-    check_register, is_publisher, parse_arguments, read_frame, write_frame,
+    BrokerError, LaunchRequest, PIPE_PREFIX, RegisterRequest, Registry, Reply, Request, arguments,
+    check_launch, check_register, is_publisher, parse_arguments, read_frame, write_frame,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -59,26 +59,6 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Compass's one connection to the broker, `None` until it starts or after it's lost.
 static BROKER: Mutex<Option<NamedPipeServer>> = Mutex::const_new(None);
-
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum BrokerError {
-    #[error("the administrator prompt was declined")]
-    Declined,
-    #[error("starting the elevated helper: {0}")]
-    Start(io::Error),
-    #[error("the elevated helper didn't connect in time")]
-    NotConnected,
-    #[error("pid {0}, not the elevated helper, took its pipe")]
-    Foreign(u32),
-    #[error("lost the elevated helper: {0}")]
-    Lost(io::Error),
-    #[error("the elevated helper didn't answer in time")]
-    TimedOut,
-    #[error("the elevated helper refused: {0}")]
-    Refused(String),
-    #[error(transparent)]
-    Offline(#[from] OfflineError),
-}
 
 /// Starts the broker for the session behind one UAC prompt; a decline only logs.
 pub(crate) async fn start_for_session() {
