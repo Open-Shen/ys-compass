@@ -286,6 +286,7 @@
   "mods.remove_title": "Rimuovere {name}?",
   "mods.remove_tooltip": "Rimuovi {name}",
   "mods.remove_unsaved": "{name} non è stata rimossa perché non è stato possibile salvare le impostazioni.",
+  "mods.wrapping_conflict": "{holder} avvia già il gioco. Disattivala prima.",
   "nav.app_settings": "Impostazioni app",
   "nav.back": "Indietro",
   "nav.game_repair": "Riparazione gioco",

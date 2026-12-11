@@ -286,6 +286,7 @@
   "mods.remove_title": "Remove {name}?",
   "mods.remove_tooltip": "Remove {name}",
   "mods.remove_unsaved": "{name} wasn't removed, since the settings couldn't be saved.",
+  "mods.wrapping_conflict": "{holder} already starts the game. Turn it off first.",
   "nav.app_settings": "App Settings",
   "nav.back": "Back",
   "nav.game_repair": "Game Repair",

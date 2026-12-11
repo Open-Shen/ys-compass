@@ -286,6 +286,7 @@
   "mods.remove_title": "¿Eliminar {name}?",
   "mods.remove_tooltip": "Eliminar {name}",
   "mods.remove_unsaved": "No se eliminó {name} porque no se pudieron guardar los ajustes.",
+  "mods.wrapping_conflict": "{holder} ya inicia el juego. Desactívalo primero.",
   "nav.app_settings": "Ajustes de la app",
   "nav.back": "Atrás",
   "nav.game_repair": "Reparar juego",

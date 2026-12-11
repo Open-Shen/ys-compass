@@ -286,6 +286,7 @@
   "mods.remove_title": "Удалить {name}?",
   "mods.remove_tooltip": "Удалить {name}",
   "mods.remove_unsaved": "{name} не удалён: не удалось сохранить настройки.",
+  "mods.wrapping_conflict": "{holder} уже запускает игру. Сначала отключите его.",
   "nav.app_settings": "Настройки приложения",
   "nav.back": "Назад",
   "nav.game_repair": "Восстановление игры",

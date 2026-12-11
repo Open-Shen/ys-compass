@@ -286,6 +286,7 @@
   "mods.remove_title": "Retirer {name} ?",
   "mods.remove_tooltip": "Retirer {name}",
   "mods.remove_unsaved": "{name} n'a pas été retiré, car les paramètres n'ont pas pu être enregistrés.",
+  "mods.wrapping_conflict": "{holder} lance déjà le jeu. Désactivez-le d'abord.",
   "nav.app_settings": "Paramètres de l'app",
   "nav.back": "Retour",
   "nav.game_repair": "Réparer le jeu",

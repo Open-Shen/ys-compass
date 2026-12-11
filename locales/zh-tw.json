@@ -286,6 +286,7 @@
   "mods.remove_title": "要移除 {name} 嗎？",
   "mods.remove_tooltip": "移除 {name}",
   "mods.remove_unsaved": "無法儲存設定，因此未移除 {name}。",
+  "mods.wrapping_conflict": "{holder} 已負責啟動遊戲。請先將其關閉。",
   "nav.app_settings": "應用程式設定",
   "nav.back": "返回",
   "nav.game_repair": "遊戲修復",

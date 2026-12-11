@@ -286,6 +286,7 @@
   "mods.remove_title": "ลบ {name} หรือไม่?",
   "mods.remove_tooltip": "ลบ {name}",
   "mods.remove_unsaved": "ไม่ได้ลบ {name} เพราะบันทึกการตั้งค่าไม่สำเร็จ",
+  "mods.wrapping_conflict": "{holder} เป็นตัวเปิดเกมอยู่แล้ว ปิดม็อดนั้นก่อน",
   "nav.app_settings": "ตั้งค่าแอป",
   "nav.back": "ย้อนกลับ",
   "nav.game_repair": "ซ่อมแซมเกม",

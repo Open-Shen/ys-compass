@@ -286,6 +286,7 @@
   "mods.remove_title": "Xóa {name}?",
   "mods.remove_tooltip": "Xóa {name}",
   "mods.remove_unsaved": "Chưa xóa {name} vì không lưu được cài đặt.",
+  "mods.wrapping_conflict": "{holder} đã đảm nhận việc khởi chạy trò chơi. Hãy tắt mod đó trước.",
   "nav.app_settings": "Cài đặt ứng dụng",
   "nav.back": "Quay lại",
   "nav.game_repair": "Sửa trò chơi",

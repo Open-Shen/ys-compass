@@ -286,6 +286,7 @@
   "mods.remove_title": "Hapus {name}?",
   "mods.remove_tooltip": "Hapus {name}",
   "mods.remove_unsaved": "{name} tidak dihapus karena pengaturan tidak bisa disimpan.",
+  "mods.wrapping_conflict": "{holder} sudah menjalankan game. Nonaktifkan dulu.",
   "nav.app_settings": "Pengaturan aplikasi",
   "nav.back": "Kembali",
   "nav.game_repair": "Perbaikan game",

@@ -286,6 +286,7 @@
   "mods.remove_title": "{name} kaldırılsın mı?",
   "mods.remove_tooltip": "Kaldır: {name}",
   "mods.remove_unsaved": "Ayarlar kaydedilemediği için {name} kaldırılmadı.",
+  "mods.wrapping_conflict": "{holder} zaten oyunu başlatıyor. Önce onu kapatın.",
   "nav.app_settings": "Uygulama ayarları",
   "nav.back": "Geri",
   "nav.game_repair": "Oyun onarımı",

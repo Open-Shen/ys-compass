@@ -24,11 +24,13 @@ use super::tokens;
 use crate::i18n::{t, tf};
 use crate::store::SettingsStore;
 
-/// Two mods that would load under one proxy name.
+/// Why the enabled mods leave no room for one more.
 #[derive(Debug, PartialEq, Eq)]
-struct Conflict {
-    name: String,
-    holder: String,
+enum Conflict {
+    /// Two mods would load under one proxy name.
+    Proxy { name: String, holder: String },
+    /// Two companions would both start the game.
+    Wrapping { holder: String },
 }
 
 /// A message over the sections until it's closed or the install changes.
@@ -65,7 +67,10 @@ fn conflict(library: &[Mod], enabled: &[ModId], candidate: &ModId) -> Option<Con
     [Target::Official, Target::OpenShen]
         .into_iter()
         .find_map(|target| match plan(&would_be, target) {
-            Err(ModsError::ProxyConflict { name, holder, .. }) => Some(Conflict { name, holder }),
+            Err(ModsError::ProxyConflict { name, holder, .. }) => {
+                Some(Conflict::Proxy { name, holder })
+            }
+            Err(ModsError::WrappingConflict { holder, .. }) => Some(Conflict::Wrapping { holder }),
             _ => None,
         })
 }
@@ -172,7 +177,7 @@ impl ModsPage {
         }
     }
 
-    /// Leaves the mod off when its proxy name is taken, and asks first on an official install.
+    /// Leaves the mod off on a conflict with an enabled one, and asks first on an official install.
     fn enable(&mut self, id: ModId, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.refused = None;
         let Some(install) = self.install(cx) else {
@@ -186,10 +191,14 @@ impl ModsPage {
         let install_id = install.id.clone();
         let target = target(install.server_mode.known().copied());
         if let Some(conflict) = conflict(&self.mods, &mods.enabled, &id) {
-            let reason = tf(
-                "mods.conflict",
-                &[("holder", &conflict.holder), ("name", &conflict.name)],
-            );
+            let reason = match conflict {
+                Conflict::Proxy { name, holder } => {
+                    tf("mods.conflict", &[("holder", &holder), ("name", &name)])
+                }
+                Conflict::Wrapping { holder } => {
+                    tf("mods.wrapping_conflict", &[("holder", &holder)])
+                }
+            };
             self.refused = Some((id, reason));
             cx.notify();
             return;
@@ -817,7 +826,7 @@ mod tests {
 
         let found = conflict(&library, &[id("reshade")], &id("a-other"));
 
-        let expected = Conflict {
+        let expected = Conflict::Proxy {
             name: "dxgi.dll".to_owned(),
             holder: "ReShade".to_owned(),
         };
@@ -843,11 +852,34 @@ mod tests {
 
         let found = conflict(&library, &[id("first")], &id("second"));
 
-        let expected = Conflict {
+        let expected = Conflict::Proxy {
             name: "Astrolabe.dll".to_owned(),
             holder: "gi-dlss".to_owned(),
         };
         assert_eq!(found, Some(expected));
+    }
+
+    #[test]
+    fn enabling_a_second_wrapping_companion_names_the_enabled_holder() {
+        let other = ModManifest {
+            name: "Other unlocker".to_owned(),
+            ..Preset::FpsUnlocker.manifest("other.exe")
+        };
+        let library = [
+            library_mod("a-other", other),
+            library_mod("unlocker", Preset::FpsUnlocker.manifest("unlocker.exe")),
+            library_mod("xxmi", Preset::Xxmi.manifest("xxmi.exe")),
+        ];
+
+        let found = conflict(&library, &[id("unlocker"), id("xxmi")], &id("a-other"));
+
+        let expected = Conflict::Wrapping { holder: "FPS unlocker".to_owned() };
+        assert_eq!(found, Some(expected));
+        assert_eq!(
+            conflict(&library, &[id("unlocker")], &id("xxmi")),
+            None,
+            "a companion started before the game fits beside it"
+        );
     }
 
     #[test]

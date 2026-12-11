@@ -286,6 +286,7 @@
   "mods.remove_title": "{name} entfernen?",
   "mods.remove_tooltip": "{name} entfernen",
   "mods.remove_unsaved": "{name} wurde nicht entfernt, da die Einstellungen nicht gespeichert werden konnten.",
+  "mods.wrapping_conflict": "{holder} startet bereits das Spiel. Zuerst diesen Mod deaktivieren.",
   "nav.app_settings": "App-Einstellungen",
   "nav.back": "Zurück",
   "nav.game_repair": "Spielreparatur",

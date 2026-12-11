@@ -286,6 +286,7 @@
   "mods.remove_title": "{name}을(를) 삭제할까요?",
   "mods.remove_tooltip": "{name} 삭제",
   "mods.remove_unsaved": "설정을 저장하지 못해 {name}을(를) 삭제하지 않았습니다.",
+  "mods.wrapping_conflict": "{holder}이(가) 이미 게임을 실행합니다. 먼저 끄세요.",
   "nav.app_settings": "앱 설정",
   "nav.back": "뒤로",
   "nav.game_repair": "게임 복구",
