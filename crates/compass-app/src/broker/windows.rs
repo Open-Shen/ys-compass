@@ -212,7 +212,7 @@ async fn start() -> Result<NamedPipeServer, BrokerError> {
 
 /// Creates the pipe's only instance, open to this user and Administrators, local clients only.
 fn create_pipe(name: &str) -> io::Result<NamedPipeServer> {
-    let descriptor = user_only_descriptor()?;
+    let descriptor = pipe_descriptor()?;
     let mut attributes = SECURITY_ATTRIBUTES {
         nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).expect("a few bytes"),
         lpSecurityDescriptor: descriptor.0,
@@ -240,7 +240,7 @@ impl<T> Drop for Local<T> {
 }
 
 /// Administrators stay in for an over-the-shoulder prompt, where the broker is another account.
-fn user_only_descriptor() -> io::Result<Local<c_void>> {
+fn pipe_descriptor() -> io::Result<Local<c_void>> {
     let sddl = wide(format!("D:P(A;;GA;;;{})(A;;GA;;;BA)", user_sid()?));
     let mut descriptor = ptr::null_mut();
     // SAFETY: `sddl` is NUL-terminated and `descriptor` is a valid out pointer.
