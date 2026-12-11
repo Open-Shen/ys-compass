@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use open_shen_install::detect;
@@ -31,6 +31,11 @@ const PERSISTENT: &str = "Persistent";
 
 /// Ends the names of the game's file lists, like `Audio_English(US)_pkg_version`.
 const PKG_VERSION: &str = "pkg_version";
+
+const SCAN_CHUNK: u64 = 1 << 20;
+
+/// Longer than any release tag, so a tag one read cuts in two is whole in the next.
+const TAG_OVERLAP: usize = 64;
 
 /// The top-level entries of a folder, the game's own apart from everything else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,15 +123,41 @@ impl Install {
         self.folder.join(self.region.data_folder())
     }
 
-    /// The `game_version` in `config.ini`, or `None` when there's no file or no valid value.
+    /// The `game_version` in `config.ini`, or else the executable's, written back to it.
     ///
-    /// Also `None` while a patch is unfinished, so the next update repairs.
+    /// `None` while a patch is unfinished, so the next update repairs.
     pub fn installed_version(&self) -> Result<Option<Version>, GameError> {
         if self.folder.join(PATCHING_MARKER).try_exists()? {
             return Ok(None);
         }
 
-        self.written_version()
+        if let Some(version) = self.written_version()? {
+            return Ok(Some(version));
+        }
+
+        let Some(version) = self.executable_version()? else {
+            return Ok(None);
+        };
+
+        let executable = self.region.executable();
+        tracing::info!("config.ini had no game_version; read {version} from {executable}");
+        if let Err(error) = self.write_version(&version) {
+            tracing::warn!("couldn't write game_version, so the next read scans again: {error}");
+        }
+
+        Ok(Some(version))
+    }
+
+    /// The version in the executable's release tag, like `OSRELWin7.2.0`.
+    fn executable_version(&self) -> Result<Option<Version>, GameError> {
+        let file = match fs::File::open(self.executable()) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+
+        let marker = release_marker(self.region);
+        Ok(scan_release_version(file, marker, SCAN_CHUNK)?)
     }
 
     /// The `game_version` in `config.ini`, even mid-patch.
@@ -403,6 +434,63 @@ fn detect_region(folder: &Path) -> Result<Region, GameError> {
         Some(_) => Ok(Region::Cn),
         None => Err(GameError::NotAGameFolder(folder.to_path_buf())),
     }
+}
+
+/// What opens the release tag in the region's executable.
+const fn release_marker(region: Region) -> &'static [u8] {
+    match region {
+        Region::Global => b"OSREL",
+        Region::Cn | Region::Bilibili => b"CNREL",
+    }
+}
+
+/// The one version every release tag in `reader` names, read `chunk` bytes at a time.
+fn scan_release_version(
+    mut reader: impl Read,
+    marker: &[u8],
+    chunk: u64,
+) -> io::Result<Option<Version>> {
+    let mut window = Vec::new();
+    let mut found = None;
+    loop {
+        window.drain(..window.len().saturating_sub(TAG_OVERLAP));
+        if reader.by_ref().take(chunk).read_to_end(&mut window)? == 0 {
+            return Ok(found);
+        }
+
+        for version in release_versions(&window, marker) {
+            if found.is_some_and(|seen| seen != version) {
+                return Ok(None);
+            }
+
+            found = Some(version);
+        }
+    }
+}
+
+/// The version of each `<marker><letters><x.y.z>` tag in `bytes` that a later byte closes.
+fn release_versions<'a>(bytes: &'a [u8], marker: &'a [u8]) -> impl Iterator<Item = Version> + 'a {
+    (0..bytes.len())
+        .filter(move |&start| bytes[start..].starts_with(marker))
+        .filter_map(move |start| tag_version(&bytes[start + marker.len()..]))
+}
+
+/// `7.2.0` from `Win7.2.0\0`, or `None` when the tag is malformed or runs off the end.
+fn tag_version(tail: &[u8]) -> Option<Version> {
+    let letters = tail
+        .iter()
+        .take_while(|byte| byte.is_ascii_alphabetic())
+        .count();
+    if letters == 0 {
+        return None;
+    }
+
+    let number = &tail[letters..];
+    let length = number
+        .iter()
+        .position(|byte| !byte.is_ascii_digit() && *byte != b'.')?;
+
+    str::from_utf8(&number[..length]).ok()?.parse().ok()
 }
 
 /// `channel`, `cps` and `sub_channel` as the official launcher writes them.
@@ -924,6 +1012,124 @@ mod tests {
             Some(version("7.1.0")),
             "known again"
         );
+    }
+
+    const GLOBAL_TAG: &[u8] = b"\0\0OSRELWin7.2.0\0\0";
+
+    fn release_versions_in(bytes: &[u8], region: Region) -> Vec<Version> {
+        release_versions(bytes, release_marker(region)).collect()
+    }
+
+    #[test]
+    fn a_release_tag_gives_its_version() {
+        assert_eq!(
+            release_versions_in(GLOBAL_TAG, Region::Global),
+            [version("7.2.0")]
+        );
+    }
+
+    #[test]
+    fn a_release_tag_of_another_region_is_ignored() {
+        assert_eq!(release_versions_in(GLOBAL_TAG, Region::Cn), [], "cn");
+        assert_eq!(
+            release_versions_in(b"\0CNRELWin7.2.0\0", Region::Global),
+            [],
+            "global"
+        );
+        assert_eq!(
+            release_versions_in(b"\0CNRELWin7.2.0\0", Region::Bilibili),
+            [version("7.2.0")],
+            "bilibili"
+        );
+    }
+
+    #[test]
+    fn bytes_without_a_whole_release_tag_give_no_version() {
+        for bytes in [
+            &b"\0\0nothing here\0"[..],
+            b"\0OSREL7.2.0\0",
+            b"\0OSRELWin7.2\0",
+            b"\0OSRELWin7.2.0",
+        ] {
+            assert_eq!(
+                release_versions_in(bytes, Region::Global),
+                [],
+                "{}",
+                bytes.escape_ascii()
+            );
+        }
+    }
+
+    #[test]
+    fn a_release_tag_split_across_reads_is_read_whole() {
+        let mut bytes = vec![0; 100];
+        bytes.extend_from_slice(b"OSRELWin7.2.10\0");
+        bytes.extend_from_slice(&[0; 100]);
+        for chunk in 1..=bytes.len() as u64 {
+            let found = scan_release_version(&bytes[..], b"OSREL", chunk).expect("reads");
+            assert_eq!(found, Some(version("7.2.10")), "chunk {chunk}");
+        }
+    }
+
+    #[test]
+    fn release_tags_that_disagree_give_no_version() {
+        let mut bytes = GLOBAL_TAG.to_vec();
+        bytes.extend_from_slice(GLOBAL_TAG);
+        let found = scan_release_version(&bytes[..], b"OSREL", 4).expect("reads");
+        assert_eq!(found, Some(version("7.2.0")), "a repeat");
+
+        bytes.extend_from_slice(b"OSRELWin7.3.0\0");
+        let found = scan_release_version(&bytes[..], b"OSREL", 4).expect("reads");
+        assert_eq!(found, None, "two versions");
+    }
+
+    #[test]
+    fn a_missing_game_version_is_read_from_the_executable_and_written() {
+        let dir = game_folder(Region::Global);
+        fs::write(dir.path().join("GenshinImpact.exe"), GLOBAL_TAG).expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0")),
+            "read"
+        );
+
+        let written = fs::read_to_string(dir.path().join(CONFIG_INI)).expect("ini");
+        assert_eq!(
+            config_ini::value(&written, GAME_VERSION),
+            Some("7.2.0"),
+            "version written"
+        );
+        assert_eq!(
+            config_ini::value(&written, "cps"),
+            Some("hoyoverse"),
+            "channel seeded"
+        );
+    }
+
+    #[test]
+    fn the_executable_isnt_read_over_config_ini_or_mid_patch() {
+        let dir = game_folder(Region::Global);
+        fs::write(dir.path().join("GenshinImpact.exe"), GLOBAL_TAG).expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        install.mark_patching().expect("marks");
+        assert_eq!(install.installed_version().ok(), Some(None), "mid-patch");
+        assert!(!dir.path().join(CONFIG_INI).exists(), "nothing written");
+
+        install.clear_patching_mark().expect("clears");
+        install.write_version(&version("7.1.0")).expect("writes");
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.1.0")),
+            "config.ini wins"
+        );
+    }
+
+    #[test]
+    fn a_missing_executable_gives_no_version() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let install = Install::prepare(dir.path(), Region::Global).expect("ok");
+        assert_eq!(install.installed_version().ok(), Some(None));
     }
 
     fn record() -> PatchRecord {
