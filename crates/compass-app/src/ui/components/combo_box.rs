@@ -20,6 +20,7 @@ pub(crate) struct ComboBox {
     selected: Option<usize>,
     on_pick: OnPick,
     placeholder: SharedString,
+    description: Option<SharedString>,
     disabled: bool,
 }
 
@@ -39,6 +40,7 @@ impl ComboBox {
             selected,
             on_pick: Rc::new(on_pick),
             placeholder: SharedString::default(),
+            description: None,
             disabled: false,
         }
     }
@@ -46,6 +48,12 @@ impl ComboBox {
     /// Shown, dimmed, while nothing is picked.
     pub(crate) fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Sets what screen readers read after the value, without drawing it.
+    pub(crate) fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -96,7 +104,10 @@ impl RenderOnce for ComboBox {
                 .child(value.clone().unwrap_or(self.placeholder)),
         )
         .child(Icon::new(Glyph::ChevronDown).with_size(tokens::ICON_SMALL))
-        .aria_value(value.unwrap_or_default());
+        .aria_value(value.unwrap_or_default())
+        .when_some(self.description, |el, description| {
+            el.aria_description(description)
+        });
 
         if disabled {
             return field.a11y_disabled(true).into_any_element();

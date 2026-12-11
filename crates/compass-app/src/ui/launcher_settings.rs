@@ -411,6 +411,7 @@ impl LauncherSettings {
     }
 
     fn additional(&self, launcher: &Launcher, cx: &App) -> Div {
+        let from_env = logging::level_from_env();
         let store = self.store.clone();
         let combo = ComboBox::new(
             "log-level",
@@ -430,12 +431,17 @@ impl LauncherSettings {
                 save(&store, |launcher| launcher.log_level = level, cx);
                 logging::set_level(level);
             },
-        );
+        )
+        .when(from_env, |combo| {
+            combo
+                .disabled()
+                .description(t("settings.log_level_from_env"))
+        });
 
         // Not stretched, or the `RUST_LOG` note would widen the combo.
         let level = labelled(t("settings.log_level"), combo)
             .items_start()
-            .when(logging::level_from_env(), |el| {
+            .when(from_env, |el| {
                 el.child(note(t("settings.log_level_from_env"), cx))
             });
 
