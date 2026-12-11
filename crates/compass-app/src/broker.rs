@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod windows;
 
+#[cfg(any(windows, test))]
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -17,7 +19,7 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 #[cfg(windows)]
 pub(crate) use windows::{
-    launch, ready, register, release, running, serve, start_for_session, unlock,
+    launch, leave, ready, register, running, serve, start_for_session, unlock,
 };
 
 /// Far above any launch's arguments and environment, far below what a flood could make us hold.
@@ -125,6 +127,47 @@ pub(crate) enum Refusal {
 pub(crate) struct Checked {
     pub(crate) program: PathBuf,
     pub(crate) cwd: PathBuf,
+}
+
+/// Install folders whose game no `Verify` may lock: a job writes them, or their install left.
+#[cfg(any(windows, test))]
+#[derive(Debug)]
+struct Holds {
+    jobs: BTreeMap<PathBuf, usize>,
+    left: BTreeSet<PathBuf>,
+}
+
+#[cfg(any(windows, test))]
+impl Holds {
+    const fn new() -> Self {
+        Self { jobs: BTreeMap::new(), left: BTreeSet::new() }
+    }
+
+    /// Counts a job on `folder`, which only a listed install runs.
+    fn begin(&mut self, folder: &Path) {
+        self.left.remove(folder);
+        *self.jobs.entry(folder.to_owned()).or_default() += 1;
+    }
+
+    fn end(&mut self, folder: &Path) {
+        let Some(jobs) = self.jobs.get_mut(folder) else {
+            return;
+        };
+
+        *jobs -= 1;
+        if *jobs == 0 {
+            self.jobs.remove(folder);
+        }
+    }
+
+    /// Keeps a queued startup `Verify` off `folder` until it's listed again.
+    fn leave(&mut self, folder: PathBuf) {
+        self.left.insert(folder);
+    }
+
+    fn may_lock(&self, folder: &Path) -> bool {
+        !self.jobs.contains_key(folder) && !self.left.contains(folder)
+    }
 }
 
 /// The broker's command line after the exe: `--broker <pipe> <compass pid>`.
@@ -519,6 +562,57 @@ mod tests {
         ] {
             assert!(!is_publisher(subject), "{subject:?}");
         }
+    }
+
+    #[test]
+    fn a_folder_stays_unlocked_until_its_last_job_ends() {
+        let (game, other) = (Path::new(r"C:\Games\a"), Path::new(r"C:\Games\b"));
+        let mut holds = Holds::new();
+
+        holds.begin(game);
+        holds.begin(game);
+        holds.end(game);
+
+        assert!(!holds.may_lock(game), "one job left");
+        assert!(holds.may_lock(other), "another folder");
+
+        holds.end(game);
+
+        assert!(holds.may_lock(game), "no job left");
+    }
+
+    #[test]
+    fn ending_a_job_that_never_began_counts_nothing() {
+        let game = Path::new(r"C:\Games\a");
+        let mut holds = Holds::new();
+
+        holds.end(game);
+        holds.begin(game);
+
+        assert!(!holds.may_lock(game), "the job after it still counts");
+
+        holds.end(game);
+        holds.end(game);
+
+        assert!(holds.may_lock(game), "no job left");
+    }
+
+    #[test]
+    fn a_folder_its_install_left_locks_again_after_a_job() {
+        let game = Path::new(r"C:\Games\a");
+        let mut holds = Holds::new();
+
+        holds.leave(game.to_owned());
+
+        assert!(!holds.may_lock(game), "left");
+
+        holds.begin(game);
+
+        assert!(!holds.may_lock(game), "a job on the listed folder");
+
+        holds.end(game);
+
+        assert!(holds.may_lock(game), "after that job");
     }
 
     #[test]

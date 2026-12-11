@@ -1257,7 +1257,7 @@ impl Games {
 /// Has the broker let go of the game in `folder` for good, now the install has left it.
 #[cfg(windows)]
 fn release_for_good(folder: PathBuf, cx: &App) {
-    let release = runtime::spawn(cx, crate::broker::release(folder));
+    let release = runtime::spawn(cx, crate::broker::leave(folder));
     cx.background_spawn(release).detach();
 }
 

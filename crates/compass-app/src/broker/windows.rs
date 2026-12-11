@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString, c_void};
 use std::fs::{File, OpenOptions};
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
@@ -53,7 +53,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_H
 use windows_sys::core::BOOL;
 
 use super::{
-    BrokerError, GameRequest, LaunchRequest, PIPE_PREFIX, RegisterRequest, Reply, Request,
+    BrokerError, GameRequest, Holds, LaunchRequest, PIPE_PREFIX, RegisterRequest, Reply, Request,
     arguments, check_game, check_launch, check_register, encode_frame, is_publisher,
     parse_arguments, read_frame, send, write_frame,
 };
@@ -65,13 +65,12 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 /// The broker's game exes that passed a full check, by canonical path, held deny-write as a lock.
 type Locks = HashMap<PathBuf, File>;
 
-static BROKER: Mutex<Broker> = Mutex::const_new(Broker { pipe: None, writing: BTreeMap::new() });
+static BROKER: Mutex<Broker> = Mutex::const_new(Broker { pipe: None, holds: Holds::new() });
 
 struct Broker {
     /// Compass's one connection to the broker, `None` until it starts or after it's lost.
     pipe: Option<NamedPipeServer>,
-    /// Jobs running on each install folder, whose game no `Verify` may lock meanwhile.
-    writing: BTreeMap<PathBuf, usize>,
+    holds: Holds,
 }
 
 /// May a request start a broker, and with it a UAC prompt?
@@ -120,19 +119,26 @@ pub(crate) async fn start_for_session(folders: Vec<PathBuf>) {
 
 /// Has the broker let go of the game in `folder` until the job holding the guard ends.
 pub(crate) async fn unlock(folder: PathBuf) -> Unlocked {
-    release(folder.clone()).await;
+    let mut broker = BROKER.lock().await;
+    broker.holds.begin(&folder);
+    release(&mut broker.pipe, folder.clone()).await;
 
     Unlocked(folder)
 }
 
-/// Has the broker let go of the game in `folder`, keeping any later `Verify` off it.
+/// Has the broker let go of the game in `folder` for good, now no install lists it.
+pub(crate) async fn leave(folder: PathBuf) {
+    let mut broker = BROKER.lock().await;
+    release(&mut broker.pipe, folder.clone()).await;
+    broker.holds.leave(folder);
+}
+
+/// Has the broker on `pipe` let go of the game in `folder`.
 ///
 /// With no broker running there's no lock to let go of.
 /// A failure only logs, and the job then meets the lock as a sharing violation.
-pub(crate) async fn release(folder: PathBuf) {
-    let mut broker = BROKER.lock().await;
-    *broker.writing.entry(folder.clone()).or_default() += 1;
-    if broker.pipe.is_none() {
+async fn release(pipe: &mut Option<NamedPipeServer>, folder: PathBuf) {
+    if pipe.is_none() {
         return;
     }
 
@@ -142,7 +148,7 @@ pub(crate) async fn release(folder: PathBuf) {
 
     let shown = program.display().to_string();
     let request = Request::Release(GameRequest { program });
-    match exchange_on(&mut broker.pipe, &request, Prompt::Never).await {
+    match exchange_on(pipe, &request, Prompt::Never).await {
         Ok(Reply::Released) => debug!("the elevated helper let go of {shown}"),
         Ok(reply) => warn!("the elevated helper may still hold {shown}: {reply:?}"),
         Err(error) => warn!("the elevated helper may still hold {shown}: {error}"),
@@ -151,28 +157,20 @@ pub(crate) async fn release(folder: PathBuf) {
 
 /// Ends one job's hold on `folder`, then locks its game again once no job writes it.
 async fn relock(folder: PathBuf) {
-    {
-        let mut broker = BROKER.lock().await;
-        if let Some(jobs) = broker.writing.get_mut(&folder) {
-            *jobs -= 1;
-            if *jobs == 0 {
-                broker.writing.remove(&folder);
-            }
-        }
-    }
+    BROKER.lock().await.holds.end(&folder);
 
     if let Err(error) = lock_game(folder).await {
         warn!("couldn't lock the game again after its job: {error}");
     }
 }
 
-/// Has a running broker check and lock the game in `folder`, unless a job is writing it.
+/// Has a running broker check and lock the game in `folder`, unless `Holds` keeps it off.
 ///
 /// Never starts a broker.
 /// Only a lost one is an error, a refusal just logs.
 async fn lock_game(folder: PathBuf) -> Result<(), BrokerError> {
     let mut broker = BROKER.lock().await;
-    if broker.pipe.is_none() || broker.writing.contains_key(&folder) {
+    if broker.pipe.is_none() || !broker.holds.may_lock(&folder) {
         return Ok(());
     }
 
