@@ -575,9 +575,9 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
     with Line Breaks?" asks in Collapse's dialog.
   - [ ] **In-app (Windows):** the same states and dialogs, with the console under ConPTY.
-- [ ] **OS-8** Offline mode: before an Offline launch Compass writes `open-shen.toml` and makes the
-  values the patch trusts (HKLM, or the prefix's `system.reg`) name the server binary and its
-  hash; a server download on the Server page rewrites them.
+- [ ] **OS-8** Offline mode: before an Offline launch Compass downloads a missing server, writes
+  `open-shen.toml` and makes the values the patch trusts (HKLM, or the prefix's `system.reg`)
+  name the server binary and its hash; a server download on the Server page rewrites them.
   - [ ] **In-app (Windows):** with Compass run as administrator, the first Offline launch writes
     the key: `reg query "HKLM\Software\Open Shen" /reg:64` shows `ServerPath` as the server
     binary, `ServerSha256` as `certutil -hashfile <binary> SHA256` prints it, and `UserDir`; the
@@ -591,17 +591,41 @@ lists every check nobody has run yet.
     without the patch's hash error.
   - [ ] **In-app (Windows):** a portable YS Compass, with HKLM naming the installer's server,
     refuses Offline with "already registered" and leaves HKLM alone.
-  - [ ] **In-app (Linux):** on copy 3's prefix, an Offline launch writes `[Software\\Open Shen]`
-    into `pfx/system.reg` with `Z:\` paths; the native server starts through the patch's sh
-    wrapper and stops when the game exits.
+  - [ ] **In-app (Linux):** on a scratch game folder's prefix, an Offline launch writes
+    `[Software\\Open Shen]` into `pfx/system.reg` with `Z:\` paths; the native server starts
+    through the patch's sh wrapper and stops when the game exits.
   - [ ] **In-app (Linux):** with a program still running in the prefix, an Offline launch waits
-    about 5 s, then refuses with the Wine-still-running sentence and puts the patch back.
+    about 5 s with Cancel on the start button, then refuses with the Wine-still-running sentence
+    and puts the patch back.
+  - [ ] **In-app (Linux):** same, pressing Cancel during the wait; the launch stops at once with
+    no notice and the patch is put back.
+  - [ ] **In-app (Linux):** with the values already matching and a program still running in the
+    prefix, an Offline launch starts with no wait.
   - [ ] **In-app (Linux):** hand-edit `ServerSha256` in `pfx/system.reg`; the next Offline launch
     rewrites it before the game starts, and the game reaches the world.
   - [ ] **In-app (Linux):** with the Local Server running, Start Game on an Offline install refuses
     with the Local Server sentence and starts nothing.
-  - [ ] **In-app (Linux):** with no server downloaded, an Offline Start Game names the Server page
-    and no file in the game folder moves.
+  - [ ] **In-app (Linux):** with the Server page downloading the server, Start Game on an Offline
+    install refuses with the downloading sentence and starts nothing.
+  - [ ] **In-app (Linux):** with an Offline game running, the Server page's Start and Download
+    each say an Offline game is using the server, and start nothing.
+  - [ ] **In-app (Linux):** with another program listening on the install's HTTP port, Start Game
+    on an Offline install refuses naming that port, and no file in the game folder moves.
+  - [ ] **In-app (Linux):** with no server downloaded, an Offline Start Game shows the download in
+    Home's card with Cancel, then registers and starts the game.
+  - [ ] **In-app (Linux):** same, pressing Cancel during the download; the launch stops with no
+    notice, no `.part` file is left and no file in the game folder moves.
+  - [ ] **In-app (Windows):** with no server downloaded, an Offline Start Game downloads it, then
+    writes HKLM and starts the game.
+  - [ ] **In-app (Linux):** with the server's `resources/keys` folder gone, an Offline Start Game
+    refuses with the keys sentence and downloads nothing.
+  - [ ] **In-app (Linux):** with the install and user folders outside `$HOME` (on `/mnt`), an
+    Offline launch's native server starts inside the runtime container; if it can't see
+    `ServerPath`, the patch runs the regular edition instead (unconfirmed).
+  - [ ] **In-app (Linux):** with an Offline install whose prefix doesn't exist yet, a download on
+    the Server page logs no warning for it, and its first launch registers.
+  - [ ] **In-app (Linux):** with a Wine program running in `~/.wine` and the installer's prefix
+    there, a download on the Server page leaves `~/.wine/system.reg` alone and logs why.
   - [ ] **In-app (Linux):** after downloading the server on the Server page, each Offline
     install's `pfx/system.reg`, and the installer's prefix when it named this binary, hold the new
     `ServerSha256`.
