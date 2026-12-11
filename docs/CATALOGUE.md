@@ -724,7 +724,7 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
     says a newer version set the mode.
   - [ ] **In-app (Windows):** same as the ban-risk check.
-  - [ ] **In-app (Linux):** with Enable Other Mods off in Quick Settings, the page shows the Mods
+  - [x] **In-app (Linux):** with Enable Other Mods off in Quick Settings, the page shows the Mods
     Off bar, saying the client patch isn't affected.
   - [ ] **In-app (Linux):** with Enable Other Mods off on an Official install with a mod on, the Ban
     Risk bar is gone and the mod switches still toggle.
@@ -821,32 +821,32 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with no install for the region, or one listed in an empty folder, Open
     Game Folder is disabled, Open Screenshot Folder, Repair Game, Uninstall Game, Start-up and
     Custom Server are hidden, and Change Game Location stays enabled.
-  - [ ] **In-app (Linux):** Open Screenshot Folder shows on an install whose folder holds
+  - [x] **In-app (Linux):** Open Screenshot Folder shows on an install whose folder holds
     `ScreenShot` and is hidden on one without it.
-  - [ ] **In-app (Linux):** with the install's folder holding `screenshot` in lower case, Open
+  - [x] **In-app (Linux):** with the install's folder holding `screenshot` in lower case, Open
     Screenshot Folder shows; made while the flyout is closed, it shows on the next open.
-  - [ ] **In-app (Linux):** at Small, the flyout sits above its pill, clear of the top band, and
+  - [x] **In-app (Linux):** at Small, the flyout sits above its pill, clear of the top band, and
     the wheel scrolls it down to the last group.
-  - [ ] **In-app (Linux):** at Normal, the flyout stops at 474 high and scrolls.
-  - [ ] **In-app (Linux):** Enable Other Mods off saves `others_enabled = false` for that install
+  - [x] **In-app (Linux):** at Normal, the flyout stops at 474 high and scrolls.
+  - [x] **In-app (Linux):** Enable Other Mods off saves `others_enabled = false` for that install
     only, and its switch reads Disabled.
-  - [ ] **In-app (Linux):** with the install's `mods` table set to a string in `compass.toml`,
+  - [x] **In-app (Linux):** with the install's `mods` table set to a string in `compass.toml`,
     Enable Other Mods reads Disabled, is disabled, and shows the newer-version note.
-  - [ ] **In-app (Linux):** a Global Local Server install shows Custom Server with Enable GM UI
+  - [x] **In-app (Linux):** a Global Local Server install shows Custom Server with Enable GM UI
     disabled under the Mods page's caption, and Open to LAN; ticking it saves `method = "lan"`,
     unticking saves `local_only`.
-  - [ ] **In-app (Linux):** with frp picked on the Network page, Open to LAN shows ticked;
+  - [x] **In-app (Linux):** with frp picked on the Network page, Open to LAN shows ticked;
     unticking it saves `local_only`.
   - [ ] **In-app (Linux):** while the Local server runs, Open to LAN is disabled and its caption is
     the Network page's lock note.
-  - [ ] **In-app (Linux):** with `[network]` holding a `method` this version can't read, Open to
+  - [x] **In-app (Linux):** with `[network]` holding a `method` this version can't read, Open to
     LAN is disabled and its caption is the Network page's newer-version note.
-  - [ ] **In-app (Linux):** on a Hosted install, Server Address with `http://bad` and Enter shows
+  - [x] **In-app (Linux):** on a Hosted install, Server Address with `http://bad` and Enter shows
     the red error line; `play.test.org` and Enter saves `play.test.org:8080`, which Game
     Settings' Server box then shows.
-  - [ ] **In-app (Linux):** on a Hosted install, type an address in Server Address, then press
+  - [x] **In-app (Linux):** on a Hosted install, type an address in Server Address, then press
     Escape; `compass.toml` holds it. Typed again, a press outside the flyout saves it too.
-  - [ ] **In-app (Linux):** an Official install shows no Custom Server group.
+  - [x] **In-app (Linux):** an Official install shows no Custom Server group.
   - [ ] **In-app (Windows):** same as the first two.
 - [ ] **UI-4** Backgrounds: cross-faded art switches, the accent cached per art file, the loading
   toast, and video backgrounds through the user's `ffmpeg`.
