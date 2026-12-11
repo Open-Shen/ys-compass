@@ -31,7 +31,7 @@ use super::add_install;
 use super::backdrop::Backdrop;
 use super::components::{
     Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, Severity,
-    ToggleSwitch, UnderlineTabs, glass_card, glass_pill, labelled, tooltip,
+    ToggleSwitch, UnderlineTabs, commit_focused, glass_card, glass_pill, labelled, tooltip,
 };
 use super::errors::job_failure_text;
 use super::hosted_address::AddressBox;
@@ -1059,6 +1059,12 @@ impl Home {
             .anchor(Anchor::BottomRight)
             .p(tokens::CARD_PAD)
             .trigger(MenuTrigger::new(pill))
+            // Escape or a press outside saves a half-typed address, as leaving any box does.
+            .on_open_change(|open, window, cx| {
+                if !*open {
+                    commit_focused(window, cx);
+                }
+            })
             .content(move |_, window, cx| {
                 let popover = cx.entity().downgrade();
                 let dismiss: Dismiss = Rc::new(move |window, cx| {
