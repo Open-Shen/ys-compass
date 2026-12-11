@@ -717,3 +717,101 @@ paused time; a wineserver without `WINEPREFIX`; `server_use` clashes; the Offlin
 (OS-8): the Windows HKLM values, the Linux prefix, the download on launch, the clashes, the
 wineserver wait and its Cancel, a stale hash, and keys placed on a Local start, an Offline launch
 and a download.
+
+## Elevated broker (Windows)
+
+[12-11-2026] Design for `feat/app-elevated-broker`. The human's decision of 12-11-2026, which
+replaces always-admin (the "Windows, elevated" paragraph and the always-administrator decision in
+"Offline build"): "Back to normal elevation. When the app launches, the app should ask to
+'elevate' a sub-process which is essentially used for limited registry writes and launching the
+game." Compass stays `asInvoker`. On Linux nothing changes: there is no broker.
+
+Lifetime:
+
+- After the instance lock, Compass starts one elevated copy of itself, `ys-compass --broker
+  <pipe> <compass pid>`, through `ShellExecuteExW` with `runas`, hidden: one UAC prompt at
+  startup. A second launch that only raises the window starts none.
+- `main` handles `--broker` before anything else: no data folder, no log file, no lock, no
+  window. The broker writes no file at all, since an elevated write into the user's data folder
+  is the junction trap the always-admin review found.
+- The broker serves its one connection and exits when it closes. Compass exiting closes it: the
+  pipe handle isn't inheritable and nothing else holds it, so no separate watch on the parent.
+
+The pipe, and who can talk on it:
+
+- Compass is the pipe's server and the broker its client, so the elevated process never
+  listens. Compass creates `\\.\pipe\ys-compass-broker-<64 random hex>` before the broker exists,
+  as the first and only instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`, one instance), with
+  `PIPE_REJECT_REMOTE_CLIENTS` and the DACL `D:P(A;;GA;;;<user SID>)(A;;GA;;;BA)`: the user, plus
+  Administrators for an over-the-shoulder prompt, where the broker runs as another account.
+- Compass refuses a client whose `GetNamedPipeClientProcessId` isn't the process
+  `ShellExecuteExW` started. The broker refuses a server whose `GetNamedPipeServerProcessId`
+  isn't the pid it was given, refuses a pipe name without the prefix, and opens the pipe with
+  identification-only QoS, so Compass can't impersonate it.
+
+Messages: a little-endian `u32` length, then JSON, at most 64 KiB. Unknown fields, unknown
+variants, malformed or oversized frames end the connection, and the broker exits.
+
+- `Request::Launch { program, args, env, kind }`, `kind` being `Game` or `Companion`.
+- `Request::Register { install_dir, user_dir, layout, registry }`, `registry` being `Offline` (an
+  Offline install's HKLM) or `Installer` (HKLM, rewritten only while it names this binary).
+- `Reply::Launched { pid }`, `Reply::Registered`, `Reply::Refused(reason)`.
+
+What the broker checks (the unelevated side is untrusted):
+
+- Launch: `program` is absolute and canonicalizes to a file. A game is named `GenshinImpact.exe`
+  or `YuanShen.exe`, any case. A companion ends in `.exe`, has no environment, and lies inside
+  the mod library (`<data>/mods`, the folder the launch plan takes companions from), compared
+  after canonicalizing both, so `..` and links can't step out. The working folder is the exe's own
+  folder, never one from the request. The game gets the install's environment variables.
+- Register: `install_dir` and `user_dir` are absolute with no `.` or `..`, and
+  `<install_dir>/open-shen.exe` is a file. The broker then runs `offline::reregister` itself: it
+  hashes the binary, reads HKLM, applies the portable rule and writes. It never takes a hash
+  from Compass.
+- Nothing else: no command, no file write, no other key.
+
+Compass's side: `broker::launch` and `broker::register` share the one connection behind a tokio
+mutex, so a request made while the startup prompt is open waits for it. Before asking,
+`offline::needs_reregister` (read-only, unelevated) decides whether HKLM needs a write at all, so
+an Offline launch whose values already match asks for nothing, and a portable Compass's
+`OtherServer` refusal stays typed.
+
+Failures:
+
+- Prompt declined at startup: logged, and Compass runs normally. The next launch or
+  registration starts the broker again, with another prompt; declined then, the launch says to
+  accept the prompt (`launch.admin_declined`).
+- Broker gone mid-session: a write that fails means it exited before the request, so Compass
+  starts a new one (a prompt) and sends once more. A read that fails after the request went out
+  isn't retried, since the game may already be up: `launch.admin_failed`, details in the log.
+- Timeouts: 15 s for the broker to connect once the prompt is answered, 30 s for a reply. Either
+  drops the pipe, which ends the broker.
+- A refusal comes back as its reason: `launch.admin_failed`, the reason in the log.
+- `watch_game` is unchanged: it polls the game's process by name, which sees an elevated game
+  and the game a wrapping companion starts, which a pid wouldn't. The pid only goes to the log.
+
+Not through the broker: `run_elevated_cmd` (the firewall rules, `005`) keeps its own `runas`
+prompt per use. The Local server and every other child run unelevated, as Compass does.
+
+Removed: `launch_elevated`, `quote_windows_arg`, `GameError::LaunchEnvUnsupported`,
+`LaunchFailed` and `LaunchNotBuiltHere`, and Home's "environment variables are ignored" note.
+
+Limits, plainly:
+
+- The game folder is user-writable, so a program running as the user can swap the game's exe,
+  or a DLL beside it, before an elevated launch. Before this change each launch had its own UAC
+  prompt naming the binary; now one consent at startup covers the whole session. The same holds
+  for companions, since the mod library is the user's too.
+- Any program running as the user that can drive or inject into Compass can ask the broker for
+  these two things. For HKLM that means registering an `open-shen.exe` it planted; the patch's
+  hash check then trusts it.
+- The broker is Compass's own exe. In a folder the user can write (a portable copy, the
+  installer's default under `%LOCALAPPDATA%`), an exe or DLL planted there runs elevated on the
+  startup prompt, as with any `runas` of a user-writable program.
+
+Tests: frames (round trip, oversized, malformed, unknown variant or field); the `--broker`
+arguments; `check_launch` (either game name in any case, another name, a relative path, a
+missing file, a link out of the folder, a companion outside the library, through `..`, not an
+`.exe`, or with an environment); `check_register` (relative or `..` folders, a missing binary, a
+good one); `needs_reregister` on Linux prefixes. Everything Win32 is an in-app (Windows) check
+under APP-8, unticked.
