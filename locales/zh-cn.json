@@ -227,6 +227,7 @@
   "mods.add_file": "文件",
   "mods.add_file_missing": "请先选择模组的文件。",
   "mods.add_hidden": "已添加 {name}。它只在 Open Shen 模式下加载，因此只会显示在使用这类模式的安装中。",
+  "mods.add_hidden_official": "已添加 {name}。它只在官方服务器上加载，因此只会显示在使用官方服务器的安装中。",
   "mods.add_hint": "Compass 会在模组库中保留一份副本，但从不替你下载模组。",
   "mods.add_kind": "加载方式",
   "mods.add_kind_proxy": "代理 DLL",

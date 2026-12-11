@@ -227,6 +227,7 @@
   "mods.add_file": "File",
   "mods.add_file_missing": "Choose the mod's file first.",
   "mods.add_hidden": "Added {name}. It loads only in an Open Shen mode, so it shows on installs that use one.",
+  "mods.add_hidden_official": "Added {name}. It loads only on the official servers, so it shows on installs that play there.",
   "mods.add_hint": "Compass keeps a copy in its mod library. It never downloads mods for you.",
   "mods.add_kind": "How It Loads",
   "mods.add_kind_proxy": "Proxy DLL",

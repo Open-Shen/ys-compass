@@ -657,14 +657,14 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** ReShade on official servers under Proton shows its overlay.
   - [ ] **In-app (Linux):** gi-dlss loads as `Astrolabe.dll` on official servers.
   - [ ] **In-app (Linux):** gi-dlss loads through `chainload` in an Open Shen mode.
-  - [ ] **In-app (Linux):** with the FPS unlocker preset on, Start under Proton starts the unlocker
-    in the game's prefix, it starts the game itself, the frame rate unlocks, Home shows the game
-    running, and the placed files are removed after it exits.
+  - [ ] **In-app (Linux):** on an Official install with the FPS unlocker preset on, Start under
+    Proton starts the unlocker in the game's prefix, it starts the game itself, the frame rate
+    unlocks, Home shows the game running, and the placed files are removed after it exits.
   - [ ] **In-app (Linux):** with the XXMI preset on, Start under Proton starts the loader in the
     game's prefix before the game, and its mods show in game.
-  - [ ] **In-app (Windows):** with the FPS unlocker preset on, Start shows the unlocker's
-    administrator prompt, it starts the game itself, the frame rate unlocks and Home shows the game
-    running.
+  - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, Start shows
+    the unlocker's administrator prompt, it starts the game itself, the frame rate unlocks and Home
+    shows the game running.
   - [ ] **In-app (Windows):** with the XXMI preset on, Start shows the loader's administrator prompt
     before the game's, and its mods show in game.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
@@ -717,6 +717,8 @@ lists every check nobody has run yet.
     on beside it.
   - [x] **In-app (Linux):** in Add a Mod, the FPS unlocker and XXMI presets, and Other with the
     Companion kind, show no line about companion programs.
+  - [ ] **In-app (Linux):** on an install in an Open Shen mode, add the FPS unlocker preset; it
+    isn't listed, and a Mod Added bar says it shows on installs that play on the official servers.
 
 ### UI: Home and the other screens
 

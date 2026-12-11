@@ -227,6 +227,7 @@
   "mods.add_file": "Tệp",
   "mods.add_file_missing": "Hãy chọn tệp của mod trước.",
   "mods.add_hidden": "Đã thêm {name}. Mod này chỉ được nạp ở chế độ Open Shen, nên chỉ hiện trên các bản cài đặt dùng chế độ đó.",
+  "mods.add_hidden_official": "Đã thêm {name}. Mod này chỉ được nạp trên máy chủ chính thức, nên chỉ hiện trên các bản cài đặt chơi ở đó.",
   "mods.add_hint": "Compass giữ một bản sao trong thư viện mod của mình và không bao giờ tự tải mod về cho bạn.",
   "mods.add_kind": "Cách nạp",
   "mods.add_kind_proxy": "DLL proxy",

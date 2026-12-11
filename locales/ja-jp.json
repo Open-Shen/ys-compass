@@ -227,6 +227,7 @@
   "mods.add_file": "ファイル",
   "mods.add_file_missing": "先に Mod のファイルを選択してください。",
   "mods.add_hidden": "{name} を追加しました。Open Shen モードでのみ読み込まれるため、そのモードを使うインストールに表示されます。",
+  "mods.add_hidden_official": "{name} を追加しました。公式サーバーでのみ読み込まれるため、公式サーバーで遊ぶインストールに表示されます。",
   "mods.add_hint": "Compass は Mod ライブラリにコピーを保管します。Mod を勝手にダウンロードすることはありません。",
   "mods.add_kind": "読み込み方法",
   "mods.add_kind_proxy": "プロキシ DLL",

@@ -249,7 +249,11 @@ impl AddMod {
                 match added {
                     Ok(added) => {
                         if !loads_on(&added, target) {
-                            let text = tf("mods.add_hidden", &[("name", &added.manifest.name)]);
+                            let key = match target {
+                                Target::Official => "mods.add_hidden",
+                                Target::OpenShen => "mods.add_hidden_official",
+                            };
+                            let text = tf(key, &[("name", &added.manifest.name)]);
                             page.update(cx, |page, cx| {
                                 page.show_notice(
                                     Severity::Informational,

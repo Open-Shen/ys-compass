@@ -227,6 +227,7 @@
   "mods.add_file": "File",
   "mods.add_file_missing": "Scegli prima il file della mod.",
   "mods.add_hidden": "{name} aggiunta. Si carica solo in una modalità Open Shen, quindi compare nelle installazioni che ne usano una.",
+  "mods.add_hidden_official": "{name} aggiunta. Si carica solo sui server ufficiali, quindi compare nelle installazioni che giocano lì.",
   "mods.add_hint": "Compass ne tiene una copia nella sua libreria delle mod. Non scarica mai mod al posto tuo.",
   "mods.add_kind": "Come si carica",
   "mods.add_kind_proxy": "DLL proxy",

@@ -227,6 +227,7 @@
   "mods.add_file": "Dosya",
   "mods.add_file_missing": "Önce modun dosyasını seçin.",
   "mods.add_hidden": "{name} eklendi. Yalnızca bir Open Shen sunucu modunda yüklenir, bu yüzden böyle bir sunucu modu kullanan kurulumlarda görünür.",
+  "mods.add_hidden_official": "{name} eklendi. Yalnızca resmi sunucularda yüklenir, bu yüzden orada oynayan kurulumlarda görünür.",
   "mods.add_hint": "Compass, mod kitaplığında bir kopyasını tutar. Sizin için asla mod indirmez.",
   "mods.add_kind": "Nasıl yüklenir",
   "mods.add_kind_proxy": "Proxy DLL",

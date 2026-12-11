@@ -227,6 +227,7 @@
   "mods.add_file": "파일",
   "mods.add_file_missing": "먼저 모드 파일을 선택하세요.",
   "mods.add_hidden": "{name}을(를) 추가했습니다. Open Shen 모드에서만 로드되므로 해당 모드를 사용하는 설치에 표시됩니다.",
+  "mods.add_hidden_official": "{name}을(를) 추가했습니다. 공식 서버에서만 로드되므로 공식 서버에서 플레이하는 설치에 표시됩니다.",
   "mods.add_hint": "Compass는 모드 라이브러리에 사본을 보관합니다. 모드를 대신 다운로드하지는 않습니다.",
   "mods.add_kind": "로드 방식",
   "mods.add_kind_proxy": "프록시 DLL",

@@ -278,3 +278,4 @@ Source issues:
 ## Every locale: companion programs
 
 - launch.companion_missing, launch.wrapping_conflict, mods.wrapping_conflict: ours in every locale. `{path}` is the companion's exe in the mod library. "Starts the game" means the mod, such as an FPS unlocker, launches the game itself in Compass's place.
+- mods.add_hidden_official: ours in every locale, the counterpart of mods.add_hidden for a mod that loads only on the official servers, such as an FPS unlocker that starts the game itself.

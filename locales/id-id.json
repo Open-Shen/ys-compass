@@ -227,6 +227,7 @@
   "mods.add_file": "File",
   "mods.add_file_missing": "Pilih file mod terlebih dahulu.",
   "mods.add_hidden": "{name} ditambahkan. Mod ini hanya dimuat dalam mode Open Shen, jadi muncul di instalasi yang menggunakan mode tersebut.",
+  "mods.add_hidden_official": "{name} ditambahkan. Mod ini hanya dimuat di server resmi, jadi muncul di instalasi yang bermain di sana.",
   "mods.add_hint": "Compass menyimpan salinannya di pustaka mod. Compass tidak pernah mengunduh mod untuk Anda.",
   "mods.add_kind": "Cara dimuat",
   "mods.add_kind_proxy": "DLL proxy",

@@ -227,6 +227,7 @@
   "mods.add_file": "Datei",
   "mods.add_file_missing": "Zuerst die Datei des Mods wählen.",
   "mods.add_hidden": "{name} hinzugefügt. Der Mod lädt nur in einem Open Shen-Modus und erscheint daher bei Installationen, die einen nutzen.",
+  "mods.add_hidden_official": "{name} hinzugefügt. Der Mod lädt nur auf den offiziellen Servern und erscheint daher bei Installationen, die dort spielen.",
   "mods.add_hint": "Compass legt eine Kopie in seiner Mod-Bibliothek ab. Mods lädt es nie selbst herunter.",
   "mods.add_kind": "Ladeart",
   "mods.add_kind_proxy": "Proxy-DLL",
