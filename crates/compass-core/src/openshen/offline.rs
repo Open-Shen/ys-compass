@@ -46,6 +46,8 @@ pub enum OfflineError {
     UserDir(PathBuf),
     #[error("the Local server is running on the ports Offline's server needs")]
     LocalServerRunning,
+    #[error("the Server page is downloading the server")]
+    ServerDownloading,
     #[error("the registry names {}, which a portable Compass won't repoint", .0.display())]
     OtherServer(PathBuf),
     #[cfg(windows)]

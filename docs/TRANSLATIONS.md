@@ -303,3 +303,4 @@ Source issues:
 - launch.offline_other_server: `{path}` is another copy's server binary; "portable" is YS Compass run from a folder with a `portable` file beside it, keeping its data there.
 - server_mode.offline_unavailable is gone: Offline is a normal choice in the server mode combo now.
 - launch.offline_user_dir: new. The installer left `UserDir` unset or relative; "repair" is the installer's own repair, not a Compass action.
+- launch.offline_downloading, server.offline_running: new. They keep an Offline game and the Server page's server or download from running at once; "Offline" as server_mode.offline reads, "Server page" as launch.offline_server_running says it.

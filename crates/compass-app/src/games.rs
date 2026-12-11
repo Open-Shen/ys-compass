@@ -34,6 +34,7 @@ use tracing::{info, warn};
 
 use crate::i18n::{t, tf};
 use crate::runtime::{self, RuntimeTask};
+use crate::server_use::{self, Claim, ServerUse};
 use crate::store::SettingsStore;
 
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -1296,9 +1297,13 @@ async fn run_launch(
             _ = cancelled => return Err(LaunchError::Cancelled),
         };
 
-        if plan.edition == Some(Edition::Offline) {
-            prepare_offline(&launched, &data_dir, config_sha256, &persist).await?;
-        }
+        // Held until the game exits, so the Server page can't start or replace the server.
+        let _offline = match plan.edition {
+            Some(Edition::Offline) => {
+                Some(prepare_offline(&launched, &data_dir, config_sha256, &persist).await?)
+            }
+            _ => None,
+        };
 
         stage_files(
             &launched, &game, &data_dir, &plan, client, &mut files, &persist,
@@ -1346,7 +1351,12 @@ async fn prepare_offline(
     data_dir: &Path,
     config_sha256: Option<String>,
     persist: &Persister,
-) -> Result<(), LaunchError> {
+) -> Result<Claim, LaunchError> {
+    let claim = server_use::claim(ServerUse::Offline).map_err(|clash| match clash {
+        ServerUse::Download => OfflineError::ServerDownloading,
+        ServerUse::Local | ServerUse::Offline => OfflineError::LocalServerRunning,
+    })?;
+
     let (settings, data_dir) = (install.server.clone(), data_dir.to_owned());
     let persist = persist.clone();
     tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
@@ -1367,7 +1377,7 @@ async fn prepare_offline(
     })
     .await??;
 
-    Ok(())
+    Ok(claim)
 }
 
 /// Puts the plan's patch and mods in the game folder.

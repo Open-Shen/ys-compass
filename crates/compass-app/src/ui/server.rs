@@ -41,6 +41,7 @@ use super::components::{
 use super::{network, theme, tokens};
 use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
+use crate::server_use::{self, Claim, ServerUse};
 use crate::store::SettingsStore;
 use crate::terminal::{Command, Spawned, Terminal, TerminalEvent};
 
@@ -321,6 +322,7 @@ struct Session {
 struct Download {
     progress: DownloadProgress,
     cancel: Arc<AtomicBool>,
+    _claim: Claim,
     _task: RuntimeTask<()>,
     _progress: Task<()>,
 }
@@ -337,6 +339,8 @@ pub(crate) struct ServerPage {
     session: Option<Session>,
     /// The install a start is under way for, from the press of Start until it spawns or fails.
     launching: Option<(InstallId, Task<()>)>,
+    /// Held from the press of Start until the server exits, so no Offline game starts beside it.
+    claim: Option<Claim>,
     /// The window to focus the new console in, when a click started it.
     focus_after_start: Option<AnyWindowHandle>,
     after_stop: AfterStop,
@@ -367,6 +371,7 @@ impl ServerPage {
             phase: Phase::Idle,
             session: None,
             launching: None,
+            claim: None,
             focus_after_start: None,
             after_stop: AfterStop::Nothing,
             queued: Vec::new(),
@@ -503,6 +508,12 @@ impl ServerPage {
             return;
         }
 
+        let Ok(claim) = server_use::claim(ServerUse::Local) else {
+            self.phase = Phase::Failed(t("server.offline_running"));
+            cx.notify();
+            return;
+        };
+
         self.check_files();
         let Some((install, server)) = install
             .and_then(|install| Some((install.clone(), self.server_settings(&install, cx)?)))
@@ -524,6 +535,7 @@ impl ServerPage {
                 .ok();
         });
         self.launching = Some((started, task));
+        self.claim = Some(claim);
         cx.notify();
     }
 
@@ -550,6 +562,7 @@ impl ServerPage {
             }
             Err(failure) => {
                 warn!("couldn't start the Local server: {failure}");
+                self.claim = None;
                 self.focus_after_start = None;
                 self.phase = Phase::Failed(failure.describe());
                 self.save_queued(cx);
@@ -653,6 +666,7 @@ impl ServerPage {
         info!("the Local server exited: {exit:?}");
         self.phase = Phase::Exited(exit);
         self.ticker = None;
+        self.claim = None;
         if let Some(session) = &self.session {
             session.exited.send_replace(true);
         }
@@ -868,6 +882,12 @@ impl ServerPage {
             return;
         }
 
+        let Ok(claim) = server_use::claim(ServerUse::Download) else {
+            self.download_error = Some(t("server.offline_running"));
+            cx.notify();
+            return;
+        };
+
         let files = self.missing.clone();
         let paths = self.paths.clone();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -911,6 +931,7 @@ impl ServerPage {
         self.download = Some(Download {
             progress: DownloadProgress::default(),
             cancel,
+            _claim: claim,
             _task: task,
             _progress: watch_progress,
         });

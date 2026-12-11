@@ -104,6 +104,7 @@ fn offline_error_text(error: &OfflineError) -> String {
         }
         OfflineError::UserDir(_) => t("launch.offline_user_dir"),
         OfflineError::LocalServerRunning => t("launch.offline_server_running"),
+        OfflineError::ServerDownloading => t("launch.offline_downloading"),
         OfflineError::OtherServer(path) => {
             tf("launch.offline_other_server", &[("path", &path.display())])
         }
