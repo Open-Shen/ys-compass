@@ -185,6 +185,29 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** with the art loaded, the nav indicator takes the art's tone, light in
     dark mode and deep in light mode.
   - [ ] **In-app (Linux):** pick a region whose art differs; the accent changes once it loads.
+- [ ] **APP-8** Elevated broker (Windows): one UAC prompt at startup starts a helper that launches
+  the game and its companions and writes the Offline server's HKLM values; nothing else runs
+  elevated.
+  - [ ] **In-app (Windows):** start Compass; one UAC prompt names YS Compass. Accepted, Task
+    Manager's Details tab shows a second `ys-compass.exe` with Elevated "Yes", and Start Game
+    starts the game with no prompt of its own.
+  - [ ] **In-app (Windows):** decline the startup prompt; Compass opens as usual. Start Game shows
+    the prompt again and, accepted, starts the game. Declined there too, Home says to accept the
+    administrator prompt, and the game folder is as it was.
+  - [ ] **In-app (Windows):** end the elevated `ys-compass.exe` in Task Manager, then press Start
+    Game; a new prompt shows and, accepted, the game starts.
+  - [ ] **In-app (Windows):** on an Offline install, delete `ServerSha256` (`reg delete
+    "HKLM\Software\Open Shen" /v ServerSha256 /reg:64`) from an elevated prompt; Start Game
+    writes it back with no prompt beyond the startup one, matching `certutil -hashfile`.
+  - [ ] **In-app (Windows):** add `COMPASS_CHECK=1` to the install's environment variables and
+    start the game; Process Explorer's Environment tab for the game shows it.
+  - [ ] **In-app (Windows):** quit Compass; the elevated `ys-compass.exe` exits within a second,
+    and a running game keeps running.
+  - [ ] **In-app (Windows):** while the broker runs, from an unelevated PowerShell, find the pipe
+    (`Get-ChildItem \\.\pipe\ | Where-Object Name -like 'ys-compass-broker-*'`) and connect to it
+    (`[System.IO.Pipes.NamedPipeClientStream]::new('.', '<name>', 'InOut')`, then `.Connect(1000)`);
+    it times out, and the next Start Game still starts the game.
+  - [ ] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
 
 ### GAME: installs and jobs
 
@@ -217,12 +240,10 @@ lists every check nobody has run yet.
     and the voice packs survive.
   - [ ] **In-app (Linux):** same, on a scratch copy.
 - [ ] **GAME-5** Launch on official servers, with Running while the game is up.
-  - [ ] **In-app (Windows):** press Start Game; the UAC prompt appears, the game starts, Running shows
-    until it exits and the session's length is reported.
+  - [ ] **In-app (Windows):** with the startup prompt accepted, press Start Game; the game starts
+    with no prompt of its own, Running shows until it exits and the session's length is reported.
   - [ ] **In-app (Linux):** press Start Game through the install's runner; Running shows until the game
     exits and the session's length is reported.
-  - [ ] **In-app (Windows):** on an install with environment variables, Quick Settings says
-    they're ignored on Windows and Start Game still starts the game.
   - [ ] **In-app (Linux):** Start Game is disabled while an update runs on that install.
   - [ ] **In-app (Linux):** with the game running from another folder, a second install shows
     its own state ("Choose a Runner…"), not Running.
@@ -594,12 +615,12 @@ lists every check nobody has run yet.
   missing keys, writes `open-shen.toml` and makes the values the patch trusts (HKLM, or the
   prefix's `system.reg`) name the server binary and its hash; a server download on the Server
   page rewrites them.
-  - [ ] **In-app (Windows):** with Compass run as administrator, the first Offline launch writes
+  - [ ] **In-app (Windows):** with the startup prompt accepted, the first Offline launch writes
     the key: `reg query "HKLM\Software\Open Shen" /reg:64` shows `ServerPath` as the server
     binary, `ServerSha256` as `certutil -hashfile <binary> SHA256` prints it, and `UserDir`; the
     game starts and the patch starts the server.
-  - [ ] **In-app (Windows):** started without administrator rights, an Offline launch says to run
-    YS Compass as administrator, and the game folder is as it was.
+  - [ ] **In-app (Windows):** with the startup prompt and the launch's prompt both declined, an
+    Offline launch says to accept the administrator prompt, and the game folder is as it was.
   - [ ] **In-app (Windows):** with the values already matching, a second Offline launch starts with
     no write: the key's last-write time doesn't change.
   - [ ] **In-app (Windows):** delete the server binary and download it again on the Server page;
@@ -790,14 +811,14 @@ lists every check nobody has run yet.
     no longer lists it.
   - [ ] **In-app (Linux):** with two companions that start the game in an Official install's
     `enabled` in `compass.toml`, Start shows an error naming both and moves no file.
-  - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, Start shows
-    the unlocker's administrator prompt, it starts the game itself, the frame rate unlocks and Home
-    shows the game running.
-  - [ ] **In-app (Windows):** with the XXMI preset on, Start shows the loader's administrator prompt
-    before the game's, and its mods show in game.
+  - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, Start starts
+    the unlocker with no prompt of its own, it starts the game itself, the frame rate unlocks and
+    Home shows the game running.
+  - [ ] **In-app (Windows):** with the XXMI preset on, Start starts the loader before the game,
+    neither with a prompt of its own, and its mods show in game.
   - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, decline the
-    unlocker's administrator prompt; an error names the FPS unlocker and the game folder holds no
-    placed file.
+    startup prompt and the one Start shows; Home says to accept the administrator prompt and the
+    game folder holds no placed file.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
     placed files are removed.
   - [ ] **In-app (Linux):** with ReShade on and Quick Settings' Enable Other Mods off, start the
