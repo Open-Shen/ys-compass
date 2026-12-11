@@ -98,7 +98,7 @@ pub enum Target {
 }
 
 /// What `register` does when the registry holds `current` and the server is `wanted`.
-pub fn decide(
+fn decide(
     current: Option<&Server>,
     wanted: &Server,
     layout: Layout,
@@ -272,7 +272,7 @@ async fn wait_while(mut running: impl FnMut() -> bool, timeout: Duration) -> boo
 
 /// The values the registry holds now, if it names a server at all.
 #[cfg(windows)]
-pub fn registered(_pfx: Option<&Path>) -> Option<Server> {
+fn registered(_pfx: Option<&Path>) -> Option<Server> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY};
 
@@ -290,7 +290,7 @@ pub fn registered(_pfx: Option<&Path>) -> Option<Server> {
 
 /// The values the registry holds now, if it names a server at all.
 #[cfg(not(windows))]
-pub fn registered(pfx: Option<&Path>) -> Option<Server> {
+fn registered(pfx: Option<&Path>) -> Option<Server> {
     let text = fs::read_to_string(pfx?.join("system.reg")).ok()?;
     let value = |name: &str| user_reg::read_string(&text, KEY, name);
 
