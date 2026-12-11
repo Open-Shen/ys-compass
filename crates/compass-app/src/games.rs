@@ -1370,6 +1370,8 @@ async fn prepare_offline(
             warn!("couldn't save the hash of {}", paths.config().display());
         }
 
+        offline::check_ports(&paths)?;
+
         #[cfg(windows)]
         offline::register(&paths, Layout::of(&data_dir), None)?;
 

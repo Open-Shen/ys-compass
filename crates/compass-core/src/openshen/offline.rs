@@ -12,7 +12,7 @@ use open_shen_install::state;
 use tokio::time::{self, Instant};
 
 use super::ServerSettings;
-use super::config::{self, ConfigError, WriteOutcome};
+use super::config::{self, ConfigError, Listener, WriteOutcome};
 use super::local::ServerPaths;
 #[cfg(not(windows))]
 use crate::game::process::wineserver_running;
@@ -48,6 +48,8 @@ pub enum OfflineError {
     LocalServerRunning,
     #[error("the Server page is downloading the server")]
     ServerDownloading,
+    #[error("{0:?} port {1} is in use")]
+    PortBusy(Listener, u16),
     #[error("the registry names {}, which a portable Compass won't repoint", .0.display())]
     OtherServer(PathBuf),
     #[cfg(windows)]
@@ -142,6 +144,17 @@ pub fn write_config(
     fs::create_dir_all(&paths.working_dir).map_err(ConfigError::Io)?;
 
     Ok(config::write_guarded(&paths.config(), &text, last_sha256)?)
+}
+
+/// Refuses a launch while another program holds a port `open-shen.toml` binds.
+///
+/// Reads the file on disk, so a hand-edited config's ports count.
+pub fn check_ports(paths: &ServerPaths) -> Result<(), OfflineError> {
+    let text = fs::read_to_string(paths.config()).map_err(ConfigError::Io)?;
+    match config::busy_listener(&config::listeners(&text)) {
+        Some((listener, addr)) => Err(OfflineError::PortBusy(listener, addr.port())),
+        None => Ok(()),
+    }
 }
 
 /// Makes the registry name `paths`' binary and its current hash: HKLM, or `pfx`'s `system.reg`.
@@ -449,6 +462,39 @@ mod tests {
         assert!(text.contains("listen = \"127.0.0.1:8080\""), "{text}");
         assert_eq!(edited, WriteOutcome::HandEdited, "hand-edited");
         assert_eq!(fs::read_to_string(paths.config()).unwrap(), "# mine\n");
+    }
+
+    #[test]
+    fn a_port_another_program_holds_refuses_the_launch() {
+        use std::net::{TcpListener, UdpSocket};
+
+        let root = tempfile::tempdir().unwrap();
+        let paths = layout_with_files(root.path());
+        let holder = TcpListener::bind("127.0.0.1:0").unwrap();
+        let free_tcp = || {
+            TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+        };
+        let free_udp = UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap();
+        let settings = ServerSettings {
+            http_port: holder.local_addr().unwrap().port(),
+            game_port: free_udp.port(),
+            admin_port: free_tcp().port(),
+            ..ServerSettings::default()
+        };
+        write_config(&paths, &settings, None).unwrap();
+
+        let busy = check_ports(&paths);
+        drop(holder);
+        let free = check_ports(&paths);
+
+        assert!(
+            matches!(busy, Err(OfflineError::PortBusy(Listener::Http, port)) if port == settings.http_port),
+            "{busy:?}"
+        );
+        assert!(free.is_ok(), "{free:?}");
     }
 
     #[tokio::test(start_paused = true)]

@@ -274,7 +274,7 @@ impl Fields {
     }
 }
 
-fn listener_name(listener: Listener) -> String {
+pub(crate) fn listener_name(listener: Listener) -> String {
     match listener {
         Listener::Http => t("server.listener_http"),
         Listener::Game => t("server.listener_game"),

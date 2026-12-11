@@ -10,6 +10,7 @@ use compass_core::openshen::config::ConfigError;
 use compass_core::openshen::offline::OfflineError;
 
 use super::play::gigabytes;
+use super::server::listener_name;
 use crate::games::{JobFailure, LaunchError, Leftover, RemoveError};
 use crate::i18n::{t, tf};
 
@@ -105,6 +106,10 @@ fn offline_error_text(error: &OfflineError) -> String {
         OfflineError::UserDir(_) => t("launch.offline_user_dir"),
         OfflineError::LocalServerRunning => t("launch.offline_server_running"),
         OfflineError::ServerDownloading => t("launch.offline_downloading"),
+        OfflineError::PortBusy(listener, port) => tf(
+            "server.port_busy",
+            &[("port", port), ("listener", &listener_name(*listener))],
+        ),
         OfflineError::OtherServer(path) => {
             tf("launch.offline_other_server", &[("path", &path.display())])
         }
