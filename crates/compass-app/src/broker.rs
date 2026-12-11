@@ -39,6 +39,20 @@ const CODE_LOADING_NAMES: [&str; 4] = [
 ];
 const CODE_LOADING_PREFIXES: [&str; 3] = ["COR_PROFILER_PATH", "CORECLR_", "DOTNET_"];
 
+/// `FILE_ATTRIBUTE_*` flags of a file whose bytes a filter or a cloud provider may swap under us.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const UNSETTLED_ATTRIBUTES: [(u32, &str); 6] = [
+    (0x400, "a reparse point"),
+    (0x1000, "offline"),
+    (0x4_0000, "a placeholder recalled on open"),
+    (0x40_0000, "only partly on the disk"),
+    (0x8_0000, "pinned by a cloud provider"),
+    (0x10_0000, "unpinned by a cloud provider"),
+];
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Request {
     Launch(LaunchRequest),
@@ -252,6 +266,18 @@ fn is_game(program: &Path) -> bool {
 /// Is `subject` a name the game's publisher signs its exe with?
 fn is_publisher(subject: &str) -> bool {
     PUBLISHERS.contains(&subject)
+}
+
+/// Why a game file with `attributes` may not run the bytes we checked, if it may not.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+fn unsettled(attributes: u32) -> Option<&'static str> {
+    UNSETTLED_ATTRIBUTES
+        .iter()
+        .find(|(flag, _)| attributes & flag != 0)
+        .map(|(_, why)| *why)
 }
 
 fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
@@ -682,6 +708,40 @@ mod tests {
         holds.enter(game);
 
         assert!(holds.may_lock(game));
+    }
+
+    #[test]
+    fn a_reparse_point_or_cloud_file_is_unsettled() {
+        for (flag, why) in UNSETTLED_ATTRIBUTES {
+            assert_eq!(unsettled(flag), Some(why), "{flag:#x}");
+            assert_eq!(unsettled(flag | 0x20), Some(why), "{flag:#x} and archive");
+        }
+        for plain in [0, 0x1, 0x20, 0x21, 0x80, 0x800, 0x2000] {
+            assert_eq!(unsettled(plain), None, "{plain:#x}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_unsettled_attributes_match_windows() {
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+            FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_UNPINNED,
+        };
+
+        let flags = UNSETTLED_ATTRIBUTES.map(|(flag, _)| flag);
+
+        assert_eq!(
+            flags,
+            [
+                FILE_ATTRIBUTE_REPARSE_POINT,
+                FILE_ATTRIBUTE_OFFLINE,
+                FILE_ATTRIBUTE_RECALL_ON_OPEN,
+                FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+                FILE_ATTRIBUTE_PINNED,
+                FILE_ATTRIBUTE_UNPINNED,
+            ]
+        );
     }
 
     #[test]

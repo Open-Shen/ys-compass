@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString, c_void};
 use std::fs::{self, File, OpenOptions};
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
-use std::os::windows::fs::OpenOptionsExt as _;
+use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -56,7 +56,7 @@ use windows_sys::core::BOOL;
 use super::{
     BrokerError, GameRequest, Holds, LaunchRequest, PIPE_PREFIX, RegisterRequest, ReleaseRequest,
     Reply, Request, arguments, check_game, check_launch, check_register, encode_frame,
-    is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame, send,
+    is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame, send, unsettled,
     write_frame,
 };
 
@@ -742,6 +742,12 @@ fn checked_game(
     if let Some(held) = locks.get(canonical) {
         let file = open_game(program, canonical)?;
         if same_file(held, &file) {
+            // A cloud provider can rewrite a file it holds no write handle to.
+            if let Err(error) = check_settled(&file, program) {
+                locks.remove(canonical);
+                return Err(error);
+            }
+
             return Ok((file, Ok(())));
         }
     }
@@ -750,6 +756,7 @@ fn checked_game(
     locks.remove(canonical);
     let purged = purge_image(program);
     let file = open_game(program, canonical)?;
+    check_settled(&file, program)?;
     check_publisher(&file, program)?;
 
     Ok((file, purged))
@@ -818,6 +825,21 @@ fn open_game(program: &Path, canonical: &Path) -> Result<File, String> {
     }
 
     Ok(file)
+}
+
+fn check_settled(file: &File, program: &Path) -> Result<(), String> {
+    let shown = program.display();
+    let attributes = file
+        .metadata()
+        .map_err(|error| format!("reading {shown}'s attributes: {error}"))?
+        .file_attributes();
+
+    match unsettled(attributes) {
+        Some(why) => Err(format!(
+            "{shown} is {why}, so it may not run what was checked"
+        )),
+        None => Ok(()),
+    }
 }
 
 fn check_publisher(file: &File, program: &Path) -> Result<(), String> {
