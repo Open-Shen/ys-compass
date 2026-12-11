@@ -120,7 +120,7 @@ pub(crate) enum Refusal {
     Missing(PathBuf),
     #[error("{} isn't the game's executable", .0.display())]
     NotTheGame(PathBuf),
-    #[error("{} is a device path", .0.display())]
+    #[error("{} is a share, pipe or device path", .0.display())]
     Device(PathBuf),
     #[error("{} isn't the server's binary", .0.display())]
     NotTheServer(PathBuf),
@@ -214,6 +214,11 @@ pub(crate) fn check_launch(request: &LaunchRequest) -> Result<Checked, Refusal> 
 
 /// Resolves `program` to the game's exe, refusing anything else.
 fn check_game(program: &Path) -> Result<Checked, Refusal> {
+    // Before anything opens it, since the elevated broker would connect to someone's pipe.
+    if is_device_path(program) {
+        return Err(Refusal::Device(program.to_owned()));
+    }
+
     if !is_plain_absolute(program) {
         return Err(Refusal::NotAbsolute(program.to_owned()));
     }
@@ -267,7 +272,8 @@ fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
 /// Refuses a registration unless it names an `open-shen` binary by a plain absolute path.
 pub(crate) fn check_register(request: &RegisterRequest) -> Result<ServerPaths, Refusal> {
     for dir in [&request.install_dir, &request.user_dir] {
-        if is_device_path(dir) {
+        // HKLM keeps the plain form, so a verbatim drive path is refused too.
+        if is_device_path(dir) || is_verbatim_drive(dir) {
             return Err(Refusal::Device(dir.clone()));
         }
 
@@ -293,11 +299,19 @@ pub(crate) fn check_register(request: &RegisterRequest) -> Result<ServerPaths, R
     Ok(paths)
 }
 
-/// Is `path` a `\\.\` or `\\?\` path, which reaches pipes and devices as well as files?
+/// Is `path` a `\\` path but `\\?\C:\`, which can reach a share, a pipe or a device?
 fn is_device_path(path: &Path) -> bool {
     let text = path.to_string_lossy().replace('/', "\\");
 
-    text.starts_with(r"\\.\") || text.starts_with(r"\\?\")
+    text.starts_with(r"\\") && !is_verbatim_drive(path)
+}
+
+fn is_verbatim_drive(path: &Path) -> bool {
+    let text = path.to_string_lossy().replace('/', "\\");
+
+    text.strip_prefix(r"\\?\").is_some_and(
+        |rest| matches!(rest.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()),
+    )
 }
 
 fn is_plain_absolute(path: &Path) -> bool {
@@ -514,6 +528,38 @@ mod tests {
     }
 
     #[test]
+    fn a_game_path_off_a_drive_is_refused_before_it_opens() {
+        let devices = [
+            r"\\.\pipe\GenshinImpact.exe",
+            r"\\?\pipe\GenshinImpact.exe",
+            r"\\?\GLOBALROOT\Device\NamedPipe\GenshinImpact.exe",
+            r"\\.\C:\Games\GenshinImpact.exe",
+            r"\\?\UNC\host\share\GenshinImpact.exe",
+            r"\\host\share\GenshinImpact.exe",
+            r"\\?\C:GenshinImpact.exe",
+            "//./pipe/GenshinImpact.exe",
+        ];
+
+        for device in devices {
+            let refused = check_game(Path::new(device));
+            assert!(
+                matches!(refused, Err(Refusal::Device(_))),
+                "{device}: {refused:?}"
+            );
+        }
+        for drive in [
+            r"C:\Games\GenshinImpact.exe",
+            r"\\?\C:\Games\GenshinImpact.exe",
+        ] {
+            let checked = check_game(Path::new(drive));
+            assert!(
+                !matches!(checked, Err(Refusal::Device(_))),
+                "{drive}: {checked:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_game_launch_refuses_other_programs() {
         let root = tempfile::tempdir().unwrap();
         let other = touch(&root.path().join("game/cmd.exe"));
@@ -697,6 +743,7 @@ mod tests {
         touch(&open_shen_install::paths::server_exe(&folder));
         let devices = [
             r"\\.\pipe\open-shen",
+            r"\\host\pipe\open-shen",
             r"\\?\C:\open-shen",
             "//./pipe/open-shen",
             "//?/C:/open-shen",
