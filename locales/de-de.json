@@ -570,7 +570,7 @@
   "settings.runners_empty": "Noch keine Runner gefunden.",
   "settings.save_failed": "Einstellungen konnten nicht gespeichert werden. Prüfen, ob der Datenordner beschreibbar ist.",
   "settings.save_logs": "Protokolle speichern",
-  "settings.save_logs_done": "Neuestes Protokoll gespeichert unter {path}",
+  "settings.save_logs_done": "Neuestes Protokoll gespeichert unter {path}.",
   "settings.save_logs_failed": "Protokoll konnte nicht gespeichert werden: {error}",
   "settings.save_logs_no_downloads": "Protokoll konnte nicht gespeichert werden: Es gibt keinen Downloads-Ordner.",
   "settings.save_logs_no_log": "Es gibt noch kein Protokoll zum Speichern.",

@@ -570,7 +570,7 @@
   "settings.runners_empty": "Chưa tìm thấy trình chạy nào.",
   "settings.save_failed": "Không lưu được cài đặt. Hãy kiểm tra thư mục dữ liệu có quyền ghi.",
   "settings.save_logs": "Lưu nhật ký",
-  "settings.save_logs_done": "Đã lưu nhật ký mới nhất vào {path}",
+  "settings.save_logs_done": "Đã lưu nhật ký mới nhất vào {path}.",
   "settings.save_logs_failed": "Không lưu được nhật ký: {error}",
   "settings.save_logs_no_downloads": "Không lưu được nhật ký: không có thư mục Tải xuống.",
   "settings.save_logs_no_log": "Chưa có nhật ký nào để lưu.",

@@ -570,7 +570,7 @@
   "settings.runners_empty": "尚未找到執行器。",
   "settings.save_failed": "無法儲存設定。請確認資料目錄可以寫入。",
   "settings.save_logs": "儲存記錄",
-  "settings.save_logs_done": "已將最新記錄儲存到 {path}",
+  "settings.save_logs_done": "已將最新記錄儲存到 {path}。",
   "settings.save_logs_failed": "無法儲存記錄：{error}",
   "settings.save_logs_no_downloads": "無法儲存記錄：沒有「下載」資料夾。",
   "settings.save_logs_no_log": "目前還沒有可儲存的記錄。",

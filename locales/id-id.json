@@ -570,7 +570,7 @@
   "settings.runners_empty": "Belum ada runner yang ditemukan.",
   "settings.save_failed": "Gagal menyimpan pengaturan. Pastikan folder data dapat ditulisi.",
   "settings.save_logs": "Simpan log",
-  "settings.save_logs_done": "Log terbaru disimpan ke {path}",
+  "settings.save_logs_done": "Log terbaru disimpan ke {path}.",
   "settings.save_logs_failed": "Gagal menyimpan log: {error}",
   "settings.save_logs_no_downloads": "Gagal menyimpan log: tidak ada folder Unduhan.",
   "settings.save_logs_no_log": "Belum ada log untuk disimpan.",

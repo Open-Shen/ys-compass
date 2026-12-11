@@ -570,7 +570,7 @@
   "settings.runners_empty": "ランナーがまだ見つかりません。",
   "settings.save_failed": "設定を保存できませんでした。データフォルダーに書き込めるか確認してください。",
   "settings.save_logs": "ログを保存",
-  "settings.save_logs_done": "最新のログを {path} に保存しました",
+  "settings.save_logs_done": "最新のログを {path} に保存しました。",
   "settings.save_logs_failed": "ログを保存できませんでした: {error}",
   "settings.save_logs_no_downloads": "ログを保存できませんでした: ダウンロードフォルダーがありません。",
   "settings.save_logs_no_log": "保存できるログはまだありません。",

@@ -570,7 +570,7 @@
   "settings.runners_empty": "No runners found yet.",
   "settings.save_failed": "Couldn't save settings. Check that the data folder is writable.",
   "settings.save_logs": "Save Logs",
-  "settings.save_logs_done": "Saved the latest log to {path}",
+  "settings.save_logs_done": "Saved the latest log to {path}.",
   "settings.save_logs_failed": "Couldn't save the log: {error}",
   "settings.save_logs_no_downloads": "Couldn't save the log: there's no Downloads folder.",
   "settings.save_logs_no_log": "There's no log to save yet.",

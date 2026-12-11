@@ -570,7 +570,7 @@
   "settings.runners_empty": "아직 찾은 러너가 없습니다.",
   "settings.save_failed": "설정을 저장하지 못했습니다. 데이터 폴더에 쓸 수 있는지 확인하세요.",
   "settings.save_logs": "로그 저장",
-  "settings.save_logs_done": "최신 로그를 {path}에 저장했습니다",
+  "settings.save_logs_done": "최신 로그를 {path}에 저장했습니다.",
   "settings.save_logs_failed": "로그를 저장하지 못했습니다: {error}",
   "settings.save_logs_no_downloads": "로그를 저장하지 못했습니다: 다운로드 폴더가 없습니다.",
   "settings.save_logs_no_log": "아직 저장할 로그가 없습니다.",

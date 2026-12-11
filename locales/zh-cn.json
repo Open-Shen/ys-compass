@@ -570,7 +570,7 @@
   "settings.runners_empty": "尚未找到运行器。",
   "settings.save_failed": "无法保存设置。请检查数据文件夹是否可写。",
   "settings.save_logs": "保存日志",
-  "settings.save_logs_done": "已将最新日志保存到 {path}",
+  "settings.save_logs_done": "已将最新日志保存到 {path}。",
   "settings.save_logs_failed": "无法保存日志：{error}",
   "settings.save_logs_no_downloads": "无法保存日志：没有“下载”文件夹。",
   "settings.save_logs_no_log": "还没有可保存的日志。",

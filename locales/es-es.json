@@ -570,7 +570,7 @@
   "settings.runners_empty": "Aún no se han encontrado runners.",
   "settings.save_failed": "No se pudieron guardar los ajustes. Comprueba que se puede escribir en la carpeta de datos.",
   "settings.save_logs": "Guardar registros",
-  "settings.save_logs_done": "Último registro guardado en {path}",
+  "settings.save_logs_done": "Último registro guardado en {path}.",
   "settings.save_logs_failed": "No se pudo guardar el registro: {error}",
   "settings.save_logs_no_downloads": "No se pudo guardar el registro: no hay carpeta de Descargas.",
   "settings.save_logs_no_log": "Todavía no hay ningún registro que guardar.",

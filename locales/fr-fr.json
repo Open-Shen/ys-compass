@@ -570,7 +570,7 @@
   "settings.runners_empty": "Aucun runner trouvé pour l'instant.",
   "settings.save_failed": "Impossible d'enregistrer les paramètres. Vérifiez que le dossier de données est accessible en écriture.",
   "settings.save_logs": "Enregistrer les journaux",
-  "settings.save_logs_done": "Dernier journal enregistré dans {path}",
+  "settings.save_logs_done": "Dernier journal enregistré dans {path}.",
   "settings.save_logs_failed": "Impossible d'enregistrer le journal : {error}",
   "settings.save_logs_no_downloads": "Impossible d'enregistrer le journal : il n'y a pas de dossier Téléchargements.",
   "settings.save_logs_no_log": "Il n'y a pas encore de journal à enregistrer.",
