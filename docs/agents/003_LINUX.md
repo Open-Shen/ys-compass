@@ -152,7 +152,7 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
 - `LaunchInput` carries everything the builder reads; `launch_command`, `first_run_command` and
   `companion_command` turn it into `LaunchCommand { program, args, env, cwd }`, refusing an
   install folder or prefix with a `:` under Proton, since `STEAM_COMPAT_LIBRARY_PATHS` is
-  `:`-separated. The environment is a sorted map. `WINEDLLOVERRIDES` entries are merged by DLL
+  `:`-separated, and a companion exe with one the same way. The environment is a sorted map. `WINEDLLOVERRIDES` entries are merged by DLL
   name: `lsteamclient=d`, then the mods', then the user's own `WINEDLLOVERRIDES`, later ones
   replacing earlier ones in place; `d3d11,dxgi=n,b` counts as one entry per DLL. Every other user
   variable replaces the base value.

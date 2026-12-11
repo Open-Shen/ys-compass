@@ -200,11 +200,17 @@ pub fn companion_command(
 ) -> Result<LaunchCommand, CompatError> {
     let mut words = match input.runner.source {
         RunnerSource::SystemWine => wine_words(input.runner, vec![exe.display().to_string()]),
-        RunnerSource::Downloaded | RunnerSource::Steam => vec![
-            input.runner.path.join("proton").display().to_string(),
-            VERB_RUN.to_owned(),
-            format!("z:\\{}", exe.display()),
-        ],
+        RunnerSource::Downloaded | RunnerSource::Steam => {
+            if exe.to_string_lossy().contains(':') {
+                return Err(CompatError::ColonInPath(exe.to_path_buf()));
+            }
+
+            vec![
+                input.runner.path.join("proton").display().to_string(),
+                VERB_RUN.to_owned(),
+                format!("z:\\{}", exe.display()),
+            ]
+        }
     };
 
     words.extend(args.iter().cloned());
@@ -794,6 +800,22 @@ mod tests {
             command.env.get("WINEPREFIX").map(String::as_str),
             Some(shown("/data/prefixes/main", "pfx").as_str()),
             "same prefix as the game"
+        );
+    }
+
+    #[test]
+    fn a_companion_path_with_a_colon_is_refused_under_proton() {
+        let exe = Path::new("/data/mods/fps: v2").join("unlocker.exe");
+
+        let refused = companion_command(&Fixture::proton().input(), &exe, &[]);
+
+        assert!(
+            matches!(refused, Err(CompatError::ColonInPath(ref path)) if *path == exe),
+            "refused: {refused:?}"
+        );
+        assert!(
+            companion_command(&Fixture::wine().input(), &exe, &[]).is_ok(),
+            "system Wine takes it"
         );
     }
 
