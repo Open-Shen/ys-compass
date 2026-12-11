@@ -257,7 +257,6 @@ async fn read_frame<T: DeserializeOwned>(stream: &mut (impl AsyncRead + Unpin)) 
         .ok()
         .filter(|length| *length <= MAX_FRAME_BYTES)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "oversized frame"))?;
-
     let mut body = vec![0; length];
     stream.read_exact(&mut body).await?;
 
