@@ -134,9 +134,10 @@ switches the game's command to Proton's `run` verb, and each companion runs thro
 not waited on; a wrapping one starts the game inside the prefix itself. On Windows each companion
 goes through `launch_elevated` with no environment and its exe's folder as the working folder,
 since unlockers ask for administrator rights; a wrapping one takes the place of the game's own
-call. The game a wrapping companion starts gets none of the install's launch arguments, nor on
-Linux its gamemode, gamescope, MangoHud or command template; Compass logs a warning when any of
-them is set.
+call. "Before" means only spawned first: Compass doesn't wait for a `before` companion to be
+ready, and on Windows waits only for its UAC answer. The game a wrapping companion starts gets
+none of the install's launch arguments, nor on Linux its gamemode, gamescope, MangoHud or command
+template; Compass logs a warning when any of them is set.
 
 A companion that fails before the game has started (a `before` one, or the wrapping one) ends the
 launch with a `LaunchError::Companion` naming the mod, and the files are settled as for any failed
