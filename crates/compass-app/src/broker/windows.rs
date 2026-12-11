@@ -16,7 +16,7 @@ use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOpti
 use tokio::sync::Mutex;
 use tokio::time;
 use tracing::{info, warn};
-use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, LocalFree};
+use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, INVALID_HANDLE_VALUE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
@@ -35,8 +35,14 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_NAME_NORMALIZED, FILE_SHARE_READ, GetFinalPathNameByHandleW, VOLUME_NAME_DOS,
 };
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
 };
@@ -394,6 +400,8 @@ pub(crate) fn serve(args: impl Iterator<Item = String>) -> ExitCode {
 }
 
 async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
+    check_parent(parent)?;
+
     let mut pipe = ClientOptions::new().open(name)?;
     let server = pipe_pid(pipe.as_raw_handle(), GetNamedPipeServerProcessId)?;
     if server != parent {
@@ -411,6 +419,89 @@ async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
 
         write_frame(&mut pipe, &handle(request)).await?;
     }
+}
+
+/// Refuses to serve unless Compass, by `parent` and its image, really started this broker.
+///
+/// UAC makes whoever asked for the prompt the elevated process's parent.
+fn check_parent(parent: u32) -> io::Result<()> {
+    let real = parent_pid()?;
+    if real != parent {
+        return Err(io::Error::other(format!(
+            "pid {real}, not Compass's {parent}, started the broker"
+        )));
+    }
+
+    // SAFETY: no preconditions; a failure gives null.
+    let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, parent) };
+    if opened.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: `OpenProcess` succeeded, so the handle is ours to close.
+    let opened = unsafe { OwnedHandle::from_raw_handle(opened) };
+    // SAFETY: no preconditions; the pseudo-handle needs no closing.
+    let ours = image_path(unsafe { GetCurrentProcess() })?;
+    let theirs = image_path(opened.as_raw_handle())?;
+    if theirs != ours {
+        return Err(io::Error::other(format!(
+            "{} started the broker, not {}",
+            theirs.display(),
+            ours.display()
+        )));
+    }
+
+    Ok(())
+}
+
+fn parent_pid() -> io::Result<u32> {
+    // SAFETY: no preconditions; a failure gives `INVALID_HANDLE_VALUE`.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: the snapshot succeeded, so the handle is ours to close.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("a few hundred bytes"),
+        ..Default::default()
+    };
+    // SAFETY: `snapshot` is open and `entry` carries its size.
+    let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle(), &raw mut entry) };
+    while found != 0 {
+        if entry.th32ProcessID == process::id() {
+            return Ok(entry.th32ParentProcessID);
+        }
+
+        // SAFETY: as above.
+        found = unsafe { Process32NextW(snapshot.as_raw_handle(), &raw mut entry) };
+    }
+
+    Err(io::Error::other(
+        "the broker isn't in its own process snapshot",
+    ))
+}
+
+fn image_path(process: HANDLE) -> io::Result<PathBuf> {
+    let mut buffer = vec![0_u16; 32 * 1024];
+    let mut length = u32::try_from(buffer.len()).expect("32 Ki fits");
+    // SAFETY: `process` allows limited queries and `buffer` holds `length` units.
+    let read = unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            buffer.as_mut_ptr(),
+            &raw mut length,
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let length = usize::try_from(length).expect("u32 fits in usize");
+
+    Ok(PathBuf::from(OsString::from_wide(&buffer[..length])))
 }
 
 fn is_hang_up(error: &io::Error) -> bool {
