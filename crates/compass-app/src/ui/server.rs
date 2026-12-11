@@ -969,6 +969,7 @@ impl ServerPage {
     ///
     /// A failure only logs: the next Offline launch tries again and says why.
     fn reregister(&mut self, cx: &mut Context<'_, Self>) {
+        let paths = self.paths.clone();
         let store = self.store.read(cx);
         let data_dir = store.data_dir().to_owned();
         let offline_installs: Vec<Install> = store
@@ -978,7 +979,6 @@ impl ServerPage {
             .filter(|install| install.server_mode == Lenient::Known(ServerMode::Offline))
             .cloned()
             .collect();
-        let paths = self.paths.clone();
 
         self.reregistering = Some(cx.background_spawn(async move {
             let layout = Layout::of(&data_dir);
