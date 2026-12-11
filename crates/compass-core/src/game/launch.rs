@@ -9,7 +9,7 @@ use super::Install;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Long enough for the UAC prompt, which waits on the user.
+/// Generous, since a companion that starts the game itself may take its time.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What to start.
