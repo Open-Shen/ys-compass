@@ -335,6 +335,8 @@ pub(crate) struct ServerPage {
     keys_missing: bool,
     download: Option<Download>,
     download_error: Option<String>,
+    /// Points the registries at a downloaded binary.
+    reregistering: Option<Task<()>>,
     phase: Phase,
     session: Option<Session>,
     /// The install a start is under way for, from the press of Start until it spawns or fails.
@@ -368,6 +370,7 @@ impl ServerPage {
             keys_missing: false,
             download: None,
             download_error: None,
+            reregistering: None,
             phase: Phase::Idle,
             session: None,
             launching: None,
@@ -965,7 +968,7 @@ impl ServerPage {
     /// Points every registry that trusts the server at the new binary, as Offline needs it.
     ///
     /// A failure only logs: the next Offline launch tries again and says why.
-    fn reregister(&self, cx: &mut Context<'_, Self>) {
+    fn reregister(&mut self, cx: &mut Context<'_, Self>) {
         let store = self.store.read(cx);
         let data_dir = store.data_dir().to_owned();
         let offline_installs: Vec<Install> = store
@@ -977,7 +980,7 @@ impl ServerPage {
             .collect();
         let paths = self.paths.clone();
 
-        cx.background_spawn(async move {
+        self.reregistering = Some(cx.background_spawn(async move {
             let layout = Layout::of(&data_dir);
             let installer = offline::installer_prefix();
             for target in registry_targets(&offline_installs, &data_dir, installer) {
@@ -985,8 +988,7 @@ impl ServerPage {
                     warn!("couldn't register the new server in {target:?}: {error}");
                 }
             }
-        })
-        .detach();
+        }));
     }
 
     fn cancel_download(&mut self, cx: &mut Context<'_, Self>) {
