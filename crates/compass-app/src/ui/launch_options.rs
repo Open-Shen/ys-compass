@@ -277,7 +277,7 @@ impl LaunchOptions {
         }
     }
 
-    /// Saves the rows once every one is valid, or marks the rows that aren't.
+    /// Saves every valid row, and marks the rows that aren't.
     fn save_env(&mut self, cx: &mut Context<'_, Self>) {
         let rows: Vec<(String, String)> = self
             .env
@@ -289,19 +289,17 @@ impl LaunchOptions {
                 )
             })
             .collect();
-        let errors = match env_map(&rows) {
-            Ok(env) => {
-                if env != install_env(&self.store, &self.id, cx) {
-                    self.save_install_env(env, cx);
-                }
-                vec![None; rows.len()]
-            }
-            Err(errors) => errors,
-        };
+
+        let saved = install_env(&self.store, &self.id, cx);
+        let (env, errors) = env_map(&rows, &saved);
+        if env != saved {
+            self.save_install_env(env, cx);
+        }
 
         for (row, error) in self.env.iter_mut().zip(errors) {
             row.error = error;
         }
+
         cx.notify();
     }
 
@@ -341,26 +339,32 @@ enum EnvError {
     Duplicate,
 }
 
-/// The variables the rows set, or each row's error.
+/// Turns the rows into the variables to save, and each row's error.
 ///
 /// Names are trimmed, values kept as typed, and a row with neither is skipped.
-fn env_map(rows: &[(String, String)]) -> Result<BTreeMap<String, String>, Vec<Option<EnvError>>> {
+/// A row in error keeps whatever `saved` holds for its name.
+fn env_map(
+    rows: &[(String, String)],
+    saved: &BTreeMap<String, String>,
+) -> (BTreeMap<String, String>, Vec<Option<EnvError>>) {
     let names: Vec<&str> = rows.iter().map(|(name, _)| name.trim()).collect();
-    let errors: Vec<Option<EnvError>> = names
-        .iter()
-        .zip(rows)
-        .map(|(name, (_, value))| env_error(name, value, &names))
-        .collect();
-    if errors.iter().any(Option::is_some) {
-        return Err(errors);
+    let mut env = BTreeMap::new();
+    let mut errors = Vec::with_capacity(rows.len());
+    for (name, (_, value)) in names.iter().zip(rows) {
+        let error = env_error(name, value, &names);
+        let kept = match error {
+            Some(_) => saved.get(*name).cloned(),
+            None => (!name.is_empty()).then(|| value.clone()),
+        };
+
+        if let Some(kept) = kept {
+            env.insert((*name).to_owned(), kept);
+        }
+
+        errors.push(error);
     }
 
-    Ok(names
-        .into_iter()
-        .zip(rows)
-        .filter(|(name, _)| !name.is_empty())
-        .map(|(name, (_, value))| (name.to_owned(), value.clone()))
-        .collect())
+    (env, errors)
 }
 
 fn env_error(name: &str, value: &str, names: &[&str]) -> Option<EnvError> {
@@ -749,31 +753,33 @@ mod tests {
     fn rows_become_the_map_with_names_trimmed_and_values_kept() {
         let rows = rows(&[(" DXVK_HUD ", "fps"), ("PROTON_LOG", " a 'b c' \"d\" ")]);
 
-        let map = env_map(&rows).expect("valid rows");
+        let (env, errors) = env_map(&rows, &BTreeMap::new());
 
         assert_eq!(
-            map,
+            env,
             BTreeMap::from([
                 ("DXVK_HUD".to_owned(), "fps".to_owned()),
                 ("PROTON_LOG".to_owned(), " a 'b c' \"d\" ".to_owned()),
             ])
         );
+        assert_eq!(errors, vec![None, None]);
     }
 
     #[test]
     fn an_empty_row_is_skipped() {
         let rows = rows(&[("", ""), ("  ", " "), ("A", "1")]);
 
-        let map = env_map(&rows).expect("empty rows aren't errors");
+        let (env, errors) = env_map(&rows, &BTreeMap::new());
 
-        assert_eq!(map, BTreeMap::from([("A".to_owned(), "1".to_owned())]));
+        assert_eq!(env, BTreeMap::from([("A".to_owned(), "1".to_owned())]));
+        assert_eq!(errors, vec![None, None, None]);
     }
 
     #[test]
     fn an_empty_value_is_kept() {
-        let map = env_map(&rows(&[("A", "")])).expect("valid row");
+        let (env, _) = env_map(&rows(&[("A", "")]), &BTreeMap::new());
 
-        assert_eq!(map, BTreeMap::from([("A".to_owned(), String::new())]));
+        assert_eq!(env, BTreeMap::from([("A".to_owned(), String::new())]));
     }
 
     #[test]
@@ -786,7 +792,7 @@ mod tests {
             ("C", "x\0y"),
         ]);
 
-        let errors = env_map(&rows).expect_err("bad rows");
+        let (_, errors) = env_map(&rows, &BTreeMap::new());
 
         assert_eq!(
             errors,
@@ -804,11 +810,31 @@ mod tests {
     fn a_shared_name_marks_every_row_using_it() {
         let rows = rows(&[("A", "1"), ("B", "2"), (" A", "3")]);
 
-        let errors = env_map(&rows).expect_err("duplicate");
+        let (_, errors) = env_map(&rows, &BTreeMap::new());
 
         assert_eq!(
             errors,
             vec![Some(EnvError::Duplicate), None, Some(EnvError::Duplicate)]
+        );
+    }
+
+    #[test]
+    fn a_bad_row_doesnt_hold_back_a_removal_or_an_edit() {
+        let saved = BTreeMap::from([
+            ("A".to_owned(), "1".to_owned()),
+            ("B".to_owned(), "2".to_owned()),
+            ("C".to_owned(), "3".to_owned()),
+        ]);
+        let rows = rows(&[("A", "1"), ("C", "new"), ("A", "x"), ("D=", "4")]);
+
+        let (env, _) = env_map(&rows, &saved);
+
+        assert_eq!(
+            env,
+            BTreeMap::from([
+                ("A".to_owned(), "1".to_owned()),
+                ("C".to_owned(), "new".to_owned()),
+            ])
         );
     }
 }

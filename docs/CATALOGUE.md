@@ -445,8 +445,10 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** add three environment variables and Tab away, then remove the middle
     one; `compass.toml` holds the other two under the install's `env`, and focus moves to the
     next row's name, or to Add Variable after the last row.
-  - [x] **In-app (Linux):** give two rows the same name; both say it's set more than once and
-    `compass.toml` keeps the previous variables until one is renamed or removed.
+  - [ ] **In-app (Linux):** give two rows the same name; both say "Not saved: <name> is repeated"
+    and `compass.toml` keeps that name's previous value until one is renamed or removed.
+  - [ ] **In-app (Linux):** with one row in error, remove another row and edit a third;
+    `compass.toml` drops the removed variable and saves the edit.
   - [x] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
     shows unchanged after a restart.
   - [x] **In-app (Linux):** Tab runs name, value, remove along each row, then Add Variable; Enter on

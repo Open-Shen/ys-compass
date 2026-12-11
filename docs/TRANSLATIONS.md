@@ -321,5 +321,5 @@ Source issues:
 - launch_options.env, launch_options.env_add, launch_options.env_description: new, Linux only. A list of environment variables (name and value pairs) set for the game and its Wine or Proton runner on every launch; "runner" as launch_options.runner_label reads.
 - launch_options.env_name, launch_options.env_value, launch_options.env_value_unnamed, launch_options.env_remove, launch_options.env_remove_unnamed: new. Screen reader names for each row's boxes and remove button, never drawn. `{number}` is the row's position from 1, `{name}` the variable's name as typed (`DXVK_HUD`).
 - launch_options.env_name_placeholder, launch_options.env_value_placeholder: new. Placeholder text inside the two boxes of a row.
-- launch_options.env_no_name, launch_options.env_bad_name, launch_options.env_bad_value, launch_options.env_duplicate: new. Errors under a row; `=` stays as written, "null character" is the NUL byte (code 0). `{name}` is the variable's name.
+- launch_options.env_no_name, launch_options.env_bad_name, launch_options.env_bad_value, launch_options.env_duplicate: new. Errors under a row, each opening with "Not saved" because that row's change isn't written; the other rows still save. `{name}` is the variable's name.
 - launch_options.prefix_browse: new. The button beside the Wine Prefix box that opens the system folder picker.

@@ -205,12 +205,13 @@ Wine Prefix box.
 - `LaunchOptions` holds one row per variable: a name box, a value box and a remove button, then
   Add Variable. Rows load from `Install::env` in name order; Add appends an empty row and focuses
   its name; Remove focuses the next row's name, else Add Variable.
-- `env_map(rows: &[(String, String)]) -> Result<BTreeMap<String, String>, Vec<Option<EnvError>>>`
-  turns the rows into the map. The name is trimmed, the value kept exactly (no shell sees it). A
-  row with no name and a blank value is skipped. `EnvError::{NoName, BadName, BadValue,
-  Duplicate}`: a value with no name, a name holding `=` or NUL, a value holding NUL, a name two
-  rows share (every row that shares it). Any error keeps the whole map unsaved and shows under
-  its row.
+- `env_map(rows: &[(String, String)], saved: &BTreeMap<String, String>) -> (BTreeMap<String,
+  String>, Vec<Option<EnvError>>)` turns the rows into the map to save and each row's error. The
+  name is trimmed, the value kept exactly (no shell sees it). A row with no name and a blank value
+  is skipped. `EnvError::{NoName, BadName, BadValue, Duplicate}`: a value with no name, a name
+  holding `=` or NUL, a value holding NUL, a name two rows share (every row that shares it).
+- [12-11-2026] A row in error never holds back the others: the valid rows save, a removed row is
+  gone, and a row in error keeps whatever was saved for its name. Its error opens "Not saved".
 - Rows save on Enter, on blur and on Remove, as the prefix box does.
 - Browse… opens a directories-only `prompt_for_paths` and saves the pick through `save_prefix`.
   GPUI's prompt has no starting folder, so it opens where the portal last was.
