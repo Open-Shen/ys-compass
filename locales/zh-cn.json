@@ -388,7 +388,7 @@
   "network.token_hide": "隐藏令牌",
   "network.token_show": "显示令牌",
   "notifications.clear_all": "全部清除",
-  "notifications.dismiss": "关闭 {name}",
+  "notifications.dismiss": "关闭通知：{name}，{age}",
   "notifications.empty": "没有新通知",
   "notifications.entry": "{text}，{age}",
   "notifications.hours_ago": "{hours} 小时前",

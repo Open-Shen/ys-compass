@@ -314,4 +314,4 @@ Source issues:
 
 ## Every locale: dismissing one notification
 
-- notifications.dismiss: new. The accessible name and tooltip of the close button on each row of the notifications drawer; `{name}` is the install the notification is about, so it reads "close the notification about {name}". Most locales reuse home.dismiss's verb; tr-tr adds "bildirimini" for the accusative. Check the word order suits a bare install name.
+- notifications.dismiss: new. The accessible name and tooltip of the close button on each row of the notifications drawer: "dismiss this notification", then `{name}`, the install it's about, and `{age}`, its age ("2 min ago"), so rows about one install still read apart. Every locale names the notification, so it never reads as closing or quitting the game.

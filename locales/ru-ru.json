@@ -388,7 +388,7 @@
   "network.token_hide": "Скрыть токен",
   "network.token_show": "Показать токен",
   "notifications.clear_all": "Очистить всё",
-  "notifications.dismiss": "Скрыть {name}",
+  "notifications.dismiss": "Скрыть уведомление: {name}, {age}",
   "notifications.empty": "Нет новых уведомлений",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} ч назад",

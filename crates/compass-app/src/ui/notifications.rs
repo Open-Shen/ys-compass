@@ -132,12 +132,12 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, sheet: &FocusHandle, cx: &App) -> Any
                                     .flex_shrink_0()
                                     .text_size(tokens::TEXT_CAPTION)
                                     .text_color(palette.text_secondary)
-                                    .child(Text::new_inaccessible(age.into())),
+                                    .child(Text::new_inaccessible(age.clone().into())),
                             ),
                     )
                     .child(Text::new_inaccessible(entry.text.clone().into())),
             )
-            .child(dismiss_button(entry, inbox, sheet))
+            .child(dismiss_button(entry, &age, inbox, sheet))
     });
     let clear =
         PillButton::standard("notifications-clear", t("notifications.clear_all")).on_click({
@@ -167,8 +167,16 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, sheet: &FocusHandle, cx: &App) -> Any
         .into_any_element()
 }
 
-fn dismiss_button(entry: &Entry, inbox: &Entity<Inbox>, sheet: &FocusHandle) -> PillButton {
-    let name = tf("notifications.dismiss", &[("name", &entry.name)]);
+fn dismiss_button(
+    entry: &Entry,
+    age: &str,
+    inbox: &Entity<Inbox>,
+    sheet: &FocusHandle,
+) -> PillButton {
+    let name = tf(
+        "notifications.dismiss",
+        &[("name", &entry.name), ("age", &age)],
+    );
     let (inbox, sheet, id) = (inbox.clone(), sheet.clone(), entry.id);
 
     PillButton::icon(("notification-dismiss", id), Glyph::Close, name).on_click(

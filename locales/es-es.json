@@ -388,7 +388,7 @@
   "network.token_hide": "Ocultar el token",
   "network.token_show": "Mostrar el token",
   "notifications.clear_all": "Borrar todo",
-  "notifications.dismiss": "Descartar {name}",
+  "notifications.dismiss": "Descartar notificación: {name}, {age}",
   "notifications.empty": "No hay notificaciones nuevas",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "Hace {hours} h",

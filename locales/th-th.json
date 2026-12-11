@@ -388,7 +388,7 @@
   "network.token_hide": "ซ่อนโทเค็น",
   "network.token_show": "แสดงโทเค็น",
   "notifications.clear_all": "ล้างทั้งหมด",
-  "notifications.dismiss": "ปิด {name}",
+  "notifications.dismiss": "ปิดการแจ้งเตือน: {name}, {age}",
   "notifications.empty": "ไม่มีการแจ้งเตือนใหม่",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} ชม. ที่แล้ว",

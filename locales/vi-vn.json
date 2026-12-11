@@ -388,7 +388,7 @@
   "network.token_hide": "Ẩn token",
   "network.token_show": "Hiện token",
   "notifications.clear_all": "Xóa tất cả",
-  "notifications.dismiss": "Bỏ qua {name}",
+  "notifications.dismiss": "Bỏ qua thông báo: {name}, {age}",
   "notifications.empty": "Không có thông báo mới",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} giờ trước",
