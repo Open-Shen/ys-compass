@@ -273,7 +273,7 @@ pub fn launch_args(
     let server = match mode {
         ServerMode::Official | ServerMode::Offline => return Ok(Vec::new()),
         ServerMode::Hosted => hosted.ok_or(AddressError::Empty)?.to_string(),
-        ServerMode::LocalServer => local.to_string(),
+        ServerMode::LocalServer => format!("http://{local}"),
     };
 
     Ok(vec!["--server".to_owned(), server])
@@ -592,7 +592,13 @@ mod tests {
         assert_eq!(args(ServerMode::Hosted, None), Err(AddressError::Empty));
         assert_eq!(
             args(ServerMode::LocalServer, None),
-            server("127.0.0.1:8085")
+            server("http://127.0.0.1:8085")
+        );
+
+        let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, 9090));
+        assert_eq!(
+            launch_args(ServerMode::LocalServer, None, v6),
+            server("http://[::1]:9090")
         );
     }
 

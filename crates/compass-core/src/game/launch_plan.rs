@@ -692,7 +692,7 @@ mod tests {
 
         assert_eq!(
             plan.args,
-            args_with(&["--server", "192.168.1.5:18080"])
+            args_with(&["--server", "http://192.168.1.5:18080"])
         );
     }
 
