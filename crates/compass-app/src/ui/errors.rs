@@ -64,6 +64,7 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
 fn broker_error_text(error: &BrokerError) -> String {
     match error {
         BrokerError::Declined => t("launch.admin_declined"),
+        BrokerError::Offline(error) => offline_error_text(error),
         _ => t("launch.admin_failed"),
     }
 }

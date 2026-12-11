@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 #[cfg(windows)]
-pub(crate) use windows::{BrokerError, launch, ready, serve, start_for_session};
+pub(crate) use windows::{BrokerError, launch, ready, register, serve, start_for_session};
 
 /// Far above any launch's arguments and environment, far below what a flood could make us hold.
 const MAX_FRAME_BYTES: usize = 64 * 1024;

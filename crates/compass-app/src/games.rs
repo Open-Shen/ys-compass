@@ -1428,14 +1428,12 @@ async fn prepare_offline(
         offline::wait_for_ports(&paths).await;
     }
 
-    let (settings, persist) = (install.server.clone(), persist.clone());
     #[cfg(windows)]
-    let layout = Layout::of(data_dir);
+    reregister(&paths, Layout::of(data_dir), offline::Target::Offline(None)).await?;
+
+    let (settings, persist) = (install.server.clone(), persist.clone());
     tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
         local::place_keys(&paths)?;
-
-        #[cfg(windows)]
-        offline::register(&paths, layout, None)?;
 
         // Read just now, so a write since Play (another launch, the Local server) counts.
         let last_sha256 = persist.server_config_sha256();
@@ -1504,28 +1502,44 @@ async fn reregister_installer(
     paths: &ServerPaths,
     files: Vec<ServerFile>,
 ) {
-    let (install, data_dir) = (install.clone(), data_dir.to_owned());
-    let (layout, paths) = (Layout::of(&data_dir), paths.clone());
-
-    let reregistered = tokio::task::spawn_blocking(move || {
-        if !binary_landed(&files, &paths.missing()) {
-            return Ok(None);
-        }
-
-        match installer_target(&install, &data_dir) {
-            Some(target) => offline::reregister(&paths, layout, &target),
-            None => Ok(None),
-        }
-    })
-    .await;
-
-    let error = match reregistered {
-        Ok(Ok(_)) => return,
-        Ok(Err(error)) => error.to_string(),
-        Err(error) => error.to_string(),
+    let layout = Layout::of(data_dir);
+    let target = {
+        let (install, data_dir, paths) = (install.clone(), data_dir.to_owned(), paths.clone());
+        tokio::task::spawn_blocking(move || {
+            binary_landed(&files, &paths.missing())
+                .then(|| installer_target(&install, &data_dir))
+                .flatten()
+        })
+        .await
     };
 
-    warn!("couldn't register the new server in the installer's registry: {error}");
+    let reregistered = match target {
+        Ok(Some(target)) => reregister(paths, layout, target).await,
+        Ok(None) => return,
+        Err(error) => Err(error.into()),
+    };
+
+    if let Err(error) = reregistered {
+        warn!("couldn't register the new server in the installer's registry: {error}");
+    }
+}
+
+/// Points `target` at `paths`' binary: HKLM through the elevated broker, a prefix in place.
+pub(crate) async fn reregister(
+    paths: &ServerPaths,
+    layout: Layout,
+    target: offline::Target,
+) -> Result<(), LaunchError> {
+    #[cfg(windows)]
+    crate::broker::register(paths, layout, &target).await?;
+
+    #[cfg(not(windows))]
+    {
+        let paths = paths.clone();
+        tokio::task::spawn_blocking(move || offline::reregister(&paths, layout, &target)).await??;
+    }
+
+    Ok(())
 }
 
 #[cfg(windows)]

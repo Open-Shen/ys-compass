@@ -8,7 +8,8 @@ use std::{env, io, process, ptr, slice};
 
 use compass_core::game::{LaunchSpec, without_verbatim_prefix};
 use compass_core::mods::ModLibrary;
-use compass_core::openshen::offline::{self, Target};
+use compass_core::openshen::local::ServerPaths;
+use compass_core::openshen::offline::{self, Layout, OfflineError, Target};
 use compass_core::{openshen, settings};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
 use tokio::sync::Mutex;
@@ -56,6 +57,8 @@ pub(crate) enum BrokerError {
     TimedOut,
     #[error("the elevated helper refused: {0}")]
     Refused(String),
+    #[error(transparent)]
+    Offline(#[from] OfflineError),
 }
 
 /// Starts the broker for the session behind one UAC prompt; a decline only logs.
@@ -88,6 +91,42 @@ pub(crate) async fn launch(spec: &LaunchSpec, kind: Program) -> Result<u32, Brok
 
     match exchange(&request).await? {
         Reply::Launched { pid } => Ok(pid),
+        reply => Err(unexpected(&reply)),
+    }
+}
+
+/// Has the broker write HKLM for `paths`' binary, unless `target` needs nothing.
+///
+/// The check runs unelevated, so values that already match never cost a prompt.
+pub(crate) async fn register(
+    paths: &ServerPaths,
+    layout: Layout,
+    target: &Target,
+) -> Result<(), BrokerError> {
+    let needed = {
+        let (paths, target) = (paths.clone(), target.clone());
+        tokio::task::spawn_blocking(move || offline::needs_reregister(&paths, layout, &target))
+            .await
+            .map_err(|error| BrokerError::Lost(io::Error::other(error)))??
+    };
+
+    if !needed {
+        return Ok(());
+    }
+
+    let registry = match target {
+        Target::Offline(_) => Registry::Offline,
+        Target::Installer(_) => Registry::Installer,
+    };
+    let request = Request::Register(RegisterRequest {
+        install_dir: paths.install_dir().to_owned(),
+        user_dir: paths.user_dir().to_owned(),
+        layout,
+        registry,
+    });
+
+    match exchange(&request).await? {
+        Reply::Registered => Ok(()),
         reply => Err(unexpected(&reply)),
     }
 }
