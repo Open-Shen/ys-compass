@@ -29,6 +29,9 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Runtime(_) => t("launch.runtime_failed"),
         LaunchError::FirstRun(_) | LaunchError::Io(_) => t("launch.prefix_failed"),
         LaunchError::Spawn(_) => t("launch.spawn_failed"),
+        LaunchError::CompanionMissing(exe) => {
+            tf("launch.companion_missing", &[("path", &exe.display())])
+        }
         LaunchError::Compat(CompatError::ColonInPath(path)) => {
             tf("launch.colon_in_path", &[("path", &path.display())])
         }
@@ -78,6 +81,10 @@ fn refusal_text(refusal: &LaunchRefusal) -> String {
         LaunchRefusal::Mods(ModsError::ProxyConflict { name, holder, other }) => tf(
             "launch.mods_conflict",
             &[("name", name), ("holder", holder), ("other", other)],
+        ),
+        LaunchRefusal::Mods(ModsError::WrappingConflict { holder, other }) => tf(
+            "launch.wrapping_conflict",
+            &[("holder", holder), ("other", other)],
         ),
         LaunchRefusal::Mods(_) => t("launch.files_failed"),
     }

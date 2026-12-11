@@ -274,3 +274,7 @@ Source issues:
 - notify.relocate_failed: Change Game Location only re-points the install, so the sentence says it still points at its old folder, never that files weren't moved.
 - id-id and tr-tr: home.restoring, launch.discard_backup, launch.leftover_title, launch.restore_files and mods.companion_title moved to sentence case, as those locales' other titles and buttons are. fr-fr and it-it: launch.stale_backup elides the article before `AstrolabeOrig.dll`.
 - English only: launch.server_not_ready spells "Local Server" as the mode's name.
+
+## Every locale: companion programs
+
+- launch.companion_missing, launch.wrapping_conflict: ours in every locale. `{path}` is the companion's exe in the mod library. "Starts the game" means the mod, such as an FPS unlocker, launches the game itself in Compass's place.

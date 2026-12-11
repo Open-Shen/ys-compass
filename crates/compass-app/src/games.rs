@@ -16,7 +16,7 @@ use compass_core::game::{
 };
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
-use compass_core::mods::{ModLibrary, ModsError};
+use compass_core::mods::{ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::local::ServerPaths;
 use compass_core::openshen::swap::{self, fetch_client};
@@ -146,6 +146,8 @@ pub(crate) enum LaunchError {
     FirstRun(CompatError),
     #[error("spawning the runner: {0}")]
     Spawn(io::Error),
+    #[error("companion program {} is missing", .0.display())]
+    CompanionMissing(PathBuf),
     #[error(transparent)]
     Compat(#[from] CompatError),
     #[error(transparent)]
@@ -1274,12 +1276,6 @@ async fn plan_and_fetch(
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
     };
-    if !plan.mods.companions.is_empty() {
-        warn!(
-            "not starting {} companion programs, Compass doesn't run them yet",
-            plan.mods.companions.len()
-        );
-    }
 
     let client = match plan.edition {
         Some(edition) => Some(fetch_client(data_dir, edition).await?),
@@ -1338,7 +1334,12 @@ fn plan_launch(install: &Install, data_dir: &Path) -> Result<LaunchPlan, LaunchE
         loopback
     };
 
-    Ok(launch_plan(install, &library, local)?)
+    let plan = launch_plan(install, &library, local)?;
+    if let Some(step) = plan.mods.companions.iter().find(|step| !step.exe.is_file()) {
+        return Err(LaunchError::CompanionMissing(step.exe.clone()));
+    }
+
+    Ok(plan)
 }
 
 /// Where the server's config file binds its HTTP listener, hand-edited or not.
@@ -1776,7 +1777,6 @@ async fn launch(
     plan: &LaunchPlan,
     Prepared: Prepared,
 ) -> Result<(), LaunchError> {
-    let spec = game.launch_spec(plan.args.clone());
     if !install.env.is_empty() {
         warn!(
             "ignoring {} environment variables: an elevated launch can't carry them",
@@ -1784,12 +1784,25 @@ async fn launch(
         );
     }
 
-    tokio::task::spawn_blocking(move || game::launch_elevated(&spec)).await??;
+    let specs: Vec<game::LaunchSpec> = start_order(&plan.mods.companions)
+        .into_iter()
+        .map(|start| match start {
+            Start::Game => game.launch_spec(plan.args.clone()),
+            Start::Companion(step) => game::LaunchSpec {
+                program: step.exe.clone(),
+                args: step.args.clone(),
+                env: Vec::new(),
+                cwd: step.exe.parent().map_or_default(Path::to_path_buf),
+            },
+        })
+        .collect();
+
+    tokio::task::spawn_blocking(move || specs.iter().try_for_each(game::launch_elevated)).await??;
 
     Ok(())
 }
 
-/// Starts the game through the prepared runner, setting up its prefix first.
+/// Starts the game and its companions through the prepared runner, setting up its prefix first.
 #[cfg(not(windows))]
 async fn launch(
     install: &Install,
@@ -1799,7 +1812,8 @@ async fn launch(
     Prepared(runner): Prepared,
 ) -> Result<(), LaunchError> {
     use compass_core::compat::{
-        Companion, LaunchInput, first_run_command, launch_command, needs_first_run,
+        Companion, LaunchInput, companion_command, first_run_command, launch_command,
+        needs_first_run,
     };
 
     let linux = install.linux.get_or_default();
@@ -1807,6 +1821,11 @@ async fn launch(
     let prefix = linux.prefix_dir(&prefixes_dir(data_dir), &install.id.0);
     tokio::fs::create_dir_all(&prefix).await?;
 
+    let companion = if plan.mods.companions.is_empty() {
+        Companion::Off
+    } else {
+        Companion::On
+    };
     let input = LaunchInput {
         install_dir: game.folder(),
         exe: game.region().executable(),
@@ -1816,7 +1835,7 @@ async fn launch(
         steamrt_root: &steamrt_root,
         wrappers: &linux.wrappers,
         dll_overrides: &plan.mods.dll_overrides,
-        companion: Companion::Off,
+        companion,
         env: &install.env,
     };
 
@@ -1828,10 +1847,13 @@ async fn launch(
             .map_err(LaunchError::FirstRun)?;
     }
 
-    launch_command(&input)?
-        .command()
-        .spawn()
-        .map_err(LaunchError::Spawn)?;
+    for start in start_order(&plan.mods.companions) {
+        let command = match start {
+            Start::Game => launch_command(&input)?,
+            Start::Companion(step) => companion_command(&input, &step.exe, &step.args)?,
+        };
+        command.command().spawn().map_err(LaunchError::Spawn)?;
+    }
 
     Ok(())
 }
