@@ -322,3 +322,5 @@ Source issues:
 - settings.log_level_debug, settings.log_level_trace: id-id, it-it and de-de keep the English "Debug" and "Trace" as developer terms; check whether the others' translated words (Depuración, 调试, 追蹤...) read as log levels.
 - settings.save_logs_no_downloads: names the system's Downloads folder as each OS shows it (Descargas, Téléchargements, Transferências, «Загрузки», 下载...); confirm the name on a localised system.
 - pt-pt: "registo" for log, as the launch errors say it; the job errors say "log", so pick one.
+- settings.additional_settings: the App Settings section heading above Log Level, worded as Collapse's own translations word its "Additional Settings" section; tr-tr "Ek Ayarlar" is ours, since Collapse has no Turkish.
+- settings.save_logs_done: ends in a full stop like the other notifications, except th-th, which uses none.
