@@ -167,15 +167,28 @@ and Start, Stop and Restart. Until the admin API client lands, the key figure is
 Offline is the patch's job: its offline edition starts the downloaded server itself. It reads
 `HKLM\Software\Open Shen` (64-bit view) `ServerPath`, `ServerSha256` and `UserDir`; on Linux the
 same values in the prefix's `pfx/system.reg`, with `Z:\` paths and `ServerPath` naming the native
-binary. Any value missing runs the regular edition; a hash that doesn't match the file ends the
-game with an error box. The server runs in `<UserDir>\server`, the Local server's working folder,
-so both modes share one `open-shen.toml`, one `data/`, one set of keys and port 8080.
+binary. Any value missing, or no file at `ServerPath`, runs the regular edition; a hash that
+doesn't match the file ends the game with an error box. The server runs in `<UserDir>\server`, the
+Local server's working folder, so both modes share one `open-shen.toml`, one `data/`, one set of
+keys and port 8080.
 
 Compass keeps those values true: before every Offline launch, and right after the Server page
-downloads the server. HKLM is admin-only, so on Windows Compass is to run as administrator
-and writes it in-process; without admin rights an Offline launch is refused with that reason. On Linux it edits `system.reg` directly, which a running
-wineserver would undo, so the write waits for the prefix's wineserver to exit. The patch writes a
-default `open-shen.toml` when none exists; Compass writes its own first, through `write_guarded`.
+downloads the server. An Offline launch that finds the binary or `resources.zip` missing downloads
+it first, with its progress on Home; missing keys are a broken install, refused with a pointer to
+the installer. HKLM is admin-only, so on Windows Compass is to run as administrator and writes it
+in-process; without admin rights an Offline launch is refused with that reason. On Linux it edits
+`system.reg` directly, which a running wineserver would undo, so the write waits for the prefix's
+wineserver to exit, and skips the wait when the values already match. The patch writes a default
+`open-shen.toml` when none exists; Compass writes its own first, through `write_guarded`.
+
+The Local server and an Offline game never run at once. An Offline launch refuses while the Local
+server starts or runs, while the Server page downloads, or while another program holds a port the
+config binds; the Server page's Start and Download refuse while an Offline game runs.
+
+Unconfirmed: whether pressure-vessel (steamrt) shows the native server an install or user folder
+outside `$HOME` (if not, the patch finds no file at `ServerPath`, runs the regular edition and
+reaches whatever answers on `localhost:8080`), and whether Wine's HKLM `Software` is the view the
+64-bit game reads.
 
 ## GM tools
 
@@ -586,39 +599,55 @@ same binary.
 - `ServerPaths::install_dir()` and `user_dir()` give `Server::hash` the installer's inputs:
   the binary's folder and the working folder's parent. `keys_dir()` is `<working>/resources/keys`.
 - `openshen::offline`: `Layout` (`Installed`, `Portable`), `Registration` (`Current`, `Written`)
-  and `OfflineError` (`MissingFiles`, `MissingKeys`, `LocalServerRunning`, `OtherServer`,
-  `NotAdmin` on Windows, `WineserverRunning` on Linux, `Registry`, `Config`).
+  and `OfflineError` (`MissingKeys`, `UserDir`, `LocalServerRunning`, `ServerDownloading`,
+  `PortBusy`, `OtherServer`, `NotAdmin` on Windows, `WineserverRunning` on Linux, `Download`,
+  `Registry`, `Config`).
 - `decide(current, wanted, layout)` is the pure rule: equal values are `Current`; a portable
   Compass refuses `OtherServer` when the values name another binary; anything else is written.
 - `registered(pfx)` reads the values back: HKLM on Windows, `<pfx>/system.reg` on Linux (Wine's
   string escaping, `Z:` paths mapped back). The installer has no public reader (`008`, item 15).
 - `register(paths, layout, pfx)` hashes the binary, decides, and writes through
-  `locations::write_server`. On Windows it refuses `NotAdmin` while `server_needs_admin` says
-  HKLM isn't writable; on Linux it refuses `WineserverRunning` while one serves `pfx`.
+  `locations::write_server`, one call at a time behind a process-wide lock (the installer's
+  `edit_reg` writes through one fixed temp file). On Windows it refuses `NotAdmin` while
+  `server_needs_admin` says HKLM isn't writable; on Linux it refuses `WineserverRunning` while one
+  serves `pfx`. `needs_register` (Linux) answers whether it would write, without writing.
 - `wait_for_wineserver(pfx)` waits up to 5 s for the wineserver serving `pfx` to exit, polling
-  through the private `wait_while(running, timeout)`.
-- `check_files(paths)`: the binary or `resources.zip` missing is `MissingFiles` (the patch would
-  run the regular edition), no `resources/keys` folder is `MissingKeys`.
+  through the private `wait_while(running, timeout)`. A wineserver with no `WINEPREFIX` serves its
+  `$HOME/.wine`, the installer's usual prefix.
+- `check_files(paths)`: a `UserDir` that isn't an absolute path is `UserDir`, no
+  `resources/keys` folder is `MissingKeys`. A missing binary or pack is the launch's to download.
+- `check_ports(paths)` reads `open-shen.toml` from disk and refuses `PortBusy` for the first
+  listener another program holds: a lingering Offline server, a foreign one.
 - `write_config(paths, settings, last_sha256)`: the install's server settings as Local only,
   through `write_guarded`.
 - `reregister(paths, layout, target)` after a download: a target is a registry (HKLM, or a
   `pfx`) and whether an Offline install uses it. It writes when an Offline install does, or when
-  the values already name this binary; otherwise it leaves them alone.
+  the values already name this binary; otherwise it leaves them alone. An Offline `pfx` with no
+  `system.reg` yet is skipped: its first launch registers.
+- `local::download_all(files, paths, progress)` is the one download the Server page and an
+  Offline launch share; `progress` gets a `DownloadProgress` and can cancel.
 - `launch_plan` plans Offline like the other patched modes: the offline edition, no `--server`.
 
 `compass-app`:
 
-- The server mode combo lists Offline. A launch refuses Offline while the Local server runs or
-  starts (`LocalServerRunning`), before anything moves.
-- `run_launch`, Offline only, before staging: `check_files`, `write_config` with its hash saved as
-  the Local server's, then on Windows `register` with no prefix.
+- The server mode combo lists Offline. The launch gate refuses Offline while the Local server
+  runs or starts (`LocalServerRunning`), before anything moves.
+- `server_use::claim` keeps the uses of the shared server apart: the Server page holds `Local`
+  from Start until the server exits and `Download` while it downloads; an Offline launch holds
+  `Offline` until its game exits. `Offline` refuses beside `Local` or `Download`, and they refuse
+  beside `Offline`.
+- `run_launch`, Offline only, before staging: claim `Offline`, `check_files`, download what's
+  missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `write_config` with the
+  last hash read from the store right before and the new one saved, `check_ports`, then on
+  Windows `register` with no prefix.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any
-  spawn: wait for the wineserver, then `register` into `<prefix>/pfx`. A refusal there settles the
+  spawn: when `needs_register` says so, wait for the wineserver (`LaunchStep::Wineserver`, which
+  Cancel stops), then `register` into `<prefix>/pfx`. A refusal or Cancel there settles the
   staged files like any failed launch.
 - After any Server page download, `registry_targets`: Windows re-registers HKLM, as an Offline
   install's when one exists; Linux each Offline install's prefix, plus the installer state's
-  `wine_prefix` when no Offline install shares it. Failures go to the log; the next launch tells
-  the user.
+  `wine_prefix` when no Offline install shares it, on a task the page keeps. Failures go to the
+  log; the next launch tells the user.
 - `OfflineError` reaches the user through `LaunchError::Offline`, one sentence per variant.
 
 Windows, elevated (12-11-2026): Compass stays always-admin, but the `requireAdministrator`
@@ -635,9 +664,10 @@ fails the link with a duplicate `MANIFEST` resource. An elevated window changes:
 Unit tests: `decide` (equal, portable over another binary, portable over none or the same file,
 installed over another); `ServerPaths` dirs for both layouts; `registered` reading a
 `system.reg` written by `write_server`, with Wine's escaping and non-ASCII; `register` into a
-fake `pfx/system.reg` (written, then `Current`, portable refusal); `check_files`;
-`write_config` writing once and leaving a hand-edited file; `reregister` (Offline target,
-installer target naming this binary or another); `registry_targets` on both OS; `wait_while`
-with paused time; the Offline plan. In-app (OS-8): the Windows HKLM values, the Linux prefix,
-the wineserver refusal and a stale hash.
-
+fake `pfx/system.reg` (written, then `Current`, portable refusal, eight threads racing on one
+file); `needs_register`; `check_files` (keys, `UserDir`); `check_ports` with a held port;
+`write_config` writing once and leaving a hand-edited file; `reregister` (Offline target, one
+with no `system.reg`, installer target naming this binary or another); `registry_targets` on
+both OS; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;
+the Offline plan. In-app (OS-8): the Windows HKLM values, the Linux prefix, the download on
+launch, the clashes, the wineserver wait and its Cancel, and a stale hash.
