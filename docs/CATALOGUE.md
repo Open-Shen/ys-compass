@@ -394,12 +394,12 @@ lists every check nobody has run yet.
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
-  - [x] **In-app (Linux):** with no `server/resources/keys` folder, press Start; `server.der`,
+  - [ ] **In-app (Linux):** with no `server/resources/keys` folder, press Start; `server.der`,
     `password.der` and `client/2.der` to `client/5.der` appear there, the log lists them, and the
     server reaches Ready.
-  - [x] **In-app (Linux):** with only `server.der` in the keys folder, press Start; it stays byte
+  - [ ] **In-app (Linux):** with only `server.der` in the keys folder, press Start; it stays byte
     for byte and the five missing keys are added.
-  - [x] **In-app (Linux):** with the keys folder's parent read-only and no keys, press Start;
+  - [ ] **In-app (Linux):** with the keys folder's parent read-only and no keys, press Start;
     nothing is spawned and the page says it couldn't create the server's keys in that folder.
   - [ ] **In-app (Linux):** with a stray `client/x.der` beside the keys, press Start; nothing is
     spawned, no key is written, and the page names that file.
@@ -407,7 +407,7 @@ lists every check nobody has run yet.
     reaches Ready.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
     unchanged afterwards.
-  - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
+  - [ ] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
     `shutdown requested` and the server exits 0.
   - [ ] **In-app (Linux):** type Ctrl+C at an empty prompt; the page switches to Stopping, Stop
     sends nothing more, and the server saves and exits 0.
