@@ -2,10 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(any(not(windows), test))]
 use std::time::Duration;
 
 use open_shen_install::locations::{self, Server};
 use open_shen_install::state;
+#[cfg(any(not(windows), test))]
 use tokio::time::{self, Instant};
 
 use super::ServerSettings;
@@ -19,7 +21,9 @@ use crate::network::Method;
 use crate::settings;
 
 /// How long a launch waits for the prefix's wineserver, which saves the registry as it exits.
-pub const WINESERVER_WAIT: Duration = Duration::from_secs(5);
+#[cfg(any(not(windows), test))]
+const WINESERVER_WAIT: Duration = Duration::from_secs(5);
+#[cfg(any(not(windows), test))]
 const POLL: Duration = Duration::from_millis(250);
 
 /// Keep in sync with the client patch's `REGISTRY_KEY` and value names.
@@ -199,8 +203,17 @@ pub fn installer_prefix() -> Option<PathBuf> {
         .filter(|pfx| !pfx.as_os_str().is_empty())
 }
 
+/// Waits up to `WINESERVER_WAIT` for the wineserver serving `pfx` to exit.
+///
+/// `register` refuses while it still runs.
+#[cfg(not(windows))]
+pub async fn wait_for_wineserver(pfx: &Path) {
+    wait_while(|| wineserver_running(pfx), WINESERVER_WAIT).await;
+}
+
 /// Polls `running` until it turns false; false when it's still true after `timeout`.
-pub async fn wait_while(mut running: impl FnMut() -> bool, timeout: Duration) -> bool {
+#[cfg(any(not(windows), test))]
+async fn wait_while(mut running: impl FnMut() -> bool, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     while running() {
         if Instant::now() >= deadline {
@@ -239,9 +252,7 @@ pub fn registered(pfx: Option<&Path>) -> Option<Server> {
     Some(Server {
         exe: unix_path(&value(SERVER_PATH)?),
         sha256: value(SERVER_SHA256).unwrap_or_default(),
-        user_dir: value(USER_DIR)
-            .map(|dir| unix_path(&dir))
-            .unwrap_or_default(),
+        user_dir: value(USER_DIR).map_or_else(PathBuf::new, |dir| unix_path(&dir)),
     })
 }
 
@@ -510,7 +521,7 @@ mod tests {
             let installer = |pfx: &Path| Target::Installer(Some(pfx.to_owned()));
             let rehashed = reregister(&ours, Layout::Installed, &installer(&named)).unwrap();
             let skipped = reregister(&ours, Layout::Installed, &installer(&foreign)).unwrap();
-            let offline = Target::Offline(Some(empty.clone()));
+            let offline = Target::Offline(Some(empty));
             let written = reregister(&ours, Layout::Installed, &offline).unwrap();
 
             assert_eq!(rehashed, Some(Registration::Written), "names this binary");
