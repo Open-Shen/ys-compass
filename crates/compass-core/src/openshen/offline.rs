@@ -94,6 +94,14 @@ pub enum Target {
     Installer(Option<PathBuf>),
 }
 
+impl Target {
+    fn pfx(&self) -> Option<&Path> {
+        match self {
+            Self::Offline(pfx) | Self::Installer(pfx) => pfx.as_deref(),
+        }
+    }
+}
+
 /// Picks what `register` does when the registry holds `current` and the server is `wanted`.
 fn decide(
     current: Option<&Server>,
@@ -170,8 +178,7 @@ pub fn register(
     Ok(registration)
 }
 
-/// Would `register` write anything, so a launch knows whether to wait for the wineserver?
-#[cfg(not(windows))]
+/// Would `register` write anything, so a launch knows whether to wait or ask for admin rights?
 pub fn needs_register(
     paths: &ServerPaths,
     layout: Layout,
@@ -219,20 +226,35 @@ pub fn reregister(
     layout: Layout,
     target: &Target,
 ) -> Result<Option<Registration>, OfflineError> {
-    let pfx = match target {
-        Target::Offline(Some(pfx)) if !pfx.join("system.reg").is_file() => return Ok(None),
-        Target::Offline(pfx) => pfx.as_deref(),
+    if leaves_alone(paths, target) {
+        return Ok(None);
+    }
+
+    register(paths, layout, target.pfx()).map(Some)
+}
+
+/// Would `reregister` write anything to `target`?
+pub fn needs_reregister(
+    paths: &ServerPaths,
+    layout: Layout,
+    target: &Target,
+) -> Result<bool, OfflineError> {
+    if leaves_alone(paths, target) {
+        return Ok(false);
+    }
+
+    needs_register(paths, layout, target.pfx())
+}
+
+/// Does `reregister` skip `target`: a prefix not created yet, or the installer's naming another?
+fn leaves_alone(paths: &ServerPaths, target: &Target) -> bool {
+    match target {
+        Target::Offline(Some(pfx)) => !pfx.join("system.reg").is_file(),
+        Target::Offline(None) => false,
         Target::Installer(pfx) => {
-            let pfx = pfx.as_deref();
-            if locations::read_server(pfx).is_none_or(|current| current.exe != paths.binary) {
-                return Ok(None);
-            }
-
-            pfx
+            locations::read_server(pfx.as_deref()).is_none_or(|current| current.exe != paths.binary)
         }
-    };
-
-    register(paths, layout, pfx).map(Some)
+    }
 }
 
 /// Finds the `pfx` the installer registered its server in, if it set one up.
@@ -636,6 +658,33 @@ mod tests {
 
             assert!(matches!(skipped, Ok(None)), "{skipped:?}");
             assert!(!pfx.exists(), "left alone");
+        }
+
+        #[test]
+        fn a_rewrite_is_needed_only_where_reregister_would_write() {
+            let root = tempfile::tempdir().unwrap();
+            let ours = layout_with_files(&root.path().join("ours"));
+            let other = layout_with_files(&root.path().join("other"));
+            let (named, foreign) = (
+                prefix(&root.path().join("named")),
+                prefix(&root.path().join("foreign")),
+            );
+            register(&ours, Layout::Installed, Some(&named)).unwrap();
+            register(&other, Layout::Installed, Some(&foreign)).unwrap();
+            let installer = |pfx: &Path| Target::Installer(Some(pfx.to_owned()));
+            let unborn = Target::Offline(Some(root.path().join("prefixes/new/pfx")));
+
+            let current = needs_reregister(&ours, Layout::Installed, &installer(&named)).unwrap();
+            let elsewhere =
+                needs_reregister(&ours, Layout::Installed, &installer(&foreign)).unwrap();
+            let not_created = needs_reregister(&ours, Layout::Installed, &unborn).unwrap();
+            fs::write(&ours.binary, b"new bytes").unwrap();
+            let rehash = needs_reregister(&ours, Layout::Installed, &installer(&named)).unwrap();
+
+            assert!(!current, "already current");
+            assert!(!elsewhere, "names another binary");
+            assert!(!not_created, "no system.reg yet");
+            assert!(rehash, "the binary changed");
         }
 
         #[test]
