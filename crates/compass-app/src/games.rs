@@ -1801,6 +1801,13 @@ fn start_each<T>(
     Ok(())
 }
 
+fn wraps_the_game(plan: &LaunchPlan) -> bool {
+    plan.mods
+        .companions
+        .iter()
+        .any(|step| step.start == CompanionStart::Wrapping)
+}
+
 #[cfg(windows)]
 async fn launch(
     install: &Install,
@@ -1814,6 +1821,10 @@ async fn launch(
             "ignoring {} environment variables: an elevated launch can't carry them",
             install.env.len()
         );
+    }
+
+    if wraps_the_game(plan) && !plan.args.is_empty() {
+        warn!("the companion that starts the game can't pass it the install's launch arguments");
     }
 
     let companions = plan.mods.companions.clone();
@@ -1861,6 +1872,18 @@ async fn launch(
     let steamrt_root = steamrt_dir(data_dir);
     let prefix = linux.prefix_dir(&prefixes_dir(data_dir), &install.id.0);
     tokio::fs::create_dir_all(&prefix).await?;
+
+    let wrappers = &linux.wrappers;
+    let wrapped = wrappers.gamemode
+        || wrappers.mangohud
+        || wrappers.gamescope
+        || !wrappers.command_template.trim().is_empty();
+    if wraps_the_game(plan) && (!plan.args.is_empty() || wrapped) {
+        warn!(
+            "the companion that starts the game can't pass it the install's launch arguments, \
+             wrappers or command template"
+        );
+    }
 
     let companion = if plan.mods.companions.is_empty() {
         Companion::Off
