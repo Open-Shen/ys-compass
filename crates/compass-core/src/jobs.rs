@@ -1,7 +1,9 @@
 //! Install, update, preload and repair jobs over fischl, one at a time per install.
 
 use std::collections::HashSet;
+use std::error::Error;
 use std::io;
+use std::iter;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -63,9 +65,17 @@ impl From<FischlError> for JobError {
 }
 
 impl JobError {
-    /// The message and every cause it doesn't already show, for the log.
+    /// Formats the error with each cause its message doesn't already show.
     pub fn chain(&self) -> String {
-        fischl::utils::error_chain(self)
+        let mut text = self.to_string();
+        for cause in iter::successors(self.source(), |&cause| cause.source()) {
+            let cause = cause.to_string();
+            if !text.contains(&cause) {
+                text = format!("{text}: {cause}");
+            }
+        }
+
+        text
     }
 }
 
@@ -851,17 +861,16 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_download_logs_each_cause_once() {
+    fn job_error_chain_shows_each_cause_once() {
         #[derive(Debug, thiserror::Error)]
         #[error("error reading a body from connection")]
         struct BodyRead(#[source] io::Error);
-
         let read = BodyRead(io::Error::from(io::ErrorKind::ConnectionReset));
         let error = JobError::from(FischlError::Other(Box::new(read)));
-
         assert_eq!(
             error.chain(),
-            "download engine: error reading a body from connection: connection reset"
+            "download engine: error reading a body from connection: connection reset",
+            "the repeated engine message is skipped"
         );
     }
 
