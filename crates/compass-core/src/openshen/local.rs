@@ -3,6 +3,7 @@
 use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use open_shen_install::config::LATEST;
 use open_shen_install::net::Stream;
@@ -15,6 +16,9 @@ use crate::settings;
 const CONFIG_FILE: &str = "open-shen.toml";
 const RESOURCES_FILE: &str = "resources.zip";
 const SERVER_DIR: &str = "server";
+
+/// The installer's `keys::place` names its temp file by process id, so two calls clobber it.
+static PLACING: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub enum LocalError {
@@ -228,6 +232,7 @@ fn keys_target(paths: &ServerPaths) -> Result<PathBuf, KeysError> {
 /// Logs the client key files the server would refuse to start with.
 pub fn place_keys(paths: &ServerPaths) -> Result<(), KeysError> {
     let dir = keys_target(paths)?;
+    let _one_at_a_time = PLACING.lock().unwrap_or_else(PoisonError::into_inner);
     let written = keys::place(&dir)
         .map_err(|source| KeysError::Place { dir: dir.clone(), source: Box::new(source) })?;
     if !written.is_empty() {
@@ -372,6 +377,27 @@ mod tests {
             keys_target(&in_user_dir(root.path())).unwrap(),
             root.path().join("server").join("resources").join("keys")
         );
+    }
+
+    #[test]
+    fn keys_placed_from_many_threads_at_once_all_land() {
+        for _ in 0..5 {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = ServerPaths::from_dirs(dir.path(), dir.path());
+
+            let failures = std::thread::scope(|scope| {
+                let racers: Vec<_> = (0..8)
+                    .map(|_| scope.spawn(|| place_keys(&paths).is_err()))
+                    .collect();
+
+                racers
+                    .into_iter()
+                    .filter_map(|racer| racer.join().unwrap().then_some(()))
+                    .count()
+            });
+
+            assert_eq!(failures, 0);
+        }
     }
 
     #[test]
