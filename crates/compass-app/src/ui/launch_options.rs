@@ -244,14 +244,24 @@ impl LaunchOptions {
 
     fn on_env_input(
         &mut self,
-        _: Entity<InputState>,
+        input: Entity<InputState>,
         event: &InputEvent,
         cx: &mut Context<'_, Self>,
     ) {
         match event {
             InputEvent::PressEnter { .. } => self.save_env(cx),
-            // The value box's and remove button's names carry the typed name.
-            InputEvent::Change => cx.notify(),
+            InputEvent::Change => {
+                let edited = self
+                    .env
+                    .iter_mut()
+                    .find(|row| row.name == input || row.value == input);
+                if let Some(row) = edited {
+                    row.error = None;
+                }
+
+                // The value box's and remove button's names carry the typed name.
+                cx.notify();
+            }
             InputEvent::Focus | InputEvent::Blur => {}
         }
     }
@@ -331,12 +341,12 @@ impl LaunchOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum EnvError {
     NoName,
     BadName,
     BadValue,
-    Duplicate,
+    Duplicate(String),
 }
 
 /// Turns the rows into the variables to save, and each row's error.
@@ -352,7 +362,7 @@ fn env_map(
     let mut errors = Vec::with_capacity(rows.len());
     for (name, (_, value)) in names.iter().zip(rows) {
         let error = env_error(name, value, &names);
-        let kept = match error {
+        let kept = match &error {
             Some(_) => saved.get(*name).cloned(),
             None => (!name.is_empty()).then(|| value.clone()),
         };
@@ -377,7 +387,7 @@ fn env_error(name: &str, value: &str, names: &[&str]) -> Option<EnvError> {
     } else if value.contains('\0') {
         Some(EnvError::BadValue)
     } else if names.iter().filter(|other| **other == name).count() > 1 {
-        Some(EnvError::Duplicate)
+        Some(EnvError::Duplicate(name.to_owned()))
     } else {
         None
     }
@@ -614,11 +624,11 @@ impl LaunchOptions {
         )
         .on_click(cx.listener(move |this, _, window, cx| this.remove_env_row(key, window, cx)));
 
-        let error = row.error.map(|error| match error {
+        let error = row.error.as_ref().map(|error| match error {
             EnvError::NoName => t("launch_options.env_no_name"),
             EnvError::BadName => t("launch_options.env_bad_name"),
             EnvError::BadValue => t("launch_options.env_bad_value"),
-            EnvError::Duplicate => tf("launch_options.env_duplicate", &[("name", &typed)]),
+            EnvError::Duplicate(name) => tf("launch_options.env_duplicate", &[("name", name)]),
         });
 
         v_flex()
@@ -816,7 +826,11 @@ mod tests {
 
         assert_eq!(
             errors,
-            vec![Some(EnvError::Duplicate), None, Some(EnvError::Duplicate)]
+            vec![
+                Some(EnvError::Duplicate("A".to_owned())),
+                None,
+                Some(EnvError::Duplicate("A".to_owned())),
+            ]
         );
     }
 
