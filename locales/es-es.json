@@ -252,8 +252,6 @@
   "mods.ban_title": "Los mods pueden hacer que baneen una cuenta",
   "mods.ban_warning": "Los mods están activados para los servidores oficiales. HoYoverse puede banear una cuenta por ello.",
   "mods.cancel": "Cancelar",
-  "mods.companion_not_started": "Compass aún no inicia programas complementarios, como un desbloqueador de FPS o XXMI, con el juego, así que no se pueden activar.",
-  "mods.companion_title": "Los programas complementarios aún no se inician",
   "mods.conflict": "{holder} ya se carga como {name}. Desactívalo primero.",
   "mods.empty_description": "Añade el archivo de un mod y Compass guarda una copia, lista para activarla en cualquier instalación.",
   "mods.empty_title": "Aún no hay mods",

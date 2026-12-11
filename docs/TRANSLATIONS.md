@@ -258,8 +258,8 @@ Source issues:
 
 ## Every locale: launch safety
 
-- home.restoring, job.error_settling, launch.discard_backup, launch.leftover_patch, launch.leftover_title, launch.restore_files, launch.server_not_ready, launch.stale_backup, mods.companion_not_started, mods.companion_title, notify.relocate_failed, notify.remove_kept: ours in every locale. `AstrolabeOrig.dll` stays as written. "Restore" puts the game's own file back; "Discard" renames an out-of-date copy aside, which Compass still keeps a backup of, so it must not read as losing data.
-- English only: home.restoring, launch.leftover_title and mods.companion_title are Title Case as Collapse's buttons and headers are; the translations keep their own casing. launch.discard_backup and launch.restore_files are dialog buttons, sentence case in every locale (DESIGN.md).
+- home.restoring, job.error_settling, launch.discard_backup, launch.leftover_patch, launch.leftover_title, launch.restore_files, launch.server_not_ready, launch.stale_backup, notify.relocate_failed, notify.remove_kept: ours in every locale. `AstrolabeOrig.dll` stays as written. "Restore" puts the game's own file back; "Discard" renames an out-of-date copy aside, which Compass still keeps a backup of, so it must not read as losing data.
+- English only: home.restoring and launch.leftover_title are Title Case as Collapse's buttons and headers are; the translations keep their own casing. launch.discard_backup and launch.restore_files are dialog buttons, sentence case in every locale (DESIGN.md).
 
 ## Every locale: Open Shen fixes
 
@@ -272,7 +272,7 @@ Source issues:
 - launch.stale_title: the dialog for an `AstrolabeOrig.dll` an official update left behind; it's a title, so English is Title Case.
 - mods.error_other, mods.remove_failed: fixed sentences now, ending like launch.files_failed; the English reason goes to the log only.
 - notify.relocate_failed: Change Game Location only re-points the install, so the sentence says it still points at its old folder, never that files weren't moved.
-- id-id and tr-tr: home.restoring, launch.discard_backup, launch.leftover_title, launch.restore_files and mods.companion_title moved to sentence case, as those locales' other titles and buttons are. fr-fr and it-it: launch.stale_backup elides the article before `AstrolabeOrig.dll`.
+- id-id and tr-tr: home.restoring, launch.discard_backup, launch.leftover_title and launch.restore_files moved to sentence case, as those locales' other titles and buttons are. fr-fr and it-it: launch.stale_backup elides the article before `AstrolabeOrig.dll`.
 - English only: launch.server_not_ready spells "Local Server" as the mode's name.
 
 ## Every locale: companion programs

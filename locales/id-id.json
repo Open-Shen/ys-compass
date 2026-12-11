@@ -252,8 +252,6 @@
   "mods.ban_title": "Mod dapat membuat akun diblokir",
   "mods.ban_warning": "Mod aktif untuk server resmi. HoYoverse dapat memblokir akun karena hal ini.",
   "mods.cancel": "Batal",
-  "mods.companion_not_started": "Compass belum menjalankan program pendamping, seperti pembuka FPS atau XXMI, bersama game, jadi program itu tidak bisa diaktifkan.",
-  "mods.companion_title": "Program pendamping belum dijalankan",
   "mods.conflict": "{holder} sudah dimuat sebagai {name}. Nonaktifkan dulu.",
   "mods.empty_description": "Tambahkan file mod dan Compass akan menyimpan salinannya, siap diaktifkan untuk instalasi mana pun.",
   "mods.empty_title": "Belum ada mod",

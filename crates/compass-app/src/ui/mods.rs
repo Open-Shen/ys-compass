@@ -457,16 +457,6 @@ impl ModsPage {
             bars.push(bar.into_any_element());
         }
 
-        if self.mods.iter().any(companion_only) {
-            let bar = InfoBar::new(
-                "mods-companions",
-                t("mods.companion_title"),
-                t("mods.companion_not_started"),
-            )
-            .wrap();
-            bars.push(bar.into_any_element());
-        }
-
         if let Some(notice) = &self.notice {
             let bar = InfoBar::new("mods-notice", notice.title.clone(), notice.message.clone())
                 .severity(notice.severity)
@@ -564,11 +554,7 @@ impl ModsPage {
             "settings.disabled"
         }))
         .when(on, ToggleSwitch::on)
-        // Left on, it can still be turned off.
-        .when(
-            read_only || (!on && companion_only(loaded)),
-            ToggleSwitch::disabled,
-        );
+        .when(read_only, ToggleSwitch::disabled);
 
         let removing = loaded.clone();
         let remove = PillButton::icon(
@@ -648,12 +634,6 @@ fn kinds_text(loaded: &Mod) -> String {
         .chain(companion)
         .collect::<Vec<_>>()
         .join(" · ")
-}
-
-/// Compass doesn't start companion programs yet, so a mod that's only one never loads.
-fn companion_only(loaded: &Mod) -> bool {
-    let manifest = &loaded.manifest;
-    manifest.companion.is_some() && manifest.proxy.is_none() && manifest.chainload.is_none()
 }
 
 fn ban_warning() -> InfoBar {

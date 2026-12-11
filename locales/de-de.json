@@ -252,8 +252,6 @@
   "mods.ban_title": "Mods können zur Kontosperre führen",
   "mods.ban_warning": "Mods sind für die offiziellen Server aktiv. HoYoverse kann ein Konto dafür sperren.",
   "mods.cancel": "Abbrechen",
-  "mods.companion_not_started": "Compass startet Begleitprogramme wie einen FPS-Unlocker oder XXMI noch nicht mit dem Spiel, daher lassen sie sich nicht einschalten.",
-  "mods.companion_title": "Begleitprogramme starten noch nicht",
   "mods.conflict": "{holder} lädt bereits als {name}. Zuerst diesen Mod deaktivieren.",
   "mods.empty_description": "Die Datei eines Mods hinzufügen, und Compass behält eine Kopie, bereit zum Aktivieren für jede Installation.",
   "mods.empty_title": "Noch keine Mods",
