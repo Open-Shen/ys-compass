@@ -45,12 +45,17 @@ swap logic moves into `open-shen-install` with it, so both apps share one implem
 
 ## Hosted
 
-The user types one address as `host[:port]`, with no scheme; the port defaults to 8080. Compass
-trims it, rejects whitespace or a scheme inside it, keeps a list of recent addresses per install,
-and launches the game with `--server <host>:<port>`, the port always written out. The patch fetches
-everything else from that server. The flag doesn't exist yet (`008`, item 5); until it does, the
-patch's existing `--ps-addr <host> --ps-port <port>` pair is the only way in, and Compass doesn't
-build against it, per the human's instruction.
+The user types one address: a URL, `http://` or `https://`, a host (name, IPv4 or bracketed
+IPv6), an optional port and an optional path, or a bare `host[:port]` as before. Compass trims it,
+rejects whitespace, any other scheme and anything but a host name or IP, keeps a list of recent
+addresses per install, and launches the game with `--server <address>`. The patch (`008`, item 5)
+fetches `<url>/server.json` for a URL with no path or `/`, any other path as given, and reads a
+URL without a scheme as `http://`; everything else comes from that file.
+
+Default ports: a URL with no port takes its scheme's, 80 or 443, as the patch does, and is passed
+as typed. A bare `host` keeps Open Shen's HTTP port, 8080, and is saved and passed with the port
+written out (`play.example.org:8080`), so the patch's own default of 80 never applies to it and
+settings saved before URLs load unchanged.
 
 ## Local server
 
@@ -96,8 +101,9 @@ as the session leader of its own PTY. Before the spawn Compass test-binds every 
 config names (HTTP and admin on TCP, the game on UDP) and refuses to start, naming the port, when
 one is taken. The server is ready when `/healthz` on the HTTP port answers.
 The `game serving tunnels at` log line is only a hint: it's logged before the gate, SDK and
-dispatch start. Play then launches the game with `--server` at the HTTP listener's address from
-`open-shen.toml` (see "Launch build").
+dispatch start. Play then launches the game with `--server http://<address>`, the HTTP listener's
+address from `open-shen.toml` (never the game port), so the patch fetches the server's
+`/server.json` (see "Launch build").
 
 **Stop.** Open Shen saves every player before exiting on Ctrl+C at an empty prompt. On Linux
 Compass sends Ctrl+U (clear the line) then Ctrl+C into the PTY. On Windows, where the server has no
@@ -176,13 +182,20 @@ serve it yet (`008`, item 7).
 
 - `ServerMode` (`Official`, `Offline`, `Hosted`, `LocalServer`) with `patch_edition()`: none for
   Official, `Edition::Offline` for Offline, `Edition::Patch` for the other two.
-- `ServerAddress`: `host[:port]`, trimmed, port 8080 by default, IPv6 only in brackets; refuses
-  whitespace, a scheme and anything but a host name or IP. Serialized as its string, so recent
-  address lists store what the user sees. `launch_args` builds `--server <host:port>` from it
-  (always with the port), `127.0.0.1:<http port>` for Local server, and nothing for Official and
-  Offline.
-- `ServerAddress` keeps its fields crate-private behind `host()` and `port()`. Hosts follow Open
-  Shen's rule, minus empty or dash-edged labels and dotted digits that aren't IPv4.
+- `ServerAddress`: `http(s)://host[:port][path]` or a bare `host[:port]`, trimmed, IPv6 only in
+  brackets, with the default ports from "Hosted"; refuses whitespace, a scheme other than http or
+  https (`AddressError::UnsupportedScheme`), an empty host and anything but a host name or IP.
+  Serialized as its string, so recent address lists and settings saved before URLs both load.
+  Shown as the patch reads it: the scheme lowercased, a URL's default port dropped, a bare
+  address's port written out. `launch_args` builds `--server <address>` from it,
+  `--server http://<http listener>` for Local server, and nothing for Official and Offline.
+- `ServerAddress` keeps its fields crate-private behind `host()` and `port()`; the frp, playit and
+  network addresses build it with `ServerAddress::new(host, port)`, a bare `host:port`, and
+  `parse_host_port` keeps their rules. Hosts follow Open Shen's rule, minus empty or dash-edged
+  labels and dotted digits that aren't IPv4.
+- Tests: the parser (http, https, bare, ports, paths, IPv6, a bad scheme, whitespace, empty), a
+  serde round trip of a saved `host:port`, and `launch_args` per mode. In-app: the address box's
+  error and saved form; the game started with an https URL and the Local launch's URL.
 - `ServerSettings`: region, HTTP, game and admin ports, advertised host and port,
   `allow_new_accounts`, admin token (32 random bytes as hex, never in `Debug`). The integration task embeds it in the
   install settings.
@@ -233,7 +246,7 @@ launch arguments per mode, the readiness log-hint matcher, the Astrolabe swap as
 from the current file state to the steps to run (including the crash-recovery states), and the
 key-to-escape-sequence table in the `terminal` module.
 
-In-app checks: Hosted against a running server (once the patch takes `--server`); Local server on
+In-app checks: Hosted against a running server; Local server on
 Linux with colour, Tab completion and history; Local server on Windows with colour (completion
 after `008`, item 1); Stop saves and exits 0; a bad config shows the exit-2 error; official launch
 after an Open Shen launch finds the original DLL back; the GM panel opens in game.
