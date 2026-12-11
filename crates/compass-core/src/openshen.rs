@@ -97,7 +97,7 @@ impl Scheme {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ServerAddress {
-    /// None for a bare `host:port`, which the patch reads as http.
+    /// None for a bare `host:port`: the patch reads it as http.
     scheme: Option<Scheme>,
     pub(crate) host: String,
     pub(crate) port: u16,
