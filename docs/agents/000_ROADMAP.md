@@ -105,8 +105,8 @@ and the plan files build on them without reopening them.
 - Older game versions stay downloadable: `getBuild` with `tag=6.0.0` still returns a manifest, and
   its manifest and chunks still download, verified 12-09-2026. Downgrades are a full Sophon build
   of the older tag, never a reverse patch.
-- Hosted mode passes `--server <host[:port]>` to the client patch, a flag that doesn't exist yet.
-  The patch fetches everything else from the server.
+- Hosted mode passes `--server <url or host[:port]>` to the client patch, which takes it since
+  12-11-2026 (`008`, item 5). The patch fetches everything else from the server.
 - Offline mode is the client patch's job; Compass only makes sure the server binary is downloaded
   and the patch can find it. That half isn't built upstream yet, so the mode shows disabled with
   the reason until it is.
