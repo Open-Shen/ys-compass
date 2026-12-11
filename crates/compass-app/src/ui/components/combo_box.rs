@@ -80,6 +80,7 @@ impl RenderOnce for ComboBox {
         .build(self.id, window, cx)
         .h(tokens::CONTROL_HEIGHT)
         .min_w(tokens::COMBO_MIN_WIDTH)
+        .max_w(tokens::DIALOG_MAX)
         .px(tokens::CONTROL_PAD_X)
         .gap(tokens::BUTTON_GAP)
         .justify_between()
