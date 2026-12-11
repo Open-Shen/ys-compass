@@ -766,8 +766,9 @@ Messages: a little-endian `u32` length, then JSON, at most 64 KiB. Unknown field
 variants, malformed or oversized frames end the connection, and the broker exits.
 
 - `Request::Launch { program, args, env }`: the game, nothing else.
-- `Request::Verify { program }`: run a launch's checks on the game without starting it, and lock it.
-- `Request::Release { program }`: let go of the game's lock.
+- `Request::Verify { program }`: run a launch's checks on the game without starting it, and lock
+  it.
+- `Request::Release { folder }`: let go of every game locked in that folder.
 - `Request::Register { install_dir, user_dir, layout }`: the Offline HKLM values.
 - `Reply::Launched { pid }`, `Reply::Verified`, `Reply::Released`, `Reply::Registered`,
   `Reply::Refused(reason)`.
@@ -780,12 +781,13 @@ What the broker checks (the unelevated side is untrusted):
   the handle's final path (`GetFinalPathNameByHandleW`) to equal the canonical path. It launches
   the canonical path without its `\\?\` prefix, so the final-path check also refuses a path that
   changes meaning once the prefix is gone (a trailing dot or space in a folder name).
-- On that handle, `WinVerifyTrust` (`WINTRUST_ACTION_GENERIC_VERIFY_V2`, no UI) must accept the
-  Authenticode signature, and the leaf signer's subject name (`CertGetNameStringW`,
-  `CERT_NAME_SIMPLE_DISPLAY_TYPE`) must be one of the publisher's: `COGNOSPHERE PTE. LTD.` or
-  `miHoYo Co.,Ltd.`, compared exactly. Revocation isn't checked (`WTD_REVOKE_NONE`,
-  `WTD_REVOCATION_CHECK_NONE`), so no CRL or OCSP fetch can hang a launch. Chain building may
-  still fetch a missing root through Windows' own root update, bounded by its timeouts.
+- On that handle, a full check's `WinVerifyTrust` (`WINTRUST_ACTION_GENERIC_VERIFY_V2`, no UI; under
+  the lock below, a launch may skip it) must accept the Authenticode signature, and the leaf
+  signer's subject name (`CertGetNameStringW`, `CERT_NAME_SIMPLE_DISPLAY_TYPE`) must be one of the
+  publisher's: `COGNOSPHERE PTE. LTD.` or `miHoYo Co.,Ltd.`, compared exactly. Revocation isn't
+  checked (`WTD_REVOKE_NONE`, `WTD_REVOCATION_CHECK_NONE`), so no CRL or OCSP fetch can hang a
+  launch. Chain building may still fetch a missing root through Windows' own root update, bounded by
+  its timeouts.
 - The names were read from the signed files on the developer's machine, read only: the
   PKCS#7 blob at the PE security directory of the global client's `GenshinImpact.exe` (6.x) gives
   the leaf `CN=COGNOSPHERE PTE. LTD., O=COGNOSPHERE PTE. LTD., L=Singapore, C=SG`, as do its
@@ -822,28 +824,51 @@ another handle kept the file open, could leave the USN as it was.
   the launch refuses again later with its own message.
 - `Verify` runs a launch's checks without starting anything: the name rule, the canonical path,
   the deny-write open, the final-path match, `WinVerifyTrust` and the publisher. Not the
-  environment, which a launch brings.
+  environment, which a launch brings. Like a launch, it skips `WinVerifyTrust` when the handle
+  already held is on the same file (a `Verify` after a launch locked it).
+- Only a local fixed disk is locked. `Verify` refuses a canonical path on a share
+  (`\\?\UNC\`, which covers mapped drives, `\\wsl.localhost` and WebDAV) or on a volume
+  `GetDriveTypeW` doesn't call `DRIVE_FIXED` (the root from `GetVolumePathNameW`, so a volume
+  mounted in a folder counts as itself). A share's server, not Windows, decides what its share
+  modes mean, and on Samba or 9P a writer on the server side never sees them. Such a game still
+  launches, with the full check every time and no handle kept past `CreateProcessW`.
+- Before a full check, the broker opens the exe once for writing (share READ, no write, no
+  truncation) and closes it. On a write-access open, a file system calls `MmFlushImageSection`
+  with `MmFlushForWrite`, which destroys an image section nothing maps any more and fails the open
+  while one is mapped. So a section cached from other bytes (a Herpaderping-style swap: write a
+  payload, map it as an image, write the signed bytes back) can't be reused once its maps are
+  gone. Mitigation, unverified: it rests on NTFS following the FastFat sample. A failed purge
+  refuses `Verify` and keeps a launch from keeping its handle; a read-only exe or a running game
+  fails it too. While someone still maps such a section, a launch goes ahead with its full check
+  as it did before the lock, so that exposure stays. A narrow window also remains between the
+  purge and the deny-write open.
 - The broker keeps the handle of each check that passed, in memory only, keyed by the canonical
   path. While it's held, nobody can open the exe for writing, delete or rename it or a folder
   above it, or map it writable (that needs a write handle). A writable mapping made before the
-  check makes the deny-write open fail, so the check refuses.
+  check makes the deny-write open fail, so the check refuses, and so does a launch while the
+  mapping lives.
 - Launch, with a handle held for the canonical path: the broker opens the exe deny-write again,
   checks its final path, and compares it with the held handle (`GetFileInformationByHandleEx`
-  with `FileIdInfo`: volume serial and 128-bit file id). The same file skips `WinVerifyTrust`.
-  Anything else drops the held handle and runs the full check, which keeps its handle when it
-  passes, so the next launch is fast. With none held, the launch runs the full check and keeps it
-  the same way.
-- `Release` drops the handle held for its canonical path, if any, and replies `Released` either
-  way. From the untrusted side it only costs the next launch a full check.
+  with `FileIdInfo`: volume serial and 128-bit file id). The same file skips the purge and
+  `WinVerifyTrust`. Anything else drops the held handle and runs the full check, which keeps its
+  handle when it passes, so the next launch is fast. With none held, the launch runs the full
+  check and keeps it the same way.
+- `Release { folder }` drops every handle held for an exe whose canonical parent is the
+  canonical folder, and replies `Released` either way. A device path or a relative one is never
+  resolved. From the untrusted side it only costs the next launch a full check. It names the
+  folder, not the exe `Install::open` reads, so a folder whose `GenshinImpact_Data` is gone, or
+  whose region now reads differently, still lets go.
 - Compass sends `Release`, waiting for the reply, before each job that writes or removes the
   install's folder: install, update (which applies a preload), preload, repair and deleting the
   game. When the job ends, done or failed, it sends `Verify` again in the background. Removing an
-  install from the list and Locate release the old folder for good. With no broker running
-  there's no lock, so nothing is sent. A `Release` that fails or times out is logged and the job
-  runs anyway; a still-held exe then fails it with a sharing violation, which it reports.
-- Compass counts the jobs writing each folder, and a `Verify` for a folder with one running is
-  skipped. The count is read under the broker mutex, so a startup `Verify` can't land between a
-  `Release` and its job.
+  install from the list and Locate release the old folder for good; Locate then sends `Verify`
+  for the new folder. With no broker running there's no lock, so nothing is sent. A `Release`
+  that fails or times out is logged and the job runs anyway; a still-held exe then fails it with
+  a sharing violation, which it reports.
+- Compass's `Holds` keeps a `Verify` off a folder while a job writes it (a count per folder) and
+  off a folder whose install left it, so a startup `Verify` still queued can't lock a removed
+  install. Both are read under the broker mutex, so a startup `Verify` can't land between a
+  `Release` and its job. A job on the folder or a Locate to it clears the left mark.
 - The Astrolabe swap, its put-back and mods write beside the exe, never the exe or a folder above
   it, so they run under the lock.
 - The broker exiting closes every handle, so no lock outlives Compass.
@@ -855,7 +880,8 @@ companion carries no environment. A launch asks for the broker only when it star
 itself, so a wrapping companion's launch costs no broker prompt.
 
 Compass's side: `broker::launch`, `broker::register` and the lock's `Verify` and `Release` share
-the one connection behind a tokio mutex, so a request made while the startup prompt is open waits for it. Compass checks a request
+the one connection behind a tokio mutex, so a request made while the startup prompt is open waits
+for it. Compass checks a request
 against the 64 KiB limit before taking the pipe, and refuses an oversized one locally
 (`launch.admin_failed`), never as a dead broker. Before asking, `offline::needs_reregister`
 (read-only, unelevated) decides whether HKLM needs a write at all, so an Offline launch whose
@@ -921,13 +947,16 @@ drive the unelevated Compass) can still:
 
 What the lock costs: while Compass runs, nothing else (HoYoPlay, the user in Explorer, another
 tool) can update the game exe, or delete, rename or move it or any folder above it. Closing
-Compass lets go.
+Compass lets go. To move an install, quit Compass, move the folder, then Locate it. The game, its
+protection driver and a wrapping companion now run beside the held handle; nobody has seen one
+of them open the exe for writing yet (in-app checks under APP-8).
 
 Tests: frames (round trip, oversized refused before writing and on reading, malformed, unknown
-variant or field, `Verify` and `Release` included); the `--broker` arguments; `check_launch` (either game name in any case,
-another name, a relative path, a missing file, a link out of the folder); the environment rule;
-the publisher-name match; `check_register` (relative, `..` or device-path folders, a missing
-binary, a link to another file, a good one); the reply-timeout decision; `quote_windows_arg`;
-`needs_reregister` on Linux prefixes. Everything Win32 (the signature, the held handle and the
-lock, the parent check, the foreground, the startup check) is an in-app (Windows) check under
-APP-8, unticked.
+variant or field, `Verify` and `Release` included); the `--broker` arguments; `check_launch` (either
+game name in any case, another name, a relative path, a missing file, a link out of the folder); the
+environment rule; the publisher-name match; `check_register` (relative, `..` or device-path folders,
+a missing binary, a link to another file, a good one); the reply-timeout decision;
+`quote_windows_arg`; `needs_reregister` on Linux prefixes; `Holds` (the job count, a left folder
+after a job and after a Locate, an end with no job). Everything Win32 (the signature, the held
+handle and the lock, the parent check, the foreground, the startup check) is an in-app (Windows)
+check under APP-8, unticked.
