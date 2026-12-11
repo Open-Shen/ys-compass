@@ -193,6 +193,7 @@
   "launch.offline_admin": "離線模式需要以系統管理員身分執行 YS Compass 才能註冊伺服器。請以系統管理員身分重新啟動後再試。",
   "launch.offline_downloading": "伺服器頁面正在下載 Open Shen 伺服器。請等待下載完成後再試。",
   "launch.offline_failed": "無法為離線模式註冊 Open Shen 伺服器。詳細資訊請查看記錄。",
+  "launch.offline_game_running": "另一個安裝已在離線模式下遊戲，同一時間只能有一個遊戲使用 Open Shen 伺服器。請關閉那個遊戲後再試。",
   "launch.offline_other_server": "{path} 已註冊為離線模式的伺服器，可攜版 YS Compass 不會取代它。請改用已安裝的 YS Compass 進行離線遊戲。",
   "launch.offline_server_running": "本機伺服器正在執行，而離線模式會在相同連接埠上啟動自己的伺服器。請先在伺服器頁面停止它。",
   "launch.offline_user_dir": "Open Shen 安裝程式沒有為伺服器設定可用的使用者資料夾。請用安裝程式修復 Open Shen 後再試。",

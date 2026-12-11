@@ -193,6 +193,7 @@
   "launch.offline_admin": "오프라인 모드에서 서버를 등록하려면 YS Compass를 관리자 권한으로 실행해야 합니다. 관리자 권한으로 다시 시작한 뒤 다시 시도하세요.",
   "launch.offline_downloading": "서버 페이지에서 Open Shen 서버를 다운로드하고 있습니다. 끝날 때까지 기다린 뒤 다시 시도하세요.",
   "launch.offline_failed": "오프라인용 Open Shen 서버를 등록하지 못했습니다. 자세한 내용은 로그에 있습니다.",
+  "launch.offline_game_running": "다른 설치본이 이미 오프라인 모드로 플레이 중이며, Open Shen 서버는 한 번에 한 게임만 사용할 수 있습니다. 그 게임을 닫은 뒤 다시 시도하세요.",
   "launch.offline_other_server": "{path}이(가) 이미 오프라인용 서버로 등록되어 있으며, 포터블 YS Compass는 이를 바꾸지 않습니다. 설치된 YS Compass에서 오프라인으로 플레이하세요.",
   "launch.offline_server_running": "로컬 서버가 실행 중이며, 오프라인 모드는 같은 포트로 자체 서버를 시작합니다. 먼저 서버 페이지에서 중지하세요.",
   "launch.offline_user_dir": "Open Shen 설치 프로그램이 서버에 사용할 수 있는 사용자 폴더를 남기지 않았습니다. 설치 프로그램으로 Open Shen을 복구한 뒤 다시 시도하세요.",

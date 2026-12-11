@@ -34,6 +34,8 @@ pub enum OfflineError {
     UserDir(PathBuf),
     #[error("the Local server is running on the ports Offline's server needs")]
     LocalServerRunning,
+    #[error("another Offline game is using the server")]
+    OfflineRunning,
     #[error("the Server page is downloading the server")]
     ServerDownloading,
     #[error("{0:?} port {1} is in use")]

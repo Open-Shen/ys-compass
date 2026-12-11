@@ -193,6 +193,7 @@
   "launch.offline_admin": "O modo Offline precisa que o YS Compass seja executado como administrador para registar o servidor. Reinicie-o como administrador e tente novamente.",
   "launch.offline_downloading": "A página do servidor está a transferir o servidor Open Shen. Aguarde até terminar e tente novamente.",
   "launch.offline_failed": "Não foi possível registar o servidor Open Shen para o modo Offline. O registo tem os detalhes.",
+  "launch.offline_game_running": "Outra instalação já está a jogar no modo Offline, e só um jogo de cada vez pode usar o servidor Open Shen. Feche esse jogo e tente novamente.",
   "launch.offline_other_server": "{path} já está registado como servidor do modo Offline, e um YS Compass portátil não o substitui. Jogue Offline a partir do YS Compass instalado.",
   "launch.offline_server_running": "O servidor local está em execução, e o modo Offline inicia o seu próprio servidor nas mesmas portas. Pare-o primeiro na página do servidor.",
   "launch.offline_user_dir": "O instalador do Open Shen deixou o servidor sem uma pasta de utilizador válida. Repare o Open Shen com o seu instalador e tente novamente.",

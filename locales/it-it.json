@@ -193,6 +193,7 @@
   "launch.offline_admin": "La modalità Offline richiede che YS Compass sia eseguito come amministratore per registrare il server. Riavvialo come amministratore, poi riprova.",
   "launch.offline_downloading": "La pagina Server sta scaricando il server Open Shen. Attendi che finisca, poi riprova.",
   "launch.offline_failed": "Impossibile registrare il server Open Shen per la modalità Offline. Il registro ha i dettagli.",
+  "launch.offline_game_running": "Un'altra installazione sta già giocando in modalità Offline, e un solo gioco alla volta può usare il server Open Shen. Chiudi quel gioco, poi riprova.",
   "launch.offline_other_server": "{path} è già registrato come server per la modalità Offline, e uno YS Compass portatile non lo sostituisce. Gioca Offline dallo YS Compass installato.",
   "launch.offline_server_running": "Il server locale è attivo, e la modalità Offline avvia un proprio server sulle stesse porte. Arrestalo prima dalla pagina Server.",
   "launch.offline_user_dir": "Il programma di installazione di Open Shen non ha lasciato al server una cartella utente valida. Ripara Open Shen con il suo programma di installazione, poi riprova.",

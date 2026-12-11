@@ -1397,7 +1397,8 @@ async fn prepare_offline(
 ) -> Result<Claim, LaunchError> {
     let claim = server_use::claim(ServerUse::Offline).map_err(|clash| match clash {
         ServerUse::Download => OfflineError::ServerDownloading,
-        ServerUse::Local | ServerUse::Offline => OfflineError::LocalServerRunning,
+        ServerUse::Local => OfflineError::LocalServerRunning,
+        ServerUse::Offline => OfflineError::OfflineRunning,
     })?;
 
     let (paths, missing) = {

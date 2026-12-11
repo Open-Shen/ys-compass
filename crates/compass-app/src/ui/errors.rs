@@ -102,6 +102,7 @@ fn offline_error_text(error: &OfflineError) -> String {
     match error {
         OfflineError::UserDir(_) => t("launch.offline_user_dir"),
         OfflineError::LocalServerRunning => t("launch.offline_server_running"),
+        OfflineError::OfflineRunning => t("launch.offline_game_running"),
         OfflineError::ServerDownloading => t("launch.offline_downloading"),
         OfflineError::Download(error) => describe_download_failure(error.failure()),
         OfflineError::PortBusy(listener, port) => tf(

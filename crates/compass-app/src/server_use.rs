@@ -15,18 +15,19 @@ pub(crate) enum ServerUse {
 #[derive(Debug, Default)]
 struct Users {
     local: bool,
-    offline: usize,
+    offline: bool,
     download: bool,
 }
 
 impl Users {
     /// The use already under way that `wanted` can't run beside, if any.
     fn clash(&self, wanted: ServerUse) -> Option<ServerUse> {
-        let offline = (self.offline > 0).then_some(ServerUse::Offline);
         match wanted {
-            ServerUse::Local | ServerUse::Download => offline,
             ServerUse::Offline if self.local => Some(ServerUse::Local),
-            ServerUse::Offline => self.download.then_some(ServerUse::Download),
+            ServerUse::Offline if self.download => Some(ServerUse::Download),
+            ServerUse::Local | ServerUse::Download | ServerUse::Offline => {
+                self.offline.then_some(ServerUse::Offline)
+            }
         }
     }
 
@@ -37,7 +38,7 @@ impl Users {
 
         match wanted {
             ServerUse::Local => self.local = true,
-            ServerUse::Offline => self.offline += 1,
+            ServerUse::Offline => self.offline = true,
             ServerUse::Download => self.download = true,
         }
 
@@ -47,13 +48,13 @@ impl Users {
     fn give_back(&mut self, used: ServerUse) {
         match used {
             ServerUse::Local => self.local = false,
-            ServerUse::Offline => self.offline -= 1,
+            ServerUse::Offline => self.offline = false,
             ServerUse::Download => self.download = false,
         }
     }
 }
 
-static USERS: Mutex<Users> = Mutex::new(Users { local: false, offline: 0, download: false });
+static USERS: Mutex<Users> = Mutex::new(Users { local: false, offline: false, download: false });
 
 /// A use under way, until it's dropped.
 #[derive(Debug)]
@@ -115,17 +116,15 @@ mod tests {
     }
 
     #[test]
-    fn the_last_offline_game_to_end_frees_the_server() {
+    fn a_second_offline_game_waits_for_the_first_to_end() {
         let mut users = Users::default();
 
         users.take(ServerUse::Offline).unwrap();
         let second = users.take(ServerUse::Offline);
         users.give_back(ServerUse::Offline);
-        let one_left = users.clash(ServerUse::Local);
-        users.give_back(ServerUse::Offline);
+        let after = users.take(ServerUse::Offline);
 
-        assert_eq!(second, Ok(()), "two Offline games");
-        assert_eq!(one_left, Some(ServerUse::Offline), "one still plays");
-        assert_eq!(users.clash(ServerUse::Local), None, "both ended");
+        assert_eq!(second, Err(ServerUse::Offline), "two Offline games");
+        assert_eq!(after, Ok(()), "the first ended");
     }
 }
