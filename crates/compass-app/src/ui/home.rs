@@ -551,7 +551,7 @@ impl Render for Home {
             (Some((kind, progress)), _) => job_card(kind, progress, cx),
             (None, Some(LaunchStep::Runtime(current, total))) => runtime_card(current, total, cx),
             (None, Some(LaunchStep::Server(progress))) => server_card(progress, cx),
-            (None, None) => self.render_news(side, window, cx),
+            (None, Some(LaunchStep::Wineserver) | None) => self.render_news(side, window, cx),
         };
         let notice = self
             .notice(install.as_ref(), state, cx)

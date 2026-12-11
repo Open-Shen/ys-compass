@@ -134,7 +134,7 @@ pub(crate) enum JobFailure {
 )]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LaunchError {
-    #[error("the launch was cancelled before any file moved")]
+    #[error("the launch was cancelled before the game started")]
     Cancelled,
     #[error("the Local server didn't get ready")]
     ServerNotReady,
@@ -267,13 +267,16 @@ pub(crate) enum LaunchStep {
     Runtime(u64, u64),
     /// The Open Shen server an Offline launch found missing.
     Server(DownloadProgress),
+    /// The prefix's wineserver, before an Offline launch edits its `system.reg`.
+    #[cfg_attr(windows, expect(dead_code, reason = "Windows has no wineserver"))]
+    Wineserver,
 }
 
 struct Session {
     /// When the watch first saw the game, for the play time of a session cut short by quitting.
     started: Option<Instant>,
     step: Option<LaunchStep>,
-    /// Stops the launch, until its first file moves.
+    /// Stops the launch while it waits on a `LaunchStep`.
     cancel: watch::Sender<bool>,
     _run: RuntimeTask<()>,
 }
@@ -389,7 +392,7 @@ impl Games {
         }
     }
 
-    /// Stops a launch that hasn't moved a file yet; later on, the game starts anyway.
+    /// Stops a launch still waiting on a `LaunchStep`; past those, the game starts anyway.
     pub(crate) fn stop_launch(&self, id: &InstallId) {
         if let Some(session) = self.sessions.get(id)
             && session.started.is_none()
@@ -1324,7 +1327,16 @@ async fn run_launch(
             &launched, &game, &data_dir, &plan, client, &mut files, &persist,
         )
         .await?;
-        let stop = launch(&launched, &game, &data_dir, &plan, prepared).await?;
+        let stop = launch(
+            &launched,
+            &game,
+            &data_dir,
+            &plan,
+            prepared,
+            &launch_step,
+            &cancelled,
+        )
+        .await?;
         info!("started the game from {}", game.folder().display());
 
         let ended = watch_game(&game, &state).await;
@@ -1969,6 +1981,8 @@ async fn launch(
     _data_dir: &Path,
     plan: &LaunchPlan,
     Prepared: Prepared,
+    _step: &watch::Sender<Option<LaunchStep>>,
+    _cancelled: &watch::Receiver<bool>,
 ) -> Result<Option<LaunchCommand>, LaunchError> {
     if !install.env.is_empty() {
         warn!(
@@ -2020,6 +2034,8 @@ async fn launch(
     data_dir: &Path,
     plan: &LaunchPlan,
     Prepared(runner): Prepared,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
 ) -> Result<Option<LaunchCommand>, LaunchError> {
     use compass_core::compat::{
         Companion, LaunchInput, companion_command, first_run_command, launch_command,
@@ -2071,7 +2087,7 @@ async fn launch(
 
     // After the first run, which creates `system.reg`.
     if plan.edition == Some(Edition::Offline) {
-        register_offline(data_dir, &prefix.join("pfx")).await?;
+        register_offline(data_dir, &prefix.join("pfx"), step, cancelled).await?;
     }
 
     // Every command is built before any spawns, so a build error leaves nothing running.
@@ -2094,7 +2110,12 @@ async fn launch(
 
 /// Registers the server in the prefix's `system.reg`, once its wineserver has exited if it must.
 #[cfg(not(windows))]
-async fn register_offline(data_dir: &Path, pfx: &Path) -> Result<(), LaunchError> {
+async fn register_offline(
+    data_dir: &Path,
+    pfx: &Path,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
+) -> Result<(), LaunchError> {
     let layout = Layout::of(data_dir);
     let (paths, needed) = {
         let (data_dir, pfx) = (data_dir.to_owned(), pfx.to_owned());
@@ -2110,7 +2131,18 @@ async fn register_offline(data_dir: &Path, pfx: &Path) -> Result<(), LaunchError
         return Ok(());
     }
 
-    offline::wait_for_wineserver(pfx).await;
+    step.send_replace(Some(LaunchStep::Wineserver));
+    let mut cancelled = cancelled.clone();
+    let stopped = tokio::select! {
+        () = offline::wait_for_wineserver(pfx) => false,
+        _ = cancelled.wait_for(|stop| *stop) => true,
+    };
+
+    step.send_replace(None);
+
+    if stopped {
+        return Err(LaunchError::Cancelled);
+    }
 
     let pfx = pfx.to_owned();
     tokio::task::spawn_blocking(move || offline::register(&paths, layout, Some(&pfx))).await??;
