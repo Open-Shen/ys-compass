@@ -216,12 +216,15 @@ fn refuse_unwritable(
 }
 
 /// Registers a freshly downloaded binary in `target`, or `None` when that one isn't ours to touch.
+///
+/// A prefix with no `system.reg` yet is skipped: its first launch registers.
 pub fn reregister(
     paths: &ServerPaths,
     layout: Layout,
     target: &Target,
 ) -> Result<Option<Registration>, OfflineError> {
     let pfx = match target {
+        Target::Offline(Some(pfx)) if !pfx.join("system.reg").is_file() => return Ok(None),
         Target::Offline(pfx) => pfx.as_deref(),
         Target::Installer(pfx) => {
             let pfx = pfx.as_deref();
@@ -634,6 +637,22 @@ mod tests {
             });
 
             assert_eq!(failures, 0);
+        }
+
+        #[test]
+        fn a_download_skips_an_offline_prefix_not_created_yet() {
+            let root = tempfile::tempdir().unwrap();
+            let paths = layout_with_files(root.path());
+            let pfx = root.path().join("prefixes/new/pfx");
+
+            let skipped = reregister(
+                &paths,
+                Layout::Installed,
+                &Target::Offline(Some(pfx.clone())),
+            );
+
+            assert!(matches!(skipped, Ok(None)), "{skipped:?}");
+            assert!(!pfx.exists(), "left alone");
         }
 
         #[test]
