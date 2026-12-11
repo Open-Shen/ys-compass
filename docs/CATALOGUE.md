@@ -438,19 +438,21 @@ lists every check nobody has run yet.
     says it was saved by a newer version and saving another install keeps the table unchanged.
   - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
     Tab away; the key is gone.
-  - [ ] **In-app (Linux):** Browse… sits beside the Wine Prefix box; Tab from the box reaches it
-    and a screen reader names it "Browse…".
+  - [x] **In-app (Linux):** Browse… sits beside the Wine Prefix box and Tab from the box reaches it.
+  - [ ] **In-app (Linux):** a screen reader names the button beside the Wine Prefix box "Browse…".
   - [ ] **In-app (Linux):** Browse… opens the system folder picker; the picked folder fills the
     Wine Prefix box and `compass.toml` saves it.
-  - [ ] **In-app (Linux):** add three environment variables and Tab away, then remove the middle
+  - [x] **In-app (Linux):** add three environment variables and Tab away, then remove the middle
     one; `compass.toml` holds the other two under the install's `env`, and focus moves to the
     next row's name, or to Add Variable after the last row.
-  - [ ] **In-app (Linux):** give two rows the same name; both say it's set more than once and
-    `compass.toml` keeps the previous variables until one is renamed.
-  - [ ] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
+  - [x] **In-app (Linux):** give two rows the same name; both say it's set more than once and
+    `compass.toml` keeps the previous variables until one is renamed or removed.
+  - [x] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
     shows unchanged after a restart.
-  - [ ] **In-app (Linux):** Tab runs name, value, remove along each row; a screen reader names them
-    "Variable name 1", "Value of DXVK_HUD" and "Remove DXVK_HUD".
+  - [x] **In-app (Linux):** Tab runs name, value, remove along each row, then Add Variable; Enter on
+    Add Variable adds a row with its name box focused.
+  - [ ] **In-app (Linux):** a screen reader names a row's controls "Variable name 1", "Value of
+    DXVK_HUD" and "Remove DXVK_HUD".
 
 ### OS: Open Shen modes, server, terminal
 
