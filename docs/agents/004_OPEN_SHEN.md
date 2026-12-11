@@ -94,13 +94,14 @@ and `--server`.
 **Keys.** The Open Shen release archive ships the stock `resources/keys/`, but autopatch's `/bin`
 serves only the bare binary, so a Compass download has no keys. Compass places them itself with
 the installer's `keys::place`, which generates `server.der` and `password.der` and places
-`client/2-5.der` in `<UserDir>/server/resources/keys`, never replacing a key already there. It
-does so before a Local server start, before an Offline launch, and right after a server download
-on the Server page or in an Offline launch; a start or launch is refused only when placing fails.
-A client key file the server would refuse (`keys::rejected`) refuses the start or launch, naming
-the file, before any key is written. Generated
-keys work: the offline client fetches its keys from the server it started, and falls back to the
-keys built into the patch only when that fetch fails with `require_fetched_keys` off.
+`client/2-5.der` in `<UserDir>/server/resources/keys`, never replacing an intact key (a `.pem` of
+the same name, or a client file with the same id such as `03.der`, counts; an empty or cut-off
+`.der` is written again). It does so before a Local server start, before an Offline launch, and
+right after a server download on the Server page or in an Offline launch; a start or launch is
+refused when placing fails. A client key file the server would refuse (`keys::rejected`) refuses
+the start or launch, naming the file, before any key is written. Generated keys work: the offline
+client fetches its keys from the server it started, and falls back to the keys built into the
+patch only when that fetch fails with `require_fetched_keys` off.
 
 **Start.** Compass spawns the server in a pseudo-terminal (the `terminal` module), with `--config`,
 the working folder above, `TERM=xterm-256color` and `COLORTERM=truecolor`. A real terminal is what
@@ -701,16 +702,16 @@ fails the link with a duplicate `MANIFEST` resource. An elevated window changes:
   `launch_elevated` and `run_elevated_cmd` still work, with no prompt of their own.
 
 Unit tests: `decide` (equal, portable over another binary, portable over none or the same file,
-installed over another); `ServerPaths` dirs for both layouts; `registered` reading a
-`system.reg` written by `write_server`, with Wine's escaping and non-ASCII; `register` into a
-fake `pfx/system.reg` (written, then `Current`, portable refusal, eight threads racing on one
-file); `needs_register`; `check_files` (`UserDir`); `keys_target` (relative and empty
-`UserDir` refused, an absolute one gives `keys_dir()`); `place_keys` into an empty folder and over
-existing keys, which stay byte for byte; `write_config` refusing a held port before it writes;
-`write_config` writing once and leaving a hand-edited file; `reregister` (Offline target, one
-with no `system.reg`, installer target naming this binary or another); `registry_targets` on
-both OS; `binary_landed`; `place_keys` refusing a stray client key before writing; `prepare` refusing a
-relative user folder before creating anything; `probes` per OS; `lingers`; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;
-the Offline plan. In-app (OS-8): the Windows HKLM values, the Linux prefix, the download on
-launch, the clashes, the wineserver wait and its Cancel, a stale hash, and keys placed on a
-Local start, an Offline launch and a download.
+installed over another); `ServerPaths` dirs for both layouts; `locations::read_server` reading
+back what `register` wrote, non-ASCII included; `register` into a fake `pfx/system.reg` (written,
+then `Current`, portable refusal, eight threads racing on one file); `needs_register`;
+`check_files` (`UserDir`); `keys_target` (relative and empty `UserDir` refused, an absolute one
+gives `keys_dir()`); `place_keys` from eight threads at once, and refusing a stray client key
+before writing; `write_config` refusing a held port before it writes, writing once and leaving a
+hand-edited file; `reregister` (Offline target, one with no `system.reg`, installer target naming
+this binary or another); `registry_targets` on both OS; `binary_landed`; `prepare` refusing a
+relative user folder before creating anything; `probes` per OS; `lingers`; `wait_while` with
+paused time; a wineserver without `WINEPREFIX`; `server_use` clashes; the Offline plan. In-app
+(OS-8): the Windows HKLM values, the Linux prefix, the download on launch, the clashes, the
+wineserver wait and its Cancel, a stale hash, and keys placed on a Local start, an Offline launch
+and a download.
