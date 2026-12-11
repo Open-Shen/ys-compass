@@ -480,7 +480,8 @@ impl ModsPage {
                 "mods-others-off",
                 t("mods.others_off_title"),
                 t("mods.others_off"),
-            );
+            )
+            .wrap();
             bars.push(bar.into_any_element());
         }
 
