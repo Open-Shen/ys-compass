@@ -372,7 +372,7 @@ fn env_error(name: &str, value: &str, names: &[&str]) -> Option<EnvError> {
         return (!value.trim().is_empty()).then_some(EnvError::NoName);
     }
 
-    if name.contains(['=', '\0']) {
+    if name.contains(|c: char| c == '=' || c == '\0' || c.is_whitespace()) {
         Some(EnvError::BadName)
     } else if value.contains('\0') {
         Some(EnvError::BadValue)
@@ -789,6 +789,7 @@ mod tests {
             (" ", "value"),
             ("A=B", "1"),
             ("A\0", "1"),
+            ("MY VAR", "1"),
             ("C", "x\0y"),
         ]);
 
@@ -799,6 +800,7 @@ mod tests {
             vec![
                 None,
                 Some(EnvError::NoName),
+                Some(EnvError::BadName),
                 Some(EnvError::BadName),
                 Some(EnvError::BadName),
                 Some(EnvError::BadValue),

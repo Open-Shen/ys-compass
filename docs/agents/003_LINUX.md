@@ -209,7 +209,7 @@ Wine Prefix box.
   String>, Vec<Option<EnvError>>)` turns the rows into the map to save and each row's error. The
   name is trimmed, the value kept exactly (no shell sees it). A row with no name and a blank value
   is skipped. `EnvError::{NoName, BadName, BadValue, Duplicate}`: a value with no name, a name
-  holding `=` or NUL, a value holding NUL, a name two rows share (every row that shares it).
+  holding `=`, NUL or whitespace, a value holding NUL, a name two rows share (every row that shares it).
 - [12-11-2026] A row in error never holds back the others: the valid rows save, a removed row is
   gone, and a row in error keeps whatever was saved for its name. Its error opens "Not saved".
 - Rows save on Enter, on blur and on Remove, as the prefix box does.
