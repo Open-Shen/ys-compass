@@ -116,7 +116,7 @@ impl ServerAddress {
         }
 
         let Some((scheme, rest)) = text.split_once("://") else {
-            let (host, port) = parse_host_port(text, DEFAULT_HTTP_PORT)?;
+            let (host, port) = hosted_host_port(text, DEFAULT_HTTP_PORT)?;
             return Ok(Self::new(host, port));
         };
 
@@ -131,7 +131,7 @@ impl ServerAddress {
             return Err(AddressError::Host(String::new()));
         }
 
-        let (host, port) = parse_host_port(authority, scheme.default_port())?;
+        let (host, port) = hosted_host_port(authority, scheme.default_port())?;
 
         Ok(Self {
             scheme: Some(scheme),
@@ -242,7 +242,17 @@ pub(crate) fn parse_host_port(
     Ok((host.to_owned(), port))
 }
 
-/// Open Shen's host rule, minus empty or dash-edged labels and dotted digits that aren't IPv4.
+/// Splits a Hosted `host[:port]`, refusing the `_` that frps allows and the patch doesn't.
+fn hosted_host_port(text: &str, default_port: u16) -> Result<(String, u16), AddressError> {
+    let (host, port) = parse_host_port(text, default_port)?;
+    if host.contains('_') {
+        return Err(AddressError::Host(host));
+    }
+
+    Ok((host, port))
+}
+
+/// Labels of letters, digits, `_` and inner `-`, where dotted digits must be IPv4.
 fn is_host_name(host: &str) -> bool {
     let valid_label = |label: &str| {
         !label.is_empty()
@@ -534,13 +544,29 @@ mod tests {
             );
         }
         for host in [
-            "my_host.example-1.org",
+            "my-host.example-1.org",
             "10.0.0.5",
             "localhost",
             "1password.com",
         ] {
             assert!(ServerAddress::parse(host).is_ok(), "{host} refused");
         }
+    }
+
+    #[test]
+    fn a_hosted_host_with_an_underscore_is_refused_but_frps_keeps_it() {
+        assert_eq!(
+            ServerAddress::parse("https://a_b.example.org"),
+            Err(AddressError::Host("a_b.example.org".to_owned()))
+        );
+        assert_eq!(
+            ServerAddress::parse("my_host:8080"),
+            Err(AddressError::Host("my_host".to_owned()))
+        );
+        assert_eq!(
+            parse_host_port("my_host:7000", 7000),
+            Ok(("my_host".to_owned(), 7000))
+        );
     }
 
     #[test]
