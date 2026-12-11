@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 #[cfg(any(not(windows), test))]
 use std::time::Duration;
 
@@ -31,6 +32,9 @@ const KEY: &str = r"Software\Open Shen";
 const SERVER_PATH: &str = "ServerPath";
 const SERVER_SHA256: &str = "ServerSha256";
 const USER_DIR: &str = "UserDir";
+
+/// The installer's `edit_reg` writes through one fixed temp file, so two writers clobber it.
+static REGISTERING: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub enum OfflineError {
@@ -138,6 +142,8 @@ pub fn register(
     layout: Layout,
     pfx: Option<&Path>,
 ) -> Result<Registration, OfflineError> {
+    let _one_at_a_time = REGISTERING.lock().unwrap_or_else(PoisonError::into_inner);
+
     let wanted = Server::hash(paths.install_dir(), paths.user_dir())?;
     let registration = decide(registered(pfx).as_ref(), &wanted, layout)?;
     if registration == Registration::Written {
@@ -502,6 +508,35 @@ mod tests {
                 "{refused:?}"
             );
             assert_eq!(fs::read_to_string(pfx.join("system.reg")).unwrap(), before);
+        }
+
+        #[test]
+        fn registers_racing_on_one_prefix_all_land() {
+            let root = tempfile::tempdir().unwrap();
+            let pfx = prefix(root.path());
+            let servers: Vec<ServerPaths> = (0..8)
+                .map(|index| layout_with_files(&root.path().join(index.to_string())))
+                .collect();
+
+            let failures = std::thread::scope(|scope| {
+                let racers: Vec<_> = servers
+                    .iter()
+                    .map(|paths| {
+                        scope.spawn(|| {
+                            (0..25)
+                                .filter(|_| register(paths, Layout::Installed, Some(&pfx)).is_err())
+                                .count()
+                        })
+                    })
+                    .collect();
+
+                racers
+                    .into_iter()
+                    .map(|racer| racer.join().unwrap())
+                    .sum::<usize>()
+            });
+
+            assert_eq!(failures, 0);
         }
 
         #[test]
