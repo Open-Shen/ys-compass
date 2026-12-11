@@ -97,7 +97,7 @@ pub async fn check_network_status(endpoint: String) -> std::result::Result<reqwe
 
 pub fn parse_url(url: String) -> std::result::Result<reqwest::Url, String> { reqwest::Url::parse(&url).map_err(|_| "Unable to parse url!".to_string()) }
 
-/// Joins the error and each cause its message doesn't already hold with `: `.
+/// Joins the error's causes with `: `, skipping any its message already shows.
 pub(crate) fn error_chain(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     for cause in std::iter::successors(error.source(), |cause| cause.source()).map(ToString::to_string) {
