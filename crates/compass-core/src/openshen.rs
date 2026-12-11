@@ -139,6 +139,7 @@ impl ServerAddress {
         let scheme = match scheme.to_ascii_lowercase().as_str() {
             "http" => Scheme::Http,
             "https" => Scheme::Https,
+            "" => return Err(AddressError::Host(text.to_owned())),
             _ => return Err(AddressError::UnsupportedScheme(scheme.to_owned())),
         };
 
@@ -495,7 +496,7 @@ mod tests {
             ),
             (
                 "://play.example.org",
-                AddressError::UnsupportedScheme(String::new()),
+                AddressError::Host("://play.example.org".into()),
             ),
             ("https://", AddressError::Host(String::new())),
             ("https:///server.json", AddressError::Host(String::new())),
