@@ -21,7 +21,7 @@ use crate::game::user_reg;
 use crate::network::Method;
 use crate::settings;
 
-/// How long a launch waits for the prefix's wineserver, which saves the registry as it exits.
+/// How long a launch waits for the prefix's wineserver to save the registry and exit.
 #[cfg(any(not(windows), test))]
 const WINESERVER_WAIT: Duration = Duration::from_secs(5);
 #[cfg(any(not(windows), test))]
@@ -64,7 +64,7 @@ pub enum OfflineError {
     Config(#[from] ConfigError),
 }
 
-/// Where Compass keeps its data, which decides whose registry values it may repoint.
+/// Where Compass keeps its data: a portable copy repoints only its own binary's values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     Installed,
@@ -97,7 +97,7 @@ pub enum Target {
     Installer(Option<PathBuf>),
 }
 
-/// What `register` does when the registry holds `current` and the server is `wanted`.
+/// Picks what `register` does when the registry holds `current` and the server is `wanted`.
 fn decide(
     current: Option<&Server>,
     wanted: &Server,
@@ -202,7 +202,7 @@ fn refuse_unwritable(
     Ok(())
 }
 
-/// A running wineserver saves its own copy of the registry over our edit when it exits.
+/// Refuses a `pfx` whose wineserver runs: it saves its own copy over our edit as it exits.
 #[cfg(not(windows))]
 fn refuse_unwritable(
     _paths: &ServerPaths,
@@ -241,7 +241,7 @@ pub fn reregister(
     register(paths, layout, pfx).map(Some)
 }
 
-/// The `pfx` the installer registered its server in, if it set one up.
+/// Finds the `pfx` the installer registered its server in, if it set one up.
 pub fn installer_prefix() -> Option<PathBuf> {
     state::find_installed()?
         .wine_prefix
@@ -256,7 +256,9 @@ pub async fn wait_for_wineserver(pfx: &Path) {
     wait_while(|| wineserver_running(pfx), WINESERVER_WAIT).await;
 }
 
-/// Polls `running` until it turns false; false when it's still true after `timeout`.
+/// Polls `running` until it turns false.
+///
+/// False when it's still true after `timeout`.
 #[cfg(any(not(windows), test))]
 async fn wait_while(mut running: impl FnMut() -> bool, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
@@ -270,7 +272,7 @@ async fn wait_while(mut running: impl FnMut() -> bool, timeout: Duration) -> boo
     true
 }
 
-/// The values the registry holds now, if it names a server at all.
+/// Reads the values the registry holds now, if it names a server at all.
 #[cfg(windows)]
 fn registered(_pfx: Option<&Path>) -> Option<Server> {
     use winreg::RegKey;
@@ -288,7 +290,7 @@ fn registered(_pfx: Option<&Path>) -> Option<Server> {
     })
 }
 
-/// The values the registry holds now, if it names a server at all.
+/// Reads the values the registry holds now, if it names a server at all.
 #[cfg(not(windows))]
 fn registered(pfx: Option<&Path>) -> Option<Server> {
     let text = fs::read_to_string(pfx?.join("system.reg")).ok()?;

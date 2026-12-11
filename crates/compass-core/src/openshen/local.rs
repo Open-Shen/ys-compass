@@ -109,7 +109,7 @@ impl ServerPaths {
         self.working_dir.join(KEYS_DIR)
     }
 
-    /// The installer's `install_dir`, which `Server::hash` finds the binary in.
+    /// The installer's `install_dir`, where `Server::hash` finds the binary.
     pub fn install_dir(&self) -> &Path {
         self.binary
             .parent()

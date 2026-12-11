@@ -22,7 +22,9 @@ pub(super) fn read_value(text: &str, key: &str, name: &str) -> Option<Value> {
     parse(&lines[entry], name)
 }
 
-/// Reads a string value, undoing Wine's escaping; any other type is `None`.
+/// Reads a string value, undoing Wine's escaping.
+///
+/// Any other type is `None`.
 #[cfg(any(not(windows), test))]
 pub(crate) fn read_string(text: &str, key: &str, name: &str) -> Option<String> {
     let lines: Vec<&str> = text.split('\n').collect();

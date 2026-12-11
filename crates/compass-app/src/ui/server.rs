@@ -1142,7 +1142,7 @@ fn prepare(
     Ok(prepared)
 }
 
-/// HKLM, as an Offline install's when there is one, else as the installer's.
+/// Picks HKLM as an Offline install's target while one exists, else as the installer's.
 #[cfg(windows)]
 fn registry_targets(
     offline_installs: &[Install],
@@ -1156,7 +1156,7 @@ fn registry_targets(
     }
 }
 
-/// Each Offline install's `pfx`, then the installer's when no Offline install shares it.
+/// Lists each Offline install's `pfx`, then the installer's when no Offline install shares it.
 #[cfg(not(windows))]
 fn registry_targets(
     offline_installs: &[Install],
