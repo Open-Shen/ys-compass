@@ -64,6 +64,10 @@ pub(crate) enum Reply {
     Refused(String),
 }
 
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "only the tests build it off Windows")
+)]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum BrokerError {
     #[error("the administrator prompt was declined")]
