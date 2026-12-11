@@ -31,7 +31,7 @@ pub enum KeysError {
     #[error("couldn't place the server's keys in {}: {source}", .dir.display())]
     Place {
         dir: PathBuf,
-        source: open_shen_install::Error,
+        source: Box<open_shen_install::Error>,
     },
 }
 
@@ -228,8 +228,8 @@ fn keys_target(paths: &ServerPaths) -> Result<PathBuf, KeysError> {
 /// Logs the client key files the server would refuse to start with.
 pub fn place_keys(paths: &ServerPaths) -> Result<(), KeysError> {
     let dir = keys_target(paths)?;
-    let written =
-        keys::place(&dir).map_err(|source| KeysError::Place { dir: dir.clone(), source })?;
+    let written = keys::place(&dir)
+        .map_err(|source| KeysError::Place { dir: dir.clone(), source: Box::new(source) })?;
     if !written.is_empty() {
         info!("placed the server keys {written:?}");
     }
