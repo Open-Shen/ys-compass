@@ -1629,10 +1629,19 @@ fn flyout_button(
     .a11y_disabled(!enabled)
 }
 
-/// `ScreenShot` inside the game folder, once the game has made it.
+/// Finds `ScreenShot` inside the game folder, once the game has made it.
 fn screenshots_folder(folder: &Path) -> Option<PathBuf> {
-    let screenshots = folder.join("ScreenShot");
-    screenshots.is_dir().then_some(screenshots)
+    // Wine ignores case, so the game writes into a `screenshot` copied over from elsewhere.
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            let named = path
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("ScreenShot"));
+            named && path.is_dir()
+        })
 }
 
 /// A small round button that only fills under the pointer, for the pager's steps.
@@ -2187,6 +2196,14 @@ mod tests {
             screenshots_folder(dir.path()),
             Some(dir.path().join("ScreenShot")),
             "made"
+        );
+
+        let copied = tempfile::tempdir().expect("temp dir");
+        fs::create_dir(copied.path().join("screenshot")).expect("lower case");
+        assert_eq!(
+            screenshots_folder(copied.path()),
+            Some(copied.path().join("screenshot")),
+            "any case"
         );
     }
 
