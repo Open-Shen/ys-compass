@@ -2117,8 +2117,14 @@ async fn launch(
         // The game goes through the broker; each companion gets its own prompt.
         start_each(&starts, |start| match start {
             Start::Game => {
-                let pid = runtime.block_on(broker::launch(&game_spec))?;
-                info!("started {} as pid {pid}", game_spec.program.display());
+                let shown = game_spec.program.display();
+                let outcome = runtime.block_on(broker::launch(&game_spec));
+                if let Some(pid) = broker::launched(outcome)? {
+                    info!("started {shown} as pid {pid}");
+                } else {
+                    warn!("no reply from the elevated helper, watching for {shown} anyway");
+                }
+
                 Ok(())
             }
             Start::Companion(step) => Ok(game::launch_elevated(&companion_spec(step))?),

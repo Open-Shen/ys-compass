@@ -55,7 +55,8 @@ use super::{
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+/// Long enough for Defender to scan a freshly updated game before it starts.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Compass's one connection to the broker, `None` until it starts or after it's lost.
 static BROKER: Mutex<Option<NamedPipeServer>> = Mutex::const_new(None);

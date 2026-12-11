@@ -126,6 +126,15 @@ fn parse_arguments(mut args: impl Iterator<Item = String>) -> Option<(String, u3
     (ours && args.next().is_none()).then_some((pipe, parent))
 }
 
+/// Gives the game's pid, or `None` when its launch may have started without a reply.
+pub(crate) fn launched(outcome: Result<u32, BrokerError>) -> Result<Option<u32>, BrokerError> {
+    match outcome {
+        Ok(pid) => Ok(Some(pid)),
+        Err(BrokerError::TimedOut) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Refuses a launch of anything but the game.
 pub(crate) fn check_launch(request: &LaunchRequest) -> Result<Checked, Refusal> {
     if !is_plain_absolute(&request.program) {
@@ -321,6 +330,24 @@ mod tests {
             assert!(read_bytes(&frame(body)).await.is_err(), "{body}");
         }
         assert!(read_bytes(&frame(launch)[..6]).await.is_err(), "cut short");
+    }
+
+    #[test]
+    fn a_launch_whose_reply_timed_out_may_still_have_started() {
+        let failed = [
+            BrokerError::Declined,
+            BrokerError::Refused("no".to_owned()),
+            BrokerError::Lost(io::Error::other("gone")),
+        ];
+
+        assert!(matches!(launched(Ok(7)), Ok(Some(7))), "replied");
+        assert!(
+            matches!(launched(Err(BrokerError::TimedOut)), Ok(None)),
+            "timed out"
+        );
+        for error in failed {
+            assert!(launched(Err(error)).is_err(), "failed");
+        }
     }
 
     #[test]
