@@ -81,6 +81,11 @@ pub(crate) async fn ready() -> Result<(), BrokerError> {
     Ok(())
 }
 
+/// Is a broker up already, so asking it costs no prompt?
+pub(crate) async fn running() -> bool {
+    BROKER.lock().await.is_some()
+}
+
 /// Starts the game `spec` names elevated through the broker, giving its pid.
 pub(crate) async fn launch(spec: &LaunchSpec) -> Result<u32, BrokerError> {
     let request = Request::Launch(LaunchRequest {

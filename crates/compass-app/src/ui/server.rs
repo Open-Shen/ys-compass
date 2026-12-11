@@ -1004,6 +1004,13 @@ impl ServerPage {
                 })
             };
 
+            // A background task never raises a UAC prompt: the next Offline launch writes it.
+            #[cfg(windows)]
+            if !crate::broker::running().await {
+                info!("no elevated helper is up, so the next Offline launch registers the server");
+                return;
+            }
+
             let layout = Layout::of(&data_dir);
             for target in targets {
                 let shown = format!("{target:?}");
