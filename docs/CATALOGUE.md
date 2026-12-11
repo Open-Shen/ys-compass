@@ -207,7 +207,7 @@ lists every check nobody has run yet.
     (`Get-ChildItem \\.\pipe\ | Where-Object Name -like 'ys-compass-broker-*'`) and connect to it
     (`[System.IO.Pipes.NamedPipeClientStream]::new('.', '<name>', 'InOut')`, then `.Connect(1000)`);
     it times out, and the next Start Game still starts the game.
-  - [ ] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
+  - [x] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
 
 ### GAME: installs and jobs
 
