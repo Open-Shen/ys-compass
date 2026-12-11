@@ -43,7 +43,7 @@ const CODE_LOADING_PREFIXES: [&str; 3] = ["COR_PROFILER_PATH", "CORECLR_", "DOTN
 pub(crate) enum Request {
     Launch(LaunchRequest),
     Verify(GameRequest),
-    Release(GameRequest),
+    Release(ReleaseRequest),
     Register(RegisterRequest),
 }
 
@@ -59,6 +59,12 @@ pub(crate) struct LaunchRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct GameRequest {
     pub(crate) program: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReleaseRequest {
+    pub(crate) folder: PathBuf,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,10 +385,10 @@ mod tests {
             args: vec!["-screen-width".to_owned(), "a \"b\"".to_owned()],
             env: vec![("DXVK_HUD".to_owned(), "1".to_owned())],
         });
-        let game = || GameRequest {
+        let verify = Request::Verify(GameRequest {
             program: PathBuf::from(r"C:\Games\GenshinImpact.exe"),
-        };
-        let (verify, release) = (Request::Verify(game()), Request::Release(game()));
+        });
+        let release = Request::Release(ReleaseRequest { folder: PathBuf::from(r"C:\Games") });
         let register = Request::Register(RegisterRequest {
             install_dir: PathBuf::from(r"C:\Open Shen"),
             user_dir: PathBuf::from(r"C:\Users\me\Open Shen"),
@@ -427,7 +433,8 @@ mod tests {
         let launch = r#"{"Launch":{"program":"a","args":[],"env":[]}}"#;
         let extra = r#"{"Launch":{"program":"a","args":[],"env":[],"shell":true}}"#;
         let verify_extra = r#"{"Verify":{"program":"a","args":[]}}"#;
-        let release_extra = r#"{"Release":{"program":"a","all":true}}"#;
+        let release_extra = r#"{"Release":{"folder":"a","all":true}}"#;
+        let release_by_program = r#"{"Release":{"program":"a"}}"#;
 
         assert!(
             read_bytes(&frame(launch)).await.is_ok(),
@@ -438,6 +445,7 @@ mod tests {
             extra,
             verify_extra,
             release_extra,
+            release_by_program,
             r#"{"Launch":"#,
             "",
         ] {

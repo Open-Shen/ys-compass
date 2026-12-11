@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString, c_void};
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
@@ -53,9 +53,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_H
 use windows_sys::core::BOOL;
 
 use super::{
-    BrokerError, GameRequest, Holds, LaunchRequest, PIPE_PREFIX, RegisterRequest, Reply, Request,
-    arguments, check_game, check_launch, check_register, encode_frame, is_publisher,
-    parse_arguments, read_frame, send, write_frame,
+    BrokerError, GameRequest, Holds, LaunchRequest, PIPE_PREFIX, RegisterRequest, ReleaseRequest,
+    Reply, Request, arguments, check_game, check_launch, check_register, encode_frame,
+    is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame, send,
+    write_frame,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -137,7 +138,7 @@ pub(crate) async fn leave(folder: PathBuf) {
     broker.holds.leave(folder);
 }
 
-/// Has the broker on `pipe` let go of the game in `folder`.
+/// Has the broker on `pipe` let go of every game in `folder`, even one `Install::open` misreads.
 ///
 /// With no broker running there's no lock to let go of.
 /// A failure only logs, and the job then meets the lock as a sharing violation.
@@ -146,16 +147,12 @@ async fn release(pipe: &mut Option<NamedPipeServer>, folder: PathBuf) {
         return;
     }
 
-    let Some(program) = game_exe(folder).await else {
-        return;
-    };
-
-    let shown = program.display().to_string();
-    let request = Request::Release(GameRequest { program });
+    let shown = folder.display().to_string();
+    let request = Request::Release(ReleaseRequest { folder });
     match exchange_on(pipe, &request, Prompt::Never).await {
-        Ok(Reply::Released) => debug!("the elevated helper let go of {shown}"),
-        Ok(reply) => warn!("the elevated helper may still hold {shown}: {reply:?}"),
-        Err(error) => warn!("the elevated helper may still hold {shown}: {error}"),
+        Ok(Reply::Released) => debug!("the elevated helper let go of the game in {shown}"),
+        Ok(reply) => warn!("the elevated helper may still hold the game in {shown}: {reply:?}"),
+        Err(error) => warn!("the elevated helper may still hold the game in {shown}: {error}"),
     }
 }
 
@@ -664,7 +661,7 @@ fn handle(request: Request, locks: &mut Locks) -> Reply {
         Request::Launch(launch) => start_game(&launch, locks).map(|pid| Reply::Launched { pid }),
         Request::Verify(verify) => verify_game(&verify, locks).map(|()| Reply::Verified),
         Request::Release(release) => {
-            release_game(&release, locks);
+            release_folder(&release, locks);
             Ok(Reply::Released)
         }
         Request::Register(register) => write_hklm(&register).map(|()| Reply::Registered),
@@ -700,10 +697,15 @@ fn verify_game(request: &GameRequest, locks: &mut Locks) -> Result<(), String> {
     lock_checked_game(&program, &checked.program, locks)
 }
 
-fn release_game(request: &GameRequest, locks: &mut Locks) {
-    // Only the game is ever locked, so a path that isn't it has nothing to let go of.
-    if let Ok(checked) = check_game(&request.program) {
-        locks.remove(&checked.program);
+fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
+    // Never resolved, since opening a device path could reach someone's pipe.
+    if is_device_path(&request.folder) || !is_plain_absolute(&request.folder) {
+        return;
+    }
+
+    // A held game keeps its folder in place, so one that doesn't resolve holds nothing.
+    if let Ok(folder) = fs::canonicalize(&request.folder) {
+        locks.retain(|game, _| game.parent() != Some(folder.as_path()));
     }
 }
 
