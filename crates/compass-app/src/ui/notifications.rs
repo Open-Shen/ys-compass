@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, FontWeight, Role, Text, div, text};
+use gpui_kit::{AnyElement, App, Entity, FocusHandle, FontWeight, Role, Text, div, text};
 
-use super::components::{PillButton, Severity};
+use super::components::{Glyph, PillButton, Severity};
 use super::tokens;
 use crate::i18n::{t, tf};
 
@@ -38,6 +38,10 @@ impl Inbox {
             .push_front(Entry { id, at, name, text, severity });
     }
 
+    pub(crate) fn dismiss(&mut self, id: u64) {
+        self.entries.retain(|entry| entry.id != id);
+    }
+
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
     }
@@ -63,7 +67,7 @@ pub(crate) fn age_text(age: Duration) -> String {
 }
 
 /// The sheet's body: Collapse's informational bars, newest first, over "Clear all".
-pub(crate) fn panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
+pub(crate) fn panel(inbox: &Entity<Inbox>, sheet: &FocusHandle, cx: &App) -> AnyElement {
     let palette = tokens::palette(cx);
     if inbox.read(cx).is_empty() {
         return v_flex()
@@ -133,6 +137,7 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
                     )
                     .child(Text::new_inaccessible(entry.text.clone().into())),
             )
+            .child(dismiss_button(entry, inbox, sheet))
     });
     let clear =
         PillButton::standard("notifications-clear", t("notifications.clear_all")).on_click({
@@ -162,6 +167,22 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+fn dismiss_button(entry: &Entry, inbox: &Entity<Inbox>, sheet: &FocusHandle) -> PillButton {
+    let name = tf("notifications.dismiss", &[("name", &entry.name)]);
+    let (inbox, sheet, id) = (inbox.clone(), sheet.clone(), entry.id);
+
+    PillButton::icon(("notification-dismiss", id), Glyph::Close, name).on_click(
+        move |_, window, cx| {
+            inbox.update(cx, |inbox, cx| {
+                inbox.dismiss(id);
+                cx.notify();
+            });
+            // The pressed button is gone, so we focus the sheet or Escape stops closing it.
+            sheet.focus(window, cx);
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +209,29 @@ mod tests {
         inbox.push(now, "third".to_owned(), String::new(), Severity::Error);
         let reused = inbox.entries().any(|entry| ids.contains(&entry.id));
         assert!(!reused, "ids aren't reused after a clear");
+    }
+
+    #[test]
+    fn dismiss_removes_only_that_entry_and_ignores_unknown_ids() {
+        let mut inbox = Inbox::default();
+        let now = Instant::now();
+        for name in ["first", "second", "third"] {
+            inbox.push(now, name.to_owned(), String::new(), Severity::Error);
+        }
+        let second = inbox.entries().nth(1).expect("three entries").id;
+
+        inbox.dismiss(second);
+        assert_eq!(names(&inbox), ["third", "first"], "only the second goes");
+
+        inbox.dismiss(u64::MAX);
+        assert_eq!(names(&inbox), ["third", "first"], "unknown id is a no-op");
+
+        inbox.push(now, "fourth".to_owned(), String::new(), Severity::Error);
+        let mut ids: Vec<u64> = inbox.entries().map(|entry| entry.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), 3, "ids stay unique after a dismiss");
+        assert!(!ids.contains(&second), "the dismissed id isn't reused");
     }
 
     #[test]

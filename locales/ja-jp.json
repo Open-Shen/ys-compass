@@ -388,6 +388,7 @@
   "network.token_hide": "トークンを隠す",
   "network.token_show": "トークンを表示",
   "notifications.clear_all": "すべて消去",
+  "notifications.dismiss": "{name} を閉じる",
   "notifications.empty": "新しい通知はありません",
   "notifications.entry": "{text}、{age}",
   "notifications.hours_ago": "{hours} 時間前",

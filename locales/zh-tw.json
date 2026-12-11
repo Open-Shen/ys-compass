@@ -388,6 +388,7 @@
   "network.token_hide": "隱藏權杖",
   "network.token_show": "顯示權杖",
   "notifications.clear_all": "全部清除",
+  "notifications.dismiss": "關閉 {name}",
   "notifications.empty": "沒有新通知",
   "notifications.entry": "{text}，{age}",
   "notifications.hours_ago": "{hours} 小時前",

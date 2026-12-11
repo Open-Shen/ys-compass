@@ -388,6 +388,7 @@
   "network.token_hide": "Ocultar o token",
   "network.token_show": "Mostrar o token",
   "notifications.clear_all": "Limpar tudo",
+  "notifications.dismiss": "Dispensar {name}",
   "notifications.empty": "Sem novas notificações",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "Há {hours} h",
