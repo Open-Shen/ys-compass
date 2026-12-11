@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
-use compass_core::openshen::local::{self, DownloadFailure, LocalError, ServerFile, ServerPaths};
+use compass_core::openshen::local::{
+    self, DownloadFailure, DownloadProgress, LocalError, ServerFile, ServerPaths,
+};
 use compass_core::openshen::offline::{self, Layout, Target};
 use compass_core::openshen::readiness::{self, NotReady};
 use compass_core::openshen::stop::{Os, StopPlan};
@@ -314,13 +316,6 @@ struct Session {
     _ready: Task<()>,
     _readiness: RuntimeTask<()>,
     _events: Subscription,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct DownloadProgress {
-    file: Option<ServerFile>,
-    done: u64,
-    total: Option<u64>,
 }
 
 struct Download {
@@ -882,7 +877,15 @@ impl ServerPage {
         let task = runtime::spawn(cx, {
             let cancel = Arc::clone(&cancel);
             async move {
-                let _ = done.send(download_all(files, &paths, &progress, &cancel).await);
+                let report = move |now| {
+                    progress.send_replace(now);
+                    if cancel.load(Ordering::Relaxed) {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                };
+                let _ = done.send(local::download_all(files, &paths, report).await);
             }
         });
         let watch_progress = cx.spawn(async move |page, cx| {
@@ -1169,30 +1172,6 @@ fn server_command(paths: &ServerPaths, admin_token: String) -> Command {
         ]),
         watch: readiness::is_shutdown_requested,
     }
-}
-
-/// Downloads each missing file in turn, stopping at the first failure or a cancel.
-async fn download_all(
-    files: Vec<ServerFile>,
-    paths: &ServerPaths,
-    progress: &watch::Sender<DownloadProgress>,
-    cancel: &Arc<AtomicBool>,
-) -> Result<(), LocalError> {
-    for file in files {
-        let progress = progress.clone();
-        let cancel = Arc::clone(cancel);
-        local::download(file, paths, move |done, total| {
-            progress.send_replace(DownloadProgress { file: Some(file), done, total });
-            if cancel.load(Ordering::Relaxed) {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })
-        .await?;
-    }
-
-    Ok(())
 }
 
 impl Render for ServerPage {

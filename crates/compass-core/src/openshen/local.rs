@@ -63,6 +63,14 @@ pub enum ServerFile {
     Resources,
 }
 
+/// How far a `download_all` has come: the file under way, none while the manifest loads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub file: Option<ServerFile>,
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
 /// The server binary, its resource pack and the folder it runs in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerPaths {
@@ -172,6 +180,23 @@ pub async fn download(
 
         fs::set_permissions(&dest, Permissions::from_mode(0o755))
             .map_err(|source| LocalError::Executable { path: dest, source })?;
+    }
+
+    Ok(())
+}
+
+/// Downloads each of `files` in turn, stopping at the first failure or when `progress` breaks.
+pub async fn download_all(
+    files: Vec<ServerFile>,
+    paths: &ServerPaths,
+    progress: impl Fn(DownloadProgress) -> ControlFlow<()> + Clone + Send + 'static,
+) -> Result<(), LocalError> {
+    for file in files {
+        let progress = progress.clone();
+        download(file, paths, move |done, total| {
+            progress(DownloadProgress { file: Some(file), done, total })
+        })
+        .await?;
     }
 
     Ok(())
