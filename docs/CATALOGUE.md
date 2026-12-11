@@ -474,7 +474,7 @@ lists every check nobody has run yet.
     gamescope window.
   - [ ] **In-app (Linux):** with MangoHud on, its overlay shows in game.
   - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
-- [ ] **LINUX-4** Launch Options section of Game Settings: runner, prefix and wrappers per install.
+- [ ] **LINUX-4** Launch Options section of Game Settings: runner, prefix, wrappers and environment variables per install.
   - [ ] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
     saves it to `compass.toml` and Home's "Choose a Runner…" turns into Start Game.
   - [ ] **In-app (Linux):** Download Latest GE-Proton shows its percentage, then the new runner
@@ -490,6 +490,31 @@ lists every check nobody has run yet.
     says it was saved by a newer version and saving another install keeps the table unchanged.
   - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
     Tab away; the key is gone.
+  - [x] **In-app (Linux):** Browse… sits beside the Wine Prefix box and Tab from the box reaches it.
+  - [ ] **In-app (Linux):** a screen reader names the button beside the Wine Prefix box "Browse…".
+  - [ ] **In-app (Linux):** Browse… opens the system folder picker; the picked folder fills the
+    Wine Prefix box and `compass.toml` saves it.
+  - [ ] **In-app (Linux):** press Browse… again while its picker is open; no second picker opens.
+  - [x] **In-app (Linux):** add three environment variables and Tab away, then remove the middle
+    one; `compass.toml` holds the other two under the install's `env`, and focus moves to the
+    next row's name, or to Add Variable after the last row.
+  - [x] **In-app (Linux):** give two rows the same name; both say "Not saved: <name> is repeated"
+    and `compass.toml` keeps that name's previous value until one is renamed or removed.
+  - [x] **In-app (Linux):** with two rows repeated, type in one row's name; its error goes at the
+    first key, and the other row's error still names the repeated variable.
+  - [x] **In-app (Linux):** with one row in error, remove another row and edit a third;
+    `compass.toml` drops the removed variable and saves the edit.
+  - [x] **In-app (Linux):** name a row `WINEPREFIX`, then another `STEAM_COMPAT_TOOL_PATHS`; they
+    say "Not saved: use Wine Prefix above" and "Not saved: Compass sets this", and neither reaches
+    `compass.toml`.
+  - [x] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
+    shows unchanged after a restart.
+  - [x] **In-app (Linux):** Tab runs name, value, remove along each row, then Add Variable; Enter on
+    Add Variable adds a row with its name box focused.
+  - [ ] **In-app (Linux):** a screen reader names a row's controls "Variable name 1", "Value of
+    DXVK_HUD" and "Remove DXVK_HUD".
+  - [ ] **In-app (Linux):** with two rows both named `DXVK_HUD`, a screen reader names the second
+    row's controls "Value of variable 2" and "Remove variable 2".
 
 ### OS: Open Shen modes, server, terminal
 

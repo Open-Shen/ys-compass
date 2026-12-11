@@ -173,6 +173,8 @@ Each one matches Collapse Launcher, the user's direction.
   Collapse has no server, console or text field of its own on a page like it.
 - Quick Settings' Custom Server group and Enable Other Mods switch, where Collapse's Start-up
   group has its arguments switch: Collapse has no server modes or mods.
+- Launch Options' Environment Variables rows and the Wine Prefix's Browse…: Collapse has no Linux
+  launch options, so they use its text box and plain button idioms.
 
 ## Not copied
 
@@ -294,7 +296,8 @@ Language Settings (text and voice combos), Server (the Hosted address, checked a
 or blur, a red line under it when it isn't a URL or `host[:port]`), Custom Start-up Arguments
 (Advanced) (a field that saves on Enter or blur, straight double quotes group a value with spaces)
 and, on Linux, Launch Options
-(runner combo, Download Latest GE-Proton, Wine Prefix, gamemode, gamescope and MangoHud). The
+(runner combo, Download Latest GE-Proton, Wine Prefix with Browse…, gamemode, gamescope and
+MangoHud, then Environment Variables: name, value and remove per row, Add Variable below). The
 GE-Proton download belongs to the shell, so it carries on through page rebuilds; one runs at a time.
 
 ## Mods

@@ -193,3 +193,38 @@ Running Genshin under Wine is outside HoYoverse's support and its terms, and Com
 that. The plan also assumes the Steam Linux Runtime's entry point keeps the `--verb` interface
 Twintail uses today; Valve has changed runtime layouts before, so the runtime version Compass
 downloads is pinned and moved deliberately.
+
+## Launch environment variables and the prefix picker
+
+[12-11-2026] Design for branch `feat/app-launch-env`. The human asked for a key-value list of
+launch environment variables on Linux, with no limit on entries, and a folder picker beside the
+Wine Prefix box.
+
+- `Install::env` already reaches every launch (`apply_user_env`); the list only edits it. It
+  stays Linux only: the Windows helper refuses some names, so Windows gets no list.
+- `LaunchOptions` holds one row per variable: a name box, a value box and a remove button, then
+  Add Variable. Rows load from `Install::env` in name order; Add appends an empty row and focuses
+  its name; Remove focuses the next row's name, else Add Variable.
+- `env_map(rows: &[(String, String)], saved: &BTreeMap<String, String>) -> (BTreeMap<String,
+  String>, Vec<Option<EnvError>>)` turns the rows into the map to save and each row's error. The
+  name is trimmed, the value kept exactly (no shell sees it). A row with no name and a blank value
+  is skipped. `EnvError::{NoName, BadName, BadValue, Duplicate}`: a value with no name, a name
+  holding `=`, NUL or whitespace, a value holding NUL, a name two rows share (every row that shares it).
+- [12-11-2026] A row in error never holds back the others: the valid rows save, a removed row is
+  gone, and a row in error keeps whatever was saved for its name. Its error opens "Not saved".
+- [12-11-2026] Editing a row clears its error until the next save. `Duplicate` carries the name
+  that was checked, so the error never follows the box as it's retyped.
+- [12-11-2026] Rows sharing a name take the numbered accessible names ("Remove variable 2"), so
+  a screen reader can tell them apart.
+- [12-11-2026] `PREFIX_ENV` and `RUNTIME_ENV` in `compat::launch` list the names Compass sets that
+  a user value would break: the prefix's (`EnvError::Prefix`, pointing at Wine Prefix) and
+  `WINEARCH` with the runtime's paths (`EnvError::Reserved`). `WINEDLLOVERRIDES` stays allowed,
+  since it's merged. A refused name's saved value is dropped on the next save.
+- Rows save on Enter, on blur and on Remove, as the prefix box does.
+- Browse… opens a directories-only `prompt_for_paths` and saves the pick through `save_prefix`.
+  GPUI's prompt has no starting folder, so it opens where the portal last was.
+- [12-11-2026] The picker task sits in its own `pick` slot; a press while it's open does nothing.
+- Tests: `env_map` (trimming, empty rows, each error, duplicates, values with spaces and quotes).
+  The launch side is already covered by `compat::launch`'s user variable tests. In-app (LINUX-4):
+  add, remove and reload variables, a duplicate's error, and the Browse… button's name and focus;
+  the picker itself stays unticked.

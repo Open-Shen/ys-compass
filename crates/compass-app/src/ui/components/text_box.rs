@@ -30,6 +30,7 @@ pub(crate) fn commit_focused(window: &mut Window, cx: &mut App) {
 pub(crate) struct TextBox {
     state: Entity<InputState>,
     header: SharedString,
+    header_hidden: bool,
     disabled: bool,
     width: Option<Pixels>,
     /// The reveal button's names while the value is hidden, then while it shows.
@@ -43,6 +44,7 @@ impl TextBox {
         Self {
             state: state.clone(),
             header: header.into(),
+            header_hidden: false,
             disabled: false,
             width: None,
             reveal: None,
@@ -52,6 +54,12 @@ impl TextBox {
 
     pub(crate) fn disabled(mut self) -> Self {
         self.disabled = true;
+        self
+    }
+
+    /// Keeps `header` as the box's accessible name without drawing it.
+    pub(crate) fn header_hidden(mut self) -> Self {
+        self.header_hidden = true;
         self
     }
 
@@ -158,16 +166,18 @@ impl RenderOnce for TextBox {
         v_flex()
             .gap(tokens::LABEL_GAP)
             .when_some(self.width, Styled::w)
-            .child(
-                div()
-                    .text_size(tokens::TEXT_BODY)
-                    .text_color(if self.disabled {
-                        palette.text_disabled
-                    } else {
-                        palette.text
-                    })
-                    .child(Text::new_inaccessible(self.header)),
-            )
+            .when(!self.header_hidden, |el| {
+                el.child(
+                    div()
+                        .text_size(tokens::TEXT_BODY)
+                        .text_color(if self.disabled {
+                            palette.text_disabled
+                        } else {
+                            palette.text
+                        })
+                        .child(Text::new_inaccessible(self.header)),
+                )
+            })
             .child(
                 h_flex()
                     .gap(tokens::BUTTON_GAP)
