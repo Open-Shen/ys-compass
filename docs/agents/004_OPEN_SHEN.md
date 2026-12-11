@@ -766,8 +766,11 @@ Messages: a little-endian `u32` length, then JSON, at most 64 KiB. Unknown field
 variants, malformed or oversized frames end the connection, and the broker exits.
 
 - `Request::Launch { program, args, env }`: the game, nothing else.
+- `Request::Verify { program }`: run a launch's checks on the game without starting it, and lock it.
+- `Request::Release { program }`: let go of the game's lock.
 - `Request::Register { install_dir, user_dir, layout }`: the Offline HKLM values.
-- `Reply::Launched { pid }`, `Reply::Registered`, `Reply::Refused(reason)`.
+- `Reply::Launched { pid }`, `Reply::Verified`, `Reply::Released`, `Reply::Registered`,
+  `Reply::Refused(reason)`.
 
 What the broker checks (the unelevated side is untrusted):
 
@@ -791,8 +794,9 @@ What the broker checks (the unelevated side is untrusted):
   Code Signing RSA4096 SHA384 2021 CA1 under DigiCert Trusted Root G4. Extracted with a short PE
   parse and `openssl pkcs7 -print_certs`. A Bilibili `YuanShen.exe` wasn't on hand; it's assumed
   to carry the CN signer.
-- The handle stays open until `CreateProcessW` returns, so the file that runs is the file that
-  was checked. The working folder is the exe's own folder, never one from the request.
+- The handle stays open through `CreateProcessW` and after it as the exe's lock (below), so the
+  file that runs is the file that was checked. The working folder is the exe's own folder, never
+  one from the request.
 - Environment: the game gets the install's variables, except names that load code into it,
   refused case-insensitively with a refusal naming the variable: `PATH`, `__COMPAT_LAYER`,
   `COR_ENABLE_PROFILING`, `COR_PROFILER`, and every name starting `COR_PROFILER_PATH`,
@@ -806,14 +810,52 @@ What the broker checks (the unelevated side is untrusted):
   `needs_reregister` (which keeps the installer's "only while it names this binary" rule) says so.
 - Nothing else: no command, no file write, no other key.
 
+Exe lock. [12-11-2026] The human's decision: check the signature at startup, then again only when
+the exe changed, by locking the exe from startup ("Lock exe from startup"). A USN-journal stamp
+was tried first and dropped: with no handle held, a write through a mapped view, or one made while
+another handle kept the file open, could leave the USN as it was.
+
+- Startup: once the broker is up, Compass sends `Verify` for each listed install whose game exe
+  exists (`game::Install::open` on its folder, then its executable), one at a time in the
+  background, so a launch waits at most for the one in flight. It never starts a broker (no
+  prompt): with none running, or once it's lost, the rest are skipped. A refusal is only logged;
+  the launch refuses again later with its own message.
+- `Verify` runs a launch's checks without starting anything: the name rule, the canonical path,
+  the deny-write open, the final-path match, `WinVerifyTrust` and the publisher. Not the
+  environment, which a launch brings.
+- The broker keeps the handle of each check that passed, in memory only, keyed by the canonical
+  path. While it's held, nobody can open the exe for writing, delete or rename it or a folder
+  above it, or map it writable (that needs a write handle). A writable mapping made before the
+  check makes the deny-write open fail, so the check refuses.
+- Launch, with a handle held for the canonical path: the broker opens the exe deny-write again,
+  checks its final path, and compares it with the held handle (`GetFileInformationByHandleEx`
+  with `FileIdInfo`: volume serial and 128-bit file id). The same file skips `WinVerifyTrust`.
+  Anything else drops the held handle and runs the full check, which keeps its handle when it
+  passes, so the next launch is fast. With none held, the launch runs the full check and keeps it
+  the same way.
+- `Release` drops the handle held for its canonical path, if any, and replies `Released` either
+  way. From the untrusted side it only costs the next launch a full check.
+- Compass sends `Release`, waiting for the reply, before each job that writes or removes the
+  install's folder: install, update (which applies a preload), preload, repair and deleting the
+  game. When the job ends, done or failed, it sends `Verify` again in the background. Removing an
+  install from the list and Locate release the old folder for good. With no broker running
+  there's no lock, so nothing is sent. A `Release` that fails or times out is logged and the job
+  runs anyway; a still-held exe then fails it with a sharing violation, which it reports.
+- Compass counts the jobs writing each folder, and a `Verify` for a folder with one running is
+  skipped. The count is read under the broker mutex, so a startup `Verify` can't land between a
+  `Release` and its job.
+- The Astrolabe swap, its put-back and mods write beside the exe, never the exe or a folder above
+  it, so they run under the lock.
+- The broker exiting closes every handle, so no lock outlives Compass.
+
 Companions don't go through the broker. Each starts with its own `runas` prompt naming it, through
 `game::launch_elevated` (`ShellExecuteW`, arguments quoted as `CommandLineToArgvW` splits them),
 as before the broker, so a downloaded companion still gets Windows' downloaded-file warning. A
 companion carries no environment. A launch asks for the broker only when it starts the game
 itself, so a wrapping companion's launch costs no broker prompt.
 
-Compass's side: `broker::launch` and `broker::register` share the one connection behind a tokio
-mutex, so a request made while the startup prompt is open waits for it. Compass checks a request
+Compass's side: `broker::launch`, `broker::register` and the lock's `Verify` and `Release` share
+the one connection behind a tokio mutex, so a request made while the startup prompt is open waits for it. Compass checks a request
 against the 64 KiB limit before taking the pipe, and refuses an oversized one locally
 (`launch.admin_failed`), never as a dead broker. Before asking, `offline::needs_reregister`
 (read-only, unelevated) decides whether HKLM needs a write at all, so an Offline launch whose
@@ -836,7 +878,8 @@ Failures:
 - Timeouts: 15 s for the broker to connect once the prompt is answered, 120 s for a reply. Either
   drops the pipe, which ends the broker. A launch whose reply times out counts as possibly
   started: the launch goes on to `watch_game`'s start wait, and the files are settled only if
-  the game never appears (`launch.never_started`), as after any launch.
+  the game never appears (`launch.never_started`), as after any launch. A `Verify` past 120 s
+  (a slow disk, Defender scanning a fresh exe) ends the broker too; the next launch prompts again.
 - A refusal comes back as its reason: `launch.admin_failed`, the reason in the log. A broker
   error on a companion can't happen any more; a companion's own failure is
   `launch.companion_failed`. `BrokerError::Offline` (the unelevated `needs_reregister` check)
@@ -872,11 +915,18 @@ drive the unelevated Compass) can still:
 - Over the shoulder (the prompt answered with another account), the broker runs as that account
   and the game starts under its profile, as a `runas` launch did before.
 - A launch made while a prompt is still unanswered waits on it; Cancel doesn't reach it.
+- Have the broker check and lock any signed game exe it can name, until Compass exits. That only
+  keeps the user's own copy from being written, which they could do to themselves anyway.
+
+What the lock costs: while Compass runs, nothing else (HoYoPlay, the user in Explorer, another
+tool) can update the game exe, or delete, rename or move it or any folder above it. Closing
+Compass lets go.
 
 Tests: frames (round trip, oversized refused before writing and on reading, malformed, unknown
-variant or field); the `--broker` arguments; `check_launch` (either game name in any case,
+variant or field, `Verify` and `Release` included); the `--broker` arguments; `check_launch` (either game name in any case,
 another name, a relative path, a missing file, a link out of the folder); the environment rule;
 the publisher-name match; `check_register` (relative, `..` or device-path folders, a missing
 binary, a link to another file, a good one); the reply-timeout decision; `quote_windows_arg`;
-`needs_reregister` on Linux prefixes. Everything Win32 (the signature, the held handle, the
-parent check, the foreground) is an in-app (Windows) check under APP-8, unticked.
+`needs_reregister` on Linux prefixes. Everything Win32 (the signature, the held handle and the
+lock, the parent check, the foreground, the startup check) is an in-app (Windows) check under
+APP-8, unticked.
