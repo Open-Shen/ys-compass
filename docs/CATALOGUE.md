@@ -495,7 +495,7 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** Game Settings, Server: the empty box's placeholder reads
     `https://play.example.org`; `ftp://play.example.org` and Enter shows the invalid-address line
     in red and isn't saved; `HTTPS://play.example.org:443/` saves as `https://play.example.org/`.
-  - [ ] **In-app (Linux):** Game Settings, Server: `play.example.net:443` and Enter shows "Port 443
+  - [x] **In-app (Linux):** Game Settings, Server: `play.example.net:443` and Enter shows "Port 443
     is for https. Type https://play.example.net instead." in red and isn't saved; with
     `play.example.net:443` already in `compass.toml`, Compass starts and Game Settings opens with
     that line shown.
