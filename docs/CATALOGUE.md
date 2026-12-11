@@ -608,6 +608,9 @@ lists every check nobody has run yet.
   public port as the key figure and the address to share with Copy.
   - [ ] **In-app (Linux):** on a Local server install, Server and Network show in the rail under
     Open Shen; on an Official install they don't, unless another install's server runs.
+  - [x] **In-app (Linux):** on Server or Network, picking another server mode in the band returns
+    to Home.
+  - [ ] **In-app (Linux):** same, picking another install in the band.
   - [ ] **In-app (Linux):** with the server stopped the page says it isn't running; Start on the
     Server page, and once Ready the state turns to "Only this machine can join" for This machine
     only, with `127.0.0.1:8080` and Copy putting exactly that on the clipboard.
