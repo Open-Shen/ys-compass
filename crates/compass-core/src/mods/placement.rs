@@ -696,16 +696,16 @@ mod tests {
     #[test]
     fn companions_start_before_then_the_game_then_after_in_plan_order() {
         let mods = [
-            companion("late-one", CompanionStart::After),
-            companion("early-one", CompanionStart::Before),
-            companion("late-two", CompanionStart::After),
-            companion("early-two", CompanionStart::Before),
+            companion("late-b", CompanionStart::After),
+            companion("early-b", CompanionStart::Before),
+            companion("late-a", CompanionStart::After),
+            companion("early-a", CompanionStart::Before),
         ];
         let plan = plan(&mods, Target::OpenShen).expect("plans");
 
         let order = start_order(&plan.companions);
 
-        let expected = ["early-one", "early-two", "game", "late-one", "late-two"];
+        let expected = ["early-b", "early-a", "game", "late-b", "late-a"];
         assert_eq!(names(&order), expected);
     }
 
