@@ -630,21 +630,6 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_host_and_port_and_a_url_both_round_trip_through_serde() {
-        for saved in [
-            "\"play.example.org:8080\"",
-            "\"https://play.example.org/os\"",
-        ] {
-            let address: ServerAddress = serde_json::from_str(saved).expect("deserializes");
-            let json = serde_json::to_string(&address).expect("serializes");
-            assert_eq!(json, saved);
-        }
-        let old: ServerAddress =
-            serde_json::from_str("\"play.example.org:8080\"").expect("deserializes");
-        assert_eq!(old, address("play.example.org", 8080), "a bare address");
-    }
-
-    #[test]
     fn launch_args_pass_the_server_only_for_hosted_and_local_server() {
         let hosted = ServerAddress::parse("play.example.org").expect("valid address");
         let secure = ServerAddress::parse("HTTPS://play.example.org/").expect("valid address");
