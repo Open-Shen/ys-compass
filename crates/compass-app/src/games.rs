@@ -16,7 +16,7 @@ use compass_core::game::{
 };
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
-use compass_core::mods::{ModLibrary, ModsError, Start, start_order};
+use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::local::ServerPaths;
 use compass_core::openshen::swap::{self, fetch_client};
@@ -1775,6 +1775,8 @@ fn steamrt_dir(data_dir: &Path) -> PathBuf {
 }
 
 /// Starts each program in order, naming the companion behind a failure.
+///
+/// Once the game has started, a companion that fails only warns.
 fn start_each<T>(
     programs: &[(Start<'_>, T)],
     mut start: impl FnMut(&T) -> Result<(), LaunchError>,
@@ -1788,7 +1790,12 @@ fn start_each<T>(
             return Err(error);
         };
 
-        return Err(LaunchError::Companion { name: step.name.clone(), source: Box::new(error) });
+        let error = LaunchError::Companion { name: step.name.clone(), source: Box::new(error) };
+        if step.start != CompanionStart::After {
+            return Err(error);
+        }
+
+        warn!("{error}, the game already started without it");
     }
 
     Ok(())
@@ -1899,7 +1906,7 @@ async fn launch(
 
 #[cfg(test)]
 mod tests {
-    use compass_core::mods::{CompanionStart, CompanionStep, ModId};
+    use compass_core::mods::{CompanionStep, ModId};
 
     use super::*;
 
@@ -1930,6 +1937,41 @@ mod tests {
             matches!(game_failed, Err(LaunchError::NoRunner)),
             "game: {game_failed:?}"
         );
+    }
+
+    #[test]
+    fn only_a_companion_started_after_the_game_may_fail_without_ending_the_launch() {
+        let (loader, overlay, other) = (
+            companion("loader", CompanionStart::Before),
+            companion("overlay", CompanionStart::After),
+            companion("other", CompanionStart::After),
+        );
+        let programs = [
+            (Start::Companion(&loader), "loader"),
+            (Start::Game, "game"),
+            (Start::Companion(&overlay), "overlay"),
+            (Start::Companion(&other), "other"),
+        ];
+        let failing = |broken: &'static str| {
+            let mut started = Vec::new();
+            let result = start_each(&programs, |name| {
+                started.push(*name);
+                if *name == broken {
+                    return Err(LaunchError::NoRunner);
+                }
+
+                Ok(())
+            });
+            (result.is_ok(), started)
+        };
+
+        assert_eq!(
+            failing("overlay"),
+            (true, vec!["loader", "game", "overlay", "other"]),
+            "after"
+        );
+        assert_eq!(failing("loader"), (false, vec!["loader"]), "before");
+        assert_eq!(failing("game"), (false, vec!["loader", "game"]), "game");
     }
 
     fn listed(id: &str) -> Install {

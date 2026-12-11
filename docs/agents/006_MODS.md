@@ -134,8 +134,11 @@ switches the game's command to Proton's `run` verb, and each companion runs thro
 not waited on; a wrapping one starts the game
 inside the prefix itself. On Windows each companion goes through `launch_elevated` with no
 environment and its exe's folder as the working folder, since unlockers ask for administrator
-rights; a wrapping one takes the place of the game's own call. The process watch then runs as for
-any launch: a wrapping companion that never starts the game ends as never started, and the files
+rights; a wrapping one takes the place of the game's own call. A companion that fails before the
+game has started (a `before` one, or the wrapping one) ends the launch with a
+`LaunchError::Companion` naming the mod, and the files are settled as for any failed launch; an
+`after` one that fails only logs a warning. On Linux every command is built before any is spawned,
+so a build error leaves nothing running. The process watch then runs as for any launch: a wrapping companion that never starts the game ends as never started, and the files
 are settled as usual. Compass doesn't stop companions when the game exits. A companion whose exe
 is gone by the time the launch plans fails the launch before any file moves.
 
