@@ -302,3 +302,4 @@ Source issues:
 - launch.offline_keys: `{folder}` is the server's `resources/keys` folder; "stock keys" as server.keys_missing says it.
 - launch.offline_other_server: `{path}` is another copy's server binary; "portable" is YS Compass run from a folder with a `portable` file beside it, keeping its data there.
 - server_mode.offline_unavailable is gone: Offline is a normal choice in the server mode combo now.
+- launch.offline_user_dir: new. The installer left `UserDir` unset or relative; "repair" is the installer's own repair, not a Compass action.

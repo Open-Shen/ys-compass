@@ -196,6 +196,7 @@
   "launch.offline_keys": "Server Open Shen tidak punya kunci di {folder}. Instal ulang Open Shen, atau letakkan kunci bawaannya di sana, lalu coba lagi.",
   "launch.offline_other_server": "{path} sudah terdaftar sebagai server untuk mode Offline, dan YS Compass portabel tidak akan menggantinya. Mainkan Offline dari YS Compass yang terinstal.",
   "launch.offline_server_running": "Server lokal sedang berjalan, dan mode Offline memulai servernya sendiri di port yang sama. Hentikan dulu di halaman Server.",
+  "launch.offline_user_dir": "Penginstal Open Shen tidak menyiapkan folder pengguna yang bisa dipakai untuk server. Perbaiki Open Shen dengan penginstalnya, lalu coba lagi.",
   "launch.patch_failed": "Gagal memasang patch klien. Detailnya ada di log.",
   "launch.prefix_failed": "Gagal menyiapkan prefix Wine. Pilih runner lain di Opsi peluncuran; detailnya ada di log.",
   "launch.restore_failed": "Tidak semua file asli game bisa dikembalikan. Compass mencoba lagi sebelum peluncuran atau tugas berikutnya.",

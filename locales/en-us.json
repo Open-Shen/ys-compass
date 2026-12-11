@@ -196,6 +196,7 @@
   "launch.offline_keys": "The Open Shen server has no keys in {folder}. Reinstall Open Shen, or put its stock keys there, then try again.",
   "launch.offline_other_server": "{path} is already registered as the server for Offline, and a portable YS Compass won't replace it. Play Offline from the installed YS Compass instead.",
   "launch.offline_server_running": "The Local Server is running, and Offline starts its own server on the same ports. Stop it on the Server page first.",
+  "launch.offline_user_dir": "Open Shen's installer left the server without a usable user folder. Repair Open Shen with its installer, then try again.",
   "launch.patch_failed": "Couldn't put the client patch in place. The log has the details.",
   "launch.prefix_failed": "Couldn't set up the Wine prefix. Pick another runner in Launch options; the log has the details.",
   "launch.restore_failed": "Couldn't put all of the game's own files back. Compass tries again before the next launch or job.",

@@ -196,6 +196,7 @@
   "launch.offline_keys": "Open Shen 伺服器在 {folder} 中沒有金鑰。請重新安裝 Open Shen，或將其隨附的金鑰放入該處後再試。",
   "launch.offline_other_server": "{path} 已註冊為離線模式的伺服器，可攜版 YS Compass 不會取代它。請改用已安裝的 YS Compass 進行離線遊戲。",
   "launch.offline_server_running": "本機伺服器正在執行，而離線模式會在相同連接埠上啟動自己的伺服器。請先在伺服器頁面停止它。",
+  "launch.offline_user_dir": "Open Shen 安裝程式沒有為伺服器設定可用的使用者資料夾。請用安裝程式修復 Open Shen 後再試。",
   "launch.patch_failed": "無法放置用戶端修補程式。詳細資訊請查看記錄。",
   "launch.prefix_failed": "無法設定 Wine 前綴。請在啟動選項中選擇其他執行器；詳細資訊請見記錄檔。",
   "launch.restore_failed": "未能還原所有遊戲原始檔案。Compass 會在下次啟動或工作前重試。",

@@ -196,6 +196,7 @@
   "launch.offline_keys": "Máy chủ Open Shen không có khóa trong {folder}. Hãy cài lại Open Shen hoặc đặt các khóa gốc của nó vào đó, rồi thử lại.",
   "launch.offline_other_server": "{path} đã được đăng ký làm máy chủ cho chế độ Ngoại tuyến, và YS Compass bản di động sẽ không thay thế nó. Hãy chơi Ngoại tuyến từ YS Compass đã cài đặt.",
   "launch.offline_server_running": "Máy chủ cục bộ đang chạy, và chế độ Ngoại tuyến khởi động máy chủ riêng trên cùng các cổng. Hãy dừng nó ở trang Máy chủ trước.",
+  "launch.offline_user_dir": "Trình cài đặt Open Shen không để lại thư mục người dùng hợp lệ cho máy chủ. Hãy sửa Open Shen bằng trình cài đặt của nó, rồi thử lại.",
   "launch.patch_failed": "Không đặt được bản vá máy khách vào chỗ. Chi tiết có trong nhật ký.",
   "launch.prefix_failed": "Không thiết lập được Wine prefix. Hãy chọn trình chạy khác trong Tùy chọn khởi chạy; nhật ký có chi tiết.",
   "launch.restore_failed": "Không trả lại được toàn bộ tệp gốc của trò chơi. Compass sẽ thử lại trước lần khởi chạy hoặc tác vụ tiếp theo.",

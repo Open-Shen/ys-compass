@@ -42,6 +42,8 @@ pub enum OfflineError {
     MissingFiles,
     #[error("the server has no keys in {}", .0.display())]
     MissingKeys(PathBuf),
+    #[error("the server's user folder {:?} isn't an absolute path", .0)]
+    UserDir(PathBuf),
     #[error("the Local server is running on the ports Offline's server needs")]
     LocalServerRunning,
     #[error("the registry names {}, which a portable Compass won't repoint", .0.display())]
@@ -112,6 +114,10 @@ pub fn decide(
 
 /// Refuses an Offline launch the patch would run as the regular edition, or without keys.
 pub fn check_files(paths: &ServerPaths) -> Result<(), OfflineError> {
+    // An unset `UserDir` reads back as "", and a relative one resolves against the game's folder.
+    if !paths.user_dir().is_absolute() {
+        return Err(OfflineError::UserDir(paths.user_dir().to_owned()));
+    }
     if !paths.missing().is_empty() {
         return Err(OfflineError::MissingFiles);
     }
@@ -391,6 +397,24 @@ mod tests {
             matches!(no_pack, Err(OfflineError::MissingFiles)),
             "no pack: {no_pack:?}"
         );
+    }
+
+    #[test]
+    fn a_missing_or_relative_user_folder_is_refused() {
+        let in_user_dir = |user_dir: &str| ServerPaths {
+            binary: paths::server_exe(Path::new("/opt/os")),
+            resources: Path::new(user_dir).join("resources.zip"),
+            working_dir: Path::new(user_dir).join("server"),
+        };
+
+        for user_dir in ["", "os"] {
+            let checked = check_files(&in_user_dir(user_dir));
+
+            assert!(
+                matches!(&checked, Err(OfflineError::UserDir(dir)) if dir == Path::new(user_dir)),
+                "{user_dir:?}: {checked:?}"
+            );
+        }
     }
 
     #[test]

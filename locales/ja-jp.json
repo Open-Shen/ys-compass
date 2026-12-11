@@ -196,6 +196,7 @@
   "launch.offline_keys": "Open Shen サーバーの {folder} にキーがありません。Open Shen を再インストールするか、標準キーをそこに配置してから、もう一度お試しください。",
   "launch.offline_other_server": "{path} はすでにオフライン用のサーバーとして登録されており、ポータブル版 YS Compass はこれを置き換えません。インストール版の YS Compass からオフラインでプレイしてください。",
   "launch.offline_server_running": "ローカルサーバーが実行中で、オフラインは同じポートで独自のサーバーを起動します。先にサーバーページで停止してください。",
+  "launch.offline_user_dir": "Open Shen のインストーラーがサーバー用の有効なユーザーフォルダーを設定していません。インストーラーで Open Shen を修復してから、もう一度お試しください。",
   "launch.patch_failed": "クライアントパッチを配置できませんでした。詳細はログにあります。",
   "launch.prefix_failed": "Wine プレフィックスを設定できませんでした。起動オプションで別のランナーを選択してください。詳細はログを確認してください。",
   "launch.restore_failed": "ゲーム本来のファイルをすべて元に戻せませんでした。Compass は次の起動またはジョブの前にもう一度試します。",

@@ -196,6 +196,7 @@
   "launch.offline_keys": "Le serveur Open Shen n'a aucune clé dans {folder}. Réinstallez Open Shen ou placez-y ses clés d'origine, puis réessayez.",
   "launch.offline_other_server": "{path} est déjà enregistré comme serveur du mode Hors ligne, et un YS Compass portable ne le remplace pas. Jouez plutôt Hors ligne depuis le YS Compass installé.",
   "launch.offline_server_running": "Le serveur local tourne, et le mode Hors ligne démarre son propre serveur sur les mêmes ports. Arrêtez-le d'abord sur la page Serveur.",
+  "launch.offline_user_dir": "L'installateur d'Open Shen n'a laissé aucun dossier utilisateur valide pour le serveur. Réparez Open Shen avec son installateur, puis réessayez.",
   "launch.patch_failed": "Impossible de mettre le patch client en place. Le journal contient les détails.",
   "launch.prefix_failed": "Impossible de configurer le préfixe Wine. Choisissez un autre runner dans Options de lancement ; le journal contient les détails.",
   "launch.restore_failed": "Impossible de remettre tous les fichiers d'origine du jeu. Compass réessaiera avant le prochain lancement ou la prochaine tâche.",
