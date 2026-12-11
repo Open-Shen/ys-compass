@@ -254,10 +254,10 @@ launch arguments per mode, the readiness log-hint matcher, the Astrolabe swap as
 from the current file state to the steps to run (including the crash-recovery states), and the
 key-to-escape-sequence table in the `terminal` module.
 
-In-app checks: Hosted against a running server; Local server on
-Linux with colour, Tab completion and history; Local server on Windows with colour (completion
-after `008`, item 1); Stop saves and exits 0; a bad config shows the exit-2 error; official launch
-after an Open Shen launch finds the original DLL back; the GM panel opens in game.
+In-app checks: Hosted against a running server; Local server on Linux with colour, Tab completion
+and history; Local server on Windows with colour (completion after `008`, item 1); Stop saves and
+exits 0; a bad config shows the exit-2 error; official launch after an Open Shen launch finds the
+original DLL back; the GM panel opens in game.
 
 ## Limits
 
