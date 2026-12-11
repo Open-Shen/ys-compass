@@ -438,6 +438,10 @@ lists every check nobody has run yet.
     says it was saved by a newer version and saving another install keeps the table unchanged.
   - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
     Tab away; the key is gone.
+  - [ ] **In-app (Linux):** Browse… sits beside the Wine Prefix box; Tab from the box reaches it
+    and a screen reader names it "Browse…".
+  - [ ] **In-app (Linux):** Browse… opens the system folder picker; the picked folder fills the
+    Wine Prefix box and `compass.toml` saves it.
 
 ### OS: Open Shen modes, server, terminal
 

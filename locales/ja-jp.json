@@ -221,6 +221,7 @@
   "launch_options.newer_version": "この起動オプションは新しいバージョンの Compass で保存されました。変更するには Compass を更新してください。現在の設定はそのまま保持されます。",
   "launch_options.not_found": "{binary} がインストールされていません",
   "launch_options.prefix": "Wine プレフィックス",
+  "launch_options.prefix_browse": "参照…",
   "launch_options.prefix_description": "空欄の場合はデータフォルダー内の既定の場所を使用します",
   "launch_options.runner": "{name}（{source}）",
   "launch_options.runner_below_floor": "{name}（{source}）、{floor} より古い",

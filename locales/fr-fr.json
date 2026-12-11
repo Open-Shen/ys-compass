@@ -221,6 +221,7 @@
   "launch_options.newer_version": "Ces options de lancement ont été enregistrées par une version plus récente de Compass. Mettez Compass à jour pour les modifier ; elles sont conservées telles quelles.",
   "launch_options.not_found": "{binary} n'est pas installé",
   "launch_options.prefix": "Préfixe Wine",
+  "launch_options.prefix_browse": "Parcourir…",
   "launch_options.prefix_description": "Laisser vide pour utiliser celui par défaut dans le dossier de données",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), antérieur à {floor}",

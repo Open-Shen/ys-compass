@@ -221,6 +221,7 @@
   "launch_options.newer_version": "ตัวเลือกการเปิดเกมเหล่านี้บันทึกโดย Compass เวอร์ชันใหม่กว่า อัปเดต Compass เพื่อแก้ไข ตัวเลือกจะคงไว้ตามเดิม",
   "launch_options.not_found": "ไม่ได้ติดตั้ง {binary}",
   "launch_options.prefix": "Wine prefix",
+  "launch_options.prefix_browse": "เรียกดู…",
   "launch_options.prefix_description": "เว้นว่างไว้เพื่อใช้ค่าเริ่มต้นในโฟลเดอร์ข้อมูล",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), เก่ากว่า {floor}",

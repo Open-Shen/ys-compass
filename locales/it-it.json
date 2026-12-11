@@ -221,6 +221,7 @@
   "launch_options.newer_version": "Queste opzioni di avvio sono state salvate da una versione più recente di Compass. Aggiorna Compass per modificarle; vengono mantenute così come sono.",
   "launch_options.not_found": "{binary} non è installato",
   "launch_options.prefix": "Prefisso Wine",
+  "launch_options.prefix_browse": "Sfoglia…",
   "launch_options.prefix_description": "Lascia vuoto per usare quello predefinito nella cartella dei dati",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), precedente a {floor}",

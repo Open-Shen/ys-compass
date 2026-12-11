@@ -221,6 +221,7 @@
   "launch_options.newer_version": "這些啟動選項由較新版本的 Compass 儲存。請更新 Compass 後再修改；目前的選項將維持不變。",
   "launch_options.not_found": "未安裝 {binary}",
   "launch_options.prefix": "Wine 前綴",
+  "launch_options.prefix_browse": "瀏覽…",
   "launch_options.prefix_description": "留空則使用資料目錄中的預設位置",
   "launch_options.runner": "{name}（{source}）",
   "launch_options.runner_below_floor": "{name}（{source}），早於 {floor}",

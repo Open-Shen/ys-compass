@@ -7,13 +7,17 @@ use compass_core::compat::{
 };
 use compass_core::settings::{InstallId, Lenient};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, Role, SharedString, Subscription, Task, Window, div, text,
+    AnyElement, App, Entity, PathPromptOptions, Role, SharedString, Subscription, Task, Window,
+    div, text,
 };
 
-use super::components::{ComboBox, PillButton, ProgressBar, TextBox, ToggleSwitch, labelled};
+use super::components::{
+    ComboBox, Glyph, PillButton, ProgressBar, TextBox, ToggleSwitch, labelled,
+};
 use super::play::percent;
 use super::tokens;
 use crate::games::{Games, RunnerDownload, prefixes_dir, runners_dir};
@@ -150,6 +154,37 @@ impl LaunchOptions {
         if chosen != linux_options(&self.store, &self.id, cx).prefix {
             self.save(move |options| options.prefix = chosen, cx);
         }
+    }
+
+    fn browse_prefix(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        self.tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+
+            this.update_in(cx, |this, window, cx| {
+                // `compass.toml` is UTF-8, so a Latin-1 folder name could never be saved.
+                let Some(typed) = path.to_str() else {
+                    window.push_notification(Notification::error(t("settings.path_not_utf8")), cx);
+                    return;
+                };
+
+                this.prefix.update(cx, |input, cx| {
+                    input.set_value(typed.to_owned(), window, cx);
+                });
+                this.save_prefix(cx);
+            })
+            .ok();
+        }));
     }
 
     fn list_runners(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -295,9 +330,21 @@ impl LaunchOptions {
                 this.update(cx, Self::save_prefix).ok();
             });
 
+        let browse =
+            PillButton::standard("launch-prefix-browse", t("launch_options.prefix_browse"))
+                .glyph(Glyph::Folder)
+                .on_click(cx.listener(|this, _, window, cx| this.browse_prefix(window, cx)));
+
         v_flex()
             .gap(tokens::BUTTON_GAP)
-            .child(div().max_w(tokens::DIALOG_MAX).child(prefix))
+            .child(
+                h_flex()
+                    .max_w(tokens::DIALOG_MAX)
+                    .items_end()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(div().flex_1().min_w_0().child(prefix))
+                    .child(browse),
+            )
             .child(help(
                 "launch-prefix",
                 t("launch_options.prefix_description"),

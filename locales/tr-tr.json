@@ -221,6 +221,7 @@
   "launch_options.newer_version": "Bu başlatma seçenekleri Compass'ın daha yeni bir sürümüyle kaydedildi. Değiştirmek için Compass'ı güncelleyin; seçenekler olduğu gibi korunur.",
   "launch_options.not_found": "{binary} kurulu değil",
   "launch_options.prefix": "Wine prefix'i",
+  "launch_options.prefix_browse": "Gözat…",
   "launch_options.prefix_description": "Veri klasöründeki varsayılan için boş bırakın",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), {floor} sürümünden eski",

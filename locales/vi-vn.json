@@ -221,6 +221,7 @@
   "launch_options.newer_version": "Các tùy chọn khởi chạy này được lưu bởi phiên bản Compass mới hơn. Hãy cập nhật Compass để thay đổi; các tùy chọn được giữ nguyên.",
   "launch_options.not_found": "Chưa cài đặt {binary}",
   "launch_options.prefix": "Wine prefix",
+  "launch_options.prefix_browse": "Duyệt…",
   "launch_options.prefix_description": "Để trống để dùng mặc định trong thư mục dữ liệu",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), cũ hơn {floor}",

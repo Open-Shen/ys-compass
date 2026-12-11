@@ -221,6 +221,7 @@
   "launch_options.newer_version": "Diese Startoptionen wurden von einer neueren Compass-Version gespeichert. Compass aktualisieren, um sie zu ändern; bis dahin bleiben sie unverändert.",
   "launch_options.not_found": "{binary} ist nicht installiert",
   "launch_options.prefix": "Wine-Präfix",
+  "launch_options.prefix_browse": "Durchsuchen…",
   "launch_options.prefix_description": "Leer lassen für den Standard im Datenordner",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), älter als {floor}",

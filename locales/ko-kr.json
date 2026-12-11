@@ -221,6 +221,7 @@
   "launch_options.newer_version": "이 실행 옵션은 최신 버전의 Compass에서 저장되었습니다. 변경하려면 Compass를 업데이트하세요. 현재 설정은 그대로 유지됩니다.",
   "launch_options.not_found": "{binary}이(가) 설치되어 있지 않습니다",
   "launch_options.prefix": "Wine 프리픽스",
+  "launch_options.prefix_browse": "찾아보기…",
   "launch_options.prefix_description": "비워 두면 데이터 폴더의 기본 위치를 사용합니다",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), {floor}보다 오래됨",

@@ -221,6 +221,7 @@
   "launch_options.newer_version": "Эти параметры запуска сохранены более новой версией Compass. Обновите Compass, чтобы изменить их; пока они остаются без изменений.",
   "launch_options.not_found": "{binary} не установлен",
   "launch_options.prefix": "Префикс Wine",
+  "launch_options.prefix_browse": "Обзор…",
   "launch_options.prefix_description": "Оставьте пустым, чтобы использовать префикс по умолчанию в папке данных",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), старше {floor}",

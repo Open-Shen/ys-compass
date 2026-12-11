@@ -221,6 +221,7 @@
   "launch_options.newer_version": "这些启动选项由更新版本的 Compass 保存。请更新 Compass 后再修改；当前选项将保持不变。",
   "launch_options.not_found": "{binary} 未安装",
   "launch_options.prefix": "Wine 前缀",
+  "launch_options.prefix_browse": "浏览…",
   "launch_options.prefix_description": "留空则使用数据文件夹中的默认位置",
   "launch_options.runner": "{name}（{source}）",
   "launch_options.runner_below_floor": "{name}（{source}），早于 {floor}",

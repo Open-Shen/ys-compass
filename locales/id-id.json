@@ -221,6 +221,7 @@
   "launch_options.newer_version": "Opsi peluncuran ini disimpan oleh versi Compass yang lebih baru. Perbarui Compass untuk mengubahnya; opsi tetap disimpan apa adanya.",
   "launch_options.not_found": "{binary} tidak terinstal",
   "launch_options.prefix": "Prefix Wine",
+  "launch_options.prefix_browse": "Telusuri…",
   "launch_options.prefix_description": "Kosongkan untuk memakai bawaan di folder data",
   "launch_options.runner": "{name} ({source})",
   "launch_options.runner_below_floor": "{name} ({source}), lebih lama dari {floor}",
