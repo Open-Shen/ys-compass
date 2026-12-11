@@ -2018,17 +2018,28 @@ async fn launch(
     Ok((!plan.mods.companions.is_empty()).then(|| stop_prefix_command(&input)))
 }
 
-/// Registers the server in the prefix's `system.reg` once its wineserver has exited.
+/// Registers the server in the prefix's `system.reg`, once its wineserver has exited if it must.
 #[cfg(not(windows))]
 async fn register_offline(data_dir: &Path, pfx: &Path) -> Result<(), LaunchError> {
+    let layout = Layout::of(data_dir);
+    let (paths, needed) = {
+        let (data_dir, pfx) = (data_dir.to_owned(), pfx.to_owned());
+        tokio::task::spawn_blocking(move || {
+            let paths = ServerPaths::locate(&data_dir);
+            let needed = offline::needs_register(&paths, layout, Some(&pfx));
+            needed.map(|needed| (paths, needed))
+        })
+        .await??
+    };
+
+    if !needed {
+        return Ok(());
+    }
+
     offline::wait_for_wineserver(pfx).await;
 
-    let (data_dir, pfx) = (data_dir.to_owned(), pfx.to_owned());
-    tokio::task::spawn_blocking(move || {
-        let paths = ServerPaths::locate(&data_dir);
-        offline::register(&paths, Layout::of(&data_dir), Some(&pfx))
-    })
-    .await??;
+    let pfx = pfx.to_owned();
+    tokio::task::spawn_blocking(move || offline::register(&paths, layout, Some(&pfx))).await??;
 
     Ok(())
 }

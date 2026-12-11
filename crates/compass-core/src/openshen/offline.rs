@@ -160,6 +160,19 @@ pub fn register(
     Ok(registration)
 }
 
+/// Would `register` write anything, so a launch knows whether to wait for the wineserver?
+#[cfg(not(windows))]
+pub fn needs_register(
+    paths: &ServerPaths,
+    layout: Layout,
+    pfx: Option<&Path>,
+) -> Result<bool, OfflineError> {
+    let wanted = Server::hash(paths.install_dir(), paths.user_dir())?;
+    let registration = decide(registered(pfx).as_ref(), &wanted, layout)?;
+
+    Ok(registration == Registration::Written)
+}
+
 #[cfg(windows)]
 fn refuse_unwritable(
     paths: &ServerPaths,
@@ -502,6 +515,23 @@ mod tests {
                 read.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 "sha256 of abc"
             );
+        }
+
+        #[test]
+        fn only_values_that_differ_need_registering() {
+            let root = tempfile::tempdir().unwrap();
+            let paths = layout_with_files(root.path());
+            let pfx = prefix(root.path());
+
+            let empty = needs_register(&paths, Layout::Installed, Some(&pfx)).unwrap();
+            register(&paths, Layout::Installed, Some(&pfx)).unwrap();
+            let current = needs_register(&paths, Layout::Installed, Some(&pfx)).unwrap();
+            fs::write(&paths.binary, b"new bytes").unwrap();
+            let rehash = needs_register(&paths, Layout::Installed, Some(&pfx)).unwrap();
+
+            assert!(empty, "nothing registered yet");
+            assert!(!current, "already current");
+            assert!(rehash, "the binary changed");
         }
 
         #[test]
