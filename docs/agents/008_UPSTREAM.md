@@ -32,6 +32,7 @@ files cite them.
 | 17 | Open Shen installer | Give `edit_reg` in `open-shen-install`'s `locations.rs` a unique temp file: it writes every `user.reg` or `system.reg` edit through the fixed `<file>.reg.open-shen` before renaming it over, so two writers to one prefix (two threads, or Compass and the installer at once) overwrite each other's temp file and one edit is lost or a half-written file renamed in | Nothing in Compass, which runs its own `register` calls one at a time; a Compass and an installer writing one prefix at once | Not sent |
 | 18 | Open Shen installer | Name `keys::place`'s temp file per call, not only per process: `write` in `open-shen-install`'s `keys.rs` uses `.open-shen-key-<pid>.part` in the keys folder, so two calls in one process (two threads) remove or trip over each other's temp file and one fails or falls back to a non-atomic write | Nothing in Compass, which runs its own `place_keys` calls one at a time | Not sent |
 | 19 | openshen.net (autopatch API) | Serve the server binary stream: `/manifest/bin/linux-x86`, `/manifest/bin/linux-arm64` and `/manifest/bin/windows-x86` answered 404 on 12-11-2026 (`/manifest/resources` answers), so Compass can't download the server; the Server page's Download and an Offline launch's download fail with the network sentence | Local server and Offline without a server already in place (phase 4) | Not sent |
+| 20 | fischl (vendored v2, `vendor/fischl`) | Take Compass's four changes (`vendor/fischl/VENDORED.md`): `send_with_retry`'s backoff moved into `backoff`; `fetch_bytes` reads the body in chunks with cancel checks and retries a failed read up to three times, resuming with `Range` and logging each retry (new `tracing` dependency); `DownloadingError::from(reqwest::Error)` keeps the cause chain (crate-private `utils::error_chain`); `FischlError::Other` forwards `source()` | Swapping the vendored copy for a git dependency without losing them | Patched in Compass 12-11-2026; the human allows patches to the vendored copy until fischl v2's repository is released, then they go upstream |
 
 ## Notes on the items
 
@@ -42,3 +43,5 @@ now builds on; item 5 gives Hosted and Local server their `--server` launch.
 Items 4, 7, 10, 12 to 14 and 17 to 19 are written down so whoever plans each phase can raise them
 with the right owner; none has been sent, since the human scoped this session's messages to items
 1 to 3.
+
+Item 20 waits until fischl v2 has a released repository to send it to.

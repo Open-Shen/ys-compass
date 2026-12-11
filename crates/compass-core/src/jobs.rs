@@ -1,7 +1,9 @@
 //! Install, update, preload and repair jobs over fischl, one at a time per install.
 
 use std::collections::HashSet;
+use std::error::Error;
 use std::io;
+use std::iter;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -48,7 +50,7 @@ pub enum JobError {
     #[error(transparent)]
     Hyp(#[from] HypError),
     #[error("download engine: {0}")]
-    Fischl(FischlError),
+    Fischl(#[source] FischlError),
     #[error("background task: {0}")]
     Task(#[from] tokio::task::JoinError),
 }
@@ -59,6 +61,21 @@ impl From<FischlError> for JobError {
             FischlError::Cancelled => Self::Cancelled,
             other => Self::Fischl(other),
         }
+    }
+}
+
+impl JobError {
+    /// Formats the error with each cause its message doesn't already show.
+    pub fn chain(&self) -> String {
+        let mut text = self.to_string();
+        for cause in iter::successors(self.source(), |&cause| cause.source()) {
+            let cause = cause.to_string();
+            if !text.contains(&cause) {
+                text = format!("{text}: {cause}");
+            }
+        }
+
+        text
     }
 }
 
@@ -845,6 +862,20 @@ mod tests {
         assert_eq!(repair_space(100, Some(30)), 70, "reused");
         assert_eq!(repair_space(100, Some(300)), 0, "more on disk");
         assert_eq!(repair_space(100, None), 100, "ignored");
+    }
+
+    #[test]
+    fn job_error_chain_shows_each_cause_once() {
+        #[derive(Debug, thiserror::Error)]
+        #[error("error reading a body from connection")]
+        struct BodyRead(#[source] io::Error);
+        let read = BodyRead(io::Error::from(io::ErrorKind::ConnectionReset));
+        let error = JobError::from(FischlError::Other(Box::new(read)));
+        assert_eq!(
+            error.chain(),
+            "download engine: error reading a body from connection: connection reset",
+            "the repeated engine message is skipped"
+        );
     }
 
     #[test]
