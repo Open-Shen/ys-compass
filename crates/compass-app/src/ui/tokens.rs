@@ -95,6 +95,9 @@ pub(crate) struct Palette {
     pub(crate) nav_disabled: Hsla,
     /// The picked row of a combo's menu.
     pub(crate) choice_selected: Hsla,
+    /// Under a notification's close: the nav fills vanish on a light card.
+    pub(crate) subtle_hover: Hsla,
+    pub(crate) subtle_pressed: Hsla,
     pub(crate) notification_panel: Hsla,
     /// The notification drawer's dim, from its left edge to 60% across.
     pub(crate) sheet_dim_start: Hsla,
@@ -170,6 +173,8 @@ pub(crate) const DARK: Palette = Palette {
     nav_selected_pressed: rgba(0x0000_0033),
     nav_disabled: rgba(0x0000_000A),
     choice_selected: rgba(0xFFFF_FF0F),
+    subtle_hover: rgba(0xFFFF_FF0F),
+    subtle_pressed: rgba(0xFFFF_FF0A),
     notification_panel: rgba(0x2222_22DD),
     sheet_dim_start: rgba(0x0000_007F),
     sheet_dim_end: rgba(0x0000_00FF),
@@ -236,6 +241,8 @@ pub(crate) const LIGHT: Palette = Palette {
     nav_selected_pressed: rgba(0xFFFF_FF44),
     nav_disabled: rgba(0xFFFF_FF22),
     choice_selected: rgba(0x0000_0009),
+    subtle_hover: rgba(0x0000_000F),
+    subtle_pressed: rgba(0x0000_000A),
     notification_panel: rgba(0xFFFF_FFE0),
     sheet_dim_start: rgba(0xFFFF_FF7F),
     sheet_dim_end: rgba(0xFFFF_FFFF),
@@ -294,6 +301,7 @@ pub(crate) const CONTRAST_DARK: Palette = Palette {
     nav_hover: rgba(0x3D3D_3DFF),
     nav_selected: rgba(0x3D3D_3DFF),
     caption_hover: rgba(0x3D3D_3DFF),
+    subtle_hover: rgba(0x3D3D_3DFF),
     toggle_pressed: rgba(0x5C5C_5CFF),
     combo_pressed: rgba(0x5C5C_5CFF),
     control_pressed: rgba(0x5C5C_5CFF),
@@ -302,6 +310,7 @@ pub(crate) const CONTRAST_DARK: Palette = Palette {
     nav_selected_hover: rgba(0x5C5C_5CFF),
     nav_selected_pressed: rgba(0x5C5C_5CFF),
     caption_pressed: rgba(0x5C5C_5CFF),
+    subtle_pressed: rgba(0x5C5C_5CFF),
     text: rgba(0xFFFF_FFFF),
     text_secondary: rgba(0xFFFF_FFFF),
     text_tertiary: rgba(0xFFFF_FFFF),
@@ -346,6 +355,7 @@ pub(crate) const CONTRAST_LIGHT: Palette = Palette {
     nav_hover: rgba(0xD6D6_D6FF),
     nav_selected: rgba(0xD6D6_D6FF),
     caption_hover: rgba(0xD6D6_D6FF),
+    subtle_hover: rgba(0xD6D6_D6FF),
     toggle_pressed: rgba(0xB8B8_B8FF),
     combo_pressed: rgba(0xB8B8_B8FF),
     control_pressed: rgba(0xB8B8_B8FF),
@@ -354,6 +364,7 @@ pub(crate) const CONTRAST_LIGHT: Palette = Palette {
     nav_selected_hover: rgba(0xB8B8_B8FF),
     nav_selected_pressed: rgba(0xB8B8_B8FF),
     caption_pressed: rgba(0xB8B8_B8FF),
+    subtle_pressed: rgba(0xB8B8_B8FF),
     text: rgba(0x0000_00FF),
     text_secondary: rgba(0x0000_00FF),
     text_tertiary: rgba(0x0000_00FF),
@@ -503,6 +514,8 @@ pub(crate) const BELL_GAP: Pixels = px(18.);
 pub(crate) const BADGE_OFFSET: Pixels = px(-4.);
 pub(crate) const BADGE: Pixels = px(16.);
 pub(crate) const SHEET_WIDTH: Pixels = px(608.);
+/// WCAG's minimum target, so don't go smaller. `WinUI`'s 38px swamps the drawer's rows.
+pub(crate) const NOTIFICATION_CLOSE: Pixels = px(24.);
 /// The drawer's dim is its gradient at this opacity.
 pub(crate) const SHEET_DIM: f32 = 0.3;
 pub(crate) const PAGE_MARGIN_X: Pixels = px(32.);
@@ -547,7 +560,6 @@ pub(crate) const DIALOG_PAD_Y: Pixels = px(20.);
 pub(crate) const DIALOG_GLYPH: Pixels = px(20.);
 pub(crate) const CARD_PAD: Pixels = px(16.);
 pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
-pub(crate) const INFO_BAR_CLOSE: Pixels = px(38.);
 /// The gap above an info bar's message once it wraps under the title.
 pub(crate) const INFO_BAR_STACK_GAP: Pixels = px(4.);
 /// Game Repair's bottom band: the status line, the progress columns and the buttons.

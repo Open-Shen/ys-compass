@@ -201,6 +201,7 @@ Each one matches Collapse Launcher, the user's direction.
   parallax, video audio with its toggle and volume (no audio dependency), the seek bar, Waifu2X
   upscaling, the swap-chain renderer settings and the per-region custom background.
 - Keep Play Video When Unfocused sits in App Settings, not in the art's context menu.
+- The notification close's 38px square: it's 24px, the user's call, sized for the drawer's rows.
 - Use Custom Background's Select: a plain "Select an Image" button, not the edge tab (user's call).
 - Additional Settings' switches (crash reports, console, multiple instances and the rest): the
   section holds only a Log Level combo, which Collapse doesn't have.
@@ -343,10 +344,10 @@ install on show, or lists one, with no detection.
 ## Notifications sheet
 
 The bell's 608px drawer, with no title, close button or border: rows of Collapse's InfoBar
-(glyph, bold install name, text, age, close), finished and cancelled jobs Informational, failures
-Error; "Clear all" at the foot, and "No new notifications" centred in large faded type when empty.
-Each row's close is WinUI InfoBar's 38px transparent square with the 4px radius, filled under the
-pointer with the nav pane buttons' hover and pressed fills.
+(glyph, bold install name, age and close on one line, the text under them), finished and cancelled
+jobs Informational, failures Error; "Clear all" at the foot, and "No new notifications" centred in
+large faded type when empty. Each row's close is a transparent square with the 4px radius, filled
+under the pointer with WinUI's subtle hover and pressed fills.
 
 ## States
 

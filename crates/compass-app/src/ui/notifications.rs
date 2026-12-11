@@ -96,58 +96,9 @@ pub(crate) fn panel(
     }
 
     let entries: Vec<Entry> = inbox.read(cx).entries().cloned().collect();
-    let rows = entries.iter().map(|entry| {
-        let age = age_text(entry.at.elapsed());
-        let (glyph, glyph_colour, _) = entry.severity.look(cx);
-        let label = tf(
-            "notifications.entry",
-            &[("text", &entry.text), ("age", &age)],
-        );
-
-        h_flex()
-            .id(("notification", entry.id))
-            .role(Role::ListItem)
-            .aria_label(label)
-            .items_start()
-            .gap(tokens::CONTROL_PAD_X)
-            .p(tokens::CARD_PAD)
-            .rounded(tokens::RADIUS_CONTROL)
-            .bg(palette.settings_card)
-            .border_1()
-            .border_color(palette.stroke)
-            .text_size(tokens::TEXT_BODY)
-            .child(
-                Icon::new(glyph)
-                    .with_size(tokens::ICON)
-                    .text_color(glyph_colour),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .gap(tokens::BUTTON_GAP)
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(Text::new_inaccessible(entry.name.clone().into())),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_size(tokens::TEXT_CAPTION)
-                                    .text_color(palette.text_secondary)
-                                    .child(Text::new_inaccessible(age.clone().into())),
-                            ),
-                    )
-                    .child(Text::new_inaccessible(entry.text.clone().into())),
-            )
-            .child(dismiss_button(entry, &age, inbox, sheet, window, cx))
-    });
+    let rows = entries
+        .iter()
+        .map(|entry| row(entry, inbox, sheet, window, cx));
     let clear =
         PillButton::standard("notifications-clear", t("notifications.clear_all")).on_click({
             let (inbox, sheet) = (inbox.clone(), sheet.clone());
@@ -180,7 +131,74 @@ pub(crate) fn panel(
         .into_any_element()
 }
 
-/// `WinUI` `InfoBar`'s close: a transparent square that only fills under the pointer.
+fn row(
+    entry: &Entry,
+    inbox: &Entity<Inbox>,
+    sheet: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let palette = tokens::palette(cx);
+    let age = age_text(entry.at.elapsed());
+    let (glyph, glyph_colour, _) = entry.severity.look(cx);
+    let gap = tokens::CONTROL_PAD_X;
+
+    // We keep the glyph and close on the title line so they centre at any font size.
+    let title_line = h_flex()
+        .gap(gap)
+        .child(
+            Icon::new(glyph)
+                .with_size(tokens::ICON)
+                .text_color(glyph_colour),
+        )
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .justify_between()
+                .gap(tokens::BUTTON_GAP)
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(Text::new_inaccessible(entry.name.clone().into())),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(tokens::TEXT_CAPTION)
+                        .text_color(palette.text_secondary)
+                        .child(Text::new_inaccessible(age.clone().into())),
+                ),
+        )
+        .child(dismiss_button(entry, &age, inbox, sheet, window, cx));
+
+    let label = tf(
+        "notifications.entry",
+        &[("text", &entry.text), ("age", &age)],
+    );
+
+    v_flex()
+        .id(("notification", entry.id))
+        .role(Role::ListItem)
+        .aria_label(label)
+        .p(tokens::CARD_PAD)
+        .rounded(tokens::RADIUS_CONTROL)
+        .bg(palette.settings_card)
+        .border_1()
+        .border_color(palette.stroke)
+        .text_size(tokens::TEXT_BODY)
+        .child(title_line)
+        .child(
+            div()
+                .pl(tokens::ICON + gap)
+                .pr(tokens::NOTIFICATION_CLOSE + gap)
+                .child(Text::new_inaccessible(entry.text.clone().into())),
+        )
+}
+
+/// A shrunk `InfoBar` close: a transparent square that only fills under the pointer.
 fn dismiss_button(
     entry: &Entry,
     age: &str,
@@ -202,8 +220,8 @@ fn dismiss_button(
         label: label.clone().into(),
         fills: Fills {
             rest: clear,
-            hover: palette.nav_hover,
-            pressed: palette.nav_pressed,
+            hover: palette.subtle_hover,
+            pressed: palette.subtle_pressed,
             disabled: clear,
         },
         text: Fills::text(palette),
@@ -212,7 +230,7 @@ fn dismiss_button(
     }
     .build(("notification-dismiss", id), window, cx)
     .justify_center()
-    .size(tokens::INFO_BAR_CLOSE)
+    .size(tokens::NOTIFICATION_CLOSE)
     .rounded(tokens::RADIUS_CONTROL)
     .tooltip(tooltip(label))
     .child(Icon::new(Glyph::Close).with_size(tokens::ICON))

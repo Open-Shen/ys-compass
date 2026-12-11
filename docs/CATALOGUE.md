@@ -70,6 +70,9 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** with three notifications in the drawer, each row has a square close
     button at its top right named "Dismiss notification: <install>, <age>"; clicking one removes
     only that row.
+  - [x] **In-app (Linux):** in dark and light, each row's glyph, bold name, age and close button
+    sit centred on one line, and the close is a 24px square, filled under the pointer and ringed
+    on keyboard focus.
   - [x] **In-app (Linux):** Tab reaches each row's close button and Enter dismisses that row.
   - [x] **In-app (Linux):** after Enter on a row's close button, focus sits on the next row's close
     button, or the one above for the last row; Enter again dismisses that row.
