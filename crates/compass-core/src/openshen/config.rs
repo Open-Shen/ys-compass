@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -235,16 +235,20 @@ fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
 
 /// Where a client on this machine reaches the HTTP listener `config_text` binds.
 ///
-/// An unspecified address answers on loopback.
+/// An unspecified address answers on IPv4 loopback.
+/// None for a scope id or port 0, which the patch's `--server` refuses.
 pub fn local_address(config_text: &str) -> Option<SocketAddr> {
     let table: toml::Table = config_text.parse().ok()?;
     let listen = table.get("sdk")?.get("http")?.get("listen")?.as_str()?;
-    let mut address: SocketAddr = listen.parse().ok()?;
+    let address: SocketAddr = listen.parse().ok()?;
+
+    let scoped = matches!(address, SocketAddr::V6(v6) if v6.scope_id() != 0);
+    if scoped || address.port() == 0 {
+        return None;
+    }
+
     if address.ip().is_unspecified() {
-        address.set_ip(match address.ip() {
-            IpAddr::V4(_) => IpAddr::from(Ipv4Addr::LOCALHOST),
-            IpAddr::V6(_) => IpAddr::from(Ipv6Addr::LOCALHOST),
-        });
+        return Some(SocketAddr::from((Ipv4Addr::LOCALHOST, address.port())));
     }
 
     Some(address)
@@ -679,12 +683,24 @@ mod tests {
             http("0.0.0.0:9090"),
             Some(SocketAddr::from(([127, 0, 0, 1], 9090)))
         );
-        assert_eq!(http("[::]:9090"), "[::1]:9090".parse().ok());
+        assert_eq!(
+            http("[::]:9090"),
+            Some(SocketAddr::from(([127, 0, 0, 1], 9090)))
+        );
         assert_eq!(
             http("192.168.1.5:8080"),
             Some(SocketAddr::from(([192, 168, 1, 5], 8080))),
             "a hand-edited LAN bind"
         );
         assert_eq!(local_address("[gate]\n"), None, "no HTTP listener");
+    }
+
+    #[test]
+    fn a_listener_the_patch_cant_reach_leaves_the_configured_port() {
+        let http = |listen: &str| local_address(&format!("[sdk.http]\nlisten = \"{listen}\"\n"));
+
+        assert_eq!(http("[fe80::1%3]:8080"), None, "a scope id");
+        assert_eq!(http("127.0.0.1:0"), None, "port 0");
+        assert_eq!(http("[::]:0"), None, "port 0 on any address");
     }
 }
