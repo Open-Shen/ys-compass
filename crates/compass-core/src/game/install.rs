@@ -494,7 +494,6 @@ fn scan_release_version(
             if found.is_some_and(|seen| seen != version) {
                 return Ok(None);
             }
-
             found = Some(version);
         }
     }
