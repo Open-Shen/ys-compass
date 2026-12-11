@@ -22,6 +22,17 @@ const BASE_DLL_OVERRIDE: &str = "lsteamclient=d";
 /// Keeps Proton's xalia helper out of the game.
 const STEAM_COMPAT_CONFIG: &str = "noxalia";
 
+/// Name the prefix Compass boots and stops; a user value moves the game out of it.
+pub const PREFIX_ENV: [&str; 2] = ["WINEPREFIX", "STEAM_COMPAT_DATA_PATH"];
+
+/// Set every launch; a user value hides the game or runner from Proton, or flips the arch.
+pub const RUNTIME_ENV: [&str; 4] = [
+    "WINEARCH",
+    "STEAM_COMPAT_INSTALL_PATH",
+    "STEAM_COMPAT_LIBRARY_PATHS",
+    "STEAM_COMPAT_TOOL_PATHS",
+];
+
 /// Whether a companion program runs in the prefix beside the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Companion {
@@ -520,6 +531,15 @@ mod tests {
             ]),
             "environment"
         );
+    }
+
+    #[test]
+    fn every_reserved_name_is_one_a_proton_launch_sets() {
+        let command = Fixture::proton().launch();
+
+        for name in PREFIX_ENV.iter().chain(&RUNTIME_ENV) {
+            assert!(command.env.contains_key(*name), "{name}");
+        }
     }
 
     #[test]

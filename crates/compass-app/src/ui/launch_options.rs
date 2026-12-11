@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use compass_core::compat::{
-    LinuxOptions, Runner, RunnerSource, below_floor, find_on_path, list_runners,
+    LinuxOptions, PREFIX_ENV, RUNTIME_ENV, Runner, RunnerSource, below_floor, find_on_path,
+    list_runners,
 };
 use compass_core::settings::{InstallId, Lenient};
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -347,12 +348,16 @@ enum EnvError {
     BadName,
     BadValue,
     Duplicate(String),
+    /// Set by Compass from the Wine Prefix box.
+    Prefix,
+    /// Set by Compass for every launch.
+    Reserved,
 }
 
 /// Turns the rows into the variables to save, and each row's error.
 ///
 /// Names are trimmed, values kept as typed, and a row with neither is skipped.
-/// A row in error keeps whatever `saved` holds for its name.
+/// A repeated name or bad value keeps its `saved` value; a refused name loses it.
 fn env_map(
     rows: &[(String, String)],
     saved: &BTreeMap<String, String>,
@@ -363,8 +368,11 @@ fn env_map(
     for (name, (_, value)) in names.iter().zip(rows) {
         let error = env_error(name, value, &names);
         let kept = match &error {
-            Some(_) => saved.get(*name).cloned(),
             None => (!name.is_empty()).then(|| value.clone()),
+            Some(EnvError::Duplicate(_) | EnvError::BadValue) => saved.get(*name).cloned(),
+            Some(EnvError::NoName | EnvError::BadName | EnvError::Prefix | EnvError::Reserved) => {
+                None
+            }
         };
 
         if let Some(kept) = kept {
@@ -384,6 +392,10 @@ fn env_error(name: &str, value: &str, names: &[&str]) -> Option<EnvError> {
 
     if name.contains(|c: char| c == '=' || c == '\0' || c.is_whitespace()) {
         Some(EnvError::BadName)
+    } else if PREFIX_ENV.contains(&name) {
+        Some(EnvError::Prefix)
+    } else if RUNTIME_ENV.contains(&name) {
+        Some(EnvError::Reserved)
     } else if value.contains('\0') {
         Some(EnvError::BadValue)
     } else if names.iter().filter(|other| **other == name).count() > 1 {
@@ -639,6 +651,8 @@ impl LaunchOptions {
             EnvError::BadName => t("launch_options.env_bad_name"),
             EnvError::BadValue => t("launch_options.env_bad_value"),
             EnvError::Duplicate(name) => tf("launch_options.env_duplicate", &[("name", name)]),
+            EnvError::Prefix => t("launch_options.env_prefix"),
+            EnvError::Reserved => t("launch_options.env_reserved"),
         });
 
         v_flex()
@@ -862,5 +876,44 @@ mod tests {
                 ("C".to_owned(), "new".to_owned()),
             ])
         );
+    }
+
+    #[test]
+    fn names_compass_sets_are_refused_but_dll_overrides_are_not() {
+        let mut names: Vec<&str> = PREFIX_ENV.iter().chain(&RUNTIME_ENV).copied().collect();
+        names.push("WINEDLLOVERRIDES");
+        let rows: Vec<(String, String)> = names
+            .iter()
+            .map(|name| ((*name).to_owned(), "x".to_owned()))
+            .collect();
+
+        let (env, errors) = env_map(&rows, &BTreeMap::new());
+
+        assert_eq!(
+            env,
+            BTreeMap::from([("WINEDLLOVERRIDES".to_owned(), "x".to_owned())])
+        );
+        assert_eq!(
+            errors,
+            [
+                vec![Some(EnvError::Prefix); PREFIX_ENV.len()],
+                vec![Some(EnvError::Reserved); RUNTIME_ENV.len()],
+                vec![None],
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn a_refused_name_drops_its_hand_written_value() {
+        let saved = BTreeMap::from([
+            ("WINEPREFIX".to_owned(), "/pfx".to_owned()),
+            ("A B".to_owned(), "1".to_owned()),
+        ]);
+        let rows = rows(&[("WINEPREFIX", "/pfx"), ("A B", "1")]);
+
+        let (env, _) = env_map(&rows, &saved);
+
+        assert_eq!(env, BTreeMap::new());
     }
 }

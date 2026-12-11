@@ -216,6 +216,10 @@ Wine Prefix box.
   that was checked, so the error never follows the box as it's retyped.
 - [12-11-2026] Rows sharing a name take the numbered accessible names ("Remove variable 2"), so
   a screen reader can tell them apart.
+- [12-11-2026] `PREFIX_ENV` and `RUNTIME_ENV` in `compat::launch` list the names Compass sets that
+  a user value would break: the prefix's (`EnvError::Prefix`, pointing at Wine Prefix) and
+  `WINEARCH` with the runtime's paths (`EnvError::Reserved`). `WINEDLLOVERRIDES` stays allowed,
+  since it's merged. A refused name's saved value is dropped on the next save.
 - Rows save on Enter, on blur and on Remove, as the prefix box does.
 - Browse… opens a directories-only `prompt_for_paths` and saves the pick through `save_prefix`.
   GPUI's prompt has no starting folder, so it opens where the portal last was.

@@ -451,6 +451,9 @@ lists every check nobody has run yet.
     first key, and the other row's error still names the repeated variable.
   - [ ] **In-app (Linux):** with one row in error, remove another row and edit a third;
     `compass.toml` drops the removed variable and saves the edit.
+  - [ ] **In-app (Linux):** name a row `WINEPREFIX`, then another `STEAM_COMPAT_TOOL_PATHS`; they
+    say "Not saved: use Wine Prefix above" and "Not saved: Compass sets this", and neither reaches
+    `compass.toml`.
   - [x] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
     shows unchanged after a restart.
   - [x] **In-app (Linux):** Tab runs name, value, remove along each row, then Add Variable; Enter on
