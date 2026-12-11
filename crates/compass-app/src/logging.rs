@@ -104,7 +104,7 @@ pub(crate) fn level_from_env() -> bool {
     FILTER.get().is_some_and(|filter| filter.from_env)
 }
 
-/// The filter for `level`, with dependencies held at `warn` under Debug and Trace.
+/// Builds the filter for `level`, with dependencies held at `info` under Debug and Trace.
 fn directives(level: LogLevel) -> String {
     let ours = match level {
         LogLevel::Error => "error",
@@ -114,7 +114,7 @@ fn directives(level: LogLevel) -> String {
         LogLevel::Trace => "trace",
     };
     let dependencies = match level {
-        LogLevel::Debug | LogLevel::Trace => "warn",
+        LogLevel::Debug | LogLevel::Trace => "info",
         LogLevel::Error | LogLevel::Warning | LogLevel::Info => ours,
     };
     let crates = OUR_CRATES.map(|name| format!("{name}={ours}")).join(",");
@@ -199,11 +199,11 @@ mod tests {
     fn debug_and_trace_turn_up_only_our_crates() {
         assert_eq!(
             directives(LogLevel::Debug),
-            "warn,ys_compass=debug,compass_core=debug,open_shen_install=debug"
+            "info,ys_compass=debug,compass_core=debug,open_shen_install=debug"
         );
         assert_eq!(
             directives(LogLevel::Trace),
-            "warn,ys_compass=trace,compass_core=trace,open_shen_install=trace"
+            "info,ys_compass=trace,compass_core=trace,open_shen_install=trace"
         );
         assert_eq!(
             directives(LogLevel::Info),
