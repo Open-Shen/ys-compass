@@ -1258,7 +1258,13 @@ impl Games {
 #[cfg(windows)]
 fn release_for_good(folder: PathBuf, cx: &App) {
     let release = runtime::spawn(cx, crate::broker::leave(folder));
-    cx.background_spawn(release).detach();
+    // Detached, since `leave` logs its own failure.
+    cx.background_spawn(async move {
+        if let Err(error) = release.await {
+            warn!("letting go of a removed game stopped early: {error}");
+        }
+    })
+    .detach();
 }
 
 /// What a launch saves through the settings store.

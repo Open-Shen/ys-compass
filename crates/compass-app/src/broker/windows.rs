@@ -86,8 +86,13 @@ pub(crate) struct Unlocked(PathBuf);
 impl Drop for Unlocked {
     fn drop(&mut self) {
         let folder = mem::take(&mut self.0);
-        if let Ok(runtime) = Handle::try_current() {
-            runtime.spawn(relock(folder));
+        match Handle::try_current() {
+            // Detached, since `relock` logs its own failure.
+            Ok(runtime) => drop(runtime.spawn(relock(folder))),
+            Err(error) => warn!(
+                "the game in {} stays unlocked, no runtime to lock it on: {error}",
+                folder.display()
+            ),
         }
     }
 }
