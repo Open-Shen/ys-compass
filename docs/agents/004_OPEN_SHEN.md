@@ -297,6 +297,13 @@ next start and repair the install instead of guessing.
 The Server page shows the uptime as its key figure instead of players online: Compass has no admin
 API client yet, and players online needs one.
 
+On Windows the generated keys inherit the user folder's ACL, as the installer's do: under the
+roaming AppData folder that's the user's alone, but a portable data folder on a shared drive
+leaves `server.der` and `password.der` readable by the machine's other users.
+
+Cancel on a launch's server download is seen only between progress reports, so during a stalled
+manifest fetch or connect it waits for the 15 s connect or 30 s read timeout.
+
 ## Server page and terminal build
 
 [12-09-2026] (23:00:00) Design for the `feat/app-server` branch, beyond what the sections above say.
