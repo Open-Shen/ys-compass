@@ -91,10 +91,13 @@ only when the file still matches the hash of the last version it wrote, through 
 renamed over it. For a hand-edited file Compass reads the bound ports back from it for `/healthz`
 and `--server`.
 
-**Keys.** The Open Shen release archive ships the stock `resources/keys/`, the ones the stock patch
-expects, but autopatch's `/bin` serves only the bare binary, so a Compass download has no keys.
-Until autopatch serves them or the server embeds the stock keys as its default (`008`, item 6), the
-keys are set up by hand. Generating new keys wouldn't help: they wouldn't match the patch.
+**Keys.** The Open Shen release archive ships the stock `resources/keys/`, but autopatch's `/bin`
+serves only the bare binary, so a Compass download has no keys. The installer generates
+`server.der` and `password.der` and places `client/2-5.der` in `<UserDir>/server/resources/keys`,
+never replacing keys already there; anywhere else, until autopatch serves them or the server embeds
+defaults (`008`, item 6), they are set up by hand. Generated keys work: the offline client fetches
+its keys from the server it started, and falls back to the keys built into the patch only when
+that fetch fails with `require_fetched_keys` off.
 
 **Start.** Compass spawns the server in a pseudo-terminal (the `terminal` module), with `--config`,
 the working folder above, `TERM=xterm-256color` and `COLORTERM=truecolor`. A real terminal is what
