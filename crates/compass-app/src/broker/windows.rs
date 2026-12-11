@@ -697,7 +697,7 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
     // SAFETY: no preconditions; it only fails when the broker can't give the foreground away.
     unsafe { AllowSetForegroundWindow(child.id()) };
 
-    // `Verify` logged why it can't stay locked, so it's checked every launch.
+    // A game that can't stay locked is just checked again at its next launch.
     if purged.is_ok() && lockable(&program).is_ok() {
         locks.entry(checked.program).or_insert(file);
     }
