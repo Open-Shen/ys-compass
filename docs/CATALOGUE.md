@@ -248,6 +248,9 @@ lists every check nobody has run yet.
     job reads cancelled and nothing is downloaded.
   - [ ] **In-app (Windows):** pick a folder under `C:\Program Files`; the install refuses as not
     writable before it downloads anything.
+  - [ ] **In-app (Linux):** install with English, and cancel once the game's manifest (1 of 2)
+    finishes; `.compass_patching` is in the folder, no `config.ini` is written, and Home shows
+    Update, not Start Game.
 - [ ] **GAME-2** Update: patches from a version in `diff_tags`, repairs from anything older.
   - [ ] **In-app (Windows):** update a previous-version install; it patches and `game_version`
     reads the live version, with every other `config.ini` key unchanged.
