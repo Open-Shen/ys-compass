@@ -8,7 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 fn body() -> Vec<u8> {
-    (0..64 * 1024).map(|index| (index % 251) as u8).collect()
+    (0..251).cycle().take(64 * 1024).collect()
 }
 
 fn client() -> Client {
@@ -46,23 +46,26 @@ async fn read_request(stream: &mut TcpStream) -> String {
 #[tokio::test(start_paused = true)]
 async fn a_dropped_body_read_resumes_from_the_bytes_received() {
     let (listener, url) = listen().await;
-    let served = body();
-    let half = served.len() / 2;
+    let manifest = body();
+    let half = manifest.len() / 2;
 
     let server = tokio::spawn(async move {
         let (mut first, _) = listener.accept().await.expect("first connection");
         read_request(&mut first).await;
         let head = format!(
             "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
-            served.len()
+            manifest.len()
         );
         first.write_all(head.as_bytes()).await.expect("first head");
-        first.write_all(&served[..half]).await.expect("first half");
+        first
+            .write_all(&manifest[..half])
+            .await
+            .expect("first half");
         drop(first);
 
         let (mut second, _) = listener.accept().await.expect("second connection");
         let request = read_request(&mut second).await;
-        let (last, total) = (served.len() - 1, served.len());
+        let (last, total) = (manifest.len() - 1, manifest.len());
         let head = format!(
             "HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {half}-{last}/{total}\r\n\
              content-length: {}\r\n\r\n",
@@ -73,7 +76,7 @@ async fn a_dropped_body_read_resumes_from_the_bytes_received() {
             .await
             .expect("second head");
         second
-            .write_all(&served[half..])
+            .write_all(&manifest[half..])
             .await
             .expect("second half");
 
@@ -99,14 +102,14 @@ async fn a_cancel_mid_body_stops_the_read() {
     let _server = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.expect("connection");
         read_request(&mut stream).await;
-        let served = body();
+        let manifest = body();
         let head = format!(
             "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
-            served.len()
+            manifest.len()
         );
         stream.write_all(head.as_bytes()).await.expect("head");
         stream
-            .write_all(&served[..1024])
+            .write_all(&manifest[..1024])
             .await
             .expect("first chunk");
         flag.store(true, Ordering::Relaxed);
