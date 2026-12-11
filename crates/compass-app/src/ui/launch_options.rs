@@ -239,8 +239,12 @@ impl LaunchOptions {
         let name = input("launch_options.env_name_placeholder", name, cx);
         let value = input("launch_options.env_value_placeholder", value, cx);
         let subscriptions = [
-            cx.subscribe(&name, Self::on_env_input),
-            cx.subscribe(&value, Self::on_env_input),
+            cx.subscribe(&name, |this, input, event, cx| {
+                this.on_env_input(&input, event, cx);
+            }),
+            cx.subscribe(&value, |this, input, event, cx| {
+                this.on_env_input(&input, event, cx);
+            }),
         ];
 
         self.next_env_key += 1;
@@ -256,7 +260,7 @@ impl LaunchOptions {
 
     fn on_env_input(
         &mut self,
-        input: Entity<InputState>,
+        input: &Entity<InputState>,
         event: &InputEvent,
         cx: &mut Context<'_, Self>,
     ) {
@@ -266,7 +270,7 @@ impl LaunchOptions {
                 let edited = self
                     .env
                     .iter_mut()
-                    .find(|row| row.name == input || row.value == input);
+                    .find(|row| row.name == *input || row.value == *input);
                 if let Some(row) = edited {
                     row.error = None;
                 }
@@ -590,8 +594,10 @@ impl LaunchOptions {
             .map(|row| row.name.read(cx).value().trim().to_owned())
             .collect();
         let rows = self.env.iter().enumerate().map(|(index, row)| {
-            let repeated = names.iter().filter(|name| **name == names[index]).count() > 1;
-            Self::env_row_element(index + 1, repeated, row, cx)
+            let name = names[index].as_str();
+            let unique =
+                !name.is_empty() && names.iter().filter(|other| *other == name).count() == 1;
+            Self::env_row_element(index + 1, unique.then_some(name), row, cx)
         });
 
         let add = PillButton::standard("env-add", t("launch_options.env_add"))
@@ -611,24 +617,22 @@ impl LaunchOptions {
             .into_any_element()
     }
 
-    /// Draws one row, named by number when its name is empty or `repeated` by another row.
+    /// Draws one row, its controls named after `name`, or numbered without one.
     fn env_row_element(
         number: usize,
-        repeated: bool,
+        name: Option<&str>,
         row: &EnvRow,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let typed = row.name.read(cx).value().trim().to_owned();
-        let (value_label, remove_label) = if typed.is_empty() || repeated {
-            (
+        let (value_label, remove_label) = match name {
+            Some(name) => (
+                tf("launch_options.env_value", &[("name", &name)]),
+                tf("launch_options.env_remove", &[("name", &name)]),
+            ),
+            None => (
                 tf("launch_options.env_value_unnamed", &[("number", &number)]),
                 tf("launch_options.env_remove_unnamed", &[("number", &number)]),
-            )
-        } else {
-            (
-                tf("launch_options.env_value", &[("name", &typed)]),
-                tf("launch_options.env_remove", &[("name", &typed)]),
-            )
+            ),
         };
 
         let commit = || {
