@@ -485,9 +485,9 @@ lists every check nobody has run yet.
     the kept patch; with no kept patch it refuses with the download error.
   - [ ] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no
     `config.toml`, no `AstrolabeOrig.dll`, nothing saved to `compass.toml` but the play time.
-  - [ ] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
+  - [x] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
     red and isn't saved; `play.example.org` saves as `play.example.org:8080`.
-  - [ ] **In-app (Linux):** Game Settings, Server: the empty box's placeholder reads
+  - [x] **In-app (Linux):** Game Settings, Server: the empty box's placeholder reads
     `https://play.example.org`; `ftp://play.example.org` and Enter shows the invalid-address line
     in red and isn't saved; `HTTPS://play.example.org:443/` saves as `https://play.example.org/`.
   - [ ] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
@@ -850,7 +850,7 @@ lists every check nobody has run yet.
     the Network page's lock note.
   - [x] **In-app (Linux):** with `[network]` holding a `method` this version can't read, Open to
     LAN is disabled and its caption is the Network page's newer-version note.
-  - [ ] **In-app (Linux):** on a Hosted install, Server Address with `ftp://bad` and Enter shows
+  - [x] **In-app (Linux):** on a Hosted install, Server Address with `ftp://bad` and Enter shows
     the red error line; `play.test.org` and Enter saves `play.test.org:8080`, which Game
     Settings' Server box then shows.
   - [x] **In-app (Linux):** on a Hosted install, type an address in Server Address, then press
