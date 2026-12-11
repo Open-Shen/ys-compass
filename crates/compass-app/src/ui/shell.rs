@@ -1462,7 +1462,6 @@ fn inbox_name(event: &GamesEvent) -> Option<&str> {
     }
 }
 
-/// The server modes the band offers; Offline follows them, disabled until the patch supports it.
 /// Each install's name, with its folder's name after any name another install shares.
 fn install_labels(installs: &[Install]) -> Vec<SharedString> {
     installs
@@ -1485,7 +1484,7 @@ fn install_labels(installs: &[Install]) -> Vec<SharedString> {
         .collect()
 }
 
-/// The band's item for `mode`, none for Offline or a mode this version can't read.
+/// The band's item for `mode`, none for a mode this version can't read.
 fn server_choice(mode: &Lenient<ServerMode>) -> Option<usize> {
     let mode = mode.known()?;
     ServerMode::ALL.iter().position(|known| known == mode)
