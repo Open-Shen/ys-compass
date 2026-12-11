@@ -597,7 +597,7 @@ impl NetworkPage {
         cx.notify();
     }
 
-    /// Is the method fixed? Read live: the Server page may have started since this page drew.
+    /// Is the method fixed? Read live, since the server may have started after the last draw.
     pub(crate) fn method_locked(&self, cx: &App) -> bool {
         self.server.read(cx).busy() || self.read_only(cx)
     }
