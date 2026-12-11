@@ -62,7 +62,9 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 /// Compass's one connection to the broker, `None` until it starts or after it's lost.
 static BROKER: Mutex<Option<NamedPipeServer>> = Mutex::const_new(None);
 
-/// Starts the broker for the session behind one UAC prompt; a decline only logs.
+/// Starts the broker for the session behind one UAC prompt.
+///
+/// A decline only logs.
 pub(crate) async fn start_for_session() {
     let mut broker = BROKER.lock().await;
     match start().await {
@@ -239,7 +241,7 @@ impl<T> Drop for Local<T> {
     }
 }
 
-/// Administrators stay in for an over-the-shoulder prompt, where the broker is another account.
+/// Builds the pipe's DACL: this user, plus Administrators for an over-the-shoulder prompt.
 fn pipe_descriptor() -> io::Result<Local<c_void>> {
     let sddl = wide(format!("D:P(A;;GA;;;{})(A;;GA;;;BA)", user_sid()?));
     let mut descriptor = ptr::null_mut();
@@ -376,7 +378,7 @@ fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
 
 /// Runs the broker on the pipe named after `--broker` until Compass hangs up.
 ///
-/// It writes no file, not even a log, so stderr and the exit code are all a failure leaves.
+/// It writes no file, not even a log, and a release build has no stderr: a failure leaves nothing.
 pub(crate) fn serve(args: impl Iterator<Item = OsString>) -> ExitCode {
     let Some((pipe, parent)) = parse_arguments(args) else {
         eprintln!("usage: ys-compass --broker <pipe> <pid>");
