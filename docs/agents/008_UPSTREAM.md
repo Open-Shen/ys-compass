@@ -31,6 +31,7 @@ files cite them.
 | 16 | Open Shen installer | A run with `install_server` but not `patch_game` replaces the server binary without rehashing it (`writes_server` needs `patch_game`), so the patch's `ServerSha256` goes stale and the offline game ends with the hash error until Compass or a patching run rewrites it | Offline after an installer-only server update | Done 12-11-2026 in installer main (1d0a22e, not pushed): a server install that replaces the binary but writes no values (server-only, the patch edition) first drops the values its previous Offline install wrote, then rewrites only `ServerSha256` of values still naming its binary that an install it has no state for wrote |
 | 17 | Open Shen installer | Give `edit_reg` in `open-shen-install`'s `locations.rs` a unique temp file: it writes every `user.reg` or `system.reg` edit through the fixed `<file>.reg.open-shen` before renaming it over, so two writers to one prefix (two threads, or Compass and the installer at once) overwrite each other's temp file and one edit is lost or a half-written file renamed in | Nothing in Compass, which runs its own `register` calls one at a time; a Compass and an installer writing one prefix at once | Not sent |
 | 18 | Open Shen installer | Name `keys::place`'s temp file per call, not only per process: `write` in `open-shen-install`'s `keys.rs` uses `.open-shen-key-<pid>.part` in the keys folder, so two calls in one process (two threads) remove or trip over each other's temp file and one fails or falls back to a non-atomic write | Nothing in Compass, which runs its own `place_keys` calls one at a time | Not sent |
+| 19 | openshen.net (autopatch API) | Serve the server binary stream: `/manifest/bin/linux-x86`, `/manifest/bin/linux-arm64` and `/manifest/bin/windows-x86` answered 404 on 12-11-2026 (`/manifest/resources` answers), so Compass can't download the server; the Server page's Download and an Offline launch's download fail with the network sentence | Local server and Offline without a server already in place (phase 4) | Not sent |
 
 ## Notes on the items
 
@@ -38,6 +39,6 @@ Items 1 to 3 and 5 are done and item 9 is built (table). Item 1 gives the Window
 and completion; item 2 lines the installer's swap up with the patch; item 3 is the crate Compass
 now builds on; item 5 gives Hosted and Local server their `--server` launch.
 
-Items 4, 7, 10, 12 to 14, 17 and 18 are written down so whoever plans each phase can raise them
+Items 4, 7, 10, 12 to 14 and 17 to 19 are written down so whoever plans each phase can raise them
 with the right owner; none has been sent, since the human scoped this session's messages to items
 1 to 3.
