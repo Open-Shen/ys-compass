@@ -152,6 +152,12 @@ On Windows, Compass doesn't stop companions when the game exits. On Linux, once 
 on `PATH` for system Wine), so a companion left open can't keep the next launch's
 `waitforexitandrun` waiting.
 
+A wrapping companion's own first-run setup can outlast the watch's start timeout, which is sized
+for a UAC prompt. The launch then ends as never started, and on Official the game the companion
+starts afterwards runs without the mods; on Linux the prefix stop closes the companion instead. The
+XXMI preset's start mode (`before`, no arguments) and any arguments XXMI needs to inject without
+its own Start button are unverified until checked on a real XXMI.
+
 A mod whose files are gone fails to load, so it drops out of the library and launches go on
 without it, as for a DLL mod. `CompanionMissing` covers only an exe removed after the library was
 listed for the launch, and fails the launch before any file moves.
