@@ -1852,11 +1852,16 @@ async fn launch(
             .map_err(LaunchError::FirstRun)?;
     }
 
+    // Every command is built before any spawns, so a build error leaves nothing running.
+    let mut commands = Vec::new();
     for start in start_order(&plan.mods.companions) {
-        let command = match start {
+        commands.push(match start {
             Start::Game => launch_command(&input)?,
             Start::Companion(step) => companion_command(&input, &step.exe, &step.args)?,
-        };
+        });
+    }
+
+    for command in &commands {
         command.command().spawn().map_err(LaunchError::Spawn)?;
     }
 
