@@ -125,26 +125,28 @@ pub fn check_files(paths: &ServerPaths) -> Result<(), OfflineError> {
 }
 
 /// Writes `open-shen.toml` from the install's settings as Local only, unless it was hand-edited.
+///
+/// Refuses first while another program holds a port the file that will run binds.
 pub fn write_config(
     paths: &ServerPaths,
     settings: &ServerSettings,
     last_sha256: Option<&str>,
 ) -> Result<WriteOutcome, OfflineError> {
     let text = config::open_shen_toml(settings, &paths.resources, Method::LocalOnly)?;
+    let kept = config::hand_edited(&paths.config(), &text, last_sha256)?;
+    if let Some((listener, addr)) =
+        config::busy_listener(&config::listeners(kept.as_deref().unwrap_or(&text)))
+    {
+        return Err(OfflineError::PortBusy(listener, addr.port()));
+    }
+
+    if kept.is_some() {
+        return Ok(WriteOutcome::HandEdited);
+    }
+
     fs::create_dir_all(&paths.working_dir).map_err(ConfigError::Io)?;
 
     Ok(config::write_guarded(&paths.config(), &text, last_sha256)?)
-}
-
-/// Refuses a launch while another program holds a port `open-shen.toml` binds.
-///
-/// Reads the file on disk, so a hand-edited config's ports count.
-pub fn check_ports(paths: &ServerPaths) -> Result<(), OfflineError> {
-    let text = fs::read_to_string(paths.config()).map_err(ConfigError::Io)?;
-    match config::busy_listener(&config::listeners(&text)) {
-        Some((listener, addr)) => Err(OfflineError::PortBusy(listener, addr.port())),
-        None => Ok(()),
-    }
 }
 
 /// Makes the registry name `paths`' binary and its current hash: HKLM, or `pfx`'s `system.reg`.
@@ -388,11 +390,31 @@ mod tests {
         }
     }
 
+    /// Settings on ports nothing held a moment ago, since a live server may hold the defaults.
+    fn free_ports() -> ServerSettings {
+        use std::net::{TcpListener, UdpSocket};
+
+        let tcp = || {
+            TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+        };
+        let udp = UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap();
+
+        ServerSettings {
+            http_port: tcp().port(),
+            game_port: udp.port(),
+            admin_port: tcp().port(),
+            ..ServerSettings::default()
+        }
+    }
+
     #[test]
     fn the_config_is_written_once_and_a_hand_edit_is_kept() {
         let root = tempfile::tempdir().unwrap();
         let paths = layout_with_files(root.path());
-        let settings = ServerSettings::default();
+        let settings = free_ports();
 
         let first = write_config(&paths, &settings, None).unwrap();
         let WriteOutcome::Written { sha256 } = &first else {
@@ -402,42 +424,43 @@ mod tests {
         fs::write(paths.config(), "# mine\n").unwrap();
         let edited = write_config(&paths, &settings, Some(sha256)).unwrap();
 
-        assert!(text.contains("listen = \"127.0.0.1:8080\""), "{text}");
+        let http = format!("listen = \"127.0.0.1:{}\"", settings.http_port);
+        assert!(text.contains(&http), "{text}");
         assert_eq!(edited, WriteOutcome::HandEdited, "hand-edited");
         assert_eq!(fs::read_to_string(paths.config()).unwrap(), "# mine\n");
     }
 
     #[test]
-    fn a_port_another_program_holds_refuses_the_launch() {
-        use std::net::{TcpListener, UdpSocket};
+    fn a_busy_port_refuses_before_the_config_is_written() {
+        use std::net::TcpListener;
 
         let root = tempfile::tempdir().unwrap();
         let paths = layout_with_files(root.path());
         let holder = TcpListener::bind("127.0.0.1:0").unwrap();
-        let free_tcp = || {
-            TcpListener::bind("127.0.0.1:0")
-                .unwrap()
-                .local_addr()
-                .unwrap()
-        };
-        let free_udp = UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap();
-        let settings = ServerSettings {
+        let free = free_ports();
+        let held = ServerSettings {
             http_port: holder.local_addr().unwrap().port(),
-            game_port: free_udp.port(),
-            admin_port: free_tcp().port(),
-            ..ServerSettings::default()
+            ..free.clone()
         };
-        write_config(&paths, &settings, None).unwrap();
+        let edited = config::open_shen_toml(&held, &paths.resources, Method::LocalOnly).unwrap();
 
-        let busy = check_ports(&paths);
+        let generated = write_config(&paths, &held, None);
+        let nothing_written = !paths.config().exists();
+        fs::create_dir_all(&paths.working_dir).unwrap();
+        fs::write(paths.config(), &edited).unwrap();
+        let hand_edited = write_config(&paths, &free, Some("an older hash"));
         drop(holder);
-        let free = check_ports(&paths);
+        let freed = write_config(&paths, &free, Some("an older hash"));
 
-        assert!(
-            matches!(busy, Err(OfflineError::PortBusy(Listener::Http, port)) if port == settings.http_port),
-            "{busy:?}"
-        );
-        assert!(free.is_ok(), "{free:?}");
+        let refused = |written: &Result<WriteOutcome, OfflineError>| match written {
+            Err(OfflineError::PortBusy(Listener::Http, port)) => *port == held.http_port,
+            _ => false,
+        };
+        assert!(refused(&generated), "{generated:?}");
+        assert!(nothing_written, "refused before writing");
+        assert!(refused(&hand_edited), "{hand_edited:?}");
+        assert!(matches!(freed, Ok(WriteOutcome::HandEdited)), "{freed:?}");
+        assert_eq!(fs::read_to_string(paths.config()).unwrap(), edited);
     }
 
     #[tokio::test(start_paused = true)]

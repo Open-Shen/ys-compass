@@ -1422,6 +1422,9 @@ async fn prepare_offline(
     tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
         local::place_keys(&paths)?;
 
+        #[cfg(windows)]
+        offline::register(&paths, layout, None)?;
+
         // Read just now, so a write since Play (another launch, the Local server) counts.
         let last_sha256 = persist.server_config_sha256();
         match offline::write_config(&paths, &settings, last_sha256.as_deref())? {
@@ -1435,11 +1438,6 @@ async fn prepare_offline(
                 paths.config().display()
             ),
         }
-
-        offline::check_ports(&paths)?;
-
-        #[cfg(windows)]
-        offline::register(&paths, layout, None)?;
 
         Ok(())
     })

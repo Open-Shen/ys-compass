@@ -197,21 +197,33 @@ pub fn write_guarded(
     contents: &str,
     last_sha256: Option<&str>,
 ) -> Result<WriteOutcome, ConfigError> {
-    let sha256 = sha256_hex(contents.as_bytes());
-    match fs::read(path) {
-        Ok(current) => {
-            let current = sha256_hex(&current);
-            if current != sha256 && Some(current.as_str()) != last_sha256 {
-                return Ok(WriteOutcome::HandEdited);
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+    if hand_edited(path, contents, last_sha256)?.is_some() {
+        return Ok(WriteOutcome::HandEdited);
     }
 
     replace(path, contents.as_bytes())?;
 
-    Ok(WriteOutcome::Written { sha256 })
+    Ok(WriteOutcome::Written { sha256: sha256_hex(contents.as_bytes()) })
+}
+
+/// The file at `path` when `write_guarded` would keep it as hand-edited, else None.
+pub fn hand_edited(
+    path: &Path,
+    contents: &str,
+    last_sha256: Option<&str>,
+) -> Result<Option<String>, ConfigError> {
+    let current = match fs::read(path) {
+        Ok(current) => current,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+
+    let sha256 = sha256_hex(&current);
+    if sha256 == sha256_hex(contents.as_bytes()) || Some(sha256.as_str()) == last_sha256 {
+        return Ok(None);
+    }
+
+    Ok(Some(String::from_utf8_lossy(&current).into_owned()))
 }
 
 /// Writes a temp file beside `path` and renames it over, so a crash never leaves half a file.
