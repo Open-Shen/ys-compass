@@ -15,7 +15,7 @@ use compass_core::openshen::offline::{self, Layout, Target};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
 use tokio::sync::Mutex;
 use tokio::time;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, INVALID_HANDLE_VALUE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -46,7 +46,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_HIDE};
 use windows_sys::core::BOOL;
 
 use super::{
@@ -136,10 +136,12 @@ async fn exchange(request: &Request) -> Result<Reply, BrokerError> {
     };
 
     // The size is checked, so a failed write means the broker exited without reading it.
-    if let Err(error) = send(&mut pipe, &frame).await {
+    if let Err(error) = deliver(&mut pipe, &frame).await {
         info!("the elevated helper is gone ({error}), starting another");
         pipe = start().await?;
-        send(&mut pipe, &frame).await.map_err(BrokerError::Lost)?;
+        deliver(&mut pipe, &frame)
+            .await
+            .map_err(BrokerError::Lost)?;
     }
 
     let reply = time::timeout(REPLY_TIMEOUT, read_frame(&mut pipe))
@@ -153,6 +155,21 @@ async fn exchange(request: &Request) -> Result<Reply, BrokerError> {
         Reply::Refused(reason) => Err(BrokerError::Refused(reason)),
         reply => Ok(reply),
     }
+}
+
+/// Sends `frame`, first letting the broker pass the foreground on to a game it starts.
+async fn deliver(pipe: &mut NamedPipeServer, frame: &[u8]) -> io::Result<()> {
+    match pipe_pid(pipe.as_raw_handle(), GetNamedPipeClientProcessId) {
+        // SAFETY: no preconditions; it only fails when Compass can't give the foreground away.
+        Ok(broker) if unsafe { AllowSetForegroundWindow(broker) } != 0 => {}
+        Ok(_) => debug!(
+            "couldn't hand the foreground on: {}",
+            io::Error::last_os_error()
+        ),
+        Err(error) => debug!("couldn't find the elevated helper's pid: {error}"),
+    }
+
+    send(pipe, frame).await
 }
 
 fn unexpected(reply: &Reply) -> BrokerError {
@@ -508,6 +525,9 @@ fn start_game(request: &LaunchRequest) -> Result<u32, String> {
         .current_dir(without_verbatim_prefix(&checked.cwd))
         .spawn()
         .map_err(|error| format!("starting {}: {error}", checked.program.display()))?;
+
+    // SAFETY: no preconditions; it only fails when the broker can't give the foreground away.
+    unsafe { AllowSetForegroundWindow(child.id()) };
 
     Ok(child.id())
 }
