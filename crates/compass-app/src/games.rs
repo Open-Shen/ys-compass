@@ -261,7 +261,7 @@ struct Session {
     /// Bytes done and total while the runner's runtime downloads.
     runtime: Option<(u64, u64)>,
     /// Stops the launch, until its first file moves.
-    cancel: Option<oneshot::Sender<()>>,
+    cancel: watch::Sender<bool>,
     _run: RuntimeTask<()>,
 }
 
@@ -378,12 +378,11 @@ impl Games {
     }
 
     /// Stops a launch that hasn't moved a file yet; later on, the game starts anyway.
-    pub(crate) fn stop_launch(&mut self, id: &InstallId) {
-        if let Some(session) = self.sessions.get_mut(id)
+    pub(crate) fn stop_launch(&self, id: &InstallId) {
+        if let Some(session) = self.sessions.get(id)
             && session.started.is_none()
-            && let Some(cancel) = session.cancel.take()
         {
-            cancel.send(()).ok();
+            session.cancel.send_replace(true);
         }
     }
 
@@ -722,7 +721,7 @@ impl Games {
             lock: Arc::clone(&self.steamrt_lock),
             progress: runtime_sender,
         };
-        let (cancel, cancelled) = oneshot::channel::<()>();
+        let (cancel, cancelled) = watch::channel(false);
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
         let run = runtime::spawn(cx, async move {
@@ -738,12 +737,7 @@ impl Games {
             done_sender.send(ended.await).ok();
         });
 
-        let session = Session {
-            started: None,
-            runtime: None,
-            cancel: Some(cancel),
-            _run: run,
-        };
+        let session = Session { started: None, runtime: None, cancel, _run: run };
         self.sessions.insert(install.id.clone(), session);
         cx.notify();
 
@@ -1275,7 +1269,7 @@ async fn run_launch(
     config_sha256: Option<String>,
     persist: Persister,
     download: RuntimeDownload,
-    cancelled: oneshot::Receiver<()>,
+    mut cancelled: watch::Receiver<bool>,
     state: watch::Sender<GameState>,
 ) -> (Result<GameState, LaunchError>, Option<LaunchFilesError>) {
     let game = match open_or_prepare(launched.folder.clone(), None).await {
@@ -1294,7 +1288,7 @@ async fn run_launch(
         // Nothing has moved yet, so a cancel here leaves the folder as it was.
         let (plan, client, prepared) = tokio::select! {
             ready = ready => ready?,
-            _ = cancelled => return Err(LaunchError::Cancelled),
+            _ = cancelled.wait_for(|stop| *stop) => return Err(LaunchError::Cancelled),
         };
 
         // Held until the game exits, so the Server page can't start or replace the server.
