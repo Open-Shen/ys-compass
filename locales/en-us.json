@@ -166,6 +166,7 @@
   "launch.ban_risk": "Mods are on for the official servers. Accept the ban-risk notice before playing with them.",
   "launch.client_failed": "Couldn't download the client patch. Check your connection, then try again.",
   "launch.colon_in_path": "{path} has a ':' in it, which Proton can't handle. Move it to a folder without one.",
+  "launch.companion_failed": "Couldn't start {name}, a program a mod starts with the game, so the game didn't start either. Try again, or turn the mod off on the Mods page.",
   "launch.companion_missing": "Couldn't find {path}, which a mod starts with the game. Add the mod again, or turn it off on the Mods page.",
   "launch.discard_backup": "Discard backup",
   "launch.env_unsupported": "The game can't start with environment variables on Windows. Remove them from the install.",

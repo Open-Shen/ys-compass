@@ -166,6 +166,7 @@
   "launch.ban_risk": "已为官方服务器启用模组。使用模组游玩前，请先接受封禁风险提示。",
   "launch.client_failed": "无法下载客户端补丁。请检查网络连接后重试。",
   "launch.colon_in_path": "{path} 中含有“:”，Proton 无法处理。请将其移至不含冒号的文件夹。",
+  "launch.companion_failed": "无法启动 {name}，这是某个模组随游戏启动的程序，因此游戏也未启动。请重试，或在模组页面将该模组关闭。",
   "launch.companion_missing": "找不到 {path}，这是某个模组随游戏启动的程序。请重新添加该模组，或在模组页面将其关闭。",
   "launch.discard_backup": "丢弃备份",
   "launch.env_unsupported": "在 Windows 上，游戏无法带环境变量启动。请从此安装中移除环境变量。",

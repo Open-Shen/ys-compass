@@ -148,6 +148,11 @@ pub(crate) enum LaunchError {
     Spawn(io::Error),
     #[error("companion program {} is missing", .0.display())]
     CompanionMissing(PathBuf),
+    #[error("companion program {name}: {source}")]
+    Companion {
+        name: String,
+        source: Box<LaunchError>,
+    },
     #[error(transparent)]
     Compat(#[from] CompatError),
     #[error(transparent)]
@@ -1769,6 +1774,26 @@ fn steamrt_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("steamrt")
 }
 
+/// Starts each program in order, naming the companion behind a failure.
+fn start_each<T>(
+    programs: &[(Start<'_>, T)],
+    mut start: impl FnMut(&T) -> Result<(), LaunchError>,
+) -> Result<(), LaunchError> {
+    for (which, program) in programs {
+        let Err(error) = start(program) else {
+            continue;
+        };
+
+        let Start::Companion(step) = which else {
+            return Err(error);
+        };
+
+        return Err(LaunchError::Companion { name: step.name.clone(), source: Box::new(error) });
+    }
+
+    Ok(())
+}
+
 #[cfg(windows)]
 async fn launch(
     install: &Install,
@@ -1784,17 +1809,21 @@ async fn launch(
         );
     }
 
-    let mut specs = Vec::new();
-    for start in start_order(&plan.mods.companions) {
-        specs.push(match start {
-            Start::Game => game.launch_spec(plan.args.clone()),
-            Start::Companion(step) => companion_spec(step),
-        });
-    }
+    let companions = plan.mods.companions.clone();
+    let game_spec = game.launch_spec(plan.args.clone());
+    tokio::task::spawn_blocking(move || {
+        let mut specs = Vec::new();
+        for start in start_order(&companions) {
+            let spec = match start {
+                Start::Game => game_spec.clone(),
+                Start::Companion(step) => companion_spec(step),
+            };
+            specs.push((start, spec));
+        }
 
-    tokio::task::spawn_blocking(move || specs.iter().try_for_each(game::launch_elevated)).await??;
-
-    Ok(())
+        start_each(&specs, |spec| Ok(game::launch_elevated(spec)?))
+    })
+    .await?
 }
 
 #[cfg(windows)]
@@ -1855,22 +1884,53 @@ async fn launch(
     // Every command is built before any spawns, so a build error leaves nothing running.
     let mut commands = Vec::new();
     for start in start_order(&plan.mods.companions) {
-        commands.push(match start {
+        let command = match start {
             Start::Game => launch_command(&input)?,
             Start::Companion(step) => companion_command(&input, &step.exe, &step.args)?,
-        });
+        };
+        commands.push((start, command));
     }
 
-    for command in &commands {
+    start_each(&commands, |command| {
         command.command().spawn().map_err(LaunchError::Spawn)?;
-    }
-
-    Ok(())
+        Ok(())
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use compass_core::mods::{CompanionStart, CompanionStep, ModId};
+
     use super::*;
+
+    fn companion(name: &str, start: CompanionStart) -> CompanionStep {
+        CompanionStep {
+            id: ModId::try_from(name.to_owned()).expect("id"),
+            name: name.to_owned(),
+            exe: PathBuf::from(format!("/data/mods/{name}/{name}.exe")),
+            args: Vec::new(),
+            start,
+        }
+    }
+
+    #[test]
+    fn a_companion_that_doesnt_start_is_named_and_a_game_failure_is_not() {
+        let unlocker = companion("unlocker", CompanionStart::Wrapping);
+        let wrapped = [(Start::Companion(&unlocker), ())];
+        let game = [(Start::Game, ())];
+
+        let failed = start_each(&wrapped, |()| Err(LaunchError::NoRunner));
+        let game_failed = start_each(&game, |()| Err(LaunchError::NoRunner));
+
+        assert!(
+            matches!(failed, Err(LaunchError::Companion { ref name, .. }) if name == "unlocker"),
+            "companion: {failed:?}"
+        );
+        assert!(
+            matches!(game_failed, Err(LaunchError::NoRunner)),
+            "game: {game_failed:?}"
+        );
+    }
 
     fn listed(id: &str) -> Install {
         Install { id: InstallId(id.to_owned()), ..Install::default() }

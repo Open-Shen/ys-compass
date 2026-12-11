@@ -166,6 +166,7 @@
   "launch.ban_risk": "공식 서버에 모드가 켜져 있습니다. 모드로 플레이하기 전에 계정 정지 위험 안내에 동의하세요.",
   "launch.client_failed": "클라이언트 패치를 다운로드하지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
   "launch.colon_in_path": "{path}에 Proton이 처리할 수 없는 ':' 문자가 있습니다. ':'가 없는 폴더로 옮기세요.",
+  "launch.companion_failed": "{name}을(를) 시작할 수 없습니다. 모드가 게임과 함께 실행하는 프로그램이므로 게임도 시작되지 않았습니다. 다시 시도하거나 모드 페이지에서 모드를 끄세요.",
   "launch.companion_missing": "{path}을(를) 찾을 수 없습니다. 모드가 게임과 함께 실행하는 프로그램입니다. 모드를 다시 추가하거나 모드 페이지에서 끄세요.",
   "launch.discard_backup": "백업 버리기",
   "launch.env_unsupported": "Windows에서는 환경 변수를 사용해 게임을 시작할 수 없습니다. 설치에서 환경 변수를 제거하세요.",

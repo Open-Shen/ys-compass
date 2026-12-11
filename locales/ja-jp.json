@@ -166,6 +166,7 @@
   "launch.ban_risk": "公式サーバー向けに Mod が有効になっています。Mod を使ってプレイする前に、BAN のリスクに関する注意に同意してください。",
   "launch.client_failed": "クライアントパッチをダウンロードできませんでした。接続を確認してから、もう一度お試しください。",
   "launch.colon_in_path": "{path} に Proton が扱えない「:」が含まれています。「:」を含まないフォルダーに移動してください。",
+  "launch.companion_failed": "{name} を起動できませんでした。Mod がゲームと一緒に起動するプログラムのため、ゲームも起動していません。もう一度お試しいただくか、Mod ページで Mod をオフにしてください。",
   "launch.companion_missing": "{path} が見つかりません。Mod がゲームと一緒に起動するプログラムです。Mod を追加し直すか、Mod ページでオフにしてください。",
   "launch.discard_backup": "バックアップを破棄",
   "launch.env_unsupported": "Windows では環境変数付きでゲームを起動できません。インストールから環境変数を削除してください。",

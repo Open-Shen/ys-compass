@@ -35,6 +35,8 @@ pub struct FileCopy {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompanionStep {
     pub id: ModId,
+    /// The mod's name, for an error that names the program.
+    pub name: String,
     pub exe: PathBuf,
     pub args: Vec<String>,
     pub start: CompanionStart,
@@ -142,6 +144,7 @@ pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
 
             plan.companions.push(CompanionStep {
                 id: loaded.id.clone(),
+                name: manifest.name.clone(),
                 exe: loaded.dir.join(&companion.exe),
                 args: companion.args.clone(),
                 start: companion.start,
@@ -620,6 +623,7 @@ mod tests {
                 plan.companions,
                 [CompanionStep {
                     id: ModId::try_from("xxmi".to_owned()).expect("valid id"),
+                    name: "XXMI".to_owned(),
                     exe: PathBuf::from("/data/mods/xxmi/xxmi.exe"),
                     args: vec!["--nogui".to_owned()],
                     start: CompanionStart::Before,

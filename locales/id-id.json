@@ -166,6 +166,7 @@
   "launch.ban_risk": "Mod aktif untuk server resmi. Setujui pemberitahuan risiko blokir sebelum bermain dengan mod.",
   "launch.client_failed": "Gagal mengunduh patch klien. Periksa koneksi Anda, lalu coba lagi.",
   "launch.colon_in_path": "{path} mengandung ':', yang tidak dapat ditangani Proton. Pindahkan ke folder tanpa karakter tersebut.",
+  "launch.companion_failed": "{name} tidak dapat dijalankan. Program ini dijalankan sebuah mod bersama game, jadi game juga tidak dimulai. Coba lagi atau matikan mod itu di halaman Mod.",
   "launch.companion_missing": "{path} tidak ditemukan. Program ini dijalankan sebuah mod bersama game. Tambahkan mod itu lagi atau matikan di halaman Mod.",
   "launch.discard_backup": "Buang cadangan",
   "launch.env_unsupported": "Game tidak dapat dimulai dengan variabel lingkungan di Windows. Hapus variabel tersebut dari instalasi.",

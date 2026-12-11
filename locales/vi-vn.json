@@ -166,6 +166,7 @@
   "launch.ban_risk": "Mod đang bật cho máy chủ chính thức. Hãy chấp nhận cảnh báo nguy cơ bị khóa tài khoản trước khi chơi với mod.",
   "launch.client_failed": "Không tải được bản vá máy khách. Kiểm tra kết nối rồi thử lại.",
   "launch.colon_in_path": "{path} chứa dấu ':', Proton không xử lý được. Hãy chuyển sang thư mục không có dấu này.",
+  "launch.companion_failed": "Không thể khởi động {name}, chương trình mà một mod khởi chạy cùng trò chơi, nên trò chơi cũng không khởi động. Hãy thử lại hoặc tắt mod trên trang Mod.",
   "launch.companion_missing": "Không tìm thấy {path}, chương trình mà một mod khởi chạy cùng trò chơi. Hãy thêm lại mod hoặc tắt mod trên trang Mod.",
   "launch.discard_backup": "Bỏ bản sao lưu",
   "launch.env_unsupported": "Trò chơi không thể khởi động với biến môi trường trên Windows. Hãy xóa chúng khỏi bản cài đặt.",

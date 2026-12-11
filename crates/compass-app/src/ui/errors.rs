@@ -32,6 +32,7 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::CompanionMissing(exe) => {
             tf("launch.companion_missing", &[("path", &exe.display())])
         }
+        LaunchError::Companion { name, .. } => tf("launch.companion_failed", &[("name", name)]),
         LaunchError::Compat(CompatError::ColonInPath(path)) => {
             tf("launch.colon_in_path", &[("path", &path.display())])
         }

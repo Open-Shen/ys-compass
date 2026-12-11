@@ -166,6 +166,7 @@
   "launch.ban_risk": "Le mod sono attive per i server ufficiali. Accetta l'avviso sul rischio di ban prima di giocare con esse.",
   "launch.client_failed": "Impossibile scaricare la patch del client. Controlla la connessione, poi riprova.",
   "launch.colon_in_path": "{path} contiene un ':', che Proton non gestisce. Spostalo in una cartella che non ne contenga.",
+  "launch.companion_failed": "Impossibile avviare {name}, un programma che una mod avvia con il gioco, quindi neanche il gioco è partito. Riprova o disattiva la mod nella pagina Mod.",
   "launch.companion_missing": "Impossibile trovare {path}, un programma che una mod avvia con il gioco. Aggiungi di nuovo la mod o disattivala nella pagina Mod.",
   "launch.discard_backup": "Scarta il backup",
   "launch.env_unsupported": "Su Windows il gioco non può avviarsi con variabili d'ambiente. Rimuovile dall'installazione.",

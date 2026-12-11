@@ -166,6 +166,7 @@
   "launch.ban_risk": "已為官方伺服器啟用模組。使用模組遊玩前，請先接受停權風險提示。",
   "launch.client_failed": "無法下載用戶端修補程式。請檢查網路連線後重試。",
   "launch.colon_in_path": "{path} 中含有「:」，Proton 無法處理。請將其移至不含冒號的資料夾。",
+  "launch.companion_failed": "無法啟動 {name}，這是某個模組隨遊戲啟動的程式，因此遊戲也未啟動。請重試，或在模組頁面將該模組關閉。",
   "launch.companion_missing": "找不到 {path}，這是某個模組隨遊戲啟動的程式。請重新新增該模組，或在模組頁面將其關閉。",
   "launch.discard_backup": "捨棄備份",
   "launch.env_unsupported": "在 Windows 上，遊戲無法搭配環境變數啟動。請從此安裝中移除環境變數。",

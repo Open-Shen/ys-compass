@@ -667,6 +667,9 @@ lists every check nobody has run yet.
     shows the game running.
   - [ ] **In-app (Windows):** with the XXMI preset on, Start shows the loader's administrator prompt
     before the game's, and its mods show in game.
+  - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, decline the
+    unlocker's administrator prompt; an error names the FPS unlocker and the game folder holds no
+    placed file.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
     placed files are removed.
 - [x] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
