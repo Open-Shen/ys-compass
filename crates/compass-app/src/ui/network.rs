@@ -513,7 +513,7 @@ impl NetworkPage {
     }
 
     /// A newer version wrote `[network]`, so the page shows it and never writes over it.
-    fn read_only(&self, cx: &App) -> bool {
+    pub(crate) fn read_only(&self, cx: &App) -> bool {
         matches!(self.store.read(cx).settings().network, Lenient::Unknown(_))
     }
 
@@ -597,10 +597,13 @@ impl NetworkPage {
         cx.notify();
     }
 
-    fn select_method(&mut self, method: Method, cx: &mut Context<'_, Self>) {
-        // Read live: the Server page may have started since this page last drew.
-        let locked = self.server.read(cx).busy() || self.read_only(cx);
-        if locked || self.network(cx).method == method {
+    /// Is the method fixed? Read live, since the server may have started after the last draw.
+    pub(crate) fn method_locked(&self, cx: &App) -> bool {
+        self.server.read(cx).busy() || self.read_only(cx)
+    }
+
+    pub(crate) fn select_method(&mut self, method: Method, cx: &mut Context<'_, Self>) {
+        if self.method_locked(cx) || self.network(cx).method == method {
             return;
         }
 

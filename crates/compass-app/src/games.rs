@@ -1334,7 +1334,7 @@ fn plan_launch(install: &Install, data_dir: &Path) -> Result<LaunchPlan, LaunchE
     let any_enabled = install
         .mods
         .known()
-        .is_some_and(|mods| !mods.enabled.is_empty());
+        .is_some_and(|mods| !mods.loaded().is_empty());
     let library = if any_enabled {
         ModLibrary::new(data_dir).list()?
     } else {

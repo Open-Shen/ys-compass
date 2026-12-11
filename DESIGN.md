@@ -171,6 +171,8 @@ Each one matches Collapse Launcher, the user's direction.
   over 60% of its width, at 30% opacity, as Collapse's.
 - The Server page's Console and Settings pivot, its terminal panel and Fluent text boxes:
   Collapse has no server, console or text field of its own on a page like it.
+- Quick Settings' Custom Server group and Enable Other Mods switch, where Collapse's Start-up
+  group has its arguments switch: Collapse has no server modes or mods.
 
 ## Not copied
 
@@ -239,12 +241,19 @@ Each one matches Collapse Launcher, the user's direction.
   Pause/Cancel and the card turns into the progress card: phase chip, percent, bar, sizes, part,
   speed chip and time left.
 - Playtime and Quick Settings: glass pills, right aligned, 8 apart, as in Collapse's screenshot.
-  Playtime shows the total in the accent, no glyph after it. Quick Settings opens Collapse's
-  flyout, 280 wide with 16 padding: section titles (Quick Settings, Game Installation, Start-up)
-  over full-width radius-14 buttons, the first of each section in the accent. Game Installation
-  holds Repair Game, Uninstall Game and Change Game Location (Font Awesome's solid folder-open).
-  Until the game is on disk, the folder buttons are disabled, and Repair, Uninstall and the whole
-  Start-up section are hidden.
+  Playtime shows the total in the accent, no glyph after it. Quick Settings opens Collapse's flyout,
+  4 above the pill, 280 wide with 16 padding and at most 474 high, padding included; it scrolls once
+  it outgrows that or the room above the pill. Section titles (Quick Settings, Game Installation,
+  Start-up, Custom Server) sit over full-width radius-14 buttons, the first button of Quick Settings
+  and of Game Installation in the accent, or Collapse's label-over-switch rows. Open Screenshot
+  Folder shows only once the game has made `ScreenShot`, in any case, looked for each time the
+  flyout opens. Game Installation holds Repair Game, Uninstall Game and Change Game Location (Font
+  Awesome's solid folder-open). Start-up holds the Enable Other Mods switch. Custom Server shows in
+  an Open Shen mode: the GM UI switch on a Global install (disabled, with the Mods page's caption),
+  the Server Address text box in Hosted, and the Open to LAN checkbox with its caption in Local
+  Server. Closing the flyout saves a half-typed address, as leaving the box does. Until the game is
+  on disk, Open Game Folder is disabled, and Repair, Uninstall, Start-up and Custom Server are
+  hidden.
 - Social rail: 64 wide, radius 16, 8 from the window edge, 28 under the band; 48 tiles with 32
   icons. It shows only the whole tiles that fit above the button bar and scrolls the rest. Hover
   grows an icon to 36.8 and lifts it 2; a press darkens the tile. Light mode draws a black copy of
@@ -288,18 +297,18 @@ GE-Proton download belongs to the shell, so it carries on through page rebuilds;
 ## Mods
 
 App Settings' idiom: the Mods title, then info bars, then two sections. The bars: Warning while a
-mod loads on the official servers, Error for an unreadable library, Informational for a mods
-table a newer version wrote, and one closable bar for the last failed remove or a new mod that
-shows on other installs. Open Shen holds the client patch (name over its state caption) and, on a
-Global install in an Open Shen mode, the GM panel with its disabled switch. Mod Library holds
-Add Mod… (a plain button), then each mod: its name in SemiBold, how it loads as a caption, then
-its switch with Enabled or Disabled and a round Remove button. A refused switch gets an Error
-bar under its row. Turning a mod on for the official servers, and removing one, open Collapse's
-Error dialog with Cancel as the accent default. Add a Mod is an Informational dialog: the preset
-combo, as Collapse's download settings dialog picks from a list, Other's Fluent text boxes for the
-name and the file the game loads, kind and start radios, Choose file… beside the path, and "Copy
-its whole folder" as a switch. The Warning bar takes WinUI's caution fill
-(`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
+mod loads on the official servers, Error for an unreadable library, Informational for a mods table a
+newer version wrote or for Enable Other Mods turned off in Quick Settings, and one closable bar for
+the last failed remove or a new mod that shows on other installs. Open Shen holds the client patch
+(name over its state caption) and, on a Global install in an Open Shen mode, the GM panel with its
+disabled switch. Mod Library holds Add Mod… (a plain button), then each mod: its name in SemiBold,
+how it loads as a caption, then its switch with Enabled or Disabled and a round Remove button. A
+refused switch gets an Error bar under its row. Turning a mod on for the official servers, and
+removing one, open Collapse's Error dialog with Cancel as the accent default. Add a Mod is an
+Informational dialog: the preset combo, as Collapse's download settings dialog picks from a list,
+Other's Fluent text boxes for the name and the file the game loads, kind and start radios, Choose
+file… beside the path, and "Copy its whole folder" as a switch. The Warning bar takes WinUI's
+caution fill (`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
 
 ## Network
 
@@ -346,6 +355,7 @@ The bell's 608px drawer, with no title, close button or border: rows of Collapse
 | Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |
 | Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
 | Mods | "No mods yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
+| Quick Settings | Open Game Folder disabled, Repair, Uninstall, Start-up and Custom Server hidden until the game is on disk | n/a | the Server Address error line under its box | Enable GM UI always, with the Mods page's caption; Enable Other Mods off on a newer version's mods table, with its note; Open to LAN while the server runs, with the lock note, or on a newer `[network]`, with the newer-version note |
 | Network | the stopped-server info bar | "Status: Starting…", "Downloading frpc…" | an Error info bar with the reason | methods, frp fields and the switch from Start until stopped; all of it on a newer `[network]` |
 | Server | "isn't running" panel, or the download column while files are missing | Starting, the bar while downloading | an Error info bar with the reason; the log stays on the panel | Start while it runs or files are missing; Stop and Restart while stopped; Settings while it runs |
 

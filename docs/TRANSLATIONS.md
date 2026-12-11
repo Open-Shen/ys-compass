@@ -280,3 +280,11 @@ Source issues:
 - launch.companion_missing, launch.wrapping_conflict, mods.wrapping_conflict: ours in every locale. `{path}` is the companion's exe in the mod library. "Starts the game" means the mod, such as an FPS unlocker, launches the game itself in Compass's place.
 - launch.companion_failed: ours in every locale. `{name}` is the mod's name, such as "FPS unlocker"; the sentence is shown only when the program failed before the game started.
 - mods.add_hidden_official: ours in every locale, the counterpart of mods.add_hidden for a mod that loads only on the official servers, such as an FPS unlocker that starts the game itself.
+
+## Every locale: Quick Settings' mods and Custom Server
+
+- home.custom_server, home.enable_gm_ui, home.enable_other_mods, home.open_to_lan, home.open_to_lan_help, home.server_address, mods.others_off, mods.others_off_title: ours in every locale. English is Title Case for the group title and switch labels, as Collapse's Quick Settings are.
+- home.enable_other_mods: switches off every library mod for the install at once; "Other" means besides the GM UI, which has its own switch. mods.others_off must name it exactly as home.enable_other_mods reads, and "Quick Settings" as home.quick_settings does.
+- home.open_to_lan: lets players on the same network join the Local Server; "LAN" may stay as is where the locale uses it. home.server_address is the Hosted server's address.
+- home.startup_args is gone: Custom Start-up Arguments now lives only in Game Settings.
+- mods.others_off, reworded in every locale: it sits above the patch row, which can still read Loaded, so it names the Mod Library as mods.library reads and says the client patch (mods.patch) isn't affected.

@@ -596,6 +596,12 @@ pub(crate) const RADIUS_QR: Pixels = px(5.);
 pub(crate) const QR: Pixels = px(128.);
 pub(crate) const FLYOUT_WIDTH: Pixels = px(240.);
 pub(crate) const QUICK_SETTINGS_WIDTH: Pixels = px(280.);
+/// Quick Settings' height cap, its padding included.
+pub(crate) const QUICK_SETTINGS_MAX_HEIGHT: Pixels = px(474.);
+/// From a popover's trigger to its surface.
+pub(crate) const POPOVER_GAP: Pixels = px(4.);
+/// Kit's popover ring, drawn outside the surface.
+pub(crate) const POPOVER_RING: Pixels = px(1.);
 pub(crate) const PRELOAD_TOP: Pixels = px(16.);
 pub(crate) const PRELOAD_RIGHT: Pixels = px(48.);
 /// The "Loading Background Image" toast, in from the window's top left corner.

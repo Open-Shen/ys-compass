@@ -40,7 +40,7 @@ pub(crate) use self::selector::{Segment, SelectorPill};
 pub(crate) use self::setting::{heading, labelled, section};
 pub(crate) use self::side_sheet::side_sheet;
 pub(crate) use self::tabs::UnderlineTabs;
-pub(crate) use self::text_box::TextBox;
+pub(crate) use self::text_box::{TextBox, commit_focused};
 pub(crate) use self::toggle_switch::ToggleSwitch;
 pub(crate) use self::tooltip::tooltip;
 use super::tokens::Palette;
