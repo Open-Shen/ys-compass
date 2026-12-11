@@ -193,7 +193,7 @@
   "launch.offline_admin": "Mode Offline memerlukan YS Compass berjalan sebagai administrator untuk mendaftarkan server. Mulai ulang sebagai administrator, lalu coba lagi.",
   "launch.offline_downloading": "Halaman Server sedang mengunduh server Open Shen. Tunggu sampai selesai, lalu coba lagi.",
   "launch.offline_failed": "Gagal mendaftarkan server Open Shen untuk mode Offline. Detailnya ada di log.",
-  "launch.offline_keys": "Server Open Shen tidak punya kunci di {folder}. Instal ulang Open Shen, atau letakkan kunci bawaannya di sana, lalu coba lagi.",
+  "launch.offline_keys": "Server Open Shen tidak punya kunci di {folder}, jadi instalasinya rusak. Perbaiki Open Shen dengan penginstalnya, lalu coba lagi.",
   "launch.offline_other_server": "{path} sudah terdaftar sebagai server untuk mode Offline, dan YS Compass portabel tidak akan menggantinya. Mainkan Offline dari YS Compass yang terinstal.",
   "launch.offline_server_running": "Server lokal sedang berjalan, dan mode Offline memulai servernya sendiri di port yang sama. Hentikan dulu di halaman Server.",
   "launch.offline_user_dir": "Penginstal Open Shen tidak menyiapkan folder pengguna yang bisa dipakai untuk server. Perbaiki Open Shen dengan penginstalnya, lalu coba lagi.",

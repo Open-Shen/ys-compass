@@ -193,7 +193,7 @@
   "launch.offline_admin": "Chế độ Ngoại tuyến cần YS Compass chạy với quyền quản trị viên để đăng ký máy chủ. Hãy khởi động lại với quyền quản trị viên rồi thử lại.",
   "launch.offline_downloading": "Trang Máy chủ đang tải máy chủ Open Shen. Hãy đợi tải xong, rồi thử lại.",
   "launch.offline_failed": "Không đăng ký được máy chủ Open Shen cho chế độ Ngoại tuyến. Chi tiết có trong nhật ký.",
-  "launch.offline_keys": "Máy chủ Open Shen không có khóa trong {folder}. Hãy cài lại Open Shen hoặc đặt các khóa gốc của nó vào đó, rồi thử lại.",
+  "launch.offline_keys": "Máy chủ Open Shen không có khóa trong {folder}, nên bản cài đặt đã hỏng. Hãy sửa Open Shen bằng trình cài đặt của nó, rồi thử lại.",
   "launch.offline_other_server": "{path} đã được đăng ký làm máy chủ cho chế độ Ngoại tuyến, và YS Compass bản di động sẽ không thay thế nó. Hãy chơi Ngoại tuyến từ YS Compass đã cài đặt.",
   "launch.offline_server_running": "Máy chủ cục bộ đang chạy, và chế độ Ngoại tuyến khởi động máy chủ riêng trên cùng các cổng. Hãy dừng nó ở trang Máy chủ trước.",
   "launch.offline_user_dir": "Trình cài đặt Open Shen không để lại thư mục người dùng hợp lệ cho máy chủ. Hãy sửa Open Shen bằng trình cài đặt của nó, rồi thử lại.",

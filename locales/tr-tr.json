@@ -193,7 +193,7 @@
   "launch.offline_admin": "Çevrimdışı modun sunucuyu kaydetmesi için YS Compass'ın yönetici olarak çalışması gerekir. Yönetici olarak yeniden başlatın, sonra tekrar deneyin.",
   "launch.offline_downloading": "Sunucu sayfası Open Shen sunucusunu indiriyor. Bitmesini bekleyin, sonra tekrar deneyin.",
   "launch.offline_failed": "Open Shen sunucusu Çevrimdışı mod için kaydedilemedi. Ayrıntılar günlükte.",
-  "launch.offline_keys": "Open Shen sunucusunun şu klasörde anahtarı yok: {folder}. Open Shen'i yeniden kurun veya varsayılan anahtarlarını oraya koyun, sonra tekrar deneyin.",
+  "launch.offline_keys": "Open Shen sunucusunun şu klasörde anahtarı yok: {folder}, yani kurulumu bozuk. Open Shen'i kendi yükleyicisiyle onarın, sonra tekrar deneyin.",
   "launch.offline_other_server": "{path} zaten Çevrimdışı mod için sunucu olarak kayıtlı ve taşınabilir YS Compass bunu değiştirmez. Çevrimdışı modu kurulu YS Compass'tan oynayın.",
   "launch.offline_server_running": "Yerel sunucu çalışıyor ve Çevrimdışı mod aynı portlarda kendi sunucusunu başlatır. Önce Sunucu sayfasından durdurun.",
   "launch.offline_user_dir": "Open Shen yükleyicisi sunucu için kullanılabilir bir kullanıcı klasörü bırakmadı. Open Shen'i yükleyicisiyle onarın, sonra tekrar deneyin.",

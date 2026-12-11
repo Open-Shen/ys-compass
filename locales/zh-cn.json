@@ -193,7 +193,7 @@
   "launch.offline_admin": "离线模式需要以管理员身份运行 YS Compass 才能注册服务器。请以管理员身份重新启动后再试。",
   "launch.offline_downloading": "服务器页面正在下载 Open Shen 服务器。请等待下载完成后再试。",
   "launch.offline_failed": "无法为离线模式注册 Open Shen 服务器。详细信息请查看日志。",
-  "launch.offline_keys": "Open Shen 服务器在 {folder} 中没有密钥。请重新安装 Open Shen，或将其自带的密钥放入该处后再试。",
+  "launch.offline_keys": "Open Shen 服务器在 {folder} 中没有密钥，安装已损坏。请用 Open Shen 安装程序修复后再试。",
   "launch.offline_other_server": "{path} 已被注册为离线模式的服务器，便携版 YS Compass 不会替换它。请改用已安装的 YS Compass 进行离线游戏。",
   "launch.offline_server_running": "本地服务器正在运行，而离线模式会在相同端口上启动自己的服务器。请先在服务器页面停止它。",
   "launch.offline_user_dir": "Open Shen 安装程序没有为服务器设置可用的用户文件夹。请用安装程序修复 Open Shen 后再试。",
