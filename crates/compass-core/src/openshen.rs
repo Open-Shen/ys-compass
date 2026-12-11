@@ -65,6 +65,8 @@ pub enum AddressError {
     UnsupportedScheme(String),
     #[error("the patch drops a `#fragment`, so leave it out")]
     Fragment,
+    #[error("port 443 without a scheme is plain http; type `{0}` instead")]
+    BareHttpsPort(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -123,6 +125,14 @@ impl ServerAddress {
 
         let Some((scheme, rest)) = text.split_once("://") else {
             let (host, port) = hosted_host_port(text, DEFAULT_HTTP_PORT)?;
+            if port == Scheme::Https.default_port() {
+                let url = Self {
+                    scheme: Some(Scheme::Https),
+                    ..Self::new(host, port)
+                };
+                return Err(AddressError::BareHttpsPort(url.to_string()));
+            }
+
             return Ok(Self::new(host, port));
         };
 
@@ -589,6 +599,20 @@ mod tests {
                 "{typed}"
             );
         }
+    }
+
+    #[test]
+    fn a_bare_address_on_port_443_is_refused_with_its_https_url() {
+        assert_eq!(
+            ServerAddress::parse("play.example.net:443"),
+            Err(AddressError::BareHttpsPort(
+                "https://play.example.net".to_owned()
+            ))
+        );
+        assert_eq!(
+            ServerAddress::parse("[::1]:443"),
+            Err(AddressError::BareHttpsPort("https://[::1]".to_owned()))
+        );
     }
 
     #[test]

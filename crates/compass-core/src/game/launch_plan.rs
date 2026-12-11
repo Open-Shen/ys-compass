@@ -686,6 +686,23 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_bare_address_on_port_443_is_refused_with_its_https_url() {
+        let mut hosted = install(ServerMode::Hosted);
+        hosted.hosted_address = Some("play.example.net:443".to_owned());
+
+        let refused = launch_plan(&hosted, &[], LOCAL);
+
+        assert!(
+            matches!(
+                &refused,
+                Err(LaunchRefusal::Hosted(AddressError::BareHttpsPort(url)))
+                    if url == "https://play.example.net"
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
     fn the_local_server_is_reached_at_its_bound_address() {
         let bound = SocketAddr::from(([192, 168, 1, 5], 18080));
         let plan = launch_plan(&install(ServerMode::LocalServer), &[], bound).expect("plans");
