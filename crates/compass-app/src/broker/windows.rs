@@ -219,14 +219,14 @@ fn create_pipe(name: &str) -> io::Result<NamedPipeServer> {
         bInheritHandle: 0,
     };
 
+    let mut options = ServerOptions::new();
+    options
+        .first_pipe_instance(true)
+        .max_instances(1)
+        .reject_remote_clients(true);
+
     // SAFETY: `attributes` and the descriptor it points at outlive the call.
-    unsafe {
-        ServerOptions::new()
-            .first_pipe_instance(true)
-            .max_instances(1)
-            .reject_remote_clients(true)
-            .create_with_security_attributes_raw(name, (&raw mut attributes).cast())
-    }
+    unsafe { options.create_with_security_attributes_raw(name, (&raw mut attributes).cast()) }
 }
 
 /// Memory Windows handed us from `LocalAlloc`, freed on drop.
