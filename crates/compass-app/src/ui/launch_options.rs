@@ -1,5 +1,6 @@
-//! The Linux runner section of Game Settings: runner, prefix and wrappers, saved as they change.
+//! Game Settings' Linux section: runner, prefix, wrappers and variables, saved as they change.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use compass_core::compat::{
@@ -11,8 +12,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Entity, PathPromptOptions, Role, SharedString, Subscription, Task, Window,
-    div, text,
+    AnyElement, App, Entity, FocusHandle, PathPromptOptions, Role, SharedString, Subscription,
+    Task, Window, div, text,
 };
 
 use super::components::{
@@ -59,12 +60,25 @@ impl Wrapper {
     }
 }
 
+/// One launch variable's boxes, and why the last save refused it.
+struct EnvRow {
+    /// Stable across removals, so a row's element ids don't shift onto its neighbour.
+    key: u64,
+    name: Entity<InputState>,
+    value: Entity<InputState>,
+    error: Option<EnvError>,
+    _subscriptions: [Subscription; 2],
+}
+
 pub(crate) struct LaunchOptions {
     id: InstallId,
     store: Entity<SettingsStore>,
     games: Entity<Games>,
     runners: Option<Vec<Runner>>,
     prefix: Entity<InputState>,
+    env: Vec<EnvRow>,
+    next_env_key: u64,
+    add_env: FocusHandle,
     /// The download as last drawn, so the runner list is read again once it ends.
     download: RunnerDownload,
     /// Which wrapper binaries are on `PATH`, in `Wrapper::ALL` order.
@@ -114,18 +128,26 @@ impl LaunchOptions {
 
         let found = Wrapper::ALL.map(|wrapper| find_on_path(wrapper.binary()).is_some());
         let download = games.read(cx).runner_download();
+        let saved_env = install_env(&store, &id, cx);
         let mut sheet = Self {
             id,
             store,
             games,
             runners: None,
             prefix,
+            env: Vec::new(),
+            next_env_key: 0,
+            add_env: cx.focus_handle(),
             download,
             found,
             _subscriptions: subscriptions,
             tasks: Vec::new(),
         };
 
+        sheet.env = saved_env
+            .iter()
+            .map(|(name, value)| sheet.env_row(name, value, window, cx))
+            .collect();
         sheet.list_runners(window, cx);
 
         sheet
@@ -187,6 +209,116 @@ impl LaunchOptions {
         }));
     }
 
+    fn env_row(
+        &mut self,
+        name: &str,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> EnvRow {
+        let mut input = |placeholder: &str, typed: &str, cx: &mut Context<'_, Self>| {
+            let typed = typed.to_owned();
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(t(placeholder))
+                    .default_value(typed)
+            })
+        };
+        let name = input("launch_options.env_name_placeholder", name, cx);
+        let value = input("launch_options.env_value_placeholder", value, cx);
+        let subscriptions = [
+            cx.subscribe(&name, Self::on_env_input),
+            cx.subscribe(&value, Self::on_env_input),
+        ];
+
+        self.next_env_key += 1;
+
+        EnvRow {
+            key: self.next_env_key,
+            name,
+            value,
+            error: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn on_env_input(
+        &mut self,
+        _: Entity<InputState>,
+        event: &InputEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match event {
+            InputEvent::PressEnter { .. } => self.save_env(cx),
+            // The value box's and remove button's names carry the typed name.
+            InputEvent::Change => cx.notify(),
+            InputEvent::Focus | InputEvent::Blur => {}
+        }
+    }
+
+    fn add_env_row(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let row = self.env_row("", "", window, cx);
+        row.name.update(cx, |input, cx| input.focus(window, cx));
+        self.env.push(row);
+        cx.notify();
+    }
+
+    fn remove_env_row(&mut self, key: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(index) = self.env.iter().position(|row| row.key == key) else {
+            return;
+        };
+
+        self.env.remove(index);
+        self.save_env(cx);
+
+        match self.env.get(index) {
+            Some(next) => next.name.update(cx, |input, cx| input.focus(window, cx)),
+            None => self.add_env.focus(window, cx),
+        }
+    }
+
+    /// Saves the rows once every one is valid, or marks the rows that aren't.
+    fn save_env(&mut self, cx: &mut Context<'_, Self>) {
+        let rows: Vec<(String, String)> = self
+            .env
+            .iter()
+            .map(|row| {
+                (
+                    row.name.read(cx).value().to_string(),
+                    row.value.read(cx).value().to_string(),
+                )
+            })
+            .collect();
+        let errors = match env_map(&rows) {
+            Ok(env) => {
+                if env != install_env(&self.store, &self.id, cx) {
+                    self.save_install_env(env, cx);
+                }
+                vec![None; rows.len()]
+            }
+            Err(errors) => errors,
+        };
+
+        for (row, error) in self.env.iter_mut().zip(errors) {
+            row.error = error;
+        }
+        cx.notify();
+    }
+
+    fn save_install_env(&self, env: BTreeMap<String, String>, cx: &mut App) {
+        let id = self.id.clone();
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(install) = installs.iter_mut().find(|install| install.id == id) {
+                        install.env = env;
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
     fn list_runners(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let dir = runners_dir(self.store.read(cx).data_dir());
         let listed = cx.background_spawn(async move { list_runners(&dir) });
@@ -199,6 +331,66 @@ impl LaunchOptions {
             .ok();
         }));
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EnvError {
+    NoName,
+    BadName,
+    BadValue,
+    Duplicate,
+}
+
+/// The variables the rows set, or each row's error.
+///
+/// Names are trimmed, values kept as typed, and a row with neither is skipped.
+fn env_map(rows: &[(String, String)]) -> Result<BTreeMap<String, String>, Vec<Option<EnvError>>> {
+    let names: Vec<&str> = rows.iter().map(|(name, _)| name.trim()).collect();
+    let errors: Vec<Option<EnvError>> = names
+        .iter()
+        .zip(rows)
+        .map(|(name, (_, value))| env_error(name, value, &names))
+        .collect();
+    if errors.iter().any(Option::is_some) {
+        return Err(errors);
+    }
+
+    Ok(names
+        .into_iter()
+        .zip(rows)
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(name, (_, value))| (name.to_owned(), value.clone()))
+        .collect())
+}
+
+fn env_error(name: &str, value: &str, names: &[&str]) -> Option<EnvError> {
+    if name.is_empty() {
+        return (!value.trim().is_empty()).then_some(EnvError::NoName);
+    }
+
+    if name.contains(['=', '\0']) {
+        Some(EnvError::BadName)
+    } else if value.contains('\0') {
+        Some(EnvError::BadValue)
+    } else if names.iter().filter(|other| **other == name).count() > 1 {
+        Some(EnvError::Duplicate)
+    } else {
+        None
+    }
+}
+
+fn install_env(
+    store: &Entity<SettingsStore>,
+    id: &InstallId,
+    cx: &App,
+) -> BTreeMap<String, String> {
+    store
+        .read(cx)
+        .settings()
+        .installs
+        .iter()
+        .find(|install| install.id == *id)
+        .map_or_else(BTreeMap::new, |install| install.env.clone())
 }
 
 fn linux_options(store: &Entity<SettingsStore>, id: &InstallId, cx: &App) -> LinuxOptions {
@@ -286,6 +478,7 @@ impl Render for LaunchOptions {
             .child(self.runner_section(cx))
             .child(self.prefix_field(cx))
             .children(wrappers)
+            .child(self.env_section(cx))
             .into_any_element()
     }
 }
@@ -350,6 +543,99 @@ impl LaunchOptions {
                 t("launch_options.prefix_description"),
                 cx,
             ))
+            .into_any_element()
+    }
+
+    fn env_section(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let rows = self
+            .env
+            .iter()
+            .enumerate()
+            .map(|(index, row)| Self::env_row_element(index + 1, row, cx));
+        let add = PillButton::standard("env-add", t("launch_options.env_add"))
+            .track_focus(&self.add_env)
+            .on_click(cx.listener(|this, _, window, cx| this.add_env_row(window, cx)));
+
+        v_flex()
+            .max_w(tokens::DIALOG_MAX)
+            .gap(tokens::BUTTON_GAP)
+            .child(
+                v_flex()
+                    .gap(tokens::LABEL_GAP)
+                    .child(
+                        div()
+                            .text_size(tokens::TEXT_BODY)
+                            .child(text!(id = "launch-env-label", t("launch_options.env"))),
+                    )
+                    .child(help("launch-env", t("launch_options.env_description"), cx)),
+            )
+            .children(rows)
+            .child(h_flex().child(add))
+            .into_any_element()
+    }
+
+    fn env_row_element(number: usize, row: &EnvRow, cx: &Context<'_, Self>) -> AnyElement {
+        let typed = row.name.read(cx).value().trim().to_owned();
+        let (value_label, remove_label) = if typed.is_empty() {
+            (
+                tf("launch_options.env_value_unnamed", &[("number", &number)]),
+                tf("launch_options.env_remove_unnamed", &[("number", &number)]),
+            )
+        } else {
+            (
+                tf("launch_options.env_value", &[("name", &typed)]),
+                tf("launch_options.env_remove", &[("name", &typed)]),
+            )
+        };
+
+        let commit = || {
+            let this = cx.entity().downgrade();
+            move |_: &mut Window, cx: &mut App| {
+                this.update(cx, Self::save_env).ok();
+            }
+        };
+        let name_label = tf("launch_options.env_name", &[("number", &number)]);
+        let name = TextBox::new(&row.name, name_label)
+            .header_hidden()
+            .width(tokens::COMBO_MIN_WIDTH)
+            .on_commit(commit());
+        let value = TextBox::new(&row.value, value_label)
+            .header_hidden()
+            .on_commit(commit());
+        let key = row.key;
+        let remove = PillButton::icon(
+            SharedString::from(format!("env-remove-{key}")),
+            Glyph::Close,
+            remove_label,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.remove_env_row(key, window, cx)));
+
+        let error = row.error.map(|error| match error {
+            EnvError::NoName => t("launch_options.env_no_name"),
+            EnvError::BadName => t("launch_options.env_bad_name"),
+            EnvError::BadValue => t("launch_options.env_bad_value"),
+            EnvError::Duplicate => tf("launch_options.env_duplicate", &[("name", &typed)]),
+        });
+
+        v_flex()
+            .gap(tokens::BUTTON_GAP)
+            .child(
+                h_flex()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(name)
+                    .child(div().flex_1().min_w_0().child(value))
+                    .child(remove),
+            )
+            .when_some(error, |el, message| {
+                el.child(
+                    div()
+                        .id(SharedString::from(format!("env-error-{key}")))
+                        .role(Role::Alert)
+                        .text_size(tokens::TEXT_CAPTION)
+                        .text_color(tokens::palette(cx).critical)
+                        .child(text!(message)),
+                )
+            })
             .into_any_element()
     }
 
@@ -450,5 +736,79 @@ mod tests {
         let label = runner_label(&runner);
 
         assert!(label.contains("10.26-proton-ge"), "{label}");
+    }
+
+    fn rows(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn rows_become_the_map_with_names_trimmed_and_values_kept() {
+        let rows = rows(&[(" DXVK_HUD ", "fps"), ("PROTON_LOG", " a 'b c' \"d\" ")]);
+
+        let map = env_map(&rows).expect("valid rows");
+
+        assert_eq!(
+            map,
+            BTreeMap::from([
+                ("DXVK_HUD".to_owned(), "fps".to_owned()),
+                ("PROTON_LOG".to_owned(), " a 'b c' \"d\" ".to_owned()),
+            ])
+        );
+    }
+
+    #[test]
+    fn an_empty_row_is_skipped() {
+        let rows = rows(&[("", ""), ("  ", " "), ("A", "1")]);
+
+        let map = env_map(&rows).expect("empty rows aren't errors");
+
+        assert_eq!(map, BTreeMap::from([("A".to_owned(), "1".to_owned())]));
+    }
+
+    #[test]
+    fn an_empty_value_is_kept() {
+        let map = env_map(&rows(&[("A", "")])).expect("valid row");
+
+        assert_eq!(map, BTreeMap::from([("A".to_owned(), String::new())]));
+    }
+
+    #[test]
+    fn each_bad_row_gets_its_own_error() {
+        let rows = rows(&[
+            ("OK", "1"),
+            (" ", "value"),
+            ("A=B", "1"),
+            ("A\0", "1"),
+            ("C", "x\0y"),
+        ]);
+
+        let errors = env_map(&rows).expect_err("bad rows");
+
+        assert_eq!(
+            errors,
+            vec![
+                None,
+                Some(EnvError::NoName),
+                Some(EnvError::BadName),
+                Some(EnvError::BadName),
+                Some(EnvError::BadValue),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shared_name_marks_every_row_using_it() {
+        let rows = rows(&[("A", "1"), ("B", "2"), (" A", "3")]);
+
+        let errors = env_map(&rows).expect_err("duplicate");
+
+        assert_eq!(
+            errors,
+            vec![Some(EnvError::Duplicate), None, Some(EnvError::Duplicate)]
+        );
     }
 }

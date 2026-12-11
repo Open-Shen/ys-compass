@@ -442,6 +442,15 @@ lists every check nobody has run yet.
     and a screen reader names it "Browse…".
   - [ ] **In-app (Linux):** Browse… opens the system folder picker; the picked folder fills the
     Wine Prefix box and `compass.toml` saves it.
+  - [ ] **In-app (Linux):** add three environment variables and Tab away, then remove the middle
+    one; `compass.toml` holds the other two under the install's `env`, and focus moves to the
+    next row's name, or to Add Variable after the last row.
+  - [ ] **In-app (Linux):** give two rows the same name; both say it's set more than once and
+    `compass.toml` keeps the previous variables until one is renamed.
+  - [ ] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
+    shows unchanged after a restart.
+  - [ ] **In-app (Linux):** Tab runs name, value, remove along each row; a screen reader names them
+    "Variable name 1", "Value of DXVK_HUD" and "Remove DXVK_HUD".
 
 ### OS: Open Shen modes, server, terminal
 

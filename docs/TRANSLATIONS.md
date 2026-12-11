@@ -315,3 +315,11 @@ Source issues:
 ## Every locale: dismissing one notification
 
 - notifications.dismiss: new. The accessible name and tooltip of the close button on each row of the notifications drawer: "dismiss this notification", then `{name}`, the install it's about, and `{age}`, its age ("2 min ago"), so rows about one install still read apart. Every locale names the notification, so it never reads as closing or quitting the game.
+
+## Every locale: launch environment variables
+
+- launch_options.env, launch_options.env_add, launch_options.env_description: new, Linux only. A list of environment variables (name and value pairs) set for the game and its Wine or Proton runner on every launch; "runner" as launch_options.runner_label reads.
+- launch_options.env_name, launch_options.env_value, launch_options.env_value_unnamed, launch_options.env_remove, launch_options.env_remove_unnamed: new. Screen reader names for each row's boxes and remove button, never drawn. `{number}` is the row's position from 1, `{name}` the variable's name as typed (`DXVK_HUD`).
+- launch_options.env_name_placeholder, launch_options.env_value_placeholder: new. Placeholder text inside the two boxes of a row.
+- launch_options.env_no_name, launch_options.env_bad_name, launch_options.env_bad_value, launch_options.env_duplicate: new. Errors under a row; `=` stays as written, "null character" is the NUL byte (code 0). `{name}` is the variable's name.
+- launch_options.prefix_browse: new. The button beside the Wine Prefix box that opens the system folder picker.
