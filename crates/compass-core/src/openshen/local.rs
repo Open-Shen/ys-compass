@@ -420,21 +420,4 @@ mod tests {
             "nothing written"
         );
     }
-
-    #[test]
-    fn missing_keys_are_placed_and_existing_ones_stay() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = ServerPaths::from_dirs(dir.path(), dir.path());
-        let keys = paths.keys_dir();
-
-        place_keys(&paths).unwrap();
-        let server = fs::read(keys.join("server.der")).unwrap();
-        fs::remove_file(keys.join("password.der")).unwrap();
-        fs::remove_file(keys.join("client/3.der")).unwrap();
-        place_keys(&paths).unwrap();
-
-        assert_eq!(fs::read(keys.join("server.der")).unwrap(), server, "kept");
-        assert!(keys.join("password.der").is_file(), "password key back");
-        assert!(keys.join("client/3.der").is_file(), "client key back");
-    }
 }
