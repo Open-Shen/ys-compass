@@ -775,6 +775,10 @@ variants, malformed or oversized frames end the connection, and the broker exits
 
 What the broker checks (the unelevated side is untrusted):
 
+- Before anything opens or resolves a path, the broker refuses every `\\` path but a verbatim
+  drive one (`\\?\C:\`, the form Compass saves): `\\.\`, `\\?\pipe`, `\\?\GLOBALROOT`,
+  `\\?\UNC\` and plain UNC, either slash. Even resolving `\\.\pipe\GenshinImpact.exe` would
+  connect the elevated broker to someone's pipe. So an install on a share doesn't launch at all.
 - Launch: `program` is absolute and canonicalizes to a file named `GenshinImpact.exe` or
   `YuanShen.exe`, any case. The broker opens it denying write and delete sharing, so neither the
   file nor any folder above it can be replaced or renamed while the handle is open, and requires
@@ -803,13 +807,14 @@ What the broker checks (the unelevated side is untrusted):
   refused case-insensitively with a refusal naming the variable: `PATH`, `__COMPAT_LAYER`,
   `COR_ENABLE_PROFILING`, `COR_PROFILER`, and every name starting `COR_PROFILER_PATH`,
   `CORECLR_` or `DOTNET_`. Arguments stay free: they're the user's custom launch arguments.
-- Register: `install_dir` and `user_dir` are absolute with no `.` or `..`, and neither is a
-  `\\.\` or `\\?\` device path (either slash). `<install_dir>/open-shen.exe` must resolve to a
-  regular file still named `open-shen.exe`, so a link to another file isn't hashed. The broker
-  then runs `offline::reregister` with the Offline target itself: it hashes the binary, reads
-  HKLM, applies the portable rule and writes. It never takes a hash from Compass. There's no
-  installer variant: the caller could always send the Offline one, and Compass only asks when
-  `needs_reregister` (which keeps the installer's "only while it names this binary" rule) says so.
+- Register: `install_dir` and `user_dir` are absolute with no `.` or `..`, and neither is a `\\`
+  path of any kind: the rule above, plus verbatim drive paths, since HKLM keeps the plain form.
+  `<install_dir>/open-shen.exe` must resolve to a regular file still named `open-shen.exe`, so a
+  link to another file isn't hashed. The broker then runs `offline::reregister` with the Offline
+  target itself: it hashes the binary, reads HKLM, applies the portable rule and writes. It never
+  takes a hash from Compass. There's no installer variant: the caller could always send the Offline
+  one, and Compass only asks when `needs_reregister` (which keeps the installer's "only while it
+  names this binary" rule) says so.
 - Nothing else: no command, no file write, no other key.
 
 Exe lock. [12-11-2026] The human's decision: check the signature at startup, then again only when
@@ -830,7 +835,8 @@ another handle kept the file open, could leave the USN as it was.
   (`\\?\UNC\`, which covers mapped drives, `\\wsl.localhost` and WebDAV) or on a volume
   `GetDriveTypeW` doesn't call `DRIVE_FIXED` (the root from `GetVolumePathNameW`, so a volume
   mounted in a folder counts as itself). A share's server, not Windows, decides what its share
-  modes mean, and on Samba or 9P a writer on the server side never sees them. Such a game still
+  modes mean, and on Samba or 9P a writer on the server side never sees them. The path rule
+  above already refuses a share; a game on a removable or other non-fixed local drive still
   launches, with the full check every time and no handle kept past `CreateProcessW`.
 - Before a full check, the broker opens the exe once for writing (share READ, no write, no
   truncation) and closes it. On a write-access open, a file system calls `MmFlushImageSection`
@@ -954,8 +960,9 @@ of them open the exe for writing yet (in-app checks under APP-8).
 Tests: frames (round trip, oversized refused before writing and on reading, malformed, unknown
 variant or field, `Verify` and `Release` included); the `--broker` arguments; `check_launch` (either
 game name in any case, another name, a relative path, a missing file, a link out of the folder); the
-environment rule; the publisher-name match; `check_register` (relative, `..` or device-path folders,
-a missing binary, a link to another file, a good one); the reply-timeout decision;
+environment rule; the publisher-name match; `check_register` (relative, `..`, device-path or UNC
+folders, a missing binary, a link to another file, a good one); `check_game`'s path rule (pipe,
+`GLOBALROOT`, device, UNC refused; plain and verbatim drives pass); the reply-timeout decision;
 `quote_windows_arg`; `needs_reregister` on Linux prefixes; `Holds` (the job count, a left folder
 after a job and after a Locate, an end with no job). Everything Win32 (the signature, the held
 handle and the lock, the parent check, the foreground, the startup check) is an in-app (Windows)

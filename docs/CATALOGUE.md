@@ -198,7 +198,8 @@ lists every check nobody has run yet.
   the game, only when its publisher signed it, and writes the Offline server's HKLM values;
   nothing else runs elevated, and each companion keeps a prompt of its own. It checks each game at
   startup and holds its exe locked until Compass exits or a job writes it, so a launch skips the
-  signature check. A game on a share or a removable disk is checked at every launch instead.
+  signature check. A game on a removable disk is checked at every launch instead, and one on a
+  share doesn't launch.
   - [ ] **In-app (Windows):** start Compass; one UAC prompt names YS Compass. Accepted, Task
     Manager's Details tab shows a second `ys-compass.exe` with Elevated "Yes", and Start Game
     starts the game with no prompt of its own and the game's window in front of Compass.
@@ -247,9 +248,11 @@ lists every check nobody has run yet.
     startup, and Start Game is refused too. After `$v.Dispose(); $m.Dispose()`, Start Game starts
     the game after a signature pause, and the one after it with none.
   - [ ] **In-app (Windows):** Locate an install on a network share (then one under
-    `\\wsl.localhost\<distro>\`); the log says the helper won't lock it on a network share,
-    each Start Game starts the game after a signature pause, and the exe on the share stays
-    writable from PowerShell while Compass runs and the game is closed.
+    `\\wsl.localhost\<distro>\`); the log says the helper refused it at startup as a share
+    path, and Start Game shows the helper couldn't do it, with no game started.
+  - [ ] **In-app (Windows):** list an install on a USB stick; the log says the helper won't lock
+    it, each Start Game starts the game after a signature pause, and the exe stays writable from
+    PowerShell while Compass runs and the game is closed.
   - [ ] **In-app (Windows):** on a scratch copy of an install, with Compass closed, run a
     Herpaderping-style swap on its exe (write a payload, map it as an image section, write the
     signed bytes back, close the write handle), then start Compass and press Start Game. Note
