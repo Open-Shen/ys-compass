@@ -7,6 +7,7 @@ use compass_core::jobs::JobError;
 use compass_core::mods::ModsError;
 use compass_core::openshen::AddressError;
 use compass_core::openshen::config::ConfigError;
+use compass_core::openshen::local::KeysError;
 use compass_core::openshen::offline::OfflineError;
 
 use super::play::gigabytes;
@@ -99,9 +100,6 @@ fn refusal_text(refusal: &LaunchRefusal) -> String {
 
 fn offline_error_text(error: &OfflineError) -> String {
     match error {
-        OfflineError::MissingKeys(folder) => {
-            tf("launch.offline_keys", &[("folder", &folder.display())])
-        }
         OfflineError::UserDir(_) => t("launch.offline_user_dir"),
         OfflineError::LocalServerRunning => t("launch.offline_server_running"),
         OfflineError::ServerDownloading => t("launch.offline_downloading"),
@@ -126,6 +124,14 @@ fn offline_error_text(error: &OfflineError) -> String {
         OfflineError::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
         OfflineError::Config(ConfigError::Io(_)) => t("server.error_files"),
         OfflineError::Registry(_) => t("launch.offline_failed"),
+        OfflineError::Keys(error) => keys_error_text(error),
+    }
+}
+
+pub(crate) fn keys_error_text(error: &KeysError) -> String {
+    match error {
+        KeysError::UserDir(_) => t("launch.offline_user_dir"),
+        KeysError::Place { dir, .. } => tf("server.error_keys", &[("folder", &dir.display())]),
     }
 }
 

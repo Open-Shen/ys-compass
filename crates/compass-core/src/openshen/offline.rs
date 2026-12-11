@@ -13,7 +13,7 @@ use tokio::time::{self, Instant};
 
 use super::ServerSettings;
 use super::config::{self, ConfigError, Listener, WriteOutcome};
-use super::local::{LocalError, ServerPaths};
+use super::local::{KeysError, LocalError, ServerPaths};
 #[cfg(not(windows))]
 use crate::game::process::wineserver_running;
 use crate::network::Method;
@@ -30,8 +30,6 @@ static REGISTERING: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub enum OfflineError {
-    #[error("the server has no keys in {}", .0.display())]
-    MissingKeys(PathBuf),
     #[error("the server's user folder {:?} isn't an absolute path", .0)]
     UserDir(PathBuf),
     #[error("the Local server is running on the ports Offline's server needs")]
@@ -54,6 +52,8 @@ pub enum OfflineError {
     Registry(#[from] open_shen_install::Error),
     #[error(transparent)]
     Config(#[from] ConfigError),
+    #[error(transparent)]
+    Keys(#[from] KeysError),
 }
 
 /// Where Compass keeps its data: a portable copy repoints only its own binary's values.
@@ -110,18 +110,13 @@ fn decide(
     Ok(Registration::Written)
 }
 
-/// Refuses an Offline launch whose server has no keys or no usable user folder.
+/// Refuses an Offline launch whose server has no usable user folder.
 ///
-/// A missing binary or `resources.zip` is the launch's to download.
+/// A missing binary or `resources.zip` is the launch's to download, missing keys its to place.
 pub fn check_files(paths: &ServerPaths) -> Result<(), OfflineError> {
     // An unset `UserDir` reads back as "", and a relative one resolves against the game's folder.
     if !paths.user_dir().is_absolute() {
         return Err(OfflineError::UserDir(paths.user_dir().to_owned()));
-    }
-
-    let keys = paths.keys_dir();
-    if !keys.is_dir() {
-        return Err(OfflineError::MissingKeys(keys));
     }
 
     Ok(())
@@ -361,21 +356,16 @@ mod tests {
     fn make_executable(_: &Path) {}
 
     #[test]
-    fn a_launch_needs_the_keys_but_downloads_the_rest() {
+    fn a_launch_fetches_missing_files_and_keys_instead_of_refusing() {
         let root = tempfile::tempdir().unwrap();
         let paths = layout_with_files(root.path());
         fs::remove_file(&paths.binary).unwrap();
         fs::remove_file(&paths.resources).unwrap();
-
-        let no_files = check_files(&paths);
         fs::remove_dir(paths.keys_dir()).unwrap();
-        let no_keys = check_files(&paths);
 
-        assert!(no_files.is_ok(), "no files: {no_files:?}");
-        assert!(
-            matches!(&no_keys, Err(OfflineError::MissingKeys(dir)) if *dir == paths.keys_dir()),
-            "no keys: {no_keys:?}"
-        );
+        let checked = check_files(&paths);
+
+        assert!(checked.is_ok(), "{checked:?}");
     }
 
     #[test]

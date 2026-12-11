@@ -297,8 +297,9 @@ Source issues:
 
 ## Every locale: Offline mode
 
-- launch.offline_admin, launch.offline_failed, launch.offline_keys, launch.offline_other_server, launch.offline_server_running: ours in every locale. "Offline" is the server mode as server_mode.offline names it; es-es, fr-fr and the others that translate the mode keep its translated name. "Register" means writing the server's path and hash where the client patch looks for them (the Windows registry, or the Wine prefix's), not an account sign-up.
-- launch.offline_keys: `{folder}` is the server's `resources/keys` folder; "repair" means running the Open Shen installer again over its install, not Compass's game repair.
+- launch.offline_admin, launch.offline_failed, launch.offline_other_server, launch.offline_server_running: ours in every locale. "Offline" is the server mode as server_mode.offline names it; es-es, fr-fr and the others that translate the mode keep its translated name. "Register" means writing the server's path and hash where the client patch looks for them (the Windows registry, or the Wine prefix's), not an account sign-up.
+- launch.offline_keys is gone: Compass now creates missing server keys itself.
+- server.error_keys: new. Shown when Compass couldn't create the missing server keys, before a Local server start, an Offline launch or after a server download; `{folder}` is the server's `resources/keys` folder. "Keys" are the server's encryption key files, not keyboard keys or settings keys.
 - launch.offline_other_server: `{path}` is another copy's server binary; "portable" is YS Compass run from a folder with a `portable` file beside it, keeping its data there.
 - server_mode.offline_unavailable is gone: Offline is a normal choice in the server mode combo now.
 - launch.offline_user_dir: new. The installer left `UserDir` unset or relative; "repair" is the installer's own repair, not a Compass action.
