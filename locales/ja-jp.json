@@ -561,7 +561,7 @@
   "settings.runners_description": "ランナーはインストールごとにゲーム設定で選びます。",
   "settings.runners_empty": "ランナーがまだ見つかりません。",
   "settings.save_failed": "設定を保存できませんでした。データフォルダーに書き込めるか確認してください。",
-  "settings.select": "選択",
+  "settings.select_image": "画像を選択",
   "settings.use_ffmpeg": "動画のデコードにFFmpegを使う",
   "settings.video_background": "動画背景の設定",
   "settings.window_size": "ウィンドウサイズ",

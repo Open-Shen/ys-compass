@@ -524,9 +524,6 @@ pub(crate) const RADIO: Pixels = px(20.);
 pub(crate) const RADIO_DOT: Pixels = px(10.);
 pub(crate) const RADIO_COLUMN_GAP: Pixels = px(32.);
 pub(crate) const ICON_RADIO: Pixels = px(22.);
-/// App Settings' Select, a tab hanging off the page's left edge.
-pub(crate) const EDGE_TAB_HEIGHT: Pixels = px(35.);
-pub(crate) const EDGE_TAB_PAD_RIGHT: Pixels = px(11.);
 /// Start, Quick Settings and the other bottom pills.
 pub(crate) const BUTTON_HEIGHT: Pixels = px(41.);
 pub(crate) const BUTTON_PAD_X: Pixels = px(16.);

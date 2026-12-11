@@ -315,3 +315,7 @@ Source issues:
 ## Every locale: dismissing one notification
 
 - notifications.dismiss: new. The accessible name and tooltip of the close button on each row of the notifications drawer: "dismiss this notification", then `{name}`, the install it's about, and `{age}`, its age ("2 min ago"), so rows about one install still read apart. Every locale names the notification, so it never reads as closing or quitting the game.
+
+## Every locale: choosing a custom background
+
+- settings.select_image: new, replacing settings.select. The button under App Settings' Use Custom Background that opens the file picker for the background image or video; "image" is that picture file, not a disk image.

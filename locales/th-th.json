@@ -561,7 +561,7 @@
   "settings.runners_description": "การติดตั้งแต่ละรายการเลือกรันเนอร์ของตนในการตั้งค่าเกม",
   "settings.runners_empty": "ยังไม่พบรันเนอร์",
   "settings.save_failed": "บันทึกการตั้งค่าไม่สำเร็จ ตรวจสอบว่าโฟลเดอร์ข้อมูลเขียนได้",
-  "settings.select": "เลือก",
+  "settings.select_image": "เลือกรูปภาพ",
   "settings.use_ffmpeg": "ใช้ FFmpeg ถอดรหัสวิดีโอ",
   "settings.video_background": "การตั้งค่าพื้นหลังวิดีโอ",
   "settings.window_size": "ขนาดหน้าต่าง",

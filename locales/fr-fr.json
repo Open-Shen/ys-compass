@@ -561,7 +561,7 @@
   "settings.runners_description": "Chaque installation choisit son runner dans les paramètres du jeu.",
   "settings.runners_empty": "Aucun runner trouvé pour l'instant.",
   "settings.save_failed": "Impossible d'enregistrer les paramètres. Vérifiez que le dossier de données est accessible en écriture.",
-  "settings.select": "Sélectionner",
+  "settings.select_image": "Sélectionner une image",
   "settings.use_ffmpeg": "Utiliser FFmpeg pour décoder la vidéo",
   "settings.video_background": "Paramètres de l'arrière-plan vidéo",
   "settings.window_size": "Taille de la fenêtre",

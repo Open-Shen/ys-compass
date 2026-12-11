@@ -561,7 +561,7 @@
   "settings.runners_description": "每个安装在游戏设置中选择自己的运行器。",
   "settings.runners_empty": "尚未找到运行器。",
   "settings.save_failed": "无法保存设置。请检查数据文件夹是否可写。",
-  "settings.select": "选择",
+  "settings.select_image": "选择图片",
   "settings.use_ffmpeg": "使用 FFmpeg 进行视频解码",
   "settings.video_background": "视频背景设置",
   "settings.window_size": "窗口大小",
