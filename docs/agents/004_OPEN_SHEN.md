@@ -180,7 +180,7 @@ keys and port 8080.
 Compass keeps those values true: before every Offline launch, and right after a server download,
 on the Server page or in a launch. An Offline launch that finds the binary or `resources.zip`
 missing downloads it first, with its progress on Home, and places any missing keys (Keys, above).
-Two launches download one at a time; the second then fetches only what is still missing. HKLM is
+One Offline game uses the server at a time; a second Offline launch is refused meanwhile. HKLM is
 admin-only, so on Windows Compass is to run as administrator and writes it in-process; without
 admin rights an Offline launch is refused with that reason. On Linux it edits `system.reg`
 directly, which a running wineserver would undo, so the write waits for the prefix's wineserver to
@@ -188,8 +188,8 @@ exit, and skips the wait when the values already match. The patch writes a defau
 `open-shen.toml` when none exists; Compass writes its own first, through `write_guarded`.
 
 The Local server and an Offline game never run at once. An Offline launch refuses while the Local
-server starts or runs, while the Server page downloads, or while another program holds a port the
-config binds; the Server page's Start and Download refuse while an Offline game runs.
+server starts or runs, while the Server page downloads, while another Offline game starts or runs,
+or while another program holds a port the config binds; the Server page's Start and Download refuse while an Offline game runs.
 
 Unconfirmed: whether pressure-vessel (steamrt) shows the native server an install or user folder
 outside `$HOME` (if not, the patch finds no file at `ServerPath`, runs the regular edition and
@@ -614,9 +614,9 @@ same binary.
   a relative one would put the keys under Compass's own working folder. Called before a Local
   start, in an Offline launch after its download, and after a Server page download.
 - `openshen::offline`: `Layout` (`Installed`, `Portable`), `Registration` (`Current`, `Written`)
-  and `OfflineError` (`Keys`, `UserDir`, `LocalServerRunning`, `ServerDownloading`,
-  `PortBusy`, `OtherServer`, `NotAdmin` on Windows, `WineserverRunning` on Linux, `Download`,
-  `Registry`, `Config`).
+  and `OfflineError` (`Keys`, `UserDir`, `LocalServerRunning`, `OfflineRunning`,
+  `ServerDownloading`, `PortBusy`, `OtherServer`, `NotAdmin` on Windows, `WineserverRunning` on
+  Linux, `Download`, `Registry`, `Config`).
 - `decide(current, wanted, layout)` is the pure rule: equal values are `Current`; a portable
   Compass refuses `OtherServer` when the values name another binary; anything else is written.
 - The installer's `locations::read_server(pfx)` reads the values back: HKLM on Windows,
@@ -649,14 +649,12 @@ same binary.
   runs or starts (`LocalServerRunning`), before anything moves.
 - `server_use::claim` keeps the uses of the shared server apart: the Server page holds `Local`
   from Start until the server exits and `Download` while it downloads; an Offline launch holds
-  `Offline` until its game exits. `Offline` refuses beside `Local` or `Download`, and they refuse
-  beside `Offline`.
+  `Offline` until its game exits. `Offline` refuses beside `Local`, `Download` or another
+  `Offline`, and the other two refuse beside `Offline`.
 - `run_launch`, Offline only, before staging: claim `Offline`, `check_files`, download what's
   missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `place_keys`,
   `write_config` with the last hash read from the store right before and the new one saved,
-  `check_ports`, then on Windows `register` with no prefix. The download holds a process-wide
-  async lock, so a second Offline launch waits (Cancel still stops it) and then fetches only what
-  is still missing. On Linux a launch that downloaded also re-registers the installer state's
+  `check_ports`, then on Windows `register` with no prefix. On Linux a launch that downloaded also re-registers the installer state's
   `wine_prefix` through `reregister`, as the Server page does, unless it is this install's own.
 - The Server page's Start calls `place_keys` before it writes the config; a failure is the
   start's error (`server.error_keys`). Its old "stock keys missing" bar is gone.
