@@ -357,12 +357,11 @@ mod tests {
 
     #[test]
     fn keys_go_only_into_an_absolute_user_folder() {
-        let in_user_dir =
-            |user_dir: &str| ServerPaths::from_dirs(Path::new("/opt/os"), Path::new(user_dir));
-        let absolute = in_user_dir("/home/me/os");
+        let root = tempfile::tempdir().unwrap();
+        let in_user_dir = |user_dir: &Path| ServerPaths::from_dirs(root.path(), user_dir);
 
         for user_dir in ["", "os"] {
-            let target = keys_target(&in_user_dir(user_dir));
+            let target = keys_target(&in_user_dir(Path::new(user_dir)));
 
             assert!(
                 matches!(&target, Err(KeysError::UserDir(dir)) if dir == Path::new(user_dir)),
@@ -370,8 +369,8 @@ mod tests {
             );
         }
         assert_eq!(
-            keys_target(&absolute).unwrap(),
-            Path::new("/home/me/os/server/resources/keys")
+            keys_target(&in_user_dir(root.path())).unwrap(),
+            root.path().join("server").join("resources").join("keys")
         );
     }
 
