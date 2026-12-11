@@ -311,3 +311,7 @@ Source issues:
 - launch.admin_declined, launch.admin_failed: ours in every locale. On Windows, YS Compass asks once at startup for administrator rights for a helper that starts the game and registers the Offline server; "the administrator prompt" is Windows's UAC prompt, and "helper" is that background program, not a person. "Offline" as server_mode.offline reads.
 - home.env_ignored, launch.env_unsupported, launch.not_built and launch.windows_refused are gone: environment variables now reach the game on Windows.
 - launch.offline_admin is gone: YS Compass no longer runs as administrator, and the helper writes the Offline registration.
+
+## Every locale: dismissing one notification
+
+- notifications.dismiss: new. The accessible name and tooltip of the close button on each row of the notifications drawer: "dismiss this notification", then `{name}`, the install it's about, and `{age}`, its age ("2 min ago"), so rows about one install still read apart. Every locale names the notification, so it never reads as closing or quitting the game.

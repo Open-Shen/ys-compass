@@ -609,7 +609,7 @@ impl Shell {
             shown,
             &self.inbox_focus,
             self.inbox_open.then_some(dismiss),
-            notifications::panel(&self.inbox, cx),
+            notifications::panel(&self.inbox, &self.inbox_focus, window, cx),
             cx,
         ))
     }

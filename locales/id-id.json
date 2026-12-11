@@ -388,6 +388,7 @@
   "network.token_hide": "Sembunyikan token",
   "network.token_show": "Tampilkan token",
   "notifications.clear_all": "Hapus semua",
+  "notifications.dismiss": "Tutup notifikasi: {name}, {age}",
   "notifications.empty": "Tidak ada notifikasi baru",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} jam lalu",

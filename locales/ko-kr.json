@@ -388,6 +388,7 @@
   "network.token_hide": "토큰 숨기기",
   "network.token_show": "토큰 표시",
   "notifications.clear_all": "모두 지우기",
+  "notifications.dismiss": "알림 닫기: {name}, {age}",
   "notifications.empty": "새 알림이 없습니다",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours}시간 전",

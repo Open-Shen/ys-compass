@@ -388,6 +388,7 @@
   "network.token_hide": "Masquer le jeton",
   "network.token_show": "Afficher le jeton",
   "notifications.clear_all": "Tout effacer",
+  "notifications.dismiss": "Ignorer la notification : {name}, {age}",
   "notifications.empty": "Aucune nouvelle notification",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "il y a {hours} h",

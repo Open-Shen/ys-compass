@@ -337,8 +337,10 @@ install on show, or lists one, with no detection.
 ## Notifications sheet
 
 The bell's 608px drawer, with no title, close button or border: rows of Collapse's InfoBar
-(glyph, bold install name, text, age), finished and cancelled jobs Informational, failures Error;
-"Clear all" at the foot, and "No new notifications" centred in large faded type when empty.
+(glyph, bold install name, text, age, close), finished and cancelled jobs Informational, failures
+Error; "Clear all" at the foot, and "No new notifications" centred in large faded type when empty.
+Each row's close is WinUI InfoBar's 38px transparent square with the 4px radius, filled under the
+pointer with the nav pane buttons' hover and pressed fills.
 
 ## States
 

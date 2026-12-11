@@ -388,6 +388,7 @@
   "network.token_hide": "Token'ı gizle",
   "network.token_show": "Token'ı göster",
   "notifications.clear_all": "Tümünü temizle",
+  "notifications.dismiss": "Bildirimi kapat: {name}, {age}",
   "notifications.empty": "Yeni bildirim yok",
   "notifications.entry": "{text}, {age}",
   "notifications.hours_ago": "{hours} sa önce",
