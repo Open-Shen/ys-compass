@@ -1,7 +1,7 @@
 //! Tracing to a daily log file in the data folder, and to stderr in debug builds.
 
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -138,18 +138,37 @@ pub(crate) fn save_latest(data_dir: &Path) -> Result<PathBuf, SaveLogError> {
     copy_newest(&data_dir.join(LOG_DIR), &downloads)
 }
 
-/// Copies the newest `compass.<date>.log` in `logs` to `ys-compass-<date>.log` in `downloads`.
+/// Copies the newest log in `logs`, after the day before's, to `ys-compass-<date>.log`.
+///
+/// Files roll over at midnight UTC, so a session that ran past it starts in the day before's.
 fn copy_newest(logs: &Path, downloads: &Path) -> Result<PathBuf, SaveLogError> {
     let date = newest_log_date(logs)?.ok_or(SaveLogError::NoLog)?;
-    let mut log = File::open(logs.join(format!("{LOG_PREFIX}.{date}.{LOG_SUFFIX}")))?;
-    let (path, mut copy) = create_free(downloads, &format!("ys-compass-{date}"))?;
+    let log = File::open(log_path(logs, date))?;
+    let previous = date
+        .previous_day()
+        .map(|day| File::open(log_path(logs, day)));
+    let previous = match previous {
+        Some(Ok(previous)) => Some(previous),
+        Some(Err(error)) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+        _ => None,
+    };
 
-    if let Err(error) = io::copy(&mut log, &mut copy) {
+    let mut source: Box<dyn Read> = match previous {
+        Some(previous) => Box::new(previous.chain(log)),
+        None => Box::new(log),
+    };
+
+    let (path, mut copy) = create_free(downloads, &format!("ys-compass-{date}"))?;
+    if let Err(error) = io::copy(&mut source, &mut copy) {
         fs::remove_file(&path).ok();
         return Err(error.into());
     }
 
     Ok(path)
+}
+
+fn log_path(logs: &Path, date: Date) -> PathBuf {
+    logs.join(format!("{LOG_PREFIX}.{date}.{LOG_SUFFIX}"))
 }
 
 /// Finds the date of the newest `compass.<date>.log` in `logs`.
@@ -236,7 +255,7 @@ mod tests {
     #[test]
     fn saved_logs_take_the_next_free_name_and_overwrite_nothing() {
         let (logs, downloads) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        fs::write(logs.path().join("compass.2026-12-10.log"), "old").unwrap();
+        fs::write(logs.path().join("compass.2026-12-09.log"), "old").unwrap();
         fs::write(logs.path().join("compass.2026-12-11.log"), "new").unwrap();
         fs::write(logs.path().join("notes.txt"), "not a log").unwrap();
 
@@ -256,6 +275,19 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&first).unwrap(), "edited by the user");
         assert_eq!(fs::read_to_string(&third).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_save_after_midnight_utc_starts_with_the_day_before() {
+        let (logs, downloads) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        fs::write(logs.path().join("compass.2026-11-29.log"), "too old\n").unwrap();
+        fs::write(logs.path().join("compass.2026-11-30.log"), "started\n").unwrap();
+        fs::write(logs.path().join("compass.2026-12-01.log"), "failed\n").unwrap();
+
+        let copy = copy_newest(logs.path(), downloads.path()).unwrap();
+
+        assert_eq!(copy, downloads.path().join("ys-compass-2026-12-01.log"));
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "started\nfailed\n");
     }
 
     #[test]
