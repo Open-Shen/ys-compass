@@ -395,13 +395,17 @@ lists every check nobody has run yet.
     couldn't be repaired and the table lists each with its error.
   - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"; with
     no install in the region on show, the not-installed message.
-- [ ] **GAME-13** Job downloads ride out a dropped connection, and a failed job logs its cause.
+- [ ] **GAME-14** Job network errors: a manifest fetch resumes a dropped body read, a failed job
+  logs its cause, and an Update after a cancel starts clean.
   - [ ] **In-app (Linux):** on a scratch install with the link slowed to about 200 KB/s, start a
-    Repair and cut the network for 5 s while the manifest downloads; the job carries on to verify
-    instead of failing with `error decoding response body`.
-  - [ ] **In-app (Linux):** when a job fails on the network, its `failed on` log line ends with the
-    cause after the URL (for example `connection reset by peer` or `operation timed out`).
-  - [ ] **In-app (Windows):** same as the log line check.
+    Repair and, while the manifest downloads, reset its connection once (`sudo ss -K dst <cdn ip>`);
+    the log shows one `fetch of <manifest url> failed after <n> bytes, retry 1 of 3` warning with
+    the cause, the job carries on to verify, then cancel it before chunks download.
+  - [ ] **In-app (Windows):** same, resetting the connection with TCPView's Close Connection.
+  - [ ] **In-app (Linux):** same setup, reset the manifest's connection four times; after `retry 3
+    of 3` the job fails and its `failed on` log line ends with the OS's own cause (an `os error`
+    code) after the URL.
+  - [ ] **In-app (Windows):** same, with TCPView; the line ends with Windows' own cause text.
   - [ ] **In-app (Linux):** cancel an Update while it verifies, then press Update again; the new
     job fetches the manifest and verifies again instead of failing within seconds.
 
