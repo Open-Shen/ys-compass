@@ -631,10 +631,10 @@ same binary.
   `$HOME/.wine`, the installer's usual prefix.
 - `check_files(paths)`: a `UserDir` that isn't an absolute path is `UserDir`. A missing binary or
   pack is the launch's to download, missing keys its to place.
-- `check_ports(paths)` reads `open-shen.toml` from disk and refuses `PortBusy` for the first
-  listener another program holds: a lingering Offline server, a foreign one.
 - `write_config(paths, settings, last_sha256)`: the install's server settings as Local only,
-  through `write_guarded`.
+  through `write_guarded`. Before writing anything it refuses `PortBusy` for the first listener
+  another program holds (a lingering Offline server, a foreign one), reading the ports from the
+  file that will run: the generated one, or a hand-edited one (`config::hand_edited`).
 - `reregister(paths, layout, target)` after a download: a target is a registry (HKLM, or a
   `pfx`) and whether an Offline install uses it. It writes when an Offline install does, or when
   the values already name this binary; otherwise it leaves them alone. An Offline `pfx` with no
@@ -652,12 +652,12 @@ same binary.
   `Offline` until its game exits. `Offline` refuses beside `Local`, `Download` or another
   `Offline`, and the other two refuse beside `Offline`.
 - `run_launch`, Offline only, before staging: claim `Offline`, `check_files`, download what's
-  missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `place_keys`,
-  `write_config` with the last hash read from the store right before and the new one saved,
-  `check_ports`, then on Windows `register` with no prefix. A launch whose download landed the binary, even when the rest then failed or
-  was cancelled (`binary_landed`), re-registers the installer's registry through `reregister`, as
-  the Server page does: HKLM on Windows, the installer state's `wine_prefix` on Linux unless it
-  is this install's own.
+  missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `place_keys`, on Windows
+  `register` with no prefix, then `write_config` with the last hash read from the store right
+  before and the new one saved. A launch whose download landed the binary, even when the rest
+  then failed or was cancelled (`binary_landed`), re-registers the installer's registry through
+  `reregister`, as the Server page does: HKLM on Windows, the installer state's `wine_prefix` on
+  Linux unless it is this install's own.
 - The Server page's Start calls `place_keys` before it writes the config; a failure is the
   start's error (`server.error_keys`). Its old "stock keys missing" bar is gone.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any
@@ -687,7 +687,7 @@ installed over another); `ServerPaths` dirs for both layouts; `registered` readi
 fake `pfx/system.reg` (written, then `Current`, portable refusal, eight threads racing on one
 file); `needs_register`; `check_files` (`UserDir`); `keys_target` (relative and empty
 `UserDir` refused, an absolute one gives `keys_dir()`); `place_keys` into an empty folder and over
-existing keys, which stay byte for byte; `check_ports` with a held port;
+existing keys, which stay byte for byte; `write_config` refusing a held port before it writes;
 `write_config` writing once and leaving a hand-edited file; `reregister` (Offline target, one
 with no `system.reg`, installer target naming this binary or another); `registry_targets` on
 both OS; `binary_landed`; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;

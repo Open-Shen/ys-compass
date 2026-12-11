@@ -622,7 +622,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with an Offline game running, the Server page's Start and Download
     each say an Offline game is using the server, and start nothing.
   - [ ] **In-app (Linux):** with another program listening on the install's HTTP port, Start Game
-    on an Offline install refuses naming that port, and no file in the game folder moves.
+    on an Offline install refuses naming that port, `open-shen.toml` keeps its last-modified time,
+    and no file in the game folder moves.
   - [ ] **In-app (Linux):** with no server downloaded, an Offline Start Game shows the download in
     Home's card with Cancel, then registers and starts the game.
   - [ ] **In-app (Linux):** same, pressing Cancel during the download; the launch stops with no
