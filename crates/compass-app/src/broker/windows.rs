@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString, c_void};
 use std::fs::{self, File, OpenOptions};
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
-use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -35,9 +35,9 @@ use windows_sys::Win32::Security::{
     GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_SHARE_READ, FileIdInfo,
-    GetDriveTypeW, GetFileInformationByHandleEx, GetFinalPathNameByHandleW, GetVolumePathNameW,
-    SECURITY_IDENTIFICATION, VOLUME_NAME_DOS,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_NAME_NORMALIZED,
+    FILE_SHARE_READ, FileAttributeTagInfo, FileIdInfo, GetDriveTypeW, GetFileInformationByHandleEx,
+    GetFinalPathNameByHandleW, GetVolumePathNameW, SECURITY_IDENTIFICATION, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -839,12 +839,23 @@ fn open_game(program: &Path, canonical: &Path) -> Result<File, String> {
 
 fn check_settled(file: &File, program: &Path) -> Result<(), String> {
     let shown = program.display();
-    let attributes = file
-        .metadata()
-        .map_err(|error| format!("reading {shown}'s attributes: {error}"))?
-        .file_attributes();
+    let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
+    let size = u32::try_from(size_of::<FILE_ATTRIBUTE_TAG_INFO>()).expect("a few bytes");
+    // SAFETY: `file` is open and `info` holds `size` bytes.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileAttributeTagInfo,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    if read == 0 {
+        let error = io::Error::last_os_error();
+        return Err(format!("reading {shown}'s attributes: {error}"));
+    }
 
-    match unsettled(attributes) {
+    match unsettled(info.FileAttributes, info.ReparseTag) {
         Some(why) => Err(format!(
             "{shown} is {why}, so it may not run what was checked"
         )),

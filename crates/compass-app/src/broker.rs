@@ -40,13 +40,25 @@ const CODE_LOADING_NAMES: [&str; 4] = [
 ];
 const CODE_LOADING_PREFIXES: [&str; 3] = ["COR_PROFILER_PATH", "CORECLR_", "DOTNET_"];
 
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const REPARSE_POINT: u32 = 0x400;
+/// `IO_REPARSE_TAG_WOF`, which `compact /exe` leaves on a file it compressed.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const WOF_REPARSE_TAG: u32 = 0x8000_0017;
+
 /// `FILE_ATTRIBUTE_*` flags of a file whose bytes a filter or a cloud provider may swap under us.
 #[cfg_attr(
     all(not(windows), not(test)),
     expect(dead_code, reason = "only Windows has these attributes")
 )]
 const UNSETTLED_ATTRIBUTES: [(u32, &str); 6] = [
-    (0x400, "a reparse point"),
+    (REPARSE_POINT, "a reparse point"),
     (0x1000, "offline"),
     (0x4_0000, "a placeholder recalled on open"),
     (0x40_0000, "only partly on the disk"),
@@ -266,12 +278,18 @@ fn is_publisher(subject: &str) -> bool {
     PUBLISHERS.contains(&subject)
 }
 
-/// Why a game file with `attributes` may not run the bytes we checked, if it may not.
+/// Why a game file with `attributes` and reparse `tag` may not run the bytes we checked, if so.
 #[cfg_attr(
     all(not(windows), not(test)),
     expect(dead_code, reason = "only Windows has these attributes")
 )]
-fn unsettled(attributes: u32) -> Option<&'static str> {
+fn unsettled(attributes: u32, tag: u32) -> Option<&'static str> {
+    // WOF compression keeps the bytes on this volume, and changing them needs a write handle.
+    let attributes = match tag {
+        WOF_REPARSE_TAG => attributes & !REPARSE_POINT,
+        _ => attributes,
+    };
+
     UNSETTLED_ATTRIBUTES
         .iter()
         .find(|(flag, _)| attributes & flag != 0)
@@ -717,11 +735,41 @@ mod tests {
     #[test]
     fn a_reparse_point_or_cloud_file_is_unsettled() {
         for (flag, why) in UNSETTLED_ATTRIBUTES {
-            assert_eq!(unsettled(flag), Some(why), "{flag:#x}");
-            assert_eq!(unsettled(flag | 0x20), Some(why), "{flag:#x} and archive");
+            assert_eq!(unsettled(flag, 0), Some(why), "{flag:#x}");
+            assert_eq!(
+                unsettled(flag | 0x20, 0),
+                Some(why),
+                "{flag:#x} and archive"
+            );
         }
         for plain in [0, 0x1, 0x20, 0x21, 0x80, 0x800, 0x2000] {
-            assert_eq!(unsettled(plain), None, "{plain:#x}");
+            assert_eq!(unsettled(plain, 0), None, "{plain:#x}");
+        }
+    }
+
+    #[test]
+    fn only_a_compressed_overlay_passes_as_a_reparse_point() {
+        let cloud = 0x9000_001A;
+        let symlink = 0xA000_000C;
+
+        assert_eq!(
+            unsettled(REPARSE_POINT | 0x20, WOF_REPARSE_TAG),
+            None,
+            "WOF"
+        );
+        for (flag, why) in UNSETTLED_ATTRIBUTES.into_iter().skip(1) {
+            let refused = unsettled(REPARSE_POINT | flag, WOF_REPARSE_TAG);
+            assert_eq!(refused, Some(why), "WOF and {flag:#x}");
+        }
+        for tag in [
+            cloud,
+            symlink,
+            0x9000_101A,
+            0x8000_0013,
+            WOF_REPARSE_TAG + 1,
+        ] {
+            let refused = unsettled(REPARSE_POINT, tag);
+            assert_eq!(refused, Some("a reparse point"), "{tag:#x}");
         }
     }
 
@@ -732,9 +780,11 @@ mod tests {
             FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
             FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_UNPINNED,
         };
+        use windows_sys::Win32::System::SystemServices::IO_REPARSE_TAG_WOF;
 
         let flags = UNSETTLED_ATTRIBUTES.map(|(flag, _)| flag);
 
+        assert_eq!(WOF_REPARSE_TAG, IO_REPARSE_TAG_WOF, "WOF");
         assert_eq!(
             flags,
             [
