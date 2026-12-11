@@ -755,6 +755,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the art cache emptied, the banners, posts and social rail show
     before every background has downloaded.
   - [ ] **In-app (Linux):** the banners advance every 10 s; a pip jumps to its banner.
+  - [x] **In-app (Linux):** pressing a pip only moves to its banner; the banner image still opens
+    its link.
   - [ ] **In-app (Linux):** with reduced motion on, the banners don't advance on their own.
   - [ ] **In-app (Linux):** with the pointer over the carousel, or a banner focused, the banners
     stop advancing, and start again after.

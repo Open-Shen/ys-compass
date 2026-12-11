@@ -844,7 +844,9 @@ impl Home {
                         .right_0()
                         .justify_center()
                         .child(
+                            // Sits over the banner's link, so a press on the pips mustn't open it.
                             div()
+                                .occlude()
                                 .px(tokens::CAROUSEL_INSET)
                                 .rounded_t(tokens::RADIUS_OVERLAY)
                                 .bg(palette.carousel_pips)
