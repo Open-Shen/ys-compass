@@ -23,6 +23,7 @@ pub(super) fn read_value(text: &str, key: &str, name: &str) -> Option<Value> {
 }
 
 /// Reads a string value, undoing Wine's escaping; any other type is `None`.
+#[cfg(any(not(windows), test))]
 pub(crate) fn read_string(text: &str, key: &str, name: &str) -> Option<String> {
     let lines: Vec<&str> = text.split('\n').collect();
     let line = lines[entry(&lines, section(&lines, key)?, name)?.start];
@@ -127,6 +128,7 @@ fn encode(name: &str, value: &Value) -> String {
 }
 
 /// Undoes `\\`, `\"` and Wine's one to four digit `\x` UTF-16 units.
+#[cfg(any(not(windows), test))]
 fn unescape(escaped: &str) -> Option<String> {
     let mut units = Vec::new();
     let mut chars = escaped.chars().peekable();
