@@ -367,8 +367,8 @@ backup. What Compass adds around it:
   it, item 9), Hosted with no or a bad address, an Official launch with any mod enabled while
   `ban_risk_accepted` is unset (`needs_ban_risk_notice`), or a proxy conflict. Official with no
   mods gives the install's arguments, no edition and an empty plan, so the command and environment
-  are the ones Compass built before Open Shen existed. Companion mods are planned but not started
-  yet.
+  are the ones Compass built before Open Shen existed. Companion mods start after the files are
+  staged, in `006`'s order.
 - `game::stage(game, plan, patch, files, persist)` and `game::settle(game, backup_root, files,
   persist)` move the files. `LaunchFiles { placement, swap }` is the persisted record and `persist`
   saves it, returning whether the save landed; nothing moves after a failed save. `stage` refuses

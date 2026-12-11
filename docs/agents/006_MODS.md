@@ -43,7 +43,8 @@ and the swap order. So Compass always places files (the patch and the mods) befo
 companion, and watches for the game's process by name whoever started it.
 
 Two DLL mods claiming the same proxy name can't both load; enabling the second shows which one
-holds the name.
+holds the name. Two companions that wrap the game can't both start it, so the second is refused
+the same way.
 
 ## Built-in entries
 
@@ -91,7 +92,11 @@ placing and cleanup).
   and the mods skipped because nothing in them loads on that target. Official uses the proxy;
   Open Shen uses the chainload when one is declared, the proxy otherwise, and a proxy of
   `Astrolabe.dll` becomes a chainload of its file. Two proxies of one name (case ignored) are a
-  `ProxyConflict` naming the holder; the UI runs the planner on the would-be set to show it.
+  `ProxyConflict` naming the holder; the UI runs the planner on the would-be set to show it. A
+  second `wrapping` companion is a `WrappingConflict` naming the holder, found the same way.
+- `start_order(companions)` sorts the plan's companions by when they start: the `before` ones in
+  plan order, then the game, or in its place the `wrapping` one, which starts the game itself, then
+  the `after` ones in plan order.
 - Proxies are copied to `<game>/<name>`; chainloads to `<game>/mods/<mod id>/<file>`, listed as
   `mods/<mod id>/<file>` so two mods' files can't collide. Writing the chainload list into the
   patch's `config.toml` stays with `openshen`, which owns that file.
@@ -113,17 +118,24 @@ placing and cleanup).
 ## Tests
 
 Unit tests: which files go where for each kind and mode (a plain function from the mod list and the
-mode to placement steps); `WINEDLLOVERRIDES` merging; proxy name conflicts; cleanup of a recorded
-placement after a crash. In-app checks: ReShade on official servers under Windows and Proton; gi-dlss
-in both modes; an fps unlocker as a companion on Linux; the notice shows once per install.
+mode to placement steps); `WINEDLLOVERRIDES` merging; proxy name conflicts; two wrapping
+companions; the companion start order; cleanup of a recorded placement after a crash. In-app
+checks: ReShade on official servers under Windows and Proton; gi-dlss in both modes; an fps
+unlocker wrapping the game and XXMI started before it, on Windows and under Proton; the notice
+shows once per install.
 
 ## Limits
 
-Companion programs aren't started yet: `plan` lists them, but how a companion that wraps the game
-fits the swap and the process watch is undecided. Until it is, the Mods page disables the switch
-of a mod that's only a companion (one already on can still be turned off) and says so in an info
-bar; Add a Mod says the same under a companion preset or kind. A mod with a DLL as well loads its
-DLL only.
+A launch runs plan, fetch, prepare, stage (the patch and the mods), then start, so every file is
+in place before any companion starts. The start step follows `start_order`. On Linux any companion
+switches the game's command to Proton's `run` verb, and each companion runs through
+`companion_command` in the same prefix, spawned and not waited on; a wrapping one starts the game
+inside the prefix itself. On Windows each companion goes through `launch_elevated` with no
+environment and its exe's folder as the working folder, since unlockers ask for administrator
+rights; a wrapping one takes the place of the game's own call. The process watch then runs as for
+any launch: a wrapping companion that never starts the game ends as never started, and the files
+are settled as usual. Compass doesn't stop companions when the game exits. A companion whose exe
+is gone by the time the launch plans fails the launch before any file moves.
 
 Whether HoYoverse's anti-cheat accepts a given proxy DLL changes with game versions, and Compass
 can't test it on the user's behalf. Under Proton, a `dxgi.dll` or `d3d11.dll` proxy collides with
