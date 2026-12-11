@@ -35,8 +35,8 @@ use windows_sys::Win32::Security::{
     GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_SHARE_READ, FileIdInfo, GetFileInformationByHandleEx,
-    GetFinalPathNameByHandleW, VOLUME_NAME_DOS,
+    FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_SHARE_READ, FileIdInfo, GetDriveTypeW,
+    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, GetVolumePathNameW, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -46,6 +46,7 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
 };
@@ -674,7 +675,7 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
     let checked = check_launch(request).map_err(|refusal| refusal.to_string())?;
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
     // Held past the spawn, so the file that runs is the one we checked.
-    lock_checked_game(&program, &checked.program, locks)?;
+    let file = checked_game(&program, &checked.program, locks)?;
 
     let child = Command::new(&program)
         .args(&request.args)
@@ -686,6 +687,11 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
     // SAFETY: no preconditions; it only fails when the broker can't give the foreground away.
     unsafe { AllowSetForegroundWindow(child.id()) };
 
+    // `Verify` logged why it can't stay locked, so it's checked every launch.
+    if lockable(&program).is_ok() {
+        locks.entry(checked.program).or_insert(file);
+    }
+
     Ok(child.id())
 }
 
@@ -693,8 +699,12 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
 fn verify_game(request: &GameRequest, locks: &mut Locks) -> Result<(), String> {
     let checked = check_game(&request.program).map_err(|refusal| refusal.to_string())?;
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
+    lockable(&program)?;
 
-    lock_checked_game(&program, &checked.program, locks)
+    let file = checked_game(&program, &checked.program, locks)?;
+    locks.entry(checked.program).or_insert(file);
+
+    Ok(())
 }
 
 fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
@@ -709,23 +719,52 @@ fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
     }
 }
 
-/// Checks the game is `canonical` and the publisher's, keeping its handle in `locks`.
+/// Opens the game and checks it's `canonical` and the publisher's.
 ///
-/// The signature is skipped when the handle already held there is on the same file.
-fn lock_checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<(), String> {
+/// The signature is skipped when the handle held in `locks` is on the same file.
+fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<File, String> {
     let file = open_game(program, canonical)?;
     if locks
         .get(canonical)
         .is_some_and(|held| same_file(held, &file))
     {
-        return Ok(());
+        return Ok(file);
     }
 
     locks.remove(canonical);
     check_publisher(&file, program)?;
-    locks.insert(canonical.to_owned(), file);
 
-    Ok(())
+    Ok(file)
+}
+
+/// Refuses to lock a game anywhere but a local fixed disk, where a share's server could write it.
+fn lockable(program: &Path) -> Result<(), String> {
+    let shown = program.display();
+    let unlocked = |place: &str| format!("{shown} is on {place}, so it's checked at each launch");
+    if program.as_os_str().to_string_lossy().starts_with(r"\\") {
+        return Err(unlocked("a network share"));
+    }
+
+    match drive_type(program) {
+        Ok(DRIVE_FIXED) => Ok(()),
+        Ok(_) => Err(unlocked("a network, removable or virtual drive")),
+        Err(error) => Err(format!("finding {shown}'s drive: {error}")),
+    }
+}
+
+/// Gives the `GetDriveTypeW` kind of the volume `path` lies on, mounted folders included.
+fn drive_type(path: &Path) -> io::Result<u32> {
+    let path = wide(path);
+    let mut root = vec![0_u16; path.len() + 1];
+    let capacity = u32::try_from(root.len()).expect("a path fits in u32 units");
+    // SAFETY: `path` ends in a NUL and `root` holds `capacity` units.
+    let found = unsafe { GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), capacity) };
+    if found == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: `root` came back NUL-terminated, with the trailing backslash the call needs.
+    Ok(unsafe { GetDriveTypeW(root.as_ptr()) })
 }
 
 /// Opens the game denying writes and deletes, then checks it's `canonical`.
