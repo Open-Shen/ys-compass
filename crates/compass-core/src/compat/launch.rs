@@ -192,7 +192,7 @@ pub fn first_run_command(input: &LaunchInput<'_>) -> Result<LaunchCommand, Compa
     Ok(LaunchCommand::from_words(words, env, input.install_dir))
 }
 
-/// A companion program in the game's prefix, run outside the runtime.
+/// A companion program in the game's prefix, run outside the runtime from its own folder.
 pub fn companion_command(
     input: &LaunchInput<'_>,
     exe: &Path,
@@ -212,7 +212,9 @@ pub fn companion_command(
     let mut env = base_env(input)?;
     apply_user_env(&mut env, input);
 
-    Ok(LaunchCommand::from_words(words, env, input.install_dir))
+    let folder = exe.parent().unwrap_or(input.install_dir);
+
+    Ok(LaunchCommand::from_words(words, env, folder))
 }
 
 pub fn needs_first_run(prefix: &Path) -> bool {
@@ -776,6 +778,7 @@ mod tests {
             Some(shown("/data/prefixes/main", "pfx").as_str()),
             "same prefix as the game"
         );
+        assert_eq!(command.cwd, Path::new("/data/mods/xxmi"), "its own folder");
     }
 
     #[test]

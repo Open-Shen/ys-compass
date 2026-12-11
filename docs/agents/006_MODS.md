@@ -130,7 +130,8 @@ shows once per install.
 A launch runs plan, fetch, prepare, stage (the patch and the mods), then start, so every file is
 in place before any companion starts. The start step follows `start_order`. On Linux any companion
 switches the game's command to Proton's `run` verb, and each companion runs through
-`companion_command` in the same prefix, spawned and not waited on; a wrapping one starts the game
+`companion_command` in the same prefix with its exe's folder as the working folder, spawned and
+not waited on; a wrapping one starts the game
 inside the prefix itself. On Windows each companion goes through `launch_elevated` with no
 environment and its exe's folder as the working folder, since unlockers ask for administrator
 rights; a wrapping one takes the place of the game's own call. The process watch then runs as for

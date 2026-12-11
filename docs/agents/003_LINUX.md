@@ -169,7 +169,8 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
   Wine;
   `LaunchCommand::run` waits for it and fails on a non-zero exit.
 - Companions run with the launch environment as `<runner>/proton run 'z:\<exe>' <args>`, outside
-  the runtime, as Twintail does, or `wine <exe> <args>`.
+  the runtime, as Twintail does, or `wine <exe> <args>`, with the exe's folder as the working
+  folder.
 - `LinuxOptions { runner, prefix, wrappers }` is the per-install part `settings` embeds;
   `prefix_dir(prefixes_root, install_id)` applies the override.
 
