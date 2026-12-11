@@ -35,8 +35,9 @@ use windows_sys::Win32::Security::{
     GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_SHARE_READ, FileIdInfo, GetDriveTypeW,
-    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, GetVolumePathNameW, VOLUME_NAME_DOS,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_SHARE_READ, FileIdInfo,
+    GetDriveTypeW, GetFileInformationByHandleEx, GetFinalPathNameByHandleW, GetVolumePathNameW,
+    SECURITY_IDENTIFICATION, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -724,7 +725,7 @@ fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
     }
 
     // A held game keeps its folder in place, so one that doesn't resolve holds nothing.
-    if let Ok(folder) = fs::canonicalize(&request.folder) {
+    if let Ok(folder) = open_bare(&request.folder).and_then(|folder| final_path(&folder)) {
         locks.retain(|game, _| game.parent() != Some(folder.as_path()));
     }
 }
@@ -771,6 +772,7 @@ fn purge_image(program: &Path) -> Result<(), String> {
     OpenOptions::new()
         .write(true)
         .share_mode(FILE_SHARE_READ)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(program)
         .map(drop)
         .map_err(refused)
@@ -814,6 +816,7 @@ fn open_game(program: &Path, canonical: &Path) -> Result<File, String> {
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(program)
         .map_err(|error| format!("opening {shown}: {error}"))?;
 
@@ -883,6 +886,27 @@ fn file_id(file: &File) -> io::Result<(u64, [u8; 16])> {
     }
 
     Ok((info.VolumeSerialNumber, info.FileId.Identifier))
+}
+
+/// The canonical path of the regular file `path` names, if it names one.
+pub(super) fn resolve_file(path: &Path) -> Option<PathBuf> {
+    let file = open_bare(path).ok()?;
+
+    file.metadata()
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|_| final_path(&file).ok())
+}
+
+/// Opens `path` for its name and attributes only, as `fs::canonicalize` does.
+///
+/// Identification level, so a pipe server it reaches learns who we are but can't act as us.
+fn open_bare(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(path)
 }
 
 fn final_path(file: &File) -> io::Result<PathBuf> {

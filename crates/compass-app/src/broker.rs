@@ -6,7 +6,6 @@ mod windows;
 #[cfg(any(windows, test))]
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -17,6 +16,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
+#[cfg(windows)]
+use windows::resolve_file;
 #[cfg(windows)]
 pub(crate) use windows::{
     launch, leave, ready, register, relocate, running, serve, start_for_session, unlock,
@@ -238,10 +239,7 @@ fn check_game(program: &Path) -> Result<Checked, Refusal> {
     }
 
     // Judged by what it resolves to, so a link can't dress up another program.
-    let resolved = fs::canonicalize(program)
-        .ok()
-        .filter(|resolved| resolved.is_file())
-        .ok_or_else(|| Refusal::Missing(program.to_owned()))?;
+    let resolved = resolve_file(program).ok_or_else(|| Refusal::Missing(program.to_owned()))?;
 
     if !is_game(&resolved) {
         return Err(Refusal::NotTheGame(resolved));
@@ -310,10 +308,8 @@ pub(crate) fn check_register(request: &RegisterRequest) -> Result<ServerPaths, R
 
     let paths = ServerPaths::from_dirs(&request.install_dir, &request.user_dir);
     // Judged by what it resolves to, so a link can't have the broker hash another file.
-    let resolved = fs::canonicalize(&paths.binary)
-        .ok()
-        .filter(|resolved| resolved.is_file())
-        .ok_or_else(|| Refusal::Missing(paths.binary.clone()))?;
+    let resolved =
+        resolve_file(&paths.binary).ok_or_else(|| Refusal::Missing(paths.binary.clone()))?;
     let expected = paths.binary.file_name().unwrap_or_default();
     if !resolved
         .file_name()
@@ -338,6 +334,14 @@ fn is_verbatim_drive(path: &Path) -> bool {
     text.strip_prefix(r"\\?\").is_some_and(
         |rest| matches!(rest.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()),
     )
+}
+
+/// The canonical path of the regular file `path` names, if it names one.
+#[cfg(not(windows))]
+fn resolve_file(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path)
+        .ok()
+        .filter(|resolved| resolved.is_file())
 }
 
 fn is_plain_absolute(path: &Path) -> bool {
