@@ -12,6 +12,8 @@ use compass_core::openshen::offline::OfflineError;
 
 use super::play::gigabytes;
 use super::server::{describe_download_failure, listener_name};
+#[cfg(windows)]
+use crate::broker::BrokerError;
 use crate::games::{JobFailure, LaunchError, Leftover, RemoveError};
 use crate::i18n::{t, tf};
 
@@ -53,6 +55,17 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         }
         LaunchError::Restore(LaunchFilesError::MovedAside(_)) => t("launch.moved_aside"),
         LaunchError::Restore(_) => t("launch.restore_failed"),
+        #[cfg(windows)]
+        LaunchError::Broker(error) => broker_error_text(error),
+    }
+}
+
+#[cfg(windows)]
+fn broker_error_text(error: &BrokerError) -> String {
+    match error {
+        BrokerError::Declined => t("launch.admin_declined"),
+        BrokerError::Offline(error) => offline_error_text(error),
+        _ => t("launch.admin_failed"),
     }
 }
 
@@ -112,8 +125,6 @@ fn offline_error_text(error: &OfflineError) -> String {
         OfflineError::OtherServer(path) => {
             tf("launch.offline_other_server", &[("path", &path.display())])
         }
-        #[cfg(windows)]
-        OfflineError::NotAdmin => t("launch.offline_admin"),
         #[cfg(not(windows))]
         OfflineError::WineserverRunning(_) => t("game_settings.wineserver_running"),
         OfflineError::Config(ConfigError::Region(region)) => {
@@ -227,11 +238,5 @@ pub(crate) fn game_error_text(error: &GameError) -> String {
         GameError::SettingsUnreadable(_) => t("game_settings.unreadable"),
         #[cfg(not(windows))]
         GameError::WineserverRunning => t("game_settings.wineserver_running"),
-        #[cfg(not(windows))]
-        GameError::LaunchNotBuiltHere => t("launch.not_built"),
-        #[cfg(windows)]
-        GameError::LaunchEnvUnsupported => t("launch.env_unsupported"),
-        #[cfg(windows)]
-        GameError::LaunchFailed(code) => tf("launch.windows_refused", &[("code", code)]),
     }
 }

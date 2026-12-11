@@ -15,7 +15,11 @@ use std::io;
 use std::path::PathBuf;
 
 pub use install::{Entries, Install, PatchRecord, refuse_linked_folder, split_entries};
-pub use launch::{GameState, LaunchSpec, launch_elevated, watch_game};
+#[cfg(windows)]
+pub use launch::launch_elevated;
+#[cfg(any(windows, test))]
+pub use launch::without_verbatim_prefix;
+pub use launch::{GameState, LaunchSpec, watch_game};
 pub use launch_plan::{
     LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal, discard_stale_backup, launch_plan,
     needs_ban_risk_notice, restore_leftover_patch, settle, stage,
@@ -56,13 +60,4 @@ pub enum GameError {
     #[cfg(not(windows))]
     #[error("a wineserver is still running in the prefix")]
     WineserverRunning,
-    #[cfg(not(windows))]
-    #[error("launching on official servers isn't built for this platform here")]
-    LaunchNotBuiltHere,
-    #[cfg(windows)]
-    #[error("an elevated launch can't carry environment variables")]
-    LaunchEnvUnsupported,
-    #[cfg(windows)]
-    #[error("ShellExecuteW failed with code {0}")]
-    LaunchFailed(isize),
 }

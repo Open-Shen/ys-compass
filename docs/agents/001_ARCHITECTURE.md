@@ -50,7 +50,7 @@ Outside dependencies the plan commits to:
 | `tracing`, `tracing-subscriber` | Logging, to a rolling file in the data folder |
 | `tracing-appender` | The daily rolling log file |
 | `sys-locale` | The system language, for the first start's pick |
-| `windows-sys` | A message box for startup failures, which a Windows release build can't print |
+| `windows-sys` | A message box for startup failures, which a Windows release build can't print; the elevated broker's UAC prompt, pipe ACL, peer and parent checks and the game's signature check (`004`) |
 | `thiserror`, `anyhow` | Errors, per `rust.md` |
 | `self-replace` | Swapping the running binary during self-update |
 
@@ -133,6 +133,10 @@ the lock, since Windows won't let another process read a locked file. On Wayland
 raise itself with an activation token; GPUI 0.3.15 can't hand one to an open window, so the second
 launch doesn't forward `XDG_ACTIVATION_TOKEN` until it can.
 
+On Windows, `ys-compass --broker <pipe> <pid>` is the elevated broker (`004`, "Elevated broker").
+`main` hands it off before the data folder, the log, the lock or any window, and the first
+instance starts it only once it holds the lock, so a second launch never prompts.
+
 ## Build and release
 
 - CI gate on every push to `main` and every pull request (`.github/workflows/ci.yml`): `cargo fmt
@@ -210,7 +214,8 @@ code asks for exists in `en-us.json`, every locale file is embedded, and an unkn
 falls back to English.
 
 `compass-app`: `runtime` (the tokio `Handle` as a GPUI `Global`, `spawn` returning a handle that
-aborts on drop), `instance` (the lock and the socket), `logging`, `i18n` (`Locale` with all 15
+aborts on drop), `instance` (the lock and the socket), `broker` (the elevated helper on Windows,
+`004`), `logging`, `i18n` (`Locale` with all 15
 codes, `t`/`tf`, the system-locale pick, the coverage test), and `ui` (`theme`, `shell`,
 `launcher_settings`), plus `store` (the loaded settings as an entity that saves on change). The
 installer's Hyprland resize workaround isn't carried over: Hyprland honours the requested and

@@ -344,3 +344,5 @@ The plan assumes fischl v2's public API stays as it is in the copy reviewed on 1
 (`001`, "Dependencies") and expects to adapt when it ships. It also ships with no tests and builds
 every game module, so a broken fix upstream reaches Compass silently unless the in-app checks catch
 it.
+
+[12-11-2026] Windows launches no longer use `runas` per launch for the game: it starts through the elevated broker (`004`, "Elevated broker"), with the install's environment variables, after one UAC prompt at Compass's startup, and only when its publisher signed it. Companions keep `launch_elevated` and a prompt each (`006`).

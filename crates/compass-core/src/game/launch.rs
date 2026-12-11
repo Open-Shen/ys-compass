@@ -5,11 +5,11 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::{GameError, Install};
+use super::Install;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Long enough for the UAC prompt, which waits on the user.
+/// Generous, since a companion that starts the game itself may take its time.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What to start.
@@ -42,20 +42,17 @@ impl Install {
     }
 }
 
-/// Starts the game or a companion with the `runas` verb, since either may ask for admin rights.
+/// Starts a companion with the `runas` verb, behind a UAC prompt of its own.
 ///
-/// Blocks until the UAC prompt is answered, so call it off the UI thread (`spawn_blocking`).
+/// Blocks until the prompt is answered, so call it off the UI thread (`spawn_blocking`).
+/// The spec's environment doesn't go along: a companion carries none.
 #[cfg(windows)]
-pub fn launch_elevated(spec: &LaunchSpec) -> Result<(), GameError> {
+pub fn launch_elevated(spec: &LaunchSpec) -> std::io::Result<()> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
 
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    if !spec.env.is_empty() {
-        return Err(GameError::LaunchEnvUnsupported);
-    }
 
     let wide = |text: &OsStr| -> Vec<u16> { text.encode_wide().chain([0]).collect() };
     let arguments: Vec<String> = spec.args.iter().map(|arg| quote_windows_arg(arg)).collect();
@@ -79,7 +76,9 @@ pub fn launch_elevated(spec: &LaunchSpec) -> Result<(), GameError> {
     // Success is any value above 32, a quirk kept from 16-bit Windows.
     let code = instance as isize;
     if code <= 32 {
-        return Err(GameError::LaunchFailed(code));
+        return Err(std::io::Error::other(format!(
+            "ShellExecuteW failed with code {code}"
+        )));
     }
 
     Ok(())
@@ -87,7 +86,7 @@ pub fn launch_elevated(spec: &LaunchSpec) -> Result<(), GameError> {
 
 /// Turns a canonical `\\?\C:\games` or `\\?\UNC\host\share` back into the form the shell takes.
 #[cfg(any(windows, test))]
-pub(super) fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
+pub fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
     use std::ffi::OsString;
 
     let Some(text) = path.to_str() else {
@@ -101,11 +100,6 @@ pub(super) fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsStr
     text.strip_prefix(r"\\?\")
         .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
         .map_or_else(|| OsString::from(text), OsString::from)
-}
-
-#[cfg(not(windows))]
-pub fn launch_elevated(_spec: &LaunchSpec) -> Result<(), GameError> {
-    Err(GameError::LaunchNotBuiltHere)
 }
 
 /// Quotes one argument the way `CommandLineToArgvW` splits it back.

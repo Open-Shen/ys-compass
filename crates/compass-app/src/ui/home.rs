@@ -1054,7 +1054,6 @@ impl Home {
                 state,
                 PlayState::Job | PlayState::Running | PlayState::Settling | PlayState::Removing
             ),
-            env_ignored: cfg!(windows) && installed.is_some_and(|install| !install.env.is_empty()),
         });
         let pill = glass_pill(
             "quick-settings",
@@ -1278,7 +1277,6 @@ struct QuickActions {
     address: Option<Entity<AddressBox>>,
     can_repair: bool,
     busy: bool,
-    env_ignored: bool,
 }
 
 type Dismiss = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -1360,9 +1358,6 @@ fn quick_settings_flyout(
         .when(!custom_server.is_empty(), |el| {
             el.child(flyout_title(t("home.custom_server")))
                 .children(custom_server)
-        })
-        .when(actions.env_ignored, |el| {
-            el.child(flyout_caption(t("home.env_ignored"), cx))
         })
 }
 

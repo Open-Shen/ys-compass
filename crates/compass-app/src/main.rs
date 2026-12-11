@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod art;
+#[cfg(any(windows, test))]
+mod broker;
 mod games;
 mod i18n;
 mod instance;
@@ -27,6 +29,14 @@ use crate::runtime::Runtime;
 use crate::store::SettingsStore;
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == broker::SUBCOMMAND)
+    {
+        return broker::serve(std::env::args_os().skip(2));
+    }
+
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -44,7 +54,7 @@ fn run() -> Result<()> {
     logging::init(&data_dir)?;
     log_panics();
 
-    let Some(_lock) = instance::lock(&data_dir).context("lock the data folder")? else {
+    let Some(lock) = instance::lock(&data_dir).context("lock the data folder")? else {
         info!(
             "Compass is already running for {}; asking it to show",
             data_dir.display()
@@ -62,10 +72,16 @@ fn run() -> Result<()> {
         .build()
         .context("start the tokio runtime")?;
 
+    #[cfg(windows)]
+    runtime.spawn(broker::start_for_session());
+
     ui::run(
         SettingsStore::new(data_dir, settings_path, settings),
         Runtime(runtime.handle().clone()),
     );
+
+    // Let go first: dropping the runtime waits on a startup UAC prompt still open.
+    drop(lock);
 
     Ok(())
 }

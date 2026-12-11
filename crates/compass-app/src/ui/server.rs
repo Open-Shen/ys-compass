@@ -40,6 +40,7 @@ use super::components::{
 };
 use super::errors::keys_error_text;
 use super::{network, theme, tokens};
+use crate::games;
 use crate::i18n::{self, t, tf};
 use crate::runtime::{self, RuntimeTask};
 use crate::server_use::{self, Claim, ServerUse};
@@ -336,7 +337,7 @@ pub(crate) struct ServerPage {
     download: Option<Download>,
     download_error: Option<String>,
     /// Places keys and points the registries at a downloaded binary.
-    reregistering: Option<Task<()>>,
+    reregistering: Option<RuntimeTask<()>>,
     phase: Phase,
     session: Option<Session>,
     /// The install a start is under way for, from the press of Start until it spawns or fails.
@@ -985,16 +986,36 @@ impl ServerPage {
             .cloned()
             .collect();
 
-        self.reregistering = Some(cx.background_spawn(async move {
-            if let Err(error) = local::place_keys(&paths) {
-                warn!("couldn't place the keys after a download: {error}");
+        self.reregistering = Some(runtime::spawn(cx, async move {
+            let targets = {
+                let (paths, data_dir) = (paths.clone(), data_dir.clone());
+                tokio::task::spawn_blocking(move || {
+                    if let Err(error) = local::place_keys(&paths) {
+                        warn!("couldn't place the keys after a download: {error}");
+                    }
+
+                    let installer = offline::installer_prefix();
+                    registry_targets(&offline_installs, &data_dir, installer)
+                })
+                .await
+                .unwrap_or_else(|error| {
+                    warn!("couldn't list the registries to point at the new server: {error}");
+                    Vec::new()
+                })
+            };
+
+            // A background task never raises a UAC prompt: the next Offline launch writes it.
+            #[cfg(windows)]
+            if !crate::broker::running().await {
+                info!("no elevated helper is up, so the next Offline launch registers the server");
+                return;
             }
 
             let layout = Layout::of(&data_dir);
-            let installer = offline::installer_prefix();
-            for target in registry_targets(&offline_installs, &data_dir, installer) {
-                if let Err(error) = offline::reregister(&paths, layout, &target) {
-                    warn!("couldn't register the new server in {target:?}: {error}");
+            for target in targets {
+                let shown = format!("{target:?}");
+                if let Err(error) = games::reregister(&paths, layout, target).await {
+                    warn!("couldn't register the new server in {shown}: {error}");
                 }
             }
         }));

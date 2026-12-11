@@ -109,7 +109,7 @@ impl ServerPaths {
         }
     }
 
-    fn from_dirs(install_dir: &Path, user_dir: &Path) -> Self {
+    pub fn from_dirs(install_dir: &Path, user_dir: &Path) -> Self {
         Self {
             binary: paths::server_exe(install_dir),
             resources: user_dir.join(RESOURCES_FILE),

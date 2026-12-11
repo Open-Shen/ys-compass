@@ -1,0 +1,685 @@
+use std::ffi::{OsStr, OsString, c_void};
+use std::fs::{File, OpenOptions};
+use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::Duration;
+use std::{env, io, process, ptr, slice};
+
+use compass_core::game::{LaunchSpec, without_verbatim_prefix};
+use compass_core::openshen;
+use compass_core::openshen::local::ServerPaths;
+use compass_core::openshen::offline::{self, Layout, Target};
+use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
+use tokio::sync::Mutex;
+use tokio::time;
+use tracing::{debug, info, warn};
+use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, INVALID_HANDLE_VALUE, LocalFree};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::Cryptography::{
+    CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW,
+};
+use windows_sys::Win32::Security::WinTrust::{
+    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
+    WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
+    WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvSignerFromChain,
+    WTHelperProvDataFromStateData, WinVerifyTrust,
+};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_NAME_NORMALIZED, FILE_SHARE_READ, GetFinalPathNameByHandleW, VOLUME_NAME_DOS,
+};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows_sys::Win32::UI::Shell::{
+    SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_HIDE};
+use windows_sys::core::BOOL;
+
+use super::{
+    BrokerError, LaunchRequest, PIPE_PREFIX, RegisterRequest, Reply, Request, arguments,
+    check_launch, check_register, encode_frame, is_publisher, parse_arguments, read_frame, send,
+    write_frame,
+};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Long enough for Defender to scan a freshly updated game before it starts.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Compass's one connection to the broker, `None` until it starts or after it's lost.
+static BROKER: Mutex<Option<NamedPipeServer>> = Mutex::const_new(None);
+
+/// Starts the broker for the session behind one UAC prompt.
+///
+/// A decline only logs.
+pub(crate) async fn start_for_session() {
+    let mut broker = BROKER.lock().await;
+    match start().await {
+        Ok(pipe) => *broker = Some(pipe),
+        Err(error) => warn!("no elevated helper for now, the next launch asks again: {error}"),
+    }
+}
+
+/// Starts the broker unless it runs, so a declined prompt shows before anything starts.
+pub(crate) async fn ready() -> Result<(), BrokerError> {
+    let mut broker = BROKER.lock().await;
+    if broker.is_none() {
+        *broker = Some(start().await?);
+    }
+
+    Ok(())
+}
+
+/// Is a broker up already, so asking it costs no prompt?
+pub(crate) async fn running() -> bool {
+    BROKER.lock().await.is_some()
+}
+
+/// Starts the game `spec` names elevated through the broker, giving its pid.
+pub(crate) async fn launch(spec: &LaunchSpec) -> Result<u32, BrokerError> {
+    let request = Request::Launch(LaunchRequest {
+        program: spec.program.clone(),
+        args: spec.args.clone(),
+        env: spec.env.clone(),
+    });
+
+    match exchange(&request).await? {
+        Reply::Launched { pid } => Ok(pid),
+        reply => Err(unexpected(&reply)),
+    }
+}
+
+/// Has the broker write HKLM for `paths`' binary, unless `target` needs nothing.
+///
+/// The check runs unelevated, so values that already match never cost a prompt.
+pub(crate) async fn register(
+    paths: &ServerPaths,
+    layout: Layout,
+    target: &Target,
+) -> Result<(), BrokerError> {
+    let needed = {
+        let (paths, target) = (paths.clone(), target.clone());
+        tokio::task::spawn_blocking(move || offline::needs_reregister(&paths, layout, &target))
+            .await
+            .map_err(|error| BrokerError::Lost(io::Error::other(error)))??
+    };
+
+    if !needed {
+        return Ok(());
+    }
+
+    let request = Request::Register(RegisterRequest {
+        install_dir: paths.install_dir().to_owned(),
+        user_dir: paths.user_dir().to_owned(),
+        layout,
+    });
+
+    match exchange(&request).await? {
+        Reply::Registered => Ok(()),
+        reply => Err(unexpected(&reply)),
+    }
+}
+
+/// Sends `request` and waits for the reply, starting a broker first if there's none.
+async fn exchange(request: &Request) -> Result<Reply, BrokerError> {
+    let frame = encode_frame(request).map_err(BrokerError::Unsendable)?;
+    let mut broker = BROKER.lock().await;
+    let mut pipe = match broker.take() {
+        Some(pipe) => pipe,
+        None => start().await?,
+    };
+
+    // The size is checked, so a failed write means the broker exited without reading it.
+    if let Err(error) = deliver(&mut pipe, &frame).await {
+        info!("the elevated helper is gone ({error}), starting another");
+        pipe = start().await?;
+        deliver(&mut pipe, &frame)
+            .await
+            .map_err(BrokerError::Lost)?;
+    }
+
+    let reply = time::timeout(REPLY_TIMEOUT, read_frame(&mut pipe))
+        .await
+        .map_err(|_| BrokerError::TimedOut)?
+        .map_err(BrokerError::Lost)?;
+
+    *broker = Some(pipe);
+
+    match reply {
+        Reply::Refused(reason) => Err(BrokerError::Refused(reason)),
+        reply => Ok(reply),
+    }
+}
+
+/// Sends `frame`, first letting the broker pass the foreground on to a game it starts.
+async fn deliver(pipe: &mut NamedPipeServer, frame: &[u8]) -> io::Result<()> {
+    match pipe_pid(pipe.as_raw_handle(), GetNamedPipeClientProcessId) {
+        // SAFETY: no preconditions; it only fails when Compass can't give the foreground away.
+        Ok(broker) if unsafe { AllowSetForegroundWindow(broker) } != 0 => {}
+        Ok(_) => debug!(
+            "couldn't hand the foreground on: {}",
+            io::Error::last_os_error()
+        ),
+        Err(error) => debug!("couldn't find the elevated helper's pid: {error}"),
+    }
+
+    send(pipe, frame).await
+}
+
+fn unexpected(reply: &Reply) -> BrokerError {
+    BrokerError::Lost(io::Error::other(format!("unexpected reply {reply:?}")))
+}
+
+/// Creates the pipe, starts the broker on it behind the UAC prompt and waits for it to connect.
+async fn start() -> Result<NamedPipeServer, BrokerError> {
+    // Any 32 random bytes do, and the admin token's generator makes just that.
+    let name = format!("{PIPE_PREFIX}{}", openshen::generate_admin_token());
+    let pipe = create_pipe(&name).map_err(BrokerError::Start)?;
+
+    let parameters = arguments(&name, process::id());
+    let broker = tokio::task::spawn_blocking(move || run_elevated(&parameters))
+        .await
+        .map_err(|error| BrokerError::Start(io::Error::other(error)))??;
+
+    time::timeout(CONNECT_TIMEOUT, pipe.connect())
+        .await
+        .map_err(|_| BrokerError::NotConnected)?
+        .map_err(BrokerError::Start)?;
+
+    let client =
+        pipe_pid(pipe.as_raw_handle(), GetNamedPipeClientProcessId).map_err(BrokerError::Start)?;
+    // SAFETY: `broker` is a process handle we own, open for the whole call.
+    let started = unsafe { GetProcessId(broker.as_raw_handle()) };
+    if client != started {
+        return Err(BrokerError::Foreign(client));
+    }
+
+    info!("the elevated helper is up as pid {client}");
+
+    Ok(pipe)
+}
+
+/// Creates the pipe's only instance, open to this user and Administrators, local clients only.
+fn create_pipe(name: &str) -> io::Result<NamedPipeServer> {
+    let descriptor = pipe_descriptor()?;
+    let mut attributes = SECURITY_ATTRIBUTES {
+        nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).expect("a few bytes"),
+        lpSecurityDescriptor: descriptor.0,
+        bInheritHandle: 0,
+    };
+
+    let mut options = ServerOptions::new();
+    options
+        .first_pipe_instance(true)
+        .max_instances(1)
+        .reject_remote_clients(true);
+
+    // SAFETY: `attributes` and the descriptor it points at outlive the call.
+    unsafe { options.create_with_security_attributes_raw(name, (&raw mut attributes).cast()) }
+}
+
+/// Memory Windows handed us from `LocalAlloc`, freed on drop.
+struct Local<T>(*mut T);
+
+impl<T> Drop for Local<T> {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from a Windows call that allocates with `LocalAlloc`.
+        unsafe { LocalFree(self.0.cast()) };
+    }
+}
+
+/// Builds the pipe's DACL: this user, plus Administrators for an over-the-shoulder prompt.
+fn pipe_descriptor() -> io::Result<Local<c_void>> {
+    let sddl = wide(format!("D:P(A;;GA;;;{})(A;;GA;;;BA)", user_sid()?));
+    let mut descriptor = ptr::null_mut();
+    // SAFETY: `sddl` is NUL-terminated and `descriptor` is a valid out pointer.
+    let converted = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &raw mut descriptor,
+            ptr::null_mut(),
+        )
+    };
+    if converted == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(Local(descriptor))
+}
+
+/// Gives the user this process runs as, as an SDDL SID like `S-1-5-21-...`.
+fn user_sid() -> io::Result<String> {
+    // SAFETY: no preconditions; the pseudo-handle needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    let mut token = ptr::null_mut();
+    // SAFETY: `process` is valid and `token` is a valid out pointer.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: `OpenProcessToken` succeeded, so the handle is ours to close.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+
+    let mut size = 0;
+    // SAFETY: a null buffer of length zero only asks for the size.
+    unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            ptr::null_mut(),
+            0,
+            &raw mut size,
+        )
+    };
+
+    // `u64`s keep the buffer aligned for `TOKEN_USER`.
+    let mut buffer = vec![0_u64; usize::try_from(size).expect("a token is small").div_ceil(8)];
+    // SAFETY: `buffer` holds at least `size` bytes.
+    let read = unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut size,
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: the call above filled `buffer`, aligned for it, with a `TOKEN_USER`.
+    let sid = unsafe { buffer.as_ptr().cast::<TOKEN_USER>().read() }
+        .User
+        .Sid;
+    let mut text = ptr::null_mut();
+    // SAFETY: `sid` points into `buffer`, still alive, and `text` is a valid out pointer.
+    if unsafe { ConvertSidToStringSidW(sid, &raw mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let text = Local(text);
+    let mut length = 0;
+    // SAFETY: the string is NUL-terminated, so each unit up to the NUL is readable.
+    while unsafe { *text.0.wrapping_add(length) } != 0 {
+        length += 1;
+    }
+
+    // SAFETY: those `length` units are initialized and live as long as `text`.
+    let units = unsafe { slice::from_raw_parts(text.0, length) };
+
+    Ok(String::from_utf16_lossy(units))
+}
+
+/// Starts this exe elevated and hidden with `parameters`, blocking on the UAC prompt.
+fn run_elevated(parameters: &str) -> Result<OwnedHandle, BrokerError> {
+    let exe = env::current_exe().map_err(BrokerError::Start)?;
+    let (verb, file, parameters) = (wide("runas"), wide(&exe), wide(parameters));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).expect("a few hundred bytes"),
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: verb.as_ptr(),
+        lpFile: file.as_ptr(),
+        lpParameters: parameters.as_ptr(),
+        nShow: SW_HIDE,
+        ..Default::default()
+    };
+
+    // SAFETY: `info` carries its size, and its strings are NUL-terminated and outlive the call.
+    if unsafe { ShellExecuteExW(&raw mut info) } == 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == i32::try_from(ERROR_CANCELLED).ok() {
+            return Err(BrokerError::Declined);
+        }
+
+        return Err(BrokerError::Start(error));
+    }
+
+    if info.hProcess.is_null() {
+        return Err(BrokerError::Start(io::Error::other(
+            "Windows gave no process handle",
+        )));
+    }
+
+    // SAFETY: `SEE_MASK_NOCLOSEPROCESS` hands the process handle to us to close.
+    Ok(unsafe { OwnedHandle::from_raw_handle(info.hProcess) })
+}
+
+fn pipe_pid(
+    pipe: RawHandle,
+    query: unsafe extern "system" fn(HANDLE, *mut u32) -> BOOL,
+) -> io::Result<u32> {
+    let mut pid = 0;
+    // SAFETY: `pipe` is a live pipe handle and `pid` a valid out pointer.
+    if unsafe { query(pipe, &raw mut pid) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(pid)
+}
+
+fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
+    text.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// Runs the broker on the pipe named after `--broker` until Compass hangs up.
+///
+/// It writes no file, not even a log, and a release build has no stderr: a failure leaves nothing.
+pub(crate) fn serve(args: impl Iterator<Item = OsString>) -> ExitCode {
+    let Some((pipe, parent)) = parse_arguments(args) else {
+        eprintln!("usage: ys-compass --broker <pipe> <pid>");
+        return ExitCode::FAILURE;
+    };
+
+    let served = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .and_then(|runtime| runtime.block_on(serve_pipe(&pipe, parent)));
+
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("the elevated helper stopped: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
+    check_parent(parent)?;
+
+    let mut pipe = ClientOptions::new().open(name)?;
+    let server = pipe_pid(pipe.as_raw_handle(), GetNamedPipeServerProcessId)?;
+    if server != parent {
+        return Err(io::Error::other(format!(
+            "pid {server}, not Compass's {parent}, serves the pipe"
+        )));
+    }
+
+    loop {
+        let request = match read_frame(&mut pipe).await {
+            Ok(request) => request,
+            Err(error) if is_hang_up(&error) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+
+        write_frame(&mut pipe, &handle(request)).await?;
+    }
+}
+
+/// Refuses to serve unless Compass, by `parent` and its image, really started this broker.
+///
+/// UAC makes whoever asked for the prompt the elevated process's parent.
+fn check_parent(parent: u32) -> io::Result<()> {
+    let real = parent_pid()?;
+    if real != parent {
+        return Err(io::Error::other(format!(
+            "pid {real}, not Compass's {parent}, started the broker"
+        )));
+    }
+
+    // SAFETY: no preconditions; a failure gives null.
+    let opened = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, parent) };
+    if opened.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: `OpenProcess` succeeded, so the handle is ours to close.
+    let opened = unsafe { OwnedHandle::from_raw_handle(opened) };
+    // SAFETY: no preconditions; the pseudo-handle needs no closing.
+    let ours = image_path(unsafe { GetCurrentProcess() })?;
+    let theirs = image_path(opened.as_raw_handle())?;
+    if theirs != ours {
+        return Err(io::Error::other(format!(
+            "{} started the broker, not {}",
+            theirs.display(),
+            ours.display()
+        )));
+    }
+
+    Ok(())
+}
+
+fn parent_pid() -> io::Result<u32> {
+    // SAFETY: no preconditions; a failure gives `INVALID_HANDLE_VALUE`.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: the snapshot succeeded, so the handle is ours to close.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("a few hundred bytes"),
+        ..Default::default()
+    };
+    // SAFETY: `snapshot` is open and `entry` carries its size.
+    let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle(), &raw mut entry) };
+    while found != 0 {
+        if entry.th32ProcessID == process::id() {
+            return Ok(entry.th32ParentProcessID);
+        }
+
+        // SAFETY: as above.
+        found = unsafe { Process32NextW(snapshot.as_raw_handle(), &raw mut entry) };
+    }
+
+    Err(io::Error::other(
+        "the broker isn't in its own process snapshot",
+    ))
+}
+
+fn image_path(process: HANDLE) -> io::Result<PathBuf> {
+    let mut buffer = vec![0_u16; 32 * 1024];
+    let mut length = u32::try_from(buffer.len()).expect("32 Ki fits");
+    // SAFETY: `process` allows limited queries and `buffer` holds `length` units.
+    let read = unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            buffer.as_mut_ptr(),
+            &raw mut length,
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let length = usize::try_from(length).expect("u32 fits in usize");
+
+    Ok(PathBuf::from(OsString::from_wide(&buffer[..length])))
+}
+
+fn is_hang_up(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+    )
+}
+
+fn handle(request: Request) -> Reply {
+    let outcome = match request {
+        Request::Launch(launch) => start_game(&launch).map(|pid| Reply::Launched { pid }),
+        Request::Register(register) => write_hklm(&register).map(|()| Reply::Registered),
+    };
+
+    outcome.unwrap_or_else(Reply::Refused)
+}
+
+fn start_game(request: &LaunchRequest) -> Result<u32, String> {
+    let checked = check_launch(request).map_err(|refusal| refusal.to_string())?;
+    let program = PathBuf::from(without_verbatim_prefix(&checked.program));
+    // Held until the spawn returns, so the file that runs is the one we checked.
+    let _held = open_signed_game(&program, &checked.program)?;
+
+    let child = Command::new(&program)
+        .args(&request.args)
+        .envs(request.env.iter().map(|(name, value)| (name, value)))
+        .current_dir(without_verbatim_prefix(&checked.cwd))
+        .spawn()
+        .map_err(|error| format!("starting {}: {error}", checked.program.display()))?;
+
+    // SAFETY: no preconditions; it only fails when the broker can't give the foreground away.
+    unsafe { AllowSetForegroundWindow(child.id()) };
+
+    Ok(child.id())
+}
+
+/// Opens the game denying writes and deletes, then checks it's `canonical` and the publisher's.
+///
+/// While the handle is open, neither the file nor a folder above it can be swapped or renamed.
+fn open_signed_game(program: &Path, canonical: &Path) -> Result<File, String> {
+    let shown = program.display();
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(program)
+        .map_err(|error| format!("opening {shown}: {error}"))?;
+
+    // A trailing dot or space in a folder means something else once `\\?\` is gone.
+    let opened = final_path(&file).map_err(|error| format!("resolving {shown}: {error}"))?;
+    if opened != canonical {
+        return Err(format!(
+            "{shown} opens {}, not the file checked",
+            opened.display()
+        ));
+    }
+
+    let signer = signer(&file, program).map_err(|error| format!("{shown}'s signature: {error}"))?;
+    if !is_publisher(&signer) {
+        return Err(format!(
+            "{shown} is signed by {signer:?}, not the game's publisher"
+        ));
+    }
+
+    Ok(file)
+}
+
+fn final_path(file: &File) -> io::Result<PathBuf> {
+    let mut buffer = vec![0_u16; 512];
+    loop {
+        let capacity = u32::try_from(buffer.len()).expect("a path fits in u32 units");
+        // SAFETY: `file` is open and `buffer` holds `capacity` units.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                buffer.as_mut_ptr(),
+                capacity,
+                FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+            )
+        };
+        let length = usize::try_from(length).expect("u32 fits in usize");
+        if length == 0 {
+            return Err(io::Error::last_os_error());
+        }
+
+        // If the buffer is too small, we get the size it needs, counting the NUL.
+        if length < buffer.len() {
+            return Ok(PathBuf::from(OsString::from_wide(&buffer[..length])));
+        }
+
+        buffer.resize(length, 0);
+    }
+}
+
+/// Verifies `file`'s Authenticode signature offline and gives its signer's name.
+///
+/// No revocation check, so no CRL or OCSP fetch can hang a launch.
+fn signer(file: &File, path: &Path) -> io::Result<String> {
+    let path = wide(path);
+    let mut file_info = WINTRUST_FILE_INFO {
+        cbStruct: u32::try_from(size_of::<WINTRUST_FILE_INFO>()).expect("a few bytes"),
+        pcwszFilePath: path.as_ptr(),
+        hFile: file.as_raw_handle(),
+        pgKnownSubject: ptr::null_mut(),
+    };
+    let mut data = WINTRUST_DATA {
+        cbStruct: u32::try_from(size_of::<WINTRUST_DATA>()).expect("a few bytes"),
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 { pFile: &raw mut file_info },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        dwProvFlags: WTD_REVOCATION_CHECK_NONE,
+        ..Default::default()
+    };
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+
+    // SAFETY: `data` and what it points at outlive the call.
+    let status =
+        unsafe { WinVerifyTrust(ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
+    let signer = match status {
+        0 => signer_name(data.hWVTStateData),
+        error => Err(io::Error::from_raw_os_error(error)),
+    };
+
+    // The verify keeps its state open until we close it, failed or not.
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    // SAFETY: as above, and `data` still holds the verify's state.
+    unsafe { WinVerifyTrust(ptr::null_mut(), &raw mut action, (&raw mut data).cast()) };
+
+    signer
+}
+
+/// Reads the leaf certificate's subject out of a successful verify's state.
+fn signer_name(state: HANDLE) -> io::Result<String> {
+    let missing = || io::Error::other("the signature names no signer");
+    // SAFETY: `state` is a successful verify's, open until the caller closes it.
+    let provider = unsafe { WTHelperProvDataFromStateData(state) };
+    if provider.is_null() {
+        return Err(missing());
+    }
+
+    // SAFETY: `provider` came from the verify above and lives as long as its state.
+    let signer = unsafe { WTHelperGetProvSignerFromChain(provider, 0, 0, 0) };
+    // SAFETY: a non-null signer points into the same state.
+    let Some(signer) = (unsafe { signer.as_ref() }) else {
+        return Err(missing());
+    };
+    if signer.csCertChain == 0 || signer.pasCertChain.is_null() {
+        return Err(missing());
+    }
+
+    // SAFETY: the chain holds `csCertChain` entries, the leaf first.
+    let leaf = unsafe { (*signer.pasCertChain).pCert };
+    let mut name = [0_u16; 256];
+    let capacity = u32::try_from(name.len()).expect("256 fits");
+    // SAFETY: `leaf` is a live certificate and `name` holds `capacity` units.
+    let length = unsafe {
+        CertGetNameStringW(
+            leaf,
+            CERT_NAME_SIMPLE_DISPLAY_TYPE,
+            0,
+            ptr::null(),
+            name.as_mut_ptr(),
+            capacity,
+        )
+    };
+    let length = usize::try_from(length).expect("u32 fits in usize");
+
+    // The length counts the NUL, so an empty name is 1.
+    Ok(String::from_utf16_lossy(&name[..length.saturating_sub(1)]))
+}
+
+fn write_hklm(request: &RegisterRequest) -> Result<(), String> {
+    let paths = check_register(request).map_err(|refusal| refusal.to_string())?;
+
+    // On Windows every target is the one HKLM key, and Compass asked only after checking it.
+    offline::reregister(&paths, request.layout, &Target::Offline(None))
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}

@@ -181,6 +181,9 @@ pub(crate) enum LaunchError {
     Files(#[from] LaunchFilesError),
     #[error("putting the game's files back: {0}")]
     Restore(LaunchFilesError),
+    #[cfg(windows)]
+    #[error(transparent)]
+    Broker(#[from] crate::broker::BrokerError),
 }
 
 #[derive(Debug)]
@@ -1425,14 +1428,12 @@ async fn prepare_offline(
         offline::wait_for_ports(&paths).await;
     }
 
-    let (settings, persist) = (install.server.clone(), persist.clone());
     #[cfg(windows)]
-    let layout = Layout::of(data_dir);
+    reregister(&paths, Layout::of(data_dir), offline::Target::Offline(None)).await?;
+
+    let (settings, persist) = (install.server.clone(), persist.clone());
     tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
         local::place_keys(&paths)?;
-
-        #[cfg(windows)]
-        offline::register(&paths, layout, None)?;
 
         // Read just now, so a write since Play (another launch, the Local server) counts.
         let last_sha256 = persist.server_config_sha256();
@@ -1501,28 +1502,44 @@ async fn reregister_installer(
     paths: &ServerPaths,
     files: Vec<ServerFile>,
 ) {
-    let (install, data_dir) = (install.clone(), data_dir.to_owned());
-    let (layout, paths) = (Layout::of(&data_dir), paths.clone());
-
-    let reregistered = tokio::task::spawn_blocking(move || {
-        if !binary_landed(&files, &paths.missing()) {
-            return Ok(None);
-        }
-
-        match installer_target(&install, &data_dir) {
-            Some(target) => offline::reregister(&paths, layout, &target),
-            None => Ok(None),
-        }
-    })
-    .await;
-
-    let error = match reregistered {
-        Ok(Ok(_)) => return,
-        Ok(Err(error)) => error.to_string(),
-        Err(error) => error.to_string(),
+    let layout = Layout::of(data_dir);
+    let target = {
+        let (install, data_dir, paths) = (install.clone(), data_dir.to_owned(), paths.clone());
+        tokio::task::spawn_blocking(move || {
+            binary_landed(&files, &paths.missing())
+                .then(|| installer_target(&install, &data_dir))
+                .flatten()
+        })
+        .await
     };
 
-    warn!("couldn't register the new server in the installer's registry: {error}");
+    let reregistered = match target {
+        Ok(Some(target)) => reregister(paths, layout, target).await,
+        Ok(None) => return,
+        Err(error) => Err(error.into()),
+    };
+
+    if let Err(error) = reregistered {
+        warn!("couldn't register the new server in the installer's registry: {error}");
+    }
+}
+
+/// Points `target` at `paths`' binary: HKLM through the elevated broker, a prefix in place.
+pub(crate) async fn reregister(
+    paths: &ServerPaths,
+    layout: Layout,
+    target: offline::Target,
+) -> Result<(), LaunchError> {
+    #[cfg(windows)]
+    crate::broker::register(paths, layout, &target).await?;
+
+    #[cfg(not(windows))]
+    {
+        let paths = paths.clone();
+        tokio::task::spawn_blocking(move || offline::reregister(&paths, layout, &target)).await??;
+    }
+
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -2075,30 +2092,43 @@ async fn launch(
     _step: &watch::Sender<Option<LaunchStep>>,
     _cancelled: &watch::Receiver<bool>,
 ) -> Result<Option<LaunchCommand>, LaunchError> {
-    if !install.env.is_empty() {
-        warn!(
-            "ignoring {} environment variables: an elevated launch can't carry them",
-            install.env.len()
-        );
-    }
+    use crate::broker;
 
-    if wraps_the_game(plan) && !plan.args.is_empty() {
+    let wrapped = wraps_the_game(plan);
+    if wrapped && !plan.args.is_empty() {
         warn!("the companion that starts the game can't pass it the install's launch arguments");
     }
 
-    let companions = plan.mods.companions.clone();
-    let game_spec = game.launch_spec(plan.args.clone());
-    tokio::task::spawn_blocking(move || {
-        let mut specs = Vec::new();
-        for start in start_order(&companions) {
-            let spec = match start {
-                Start::Game => game_spec.clone(),
-                Start::Companion(step) => companion_spec(step),
-            };
-            specs.push((start, spec));
-        }
+    // Asked first, so a declined prompt fails before any companion starts.
+    if !wrapped {
+        broker::ready().await?;
+    }
 
-        start_each(&specs, |spec| Ok(game::launch_elevated(spec)?))
+    let companions = plan.mods.companions.clone();
+    let mut game_spec = game.launch_spec(plan.args.clone());
+    game_spec.env = install.env.clone().into_iter().collect();
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let starts: Vec<_> = start_order(&companions)
+            .into_iter()
+            .map(|start| (start, start))
+            .collect();
+
+        // The game goes through the broker; each companion gets its own prompt.
+        start_each(&starts, |start| match start {
+            Start::Game => {
+                let shown = game_spec.program.display();
+                let outcome = runtime.block_on(broker::launch(&game_spec));
+                if let Some(pid) = broker::launched(outcome)? {
+                    info!("started {shown} as pid {pid}");
+                } else {
+                    warn!("no reply from the elevated helper, watching for {shown} anyway");
+                }
+
+                Ok(())
+            }
+            Start::Companion(step) => Ok(game::launch_elevated(&companion_spec(step))?),
+        })
     })
     .await??;
 
