@@ -198,6 +198,7 @@ impl LaunchOptions {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
+
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
@@ -212,6 +213,7 @@ impl LaunchOptions {
                 this.prefix.update(cx, |input, cx| {
                     input.set_value(typed.to_owned(), window, cx);
                 });
+
                 this.save_prefix(cx);
             })
             .ok();
@@ -233,6 +235,7 @@ impl LaunchOptions {
                     .default_value(typed)
             })
         };
+
         let name = input("launch_options.env_name_placeholder", name, cx);
         let value = input("launch_options.env_value_placeholder", value, cx);
         let subscriptions = [
@@ -590,6 +593,7 @@ impl LaunchOptions {
             let repeated = names.iter().filter(|name| **name == names[index]).count() > 1;
             Self::env_row_element(index + 1, repeated, row, cx)
         });
+
         let add = PillButton::standard("env-add", t("launch_options.env_add"))
             .track_focus(&self.add_env)
             .on_click(cx.listener(|this, _, window, cx| this.add_env_row(window, cx)));
@@ -633,6 +637,7 @@ impl LaunchOptions {
                 this.update(cx, Self::save_env).ok();
             }
         };
+
         let name_label = tf("launch_options.env_name", &[("number", &number)]);
         let name = TextBox::new(&row.name, name_label)
             .header_hidden()
