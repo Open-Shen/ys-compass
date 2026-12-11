@@ -439,8 +439,9 @@ mod tests {
         ];
 
         for name in refused {
+            let refusal = check_game_env(&env(name));
             assert!(
-                matches!(check_game_env(&env(name)), Err(Refusal::LoadsCode(named)) if named == name),
+                matches!(refusal, Err(Refusal::LoadsCode(ref named)) if named == name),
                 "{name}"
             );
         }
