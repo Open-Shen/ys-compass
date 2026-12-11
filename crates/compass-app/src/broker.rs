@@ -22,6 +22,15 @@ const MAX_FRAME_BYTES: usize = 64 * 1024;
 pub(crate) const SUBCOMMAND: &str = "--broker";
 const PIPE_PREFIX: &str = r"\\.\pipe\ys-compass-broker-";
 
+/// Variables Windows or the .NET runtime load code from, which an elevated game mustn't take.
+const CODE_LOADING_NAMES: [&str; 4] = [
+    "PATH",
+    "__COMPAT_LAYER",
+    "COR_ENABLE_PROFILING",
+    "COR_PROFILER",
+];
+const CODE_LOADING_PREFIXES: [&str; 3] = ["COR_PROFILER_PATH", "CORECLR_", "DOTNET_"];
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Request {
     Launch(LaunchRequest),
@@ -81,6 +90,8 @@ pub(crate) enum Refusal {
     OutsideLibrary(PathBuf),
     #[error("a companion starts with no environment variables")]
     CompanionEnv,
+    #[error("the game can't take `{0}`, which loads code into it")]
+    LoadsCode(String),
 }
 
 /// A launch the checks passed: the resolved program, run from its own folder.
@@ -119,7 +130,7 @@ pub(crate) fn check_launch(request: &LaunchRequest, library: &Path) -> Result<Ch
 
     match request.kind {
         Program::Game if !is_game(&program) => return Err(Refusal::NotTheGame(program)),
-        Program::Game => {}
+        Program::Game => check_game_env(&request.env)?,
         Program::Companion => check_companion(request, &program, library)?,
     }
 
@@ -137,6 +148,21 @@ fn is_game(program: &Path) -> bool {
     Region::ALL
         .iter()
         .any(|region| name.eq_ignore_ascii_case(region.executable()))
+}
+
+fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
+    let loads_code = |name: &str| {
+        let name = name.to_ascii_uppercase();
+        CODE_LOADING_NAMES.contains(&name.as_str())
+            || CODE_LOADING_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+    };
+
+    match env.iter().find(|(name, _)| loads_code(name)) {
+        Some((name, _)) => Err(Refusal::LoadsCode(name.clone())),
+        None => Ok(()),
+    }
 }
 
 fn check_companion(request: &LaunchRequest, program: &Path, library: &Path) -> Result<(), Refusal> {
@@ -396,6 +422,31 @@ mod tests {
             matches!(refused, Err(Refusal::NotTheGame(_))),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn the_game_refuses_variables_that_load_code() {
+        let env = |name: &str| vec![(name.to_owned(), "x".to_owned())];
+        let refused = [
+            "PATH",
+            "Path",
+            "__COMPAT_LAYER",
+            "COR_ENABLE_PROFILING",
+            "cor_profiler",
+            "COR_PROFILER_PATH_64",
+            "CORECLR_PROFILER",
+            "DOTNET_STARTUPHOOKS",
+        ];
+
+        for name in refused {
+            assert!(
+                matches!(check_game_env(&env(name)), Err(Refusal::LoadsCode(named)) if named == name),
+                "{name}"
+            );
+        }
+        for name in ["DXVK_HUD", "PATHEXT", "COR_PROFILERX", "MY_DOTNET_"] {
+            assert!(check_game_env(&env(name)).is_ok(), "{name}");
+        }
     }
 
     #[test]
