@@ -414,12 +414,12 @@ lists every check nobody has run yet.
     with the bound ports and an uptime figure once `/healthz` answers.
   - [ ] **In-app (Linux):** with the server running, press Stop and then Force stop…; the dialog
     warns about unsaved progress.
-  - [x] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
+  - [ ] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
     the process is gone and its ports are free.
   - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks in
     Collapse's dialog, and confirming cancels the download and stops the server with exit 0
     before Compass closes.
-  - [x] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
+  - [ ] **In-app (Linux):** kill Compass with SIGKILL while the server runs; the server process
     ends too.
   - [ ] **In-app (Windows):** with the server running, quit Compass and confirm; the server
     stops with exit 0 and no console window is left behind.
@@ -452,7 +452,7 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** paste text holding an ESC or Ctrl+C character; it arrives without it
     and the server doesn't react to it.
   - [x] **In-app (Linux):** the wheel scrolls back through the log.
-  - [x] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped.
+  - [ ] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped.
   - [x] **In-app (Linux):** in a narrow window, Shift+wheel scrolls the log sideways.
   - [ ] **In-app (Linux):** the hint under the console reads that Ctrl+Tab leaves it, and Ctrl+Tab
     moves focus out.
@@ -570,7 +570,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Stop, then wait past 2 s without the shutdown line; "Send Ctrl+C
     Again" shows with the data-loss line, and after the wait "Force Stop…" opens the Error dialog
     with Cancel as the accent.
-  - [x] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
+  - [ ] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
     Collapse's dialog and Stop and quit waits for the exit.
   - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
     with Line Breaks?" asks in Collapse's dialog.
