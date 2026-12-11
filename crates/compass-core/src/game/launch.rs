@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::{GameError, Install};
+use super::Install;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -42,52 +42,9 @@ impl Install {
     }
 }
 
-/// Starts the game or a companion with the `runas` verb, since either may ask for admin rights.
-///
-/// Blocks until the UAC prompt is answered, so call it off the UI thread (`spawn_blocking`).
-#[cfg(windows)]
-pub fn launch_elevated(spec: &LaunchSpec) -> Result<(), GameError> {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    if !spec.env.is_empty() {
-        return Err(GameError::LaunchEnvUnsupported);
-    }
-
-    let wide = |text: &OsStr| -> Vec<u16> { text.encode_wide().chain([0]).collect() };
-    let arguments: Vec<String> = spec.args.iter().map(|arg| quote_windows_arg(arg)).collect();
-    let verb = wide(OsStr::new("runas"));
-    let program = wide(without_verbatim_prefix(&spec.program).as_os_str());
-    let parameters = wide(OsStr::new(&arguments.join(" ")));
-    let directory = wide(without_verbatim_prefix(&spec.cwd).as_os_str());
-
-    // SAFETY: each pointer is a NUL-terminated buffer that outlives the call.
-    let instance = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            program.as_ptr(),
-            parameters.as_ptr(),
-            directory.as_ptr(),
-            SW_SHOWNORMAL,
-        )
-    };
-
-    // Success is any value above 32, a quirk kept from 16-bit Windows.
-    let code = instance as isize;
-    if code <= 32 {
-        return Err(GameError::LaunchFailed(code));
-    }
-
-    Ok(())
-}
-
 /// Turns a canonical `\\?\C:\games` or `\\?\UNC\host\share` back into the form the shell takes.
 #[cfg(any(windows, test))]
-pub(super) fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
+pub fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
     use std::ffi::OsString;
 
     let Some(text) = path.to_str() else {
@@ -101,43 +58,6 @@ pub(super) fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsStr
     text.strip_prefix(r"\\?\")
         .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
         .map_or_else(|| OsString::from(text), OsString::from)
-}
-
-#[cfg(not(windows))]
-pub fn launch_elevated(_spec: &LaunchSpec) -> Result<(), GameError> {
-    Err(GameError::LaunchNotBuiltHere)
-}
-
-/// Quotes one argument the way `CommandLineToArgvW` splits it back.
-#[cfg(any(windows, test))]
-fn quote_windows_arg(arg: &str) -> String {
-    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
-        return arg.to_owned();
-    }
-
-    // Backslashes only escape when a quote follows them.
-    let mut quoted = String::from('"');
-    let mut backslashes = 0;
-    for character in arg.chars() {
-        match character {
-            '\\' => backslashes += 1,
-            '"' => {
-                quoted.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
-                quoted.push('"');
-                backslashes = 0;
-            }
-            _ => {
-                quoted.extend(std::iter::repeat_n('\\', backslashes));
-                quoted.push(character);
-                backslashes = 0;
-            }
-        }
-    }
-
-    quoted.extend(std::iter::repeat_n('\\', backslashes * 2));
-    quoted.push('"');
-
-    quoted
 }
 
 /// Waits for the install's game to start, then for it to exit, reporting each change on `state`.
@@ -191,23 +111,6 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
-
-    #[test]
-    fn windows_arguments_are_quoted_only_when_needed() {
-        assert_eq!(quote_windows_arg("-screen-width"), "-screen-width", "plain");
-        assert_eq!(quote_windows_arg("a b"), "\"a b\"", "space");
-        assert_eq!(quote_windows_arg(""), "\"\"", "empty");
-        assert_eq!(
-            quote_windows_arg(r#"say "hi""#),
-            r#""say \"hi\"""#,
-            "inner quotes"
-        );
-        assert_eq!(
-            quote_windows_arg(r"C:\a b\"),
-            r#""C:\a b\\""#,
-            "trailing backslash"
-        );
-    }
 
     #[test]
     fn the_verbatim_prefix_comes_off_drive_and_share_paths_only() {

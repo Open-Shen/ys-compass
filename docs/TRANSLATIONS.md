@@ -305,3 +305,8 @@ Source issues:
 - launch.offline_files is gone: an Offline launch now downloads a missing server itself.
 - launch.offline_game_running: new. Only one install may play in Offline mode at a time, since every Offline game shares one server; "install" is a game install as Compass's rail lists them, "Offline" as server_mode.offline reads.
 - server.error_keys_rejected: new. `{files}` is one or more file paths in the server's `resources/keys/client` folder, joined by ", ", that the server refuses to start with (a name with no key number, or a number used twice). Shown on a Local server start and an Offline launch; "client keys" are the server's key files for the game client, not keyboard keys.
+
+## Every locale: the elevated helper
+
+- launch.admin_declined, launch.admin_failed: ours in every locale. On Windows, YS Compass asks once at startup for administrator rights for a helper that starts the game and registers the Offline server; "the administrator prompt" is Windows's UAC prompt, and "helper" is that background program, not a person. "Offline" as server_mode.offline reads.
+- home.env_ignored, launch.env_unsupported, launch.not_built and launch.windows_refused are gone: environment variables now reach the game on Windows.

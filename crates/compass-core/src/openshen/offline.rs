@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use open_shen_install::locations::{self, Server};
 use open_shen_install::state;
+use serde::{Deserialize, Serialize};
 #[cfg(any(not(windows), test))]
 use tokio::time::{self, Instant};
 
@@ -62,7 +63,7 @@ pub enum OfflineError {
 }
 
 /// Where Compass keeps its data: a portable copy repoints only its own binary's values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Layout {
     Installed,
     Portable,

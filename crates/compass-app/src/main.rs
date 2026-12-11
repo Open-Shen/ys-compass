@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod art;
+#[cfg(any(windows, test))]
+mod broker;
 mod games;
 mod i18n;
 mod instance;
@@ -27,6 +29,11 @@ use crate::runtime::Runtime;
 use crate::store::SettingsStore;
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some(broker::SUBCOMMAND) {
+        return broker::serve(std::env::args().skip(2));
+    }
+
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -61,6 +68,9 @@ fn run() -> Result<()> {
         .thread_name("compass-tokio")
         .build()
         .context("start the tokio runtime")?;
+
+    #[cfg(windows)]
+    runtime.spawn(broker::start_for_session());
 
     ui::run(
         SettingsStore::new(data_dir, settings_path, settings),

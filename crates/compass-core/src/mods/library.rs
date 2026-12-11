@@ -209,6 +209,10 @@ impl ModLibrary {
         Self { root: data_dir.join("mods") }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Every mod with a readable `mod.toml`.
     ///
     /// A broken one is logged and left out.

@@ -1,0 +1,407 @@
+use std::ffi::{OsStr, c_void};
+use std::os::windows::ffi::OsStrExt as _;
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
+use std::path::Path;
+use std::process::{Command, ExitCode};
+use std::time::Duration;
+use std::{env, io, process, ptr, slice};
+
+use compass_core::game::{LaunchSpec, without_verbatim_prefix};
+use compass_core::mods::ModLibrary;
+use compass_core::openshen::offline::{self, Target};
+use compass_core::{openshen, settings};
+use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
+use tokio::sync::Mutex;
+use tokio::time;
+use tracing::{info, warn};
+use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, LocalFree};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
+use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
+use windows_sys::Win32::UI::Shell::{
+    SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+use windows_sys::core::BOOL;
+
+use super::{
+    LaunchRequest, PIPE_PREFIX, Program, RegisterRequest, Registry, Reply, Request, arguments,
+    check_launch, check_register, parse_arguments, read_frame, write_frame,
+};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Compass's one connection to the broker, `None` until it starts or after it's lost.
+static BROKER: Mutex<Option<NamedPipeServer>> = Mutex::const_new(None);
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum BrokerError {
+    #[error("the administrator prompt was declined")]
+    Declined,
+    #[error("starting the elevated helper: {0}")]
+    Start(io::Error),
+    #[error("the elevated helper didn't connect in time")]
+    NotConnected,
+    #[error("pid {0}, not the elevated helper, took its pipe")]
+    Foreign(u32),
+    #[error("lost the elevated helper: {0}")]
+    Lost(io::Error),
+    #[error("the elevated helper didn't answer in time")]
+    TimedOut,
+    #[error("the elevated helper refused: {0}")]
+    Refused(String),
+}
+
+/// Starts the broker for the session behind one UAC prompt; a decline only logs.
+pub(crate) async fn start_for_session() {
+    let mut broker = BROKER.lock().await;
+    match start().await {
+        Ok(pipe) => *broker = Some(pipe),
+        Err(error) => warn!("no elevated helper for now, the next launch asks again: {error}"),
+    }
+}
+
+/// Starts the broker unless it runs, so a declined prompt shows before anything starts.
+pub(crate) async fn ready() -> Result<(), BrokerError> {
+    let mut broker = BROKER.lock().await;
+    if broker.is_none() {
+        *broker = Some(start().await?);
+    }
+
+    Ok(())
+}
+
+/// Starts `spec` elevated through the broker, giving its pid.
+pub(crate) async fn launch(spec: &LaunchSpec, kind: Program) -> Result<u32, BrokerError> {
+    let request = Request::Launch(LaunchRequest {
+        program: spec.program.clone(),
+        args: spec.args.clone(),
+        env: spec.env.clone(),
+        kind,
+    });
+
+    match exchange(&request).await? {
+        Reply::Launched { pid } => Ok(pid),
+        reply => Err(unexpected(&reply)),
+    }
+}
+
+/// Sends `request` and waits for the reply, starting a broker first if there's none.
+async fn exchange(request: &Request) -> Result<Reply, BrokerError> {
+    let mut broker = BROKER.lock().await;
+    let mut pipe = match broker.take() {
+        Some(pipe) => pipe,
+        None => start().await?,
+    };
+
+    // A write fails only once the broker has exited, so it never saw the request.
+    if let Err(error) = write_frame(&mut pipe, request).await {
+        info!("the elevated helper is gone ({error}), starting another");
+        pipe = start().await?;
+        write_frame(&mut pipe, request)
+            .await
+            .map_err(BrokerError::Lost)?;
+    }
+
+    let reply = time::timeout(REPLY_TIMEOUT, read_frame(&mut pipe))
+        .await
+        .map_err(|_| BrokerError::TimedOut)?
+        .map_err(BrokerError::Lost)?;
+
+    *broker = Some(pipe);
+
+    match reply {
+        Reply::Refused(reason) => Err(BrokerError::Refused(reason)),
+        reply => Ok(reply),
+    }
+}
+
+fn unexpected(reply: &Reply) -> BrokerError {
+    BrokerError::Lost(io::Error::other(format!("unexpected reply {reply:?}")))
+}
+
+/// Creates the pipe, starts the broker on it behind the UAC prompt and waits for it to connect.
+async fn start() -> Result<NamedPipeServer, BrokerError> {
+    // Any 32 random bytes do, and the admin token's generator makes just that.
+    let name = format!("{PIPE_PREFIX}{}", openshen::generate_admin_token());
+    let pipe = create_pipe(&name).map_err(BrokerError::Start)?;
+
+    let parameters = arguments(&name, process::id());
+    let broker = tokio::task::spawn_blocking(move || run_elevated(&parameters))
+        .await
+        .map_err(|error| BrokerError::Start(io::Error::other(error)))??;
+
+    time::timeout(CONNECT_TIMEOUT, pipe.connect())
+        .await
+        .map_err(|_| BrokerError::NotConnected)?
+        .map_err(BrokerError::Start)?;
+
+    let client =
+        pipe_pid(pipe.as_raw_handle(), GetNamedPipeClientProcessId).map_err(BrokerError::Start)?;
+    // SAFETY: `broker` is a process handle we own, open for the whole call.
+    let started = unsafe { GetProcessId(broker.as_raw_handle()) };
+    if client != started {
+        return Err(BrokerError::Foreign(client));
+    }
+
+    info!("the elevated helper is up as pid {client}");
+
+    Ok(pipe)
+}
+
+/// Creates the pipe's only instance, open to this user and Administrators, local clients only.
+fn create_pipe(name: &str) -> io::Result<NamedPipeServer> {
+    let descriptor = user_only_descriptor()?;
+    let mut attributes = SECURITY_ATTRIBUTES {
+        nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).expect("a few bytes"),
+        lpSecurityDescriptor: descriptor.0,
+        bInheritHandle: 0,
+    };
+
+    // SAFETY: `attributes` and the descriptor it points at outlive the call.
+    unsafe {
+        ServerOptions::new()
+            .first_pipe_instance(true)
+            .max_instances(1)
+            .reject_remote_clients(true)
+            .create_with_security_attributes_raw(name, (&raw mut attributes).cast())
+    }
+}
+
+/// Memory Windows handed us from `LocalAlloc`, freed on drop.
+struct Local<T>(*mut T);
+
+impl<T> Drop for Local<T> {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from a Windows call that allocates with `LocalAlloc`.
+        unsafe { LocalFree(self.0.cast()) };
+    }
+}
+
+/// Administrators stay in for an over-the-shoulder prompt, where the broker is another account.
+fn user_only_descriptor() -> io::Result<Local<c_void>> {
+    let sddl = wide(format!("D:P(A;;GA;;;{})(A;;GA;;;BA)", user_sid()?));
+    let mut descriptor = ptr::null_mut();
+    // SAFETY: `sddl` is NUL-terminated and `descriptor` is a valid out pointer.
+    let converted = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &raw mut descriptor,
+            ptr::null_mut(),
+        )
+    };
+    if converted == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(Local(descriptor))
+}
+
+/// Gives the user this process runs as, as an SDDL SID like `S-1-5-21-...`.
+fn user_sid() -> io::Result<String> {
+    // SAFETY: no preconditions; the pseudo-handle needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    let mut token = ptr::null_mut();
+    // SAFETY: `process` is valid and `token` is a valid out pointer.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: `OpenProcessToken` succeeded, so the handle is ours to close.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+
+    let mut size = 0;
+    // SAFETY: a null buffer of length zero only asks for the size.
+    unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            ptr::null_mut(),
+            0,
+            &raw mut size,
+        )
+    };
+
+    // `u64`s keep the buffer aligned for `TOKEN_USER`.
+    let mut buffer = vec![0_u64; usize::try_from(size).expect("a token is small").div_ceil(8)];
+    // SAFETY: `buffer` holds at least `size` bytes.
+    let read = unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut size,
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: the call above filled `buffer`, aligned for it, with a `TOKEN_USER`.
+    let sid = unsafe { buffer.as_ptr().cast::<TOKEN_USER>().read() }
+        .User
+        .Sid;
+    let mut text = ptr::null_mut();
+    // SAFETY: `sid` points into `buffer`, still alive, and `text` is a valid out pointer.
+    if unsafe { ConvertSidToStringSidW(sid, &raw mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let text = Local(text);
+    let mut length = 0;
+    // SAFETY: the string is NUL-terminated, so each unit up to the NUL is readable.
+    while unsafe { *text.0.wrapping_add(length) } != 0 {
+        length += 1;
+    }
+
+    // SAFETY: those `length` units are initialized and live as long as `text`.
+    let units = unsafe { slice::from_raw_parts(text.0, length) };
+
+    Ok(String::from_utf16_lossy(units))
+}
+
+/// Starts this exe elevated and hidden with `parameters`, blocking on the UAC prompt.
+fn run_elevated(parameters: &str) -> Result<OwnedHandle, BrokerError> {
+    let exe = env::current_exe().map_err(BrokerError::Start)?;
+    let (verb, file, parameters) = (wide("runas"), wide(&exe), wide(parameters));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).expect("a few hundred bytes"),
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: verb.as_ptr(),
+        lpFile: file.as_ptr(),
+        lpParameters: parameters.as_ptr(),
+        nShow: SW_HIDE,
+        ..Default::default()
+    };
+
+    // SAFETY: `info` carries its size, and its strings are NUL-terminated and outlive the call.
+    if unsafe { ShellExecuteExW(&raw mut info) } == 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == i32::try_from(ERROR_CANCELLED).ok() {
+            return Err(BrokerError::Declined);
+        }
+
+        return Err(BrokerError::Start(error));
+    }
+
+    if info.hProcess.is_null() {
+        return Err(BrokerError::Start(io::Error::other(
+            "Windows gave no process handle",
+        )));
+    }
+
+    // SAFETY: `SEE_MASK_NOCLOSEPROCESS` hands the process handle to us to close.
+    Ok(unsafe { OwnedHandle::from_raw_handle(info.hProcess) })
+}
+
+fn pipe_pid(
+    pipe: RawHandle,
+    query: unsafe extern "system" fn(HANDLE, *mut u32) -> BOOL,
+) -> io::Result<u32> {
+    let mut pid = 0;
+    // SAFETY: `pipe` is a live pipe handle and `pid` a valid out pointer.
+    if unsafe { query(pipe, &raw mut pid) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(pid)
+}
+
+fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
+    text.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// Runs the broker on the pipe named after `--broker` until Compass hangs up.
+///
+/// It writes no file, not even a log, so stderr and the exit code are all a failure leaves.
+pub(crate) fn serve(args: impl Iterator<Item = String>) -> ExitCode {
+    let Some((pipe, parent)) = parse_arguments(args) else {
+        eprintln!("usage: ys-compass --broker <pipe> <pid>");
+        return ExitCode::FAILURE;
+    };
+
+    let served = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .and_then(|runtime| runtime.block_on(serve_pipe(&pipe, parent)));
+
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("the elevated helper stopped: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
+    let mut pipe = ClientOptions::new().open(name)?;
+    let server = pipe_pid(pipe.as_raw_handle(), GetNamedPipeServerProcessId)?;
+    if server != parent {
+        return Err(io::Error::other(format!(
+            "pid {server}, not Compass's {parent}, serves the pipe"
+        )));
+    }
+
+    let data_dir = settings::data_dir().map_err(io::Error::other)?;
+    let library = ModLibrary::new(&data_dir);
+    loop {
+        let request = match read_frame(&mut pipe).await {
+            Ok(request) => request,
+            Err(error) if is_hang_up(&error) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+
+        write_frame(&mut pipe, &handle(request, library.root())).await?;
+    }
+}
+
+fn is_hang_up(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+    )
+}
+
+fn handle(request: Request, library: &Path) -> Reply {
+    let outcome = match request {
+        Request::Launch(launch) => {
+            start_program(&launch, library).map(|pid| Reply::Launched { pid })
+        }
+        Request::Register(register) => write_hklm(&register).map(|()| Reply::Registered),
+    };
+
+    outcome.unwrap_or_else(Reply::Refused)
+}
+
+fn start_program(request: &LaunchRequest, library: &Path) -> Result<u32, String> {
+    let checked = check_launch(request, library).map_err(|refusal| refusal.to_string())?;
+    let child = Command::new(without_verbatim_prefix(&checked.program))
+        .args(&request.args)
+        .envs(request.env.iter().map(|(name, value)| (name, value)))
+        .current_dir(without_verbatim_prefix(&checked.cwd))
+        .spawn()
+        .map_err(|error| format!("starting {}: {error}", checked.program.display()))?;
+
+    Ok(child.id())
+}
+
+fn write_hklm(request: &RegisterRequest) -> Result<(), String> {
+    let paths = check_register(request).map_err(|refusal| refusal.to_string())?;
+    let target = match request.registry {
+        Registry::Offline => Target::Offline(None),
+        Registry::Installer => Target::Installer(None),
+    };
+
+    offline::reregister(&paths, request.layout, &target)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}

@@ -181,6 +181,9 @@ pub(crate) enum LaunchError {
     Files(#[from] LaunchFilesError),
     #[error("putting the game's files back: {0}")]
     Restore(LaunchFilesError),
+    #[cfg(windows)]
+    #[error(transparent)]
+    Broker(#[from] crate::broker::BrokerError),
 }
 
 #[derive(Debug)]
@@ -2075,30 +2078,34 @@ async fn launch(
     _step: &watch::Sender<Option<LaunchStep>>,
     _cancelled: &watch::Receiver<bool>,
 ) -> Result<Option<LaunchCommand>, LaunchError> {
-    if !install.env.is_empty() {
-        warn!(
-            "ignoring {} environment variables: an elevated launch can't carry them",
-            install.env.len()
-        );
-    }
+    use crate::broker::{self, Program};
 
     if wraps_the_game(plan) && !plan.args.is_empty() {
         warn!("the companion that starts the game can't pass it the install's launch arguments");
     }
 
+    // A declined prompt fails here, before the first program, rather than as a companion's error.
+    broker::ready().await?;
+
     let companions = plan.mods.companions.clone();
-    let game_spec = game.launch_spec(plan.args.clone());
+    let mut game_spec = game.launch_spec(plan.args.clone());
+    game_spec.env = install.env.clone().into_iter().collect();
+    let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut specs = Vec::new();
         for start in start_order(&companions) {
             let spec = match start {
-                Start::Game => game_spec.clone(),
-                Start::Companion(step) => companion_spec(step),
+                Start::Game => (game_spec.clone(), Program::Game),
+                Start::Companion(step) => (companion_spec(step), Program::Companion),
             };
             specs.push((start, spec));
         }
 
-        start_each(&specs, |spec| Ok(game::launch_elevated(spec)?))
+        start_each(&specs, |(spec, kind)| {
+            let pid = runtime.block_on(broker::launch(spec, *kind))?;
+            info!("started {} as pid {pid}", spec.program.display());
+            Ok(())
+        })
     })
     .await??;
 
