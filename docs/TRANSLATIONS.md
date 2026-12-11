@@ -288,3 +288,11 @@ Source issues:
 - home.open_to_lan: lets players on the same network join the Local Server; "LAN" may stay as is where the locale uses it. home.server_address is the Hosted server's address.
 - home.startup_args is gone: Custom Start-up Arguments now lives only in Game Settings.
 - mods.others_off, reworded in every locale: it sits above the patch row, which can still read Loaded, so it names the Mod Library as mods.library reads and says the client patch (mods.patch) isn't affected.
+
+## Every locale: Offline mode
+
+- launch.offline_admin, launch.offline_failed, launch.offline_files, launch.offline_keys, launch.offline_other_server, launch.offline_server_running: ours in every locale. "Offline" is the server mode as server_mode.offline names it; es-es, fr-fr and the others that translate the mode keep its translated name. "Register" means writing the server's path and hash where the client patch looks for them (the Windows registry, or the Wine prefix's), not an account sign-up.
+- launch.offline_files: the Server page only shows for Local Server, so the sentence sends the user there and back; it must name the modes as server_mode.local and server_mode.offline read.
+- launch.offline_keys: `{folder}` is the server's `resources/keys` folder; "stock keys" as server.keys_missing says it.
+- launch.offline_other_server: `{path}` is another copy's server binary; "portable" is YS Compass run from a folder with a `portable` file beside it, keeping its data there.
+- server_mode.offline_unavailable is gone: Offline is a normal choice in the server mode combo now.
