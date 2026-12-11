@@ -64,11 +64,18 @@ the client only ever sends a code from that list.
   install isn't built yet.
 - The installed version: `game_version` in the folder's `config.ini`, which HoYoPlay writes and
   Compass writes after every job, keeping every key it doesn't own. With no `game_version` there
-  (Twintail leaves no `config.ini`) and no patch unfinished, `installed_version` reads the
-  executable's release tag (`OSRELWin7.2.0` Global, `CNRELWin<x.y.z>` CN and Bilibili) in 1 MiB
-  chunks, takes it when every tag agrees, and writes it to `config.ini` so the scan runs once.
-  Unit tests cover the tag matcher and the write-back; adopting such an install is an in-app
-  check. With no tag either, the install is offered a repair against the live version.
+  (an install made by another launcher, seen with Twintail) and no job unfinished (no
+  `.compass_patching`, no fischl job folder but a finished preload's `.patching`),
+  `installed_version` reads the executable's release tag (`OSRELWin7.2.0` Global;
+  `CNRELWin<x.y.z>` CN and Bilibili, unconfirmed) in 1 MiB chunks, takes it when every tag
+  agrees, and writes only `game_version` to `config.ini`, so the scan runs once. No channel keys:
+  with no `config.ini` a Bilibili folder reads as CN. A scan that finds nothing or can't write is
+  remembered for the session until the executable's size or mtime changes, and a read error
+  counts as no tag. Launch backup folders are named from `config.ini` alone. Known limit: an
+  install another launcher left mid-update, with the new executable in place, reads as the new
+  version; Repair settles it. Unit tests cover the tag matcher, the write-back and the skips;
+  adopting such an install is an in-app check. With no tag either, the install is offered a
+  repair against the live version.
 - The voice packs: `<Data>/Persistent/audio_lang_14` holds one voice folder name per line
   (`Chinese`, `English(US)`, `Japanese`, `Korean`), which map to HoYoPlay's category codes
   `zh-cn`, `en-us`, `ja-jp` and `ko-kr`.
@@ -309,7 +316,9 @@ Decisions beyond the sections above:
   `config.ini`'s version and its tag is still live. Any other failure, or any mismatch, empties
   the marker and the next Update repairs. A repair writes an empty marker before it starts, since
   it overwrites files in place, and once it succeeds removes the marker and `.patching`, unless
-  `.patching` holds a finished preload newer than the repaired build.
+  `.patching` holds a finished preload newer than the repaired build. An install writes one
+  too, removed once `config.ini` has the version, so an install stopped after the game's
+  manifest (the executable in place, a voice pack missing) still repairs.
 - An installed version newer than the live tag is up to date: an update never downgrades.
 - Space needed: install, the selected manifests' uncompressed size; update, twice the diff size
   (blobs plus staged files), or a manifest's full uncompressed size from `getBuild` when the
