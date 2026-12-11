@@ -40,6 +40,13 @@ pub struct CompanionStep {
     pub start: CompanionStart,
 }
 
+/// One program a launch starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start<'a> {
+    Game,
+    Companion(&'a CompanionStep),
+}
+
 /// What a launch does with the enabled mods.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
@@ -91,10 +98,11 @@ enum Dll<'a> {
 
 /// Decides where each mod goes for `target`.
 ///
-/// Two proxies of one name are refused.
+/// Two proxies of one name are refused, and so are two companions that start the game.
 pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
     let mut plan = Plan::default();
     let mut proxies: Vec<(String, &str)> = Vec::new();
+    let mut wrapping: Option<&str> = None;
     for loaded in mods {
         let manifest = &loaded.manifest;
         let dll = dll_choice(manifest, target);
@@ -117,6 +125,17 @@ pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
         }
 
         if let Some(companion) = &manifest.companion {
+            if companion.start == CompanionStart::Wrapping {
+                if let Some(holder) = wrapping {
+                    return Err(ModsError::WrappingConflict {
+                        holder: holder.to_owned(),
+                        other: manifest.name.clone(),
+                    });
+                }
+
+                wrapping = Some(&manifest.name);
+            }
+
             plan.companions.push(CompanionStep {
                 id: loaded.id.clone(),
                 exe: loaded.dir.join(&companion.exe),
@@ -129,6 +148,26 @@ pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
     }
 
     Ok(plan)
+}
+
+/// The game and its companions in the order a launch starts them, each group in plan order.
+///
+/// A wrapping companion takes the game's place, since it starts the game itself.
+pub fn start_order(companions: &[CompanionStep]) -> Vec<Start<'_>> {
+    let starting = |start: CompanionStart| {
+        companions
+            .iter()
+            .filter(move |step| step.start == start)
+            .map(Start::Companion)
+    };
+    let game = starting(CompanionStart::Wrapping)
+        .next()
+        .unwrap_or(Start::Game);
+
+    starting(CompanionStart::Before)
+        .chain([game])
+        .chain(starting(CompanionStart::After))
+        .collect()
 }
 
 /// Open Shen prefers the chainload, which an `Astrolabe.dll` proxy also becomes.
@@ -585,6 +624,83 @@ mod tests {
             );
             assert!(plan.skipped.is_empty(), "not skipped on {target:?}");
         }
+    }
+
+    fn companion(id: &str, start: CompanionStart) -> Mod {
+        Mod {
+            id: ModId::try_from(id.to_owned()).expect("valid id"),
+            dir: PathBuf::from("/data/mods").join(id),
+            manifest: ModManifest {
+                name: id.to_owned(),
+                proxy: None,
+                chainload: None,
+                companion: Some(CompanionProgram {
+                    exe: format!("{id}.exe"),
+                    args: Vec::new(),
+                    start,
+                }),
+            },
+        }
+    }
+
+    fn names(order: &[Start<'_>]) -> Vec<String> {
+        order
+            .iter()
+            .map(|start| match start {
+                Start::Game => "game".to_owned(),
+                Start::Companion(step) => step.id.to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn two_wrapping_companions_conflict_naming_the_holder() {
+        let mods = [
+            companion("unlocker", CompanionStart::Wrapping),
+            companion("loader", CompanionStart::Before),
+            companion("other", CompanionStart::Wrapping),
+        ];
+
+        let refused = plan(&mods, Target::Official);
+
+        assert!(
+            matches!(
+                refused,
+                Err(ModsError::WrappingConflict { ref holder, ref other })
+                    if holder == "unlocker" && other == "other"
+            ),
+            "conflict: {refused:?}"
+        );
+    }
+
+    #[test]
+    fn companions_start_before_then_the_game_then_after_in_plan_order() {
+        let mods = [
+            companion("late-one", CompanionStart::After),
+            companion("early-one", CompanionStart::Before),
+            companion("late-two", CompanionStart::After),
+            companion("early-two", CompanionStart::Before),
+        ];
+        let plan = plan(&mods, Target::OpenShen).expect("plans");
+
+        let order = start_order(&plan.companions);
+
+        let expected = ["early-one", "early-two", "game", "late-one", "late-two"];
+        assert_eq!(names(&order), expected);
+    }
+
+    #[test]
+    fn a_wrapping_companion_starts_in_the_games_place() {
+        let mods = [
+            companion("overlay", CompanionStart::After),
+            companion("unlocker", CompanionStart::Wrapping),
+            companion("loader", CompanionStart::Before),
+        ];
+        let plan = plan(&mods, Target::Official).expect("plans");
+
+        let order = start_order(&plan.companions);
+
+        assert_eq!(names(&order), ["loader", "unlocker", "overlay"]);
     }
 
     struct Game {

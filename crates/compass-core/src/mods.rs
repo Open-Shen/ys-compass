@@ -11,7 +11,8 @@ pub use library::{
     ProxyDll,
 };
 pub use placement::{
-    CompanionStep, FileCopy, InstallMods, PlacedFile, Placement, Plan, Target, plan,
+    CompanionStep, FileCopy, InstallMods, PlacedFile, Placement, Plan, Start, Target, plan,
+    start_order,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +43,8 @@ pub enum ModsError {
         holder: String,
         other: String,
     },
+    #[error("{holder} already starts the game, so {other} can't")]
+    WrappingConflict { holder: String, other: String },
     #[error("{} already exists in the game folder", .0.display())]
     Occupied(PathBuf),
     #[error("the last launch's mod files aren't all removed yet")]
