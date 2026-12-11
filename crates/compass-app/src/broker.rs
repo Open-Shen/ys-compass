@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 #[cfg(windows)]
-pub(crate) use windows::{launch, ready, register, running, serve, start_for_session};
+pub(crate) use windows::{
+    launch, ready, register, release, running, serve, start_for_session, unlock,
+};
 
 /// Far above any launch's arguments and environment, far below what a flood could make us hold.
 const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -38,6 +40,8 @@ const CODE_LOADING_PREFIXES: [&str; 3] = ["COR_PROFILER_PATH", "CORECLR_", "DOTN
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Request {
     Launch(LaunchRequest),
+    Verify(GameRequest),
+    Release(GameRequest),
     Register(RegisterRequest),
 }
 
@@ -51,6 +55,12 @@ pub(crate) struct LaunchRequest {
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct GameRequest {
+    pub(crate) program: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RegisterRequest {
     pub(crate) install_dir: PathBuf,
     pub(crate) user_dir: PathBuf,
@@ -60,6 +70,8 @@ pub(crate) struct RegisterRequest {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Reply {
     Launched { pid: u32 },
+    Verified,
+    Released,
     Registered,
     Refused(String),
 }
@@ -76,6 +88,8 @@ pub(crate) enum BrokerError {
     Start(io::Error),
     #[error("the elevated helper didn't connect in time")]
     NotConnected,
+    #[error("no elevated helper is running")]
+    NotRunning,
     #[error("pid {0}, not the elevated helper, took its pipe")]
     Foreign(u32),
     #[error("lost the elevated helper: {0}")]
@@ -322,6 +336,10 @@ mod tests {
             args: vec!["-screen-width".to_owned(), "a \"b\"".to_owned()],
             env: vec![("DXVK_HUD".to_owned(), "1".to_owned())],
         });
+        let game = || GameRequest {
+            program: PathBuf::from(r"C:\Games\GenshinImpact.exe"),
+        };
+        let (verify, release) = (Request::Verify(game()), Request::Release(game()));
         let register = Request::Register(RegisterRequest {
             install_dir: PathBuf::from(r"C:\Open Shen"),
             user_dir: PathBuf::from(r"C:\Users\me\Open Shen"),
@@ -329,9 +347,13 @@ mod tests {
         });
 
         assert_eq!(round_trip(&launch).await.unwrap(), launch, "launch");
+        assert_eq!(round_trip(&verify).await.unwrap(), verify, "verify");
+        assert_eq!(round_trip(&release).await.unwrap(), release, "release");
         assert_eq!(round_trip(&register).await.unwrap(), register, "register");
         for reply in [
             Reply::Launched { pid: 4242 },
+            Reply::Verified,
+            Reply::Released,
             Reply::Registered,
             Reply::Refused("no".to_owned()),
         ] {
@@ -361,12 +383,21 @@ mod tests {
     async fn malformed_and_unknown_messages_are_refused() {
         let launch = r#"{"Launch":{"program":"a","args":[],"env":[]}}"#;
         let extra = r#"{"Launch":{"program":"a","args":[],"env":[],"shell":true}}"#;
+        let verify_extra = r#"{"Verify":{"program":"a","args":[]}}"#;
+        let release_extra = r#"{"Release":{"program":"a","all":true}}"#;
 
         assert!(
             read_bytes(&frame(launch)).await.is_ok(),
             "the shape itself reads"
         );
-        for body in [r#"{"Run":{"command":"cmd"}}"#, extra, r#"{"Launch":"#, ""] {
+        for body in [
+            r#"{"Run":{"command":"cmd"}}"#,
+            extra,
+            verify_extra,
+            release_extra,
+            r#"{"Launch":"#,
+            "",
+        ] {
             assert!(read_bytes(&frame(body)).await.is_err(), "{body}");
         }
         assert!(read_bytes(&frame(launch)[..6]).await.is_err(), "cut short");

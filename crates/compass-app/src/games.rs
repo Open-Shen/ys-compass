@@ -567,6 +567,8 @@ impl Games {
             let (files, persist) = (launch_files(install), self.persister(&install.id, cx));
             let backup_root = swap::backup_root(self.data_dir(cx), &install.id.0);
             let folder = install.folder.clone();
+            #[cfg(windows)]
+            let unlocked = install.folder.clone();
             let fresh = install
                 .region
                 .known()
@@ -586,6 +588,8 @@ impl Games {
                         .await
                         .map_err(job_error)?;
                     let slot = jobs.claim(&game)?;
+                    #[cfg(windows)]
+                    let _unlocked = crate::broker::unlock(unlocked).await;
                     let job = match kind {
                         JobKind::Install => Job::Install { voice_packs },
                         JobKind::Update => Job::Update,
@@ -1124,6 +1128,8 @@ impl Games {
             install.folder.clone(),
         );
         if removal == Removal::ListOnly {
+            #[cfg(windows)]
+            release_for_good(folder, cx);
             self.forget(&id, cx);
             Self::delete_prefix(prefix, name, cx);
             return;
@@ -1131,7 +1137,11 @@ impl Games {
 
         let (done_sender, done) = oneshot::channel();
         let jobs = self.jobs.clone();
+        #[cfg(windows)]
+        let unlocked = folder.clone();
         let run = runtime::spawn(cx, async move {
+            #[cfg(windows)]
+            let _unlocked = crate::broker::unlock(unlocked).await;
             done_sender.send(jobs.delete(folder).await).ok();
         });
 
@@ -1221,14 +1231,18 @@ impl Games {
                         None => cx.emit(GamesEvent::RelocateFailed { name, error }),
                     }
                 }
-                _ => games.store.update(cx, |store, cx| {
-                    store.update_settings(
-                        |settings| {
-                            locate_install(settings, Some(&id), folder, region, None);
-                        },
-                        cx,
-                    );
-                }),
+                _ => {
+                    #[cfg(windows)]
+                    release_for_good(old, cx);
+                    games.store.update(cx, |store, cx| {
+                        store.update_settings(
+                            |settings| {
+                                locate_install(settings, Some(&id), folder, region, None);
+                            },
+                            cx,
+                        );
+                    });
+                }
             },
         );
     }
@@ -1238,6 +1252,13 @@ impl Games {
             store.update_installs(|installs| installs.retain(|install| install.id != *id), cx);
         });
     }
+}
+
+/// Has the broker let go of the game in `folder` for good, now the install has left it.
+#[cfg(windows)]
+fn release_for_good(folder: PathBuf, cx: &App) {
+    let release = runtime::spawn(cx, crate::broker::release(folder));
+    cx.background_spawn(release).detach();
 }
 
 /// What a launch saves through the settings store.
