@@ -465,6 +465,7 @@
   "server.error_advertise_port": "Port yang diumumkan tidak boleh 0.",
   "server.error_files": "Compass tidak dapat menulis file server. Detailnya ada di log.",
   "server.error_keys": "Tidak dapat membuat kunci server di {folder}. Detailnya ada di log.",
+  "server.error_keys_rejected": "Server tidak akan berjalan selama {files} ada di folder kunci kliennya. Pindahkan file itu keluar dari folder tersebut, lalu coba lagi.",
   "server.error_no_install": "Pilih instalasi dalam mode Server lokal, lalu mulai lagi.",
   "server.error_port": "Gunakan port dari 1 sampai 65535 yang tidak dipakai dua port lainnya.",
   "server.error_region": "Open Shen tidak menerima nama wilayah {region}. Gunakan hingga 32 huruf kecil, angka, atau _, diawali dengan huruf.",

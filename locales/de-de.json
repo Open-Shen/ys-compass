@@ -465,6 +465,7 @@
   "server.error_advertise_port": "Der nach außen gemeldete Port darf nicht 0 sein.",
   "server.error_files": "Compass konnte die Serverdateien nicht schreiben. Details stehen im Protokoll.",
   "server.error_keys": "Compass konnte die Serverschlüssel in {folder} nicht erstellen. Details stehen im Protokoll.",
+  "server.error_keys_rejected": "Der Server startet nicht, solange {files} in seinem Ordner für Client-Schlüssel liegt. Verschiebe die Datei aus diesem Ordner und versuche es dann erneut.",
   "server.error_no_install": "Im Modus „Lokaler Server“ eine Installation auswählen und erneut starten.",
   "server.error_port": "Nutze einen Port von 1 bis 65535, den die anderen beiden Ports nicht verwenden.",
   "server.error_region": "Open Shen akzeptiert den Regionsnamen {region} nicht. Bis zu 32 Kleinbuchstaben, Ziffern oder _ verwenden, beginnend mit einem Buchstaben.",

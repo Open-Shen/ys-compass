@@ -465,6 +465,7 @@
   "server.error_advertise_port": "公開ポートに 0 は指定できません。",
   "server.error_files": "Compass はサーバーのファイルを書き込めませんでした。詳細はログを確認してください。",
   "server.error_keys": "{folder} にサーバーのキーを作成できませんでした。詳細はログを確認してください。",
+  "server.error_keys_rejected": "{files} がクライアントキーのフォルダーにあると、サーバーは起動しません。そのフォルダーから移動してから、もう一度お試しください。",
   "server.error_no_install": "ローカルサーバーモードでインストールを選択してから、もう一度開始してください。",
   "server.error_port": "1～65535 のうち、他の 2 つのポートが使っていない番号を指定してください。",
   "server.error_region": "Open Shen ではサーバー名 {region} を使用できません。英小文字で始まる、英小文字・数字・_ からなる 32 文字以内の名前にしてください。",

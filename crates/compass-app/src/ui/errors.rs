@@ -133,6 +133,16 @@ pub(crate) fn keys_error_text(error: &KeysError) -> String {
     match error {
         KeysError::UserDir(_) => t("launch.offline_user_dir"),
         KeysError::Place { dir, .. } => tf("server.error_keys", &[("folder", &dir.display())]),
+        KeysError::Rejected(files) => {
+            let files: Vec<String> = files
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect();
+            tf(
+                "server.error_keys_rejected",
+                &[("files", &files.join(", "))],
+            )
+        }
     }
 }
 

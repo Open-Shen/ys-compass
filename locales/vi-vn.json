@@ -465,6 +465,7 @@
   "server.error_advertise_port": "Cổng công bố không được là 0.",
   "server.error_files": "Compass không thể ghi tệp của máy chủ. Nhật ký có chi tiết.",
   "server.error_keys": "Không thể tạo khóa của máy chủ trong {folder}. Nhật ký có chi tiết.",
+  "server.error_keys_rejected": "Máy chủ sẽ không khởi động khi có {files} trong thư mục khóa máy khách của nó. Hãy chuyển tệp ra khỏi thư mục đó, rồi thử lại.",
   "server.error_no_install": "Hãy chọn một bản cài đặt ở chế độ Máy chủ cục bộ, rồi khởi động lại.",
   "server.error_port": "Dùng một cổng từ 1 đến 65535 mà hai cổng còn lại không dùng.",
   "server.error_region": "Open Shen không chấp nhận tên khu vực {region}. Dùng tối đa 32 ký tự gồm chữ thường, chữ số hoặc _, bắt đầu bằng một chữ cái.",

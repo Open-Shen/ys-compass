@@ -304,3 +304,4 @@ Source issues:
 - launch.offline_downloading, server.offline_running: new. They keep an Offline game and the Server page's server or download from running at once; "Offline" as server_mode.offline reads, "Server page" as launch.offline_server_running says it.
 - launch.offline_files is gone: an Offline launch now downloads a missing server itself.
 - launch.offline_game_running: new. Only one install may play in Offline mode at a time, since every Offline game shares one server; "install" is a game install as Compass's rail lists them, "Offline" as server_mode.offline reads.
+- server.error_keys_rejected: new. `{files}` is one or more file paths in the server's `resources/keys/client` folder, joined by ", ", that the server refuses to start with (a name with no key number, or a number used twice). Shown on a Local server start and an Offline launch; "client keys" are the server's key files for the game client, not keyboard keys.

@@ -465,6 +465,7 @@
   "server.error_advertise_port": "Le port annoncé ne peut pas être 0.",
   "server.error_files": "Compass n'a pas pu écrire les fichiers du serveur. Le journal contient les détails.",
   "server.error_keys": "Impossible de créer les clés du serveur dans {folder}. Le journal contient les détails.",
+  "server.error_keys_rejected": "Le serveur ne démarrera pas avec {files} dans son dossier de clés client. Sortez le fichier de ce dossier, puis réessayez.",
   "server.error_no_install": "Choisissez une installation dans le mode Serveur local, puis relancez.",
   "server.error_port": "Utilisez un port de 1 à 65535 que les deux autres ports n'utilisent pas.",
   "server.error_region": "Open Shen n'accepte pas le nom de région {region}. Utilisez jusqu'à 32 lettres minuscules, chiffres ou _, en commençant par une lettre.",

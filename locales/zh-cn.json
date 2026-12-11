@@ -465,6 +465,7 @@
   "server.error_advertise_port": "对外公布的端口不能为 0。",
   "server.error_files": "Compass 无法写入服务器文件。详情见日志。",
   "server.error_keys": "无法在 {folder} 中创建服务器密钥。详情见日志。",
+  "server.error_keys_rejected": "客户端密钥文件夹中有 {files} 时服务器无法启动。请将其移出该文件夹后再试。",
   "server.error_no_install": "请在本地服务器模式中选择一个安装，然后重新启动。",
   "server.error_port": "请使用 1 到 65535 之间、另外两个端口未使用的端口。",
   "server.error_region": "Open Shen 不接受区服名称 {region}。请使用不超过 32 个小写字母、数字或 _，并以字母开头。",

@@ -465,6 +465,7 @@
   "server.error_advertise_port": "對外公告的連接埠不能為 0。",
   "server.error_files": "Compass 無法寫入伺服器檔案。詳細資訊請見記錄檔。",
   "server.error_keys": "無法在 {folder} 中建立伺服器金鑰。詳細資訊請見記錄檔。",
+  "server.error_keys_rejected": "用戶端金鑰資料夾中有 {files} 時伺服器無法啟動。請將其移出該資料夾後再試。",
   "server.error_no_install": "請在本機伺服器模式中選擇一個安裝，然後重新啟動。",
   "server.error_port": "請使用 1 到 65535 之間、另外兩個連接埠未使用的連接埠。",
   "server.error_region": "Open Shen 不接受伺服器名稱 {region}。請使用最多 32 個小寫字母、數字或 _，並以字母開頭。",

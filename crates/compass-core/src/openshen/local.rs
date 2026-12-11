@@ -8,7 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use open_shen_install::config::LATEST;
 use open_shen_install::net::Stream;
 use open_shen_install::{keys, locations, paths};
-use tracing::{info, warn};
+use tracing::info;
 
 use super::autopatch::{self, AutopatchError};
 use crate::settings;
@@ -37,6 +37,8 @@ pub enum KeysError {
         dir: PathBuf,
         source: Box<open_shen_install::Error>,
     },
+    #[error("the server won't start with {:?} in its client keys", .0)]
+    Rejected(Vec<PathBuf>),
 }
 
 /// What went wrong with a download, in the terms the UI explains it.
@@ -229,21 +231,20 @@ fn keys_target(paths: &ServerPaths) -> Result<PathBuf, KeysError> {
 
 /// Places the server keys `paths` lacks as the installer does, never replacing one.
 ///
-/// Logs the client key files the server would refuse to start with.
+/// Refuses, writing nothing, while a client key file would stop the server from starting.
 pub fn place_keys(paths: &ServerPaths) -> Result<(), KeysError> {
     let dir = keys_target(paths)?;
+    // `place` never adds a file `rejected` lists, so one check up front covers both.
+    let rejected = keys::rejected(&dir);
+    if !rejected.is_empty() {
+        return Err(KeysError::Rejected(rejected));
+    }
+
     let _one_at_a_time = PLACING.lock().unwrap_or_else(PoisonError::into_inner);
     let written = keys::place(&dir)
         .map_err(|source| KeysError::Place { dir: dir.clone(), source: Box::new(source) })?;
     if !written.is_empty() {
         info!("placed the server keys {written:?}");
-    }
-
-    for stray in keys::rejected(&dir) {
-        warn!(
-            "the server won't start with {} in its client keys",
-            stray.display()
-        );
     }
 
     Ok(())
@@ -398,6 +399,26 @@ mod tests {
 
             assert_eq!(failures, 0);
         }
+    }
+
+    #[test]
+    fn a_client_key_the_server_refuses_stops_placing_before_any_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ServerPaths::from_dirs(dir.path(), dir.path());
+        let stray = paths.keys_dir().join("client").join("x.der");
+        fs::create_dir_all(stray.parent().unwrap()).unwrap();
+        fs::write(&stray, "mine").unwrap();
+
+        let placed = place_keys(&paths);
+
+        assert!(
+            matches!(&placed, Err(KeysError::Rejected(files)) if *files == [stray]),
+            "{placed:?}"
+        );
+        assert!(
+            !paths.keys_dir().join("server.der").exists(),
+            "nothing written"
+        );
     }
 
     #[test]

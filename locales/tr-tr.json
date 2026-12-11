@@ -465,6 +465,7 @@
   "server.error_advertise_port": "Duyurulan port 0 olamaz.",
   "server.error_files": "Compass sunucunun dosyalarını yazamadı. Ayrıntılar günlükte.",
   "server.error_keys": "Sunucunun anahtarları şu klasörde oluşturulamadı: {folder}. Ayrıntılar günlükte.",
+  "server.error_keys_rejected": "{files} istemci anahtarları klasöründe durdukça sunucu başlamaz. Dosyayı o klasörden çıkarın, sonra tekrar deneyin.",
   "server.error_no_install": "Yerel sunucu modunda bir kurulum seçin, ardından yeniden başlatın.",
   "server.error_port": "Diğer iki portun kullanmadığı, 1 ile 65535 arasında bir port kullanın.",
   "server.error_region": "Open Shen şu bölge adını kabul etmiyor: {region}. Harfle başlayan, en fazla 32 küçük harf, rakam veya _ kullanın.",
