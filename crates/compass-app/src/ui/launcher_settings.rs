@@ -389,7 +389,7 @@ impl LauncherSettings {
         section("section-window-size", t("settings.window_size")).child(sizes)
     }
 
-    fn app_files(&self, launcher: &Launcher, cx: &mut Context<'_, Self>) -> Div {
+    fn app_files(&self, cx: &mut Context<'_, Self>) -> Div {
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let open = PillButton::standard("open-data-folder", t("settings.open_folder"))
             .on_click(move |_, _, cx| cx.open_with_system(&data_dir));
@@ -402,7 +402,6 @@ impl LauncherSettings {
                 t("settings.data_folder"),
                 path_text(self.store.read(cx).data_dir(), cx),
             ))
-            .child(self.log_level(launcher, cx))
             .child(
                 h_flex()
                     .gap(tokens::BUTTON_GAP)
@@ -411,7 +410,7 @@ impl LauncherSettings {
             )
     }
 
-    fn log_level(&self, launcher: &Launcher, cx: &App) -> Div {
+    fn additional(&self, launcher: &Launcher, cx: &App) -> Div {
         let store = self.store.clone();
         let combo = ComboBox::new(
             "log-level",
@@ -434,11 +433,13 @@ impl LauncherSettings {
         );
 
         // Not stretched, or the `RUST_LOG` note would widen the combo.
-        labelled(t("settings.log_level"), combo)
+        let level = labelled(t("settings.log_level"), combo)
             .items_start()
             .when(logging::level_from_env(), |el| {
                 el.child(note(t("settings.log_level_from_env"), cx))
-            })
+            });
+
+        section("section-additional", t("settings.additional_settings")).child(level)
     }
 
     /// Copies the newest log to Downloads off the UI thread, then says where it went.
@@ -563,7 +564,8 @@ impl Render for LauncherSettings {
             .child(self.themes(&launcher, cx))
             .child(self.app_background(&launcher, cx))
             .child(self.window_size(window))
-            .child(self.app_files(&launcher, cx))
+            .child(self.app_files(cx))
+            .child(self.additional(&launcher, cx))
             .when(cfg!(target_os = "linux"), |el| el.child(self.runners(cx)));
 
         div()

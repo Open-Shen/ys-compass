@@ -524,6 +524,7 @@
   "settings.about": "เกี่ยวกับ",
   "settings.about_license": "อนุญาตให้ใช้ภายใต้ GNU Affero General Public License รุ่น 3",
   "settings.about_license_link": "อ่านสัญญาอนุญาต",
+  "settings.additional_settings": "การตั้งค่าเพิ่มเติม",
   "settings.app_background": "พื้นหลังของแอพ",
   "settings.app_behaviour": "การทำงานของแอป",
   "settings.app_files": "ไฟล์ของแอป",
