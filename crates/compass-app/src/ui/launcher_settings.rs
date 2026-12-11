@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use compass_core::compat::{Runner, list_runners};
 use compass_core::settings::{
-    Appearance, BackgroundSettings, CloseBehaviour, Launcher, WindowSize,
+    Appearance, BackgroundSettings, CloseBehaviour, Launcher, LogLevel, WindowSize,
 };
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
@@ -24,12 +24,20 @@ use super::shell::Quit;
 use super::tokens::{self, WindowProfile};
 use crate::games::runners_dir;
 use crate::i18n::{Locale, t};
+use crate::logging;
 use crate::store::SettingsStore;
 use crate::video;
 
 const APPEARANCES: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
 const CLOSE_BEHAVIOURS: [CloseBehaviour; 2] = [CloseBehaviour::Quit, CloseBehaviour::Minimize];
 const WINDOW_SIZES: [WindowSize; 2] = [WindowSize::Normal, WindowSize::Small];
+const LOG_LEVELS: [LogLevel; 5] = [
+    LogLevel::Error,
+    LogLevel::Warning,
+    LogLevel::Info,
+    LogLevel::Debug,
+    LogLevel::Trace,
+];
 /// Keep in sync with the `image` features in the root `Cargo.toml`.
 const IMAGE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 const LICENCE_URL: &str = "https://www.gnu.org/licenses/agpl-3.0.html";
@@ -378,7 +386,7 @@ impl LauncherSettings {
         section("section-window-size", t("settings.window_size")).child(sizes)
     }
 
-    fn app_files(&self, cx: &App) -> Div {
+    fn app_files(&self, launcher: &Launcher, cx: &App) -> Div {
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let open = PillButton::standard("open-data-folder", t("settings.open_folder"))
             .on_click(move |_, _, cx| cx.open_with_system(&data_dir));
@@ -388,7 +396,38 @@ impl LauncherSettings {
                 t("settings.data_folder"),
                 path_text(self.store.read(cx).data_dir(), cx),
             ))
+            .child(self.log_level(launcher, cx))
             .child(h_flex().child(open))
+    }
+
+    fn log_level(&self, launcher: &Launcher, cx: &App) -> Div {
+        let store = self.store.clone();
+        let combo = ComboBox::new(
+            "log-level",
+            t("settings.log_level"),
+            vec![
+                t("settings.log_level_error").into(),
+                t("settings.log_level_warning").into(),
+                t("settings.log_level_info").into(),
+                t("settings.log_level_debug").into(),
+                t("settings.log_level_trace").into(),
+            ],
+            LOG_LEVELS
+                .iter()
+                .position(|level| *level == launcher.log_level),
+            move |index, _, cx| {
+                let level = LOG_LEVELS[index];
+                save(&store, |launcher| launcher.log_level = level, cx);
+                logging::set_level(level);
+            },
+        );
+
+        // Not stretched, or the `RUST_LOG` note would widen the combo.
+        labelled(t("settings.log_level"), combo)
+            .items_start()
+            .when(logging::level_from_env(), |el| {
+                el.child(note(t("settings.log_level_from_env"), cx))
+            })
     }
 
     fn runners(&self, cx: &App) -> Div {
@@ -484,7 +523,7 @@ impl Render for LauncherSettings {
             .child(self.themes(&launcher, cx))
             .child(self.app_background(&launcher, cx))
             .child(self.window_size(window))
-            .child(self.app_files(cx))
+            .child(self.app_files(&launcher, cx))
             .when(cfg!(target_os = "linux"), |el| el.child(self.runners(cx)));
 
         div()

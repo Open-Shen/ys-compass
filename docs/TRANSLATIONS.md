@@ -315,3 +315,9 @@ Source issues:
 ## Every locale: dismissing one notification
 
 - notifications.dismiss: new. The accessible name and tooltip of the close button on each row of the notifications drawer: "dismiss this notification", then `{name}`, the install it's about, and `{age}`, its age ("2 min ago"), so rows about one install still read apart. Every locale names the notification, so it never reads as closing or quitting the game.
+
+## Every locale: log level
+
+- settings.log_level, settings.log_level_*: ours in every locale. `RUST_LOG` stays as written.
+- settings.log_level_debug, settings.log_level_trace: id-id, it-it and de-de keep the English "Debug" and "Trace" as developer terms; check whether the others' translated words (Depuración, 调试, 追蹤...) read as log levels.
+- pt-pt: "registo" for log, as the launch errors say it; the job errors say "log", so pick one.
