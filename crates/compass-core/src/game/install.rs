@@ -142,7 +142,7 @@ impl Install {
             return Ok(None);
         }
 
-        let Some(version) = self.executable_version()? else {
+        let Some(version) = self.executable_version() else {
             return Ok(None);
         };
 
@@ -156,15 +156,20 @@ impl Install {
     }
 
     /// The version in the executable's release tag, like `OSRELWin7.2.0`.
-    fn executable_version(&self) -> Result<Option<Version>, GameError> {
-        let file = match fs::File::open(self.executable()) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-
+    fn executable_version(&self) -> Option<Version> {
+        let path = self.executable();
         let marker = release_marker(self.region);
-        Ok(scan_release_version(file, marker, SCAN_CHUNK)?)
+        let scanned =
+            fs::File::open(&path).and_then(|file| scan_release_version(file, marker, SCAN_CHUNK));
+
+        match scanned {
+            Ok(version) => version,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                tracing::warn!("couldn't read a version from {}: {error}", path.display());
+                None
+            }
+        }
     }
 
     /// Did a fischl job stop partway? A finished preload's `.patching` doesn't count.
@@ -1167,6 +1172,14 @@ mod tests {
             Some(version("7.2.0")),
             "a finished preload"
         );
+    }
+
+    #[test]
+    fn an_unreadable_executable_gives_no_version() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::create_dir(dir.path().join("GenshinImpact.exe")).expect("a folder for an exe");
+        let install = Install::prepare(dir.path(), Region::Global).expect("ok");
+        assert_eq!(install.installed_version().ok(), Some(None));
     }
 
     #[test]
