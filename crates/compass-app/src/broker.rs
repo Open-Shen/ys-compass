@@ -139,28 +139,34 @@ pub(crate) fn launched(outcome: Result<u32, BrokerError>) -> Result<Option<u32>,
 
 /// Refuses a launch of anything but the game.
 pub(crate) fn check_launch(request: &LaunchRequest) -> Result<Checked, Refusal> {
-    if !is_plain_absolute(&request.program) {
-        return Err(Refusal::NotAbsolute(request.program.clone()));
+    let checked = check_game(&request.program)?;
+    check_game_env(&request.env)?;
+
+    Ok(checked)
+}
+
+/// Resolves `program` to the game's exe, refusing anything else.
+fn check_game(program: &Path) -> Result<Checked, Refusal> {
+    if !is_plain_absolute(program) {
+        return Err(Refusal::NotAbsolute(program.to_owned()));
     }
 
     // Judged by what it resolves to, so a link can't dress up another program.
-    let program = fs::canonicalize(&request.program)
+    let resolved = fs::canonicalize(program)
         .ok()
-        .filter(|program| program.is_file())
-        .ok_or_else(|| Refusal::Missing(request.program.clone()))?;
+        .filter(|resolved| resolved.is_file())
+        .ok_or_else(|| Refusal::Missing(program.to_owned()))?;
 
-    if !is_game(&program) {
-        return Err(Refusal::NotTheGame(program));
+    if !is_game(&resolved) {
+        return Err(Refusal::NotTheGame(resolved));
     }
 
-    check_game_env(&request.env)?;
-
-    let cwd = program
+    let cwd = resolved
         .parent()
         .expect("a canonical file sits in a folder")
         .to_owned();
 
-    Ok(Checked { program, cwd })
+    Ok(Checked { program: resolved, cwd })
 }
 
 fn is_game(program: &Path) -> bool {
