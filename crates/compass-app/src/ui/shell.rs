@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use compass_core::hyp::{Language, Region};
 use compass_core::openshen::ServerMode;
 use compass_core::settings::{
-    Appearance, BackgroundSettings, CloseBehaviour, Install, InstallId, Launcher, Lenient,
+    Appearance, BackgroundSettings, CloseBehaviour, Install, InstallId, Launcher, Lenient, Settings,
 };
 use gpui_kit::base::{A11yDisabledExt as _, Transition, transition};
 use gpui_kit::component::notification::Notification;
@@ -179,6 +179,8 @@ pub(crate) struct Shell {
     open_shen: OpenShen,
     /// The install whose server runs, kept so the shell redraws only when it changes.
     server_install: Option<InstallId>,
+    /// The install on show and its server mode, last time the settings changed.
+    mode_key: Option<(InstallId, Lenient<ServerMode>)>,
     page: Page,
     /// The pages Back returns to, most recent last.
     history: Vec<Page>,
@@ -216,6 +218,7 @@ impl Shell {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
 
+        let shown_mode = mode_key(store.read(cx).settings());
         let art_dir = art::art_dir(store.read(cx).data_dir());
         let backdrop = cx.new(|_| Backdrop::new(art_dir.clone()));
         let mut subscriptions = vec![
@@ -226,6 +229,11 @@ impl Shell {
                 }
 
                 this.applied = launcher;
+                let shown = mode_key(store.read(cx).settings());
+                if leaves_for_home(this.page, this.mode_key.as_ref(), shown.as_ref()) {
+                    this.navigate(Page::Launcher, window, cx);
+                }
+                this.mode_key = shown;
                 this.sync_home(window, cx);
                 this.sync_art(window, cx);
                 cx.notify();
@@ -284,6 +292,7 @@ impl Shell {
             launcher_settings: None,
             open_shen,
             server_install: None,
+            mode_key: shown_mode,
             page: Page::Launcher,
             history: Vec::new(),
             nav_open: false,
@@ -1484,6 +1493,20 @@ fn server_choice(mode: &Lenient<ServerMode>) -> Option<usize> {
     SERVER_MODES.iter().position(|known| known == mode)
 }
 
+/// Should a change of the install on show, or of its server mode, leave `page` for Home?
+fn leaves_for_home(
+    page: Page,
+    before: Option<&(InstallId, Lenient<ServerMode>)>,
+    after: Option<&(InstallId, Lenient<ServerMode>)>,
+) -> bool {
+    matches!(page, Page::Server | Page::Network) && before != after
+}
+
+/// The install on show and its server mode, for spotting a change of either.
+fn mode_key(settings: &Settings) -> Option<(InstallId, Lenient<ServerMode>)> {
+    shown_install(settings).map(|install| (install.id.clone(), install.server_mode.clone()))
+}
+
 /// Server and Network show while the install on show is in Local server mode, or the server runs.
 fn shows_server(install: Option<&Install>, running: Option<&InstallId>) -> bool {
     running.is_some()
@@ -1522,6 +1545,47 @@ mod tests {
                 "Genshin Impact (Global) · global-2",
                 "Testing",
             ]
+        );
+    }
+
+    #[test]
+    fn a_mode_change_sends_only_the_server_pages_home() {
+        let local = Some((
+            InstallId("global-1".to_owned()),
+            Lenient::Known(ServerMode::LocalServer),
+        ));
+        let official = Some((
+            InstallId("global-1".to_owned()),
+            Lenient::Known(ServerMode::Official),
+        ));
+        let other = Some((
+            InstallId("global-2".to_owned()),
+            Lenient::Known(ServerMode::LocalServer),
+        ));
+
+        assert!(
+            leaves_for_home(Page::Server, local.as_ref(), official.as_ref()),
+            "server page, mode changed"
+        );
+        assert!(
+            leaves_for_home(Page::Network, local.as_ref(), official.as_ref()),
+            "network page, mode changed"
+        );
+        assert!(
+            leaves_for_home(Page::Server, local.as_ref(), other.as_ref()),
+            "another install on show"
+        );
+        assert!(
+            !leaves_for_home(Page::Server, local.as_ref(), local.as_ref()),
+            "nothing changed"
+        );
+        assert!(
+            !leaves_for_home(Page::Mods, local.as_ref(), official.as_ref()),
+            "mods follows every mode"
+        );
+        assert!(
+            !leaves_for_home(Page::GameSettings, local.as_ref(), official.as_ref()),
+            "game settings"
         );
     }
 
