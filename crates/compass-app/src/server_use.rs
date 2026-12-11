@@ -1,6 +1,9 @@
 //! What uses the Open Shen server's files and ports, so two uses that clash never overlap.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+#[cfg(any(not(windows), test))]
+use std::time::Duration;
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ServerUse {
@@ -75,6 +78,29 @@ fn users() -> MutexGuard<'static, Users> {
     USERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Under Wine the patch stops its server on a heartbeat, a few seconds after the game exits.
+#[cfg(any(not(windows), test))]
+const LINGER: Duration = Duration::from_secs(15);
+
+static OFFLINE_ENDED: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub(crate) fn offline_game_ended() {
+    *OFFLINE_ENDED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+}
+
+/// Has an Offline game ended so recently that its server may still hold the ports?
+#[cfg(not(windows))]
+pub(crate) fn offline_server_lingers() -> bool {
+    let ended = *OFFLINE_ENDED.lock().unwrap_or_else(PoisonError::into_inner);
+
+    lingers(ended, Instant::now())
+}
+
+#[cfg(any(not(windows), test))]
+fn lingers(ended: Option<Instant>, now: Instant) -> bool {
+    ended.is_some_and(|ended| now.saturating_duration_since(ended) < LINGER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +152,15 @@ mod tests {
 
         assert_eq!(second, Err(ServerUse::Offline), "two Offline games");
         assert_eq!(after, Ok(()), "the first ended");
+    }
+
+    #[test]
+    fn only_a_game_that_just_ended_may_leave_its_server_behind() {
+        let now = Instant::now();
+        let ago = |seconds| now.checked_sub(Duration::from_secs(seconds));
+
+        assert!(lingers(ago(3), now), "3 s ago");
+        assert!(!lingers(ago(60), now), "a minute ago");
+        assert!(!lingers(None, now), "none since Compass started");
     }
 }

@@ -1328,7 +1328,7 @@ async fn run_launch(
         };
 
         // Held until the game exits, so the Server page can't start or replace the server.
-        let _offline = match plan.edition {
+        let offline = match plan.edition {
             Some(Edition::Offline) => Some(
                 prepare_offline(&launched, &data_dir, &persist, &launch_step, &cancelled).await?,
             ),
@@ -1352,6 +1352,10 @@ async fn run_launch(
         info!("started the game from {}", game.folder().display());
 
         let ended = watch_game(&game, &state).await;
+        if offline.is_some() {
+            server_use::offline_game_ended();
+        }
+
         if let Some(stop) = stop
             && let Err(error) = stop.run().await
         {
@@ -1414,6 +1418,11 @@ async fn prepare_offline(
         let downloaded = download_server(&paths, missing.clone(), step, cancelled).await;
         reregister_installer(install, data_dir, &paths, missing).await;
         downloaded?;
+    }
+
+    #[cfg(not(windows))]
+    if server_use::offline_server_lingers() {
+        offline::wait_for_ports(&paths).await;
     }
 
     let (settings, persist) = (install.server.clone(), persist.clone());

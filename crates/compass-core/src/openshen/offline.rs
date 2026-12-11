@@ -24,6 +24,9 @@ use crate::settings;
 const WINESERVER_WAIT: Duration = Duration::from_secs(5);
 #[cfg(any(not(windows), test))]
 const POLL: Duration = Duration::from_millis(250);
+/// How long a launch waits for the server an Offline game just left to free its ports.
+#[cfg(not(windows))]
+const PORTS_WAIT: Duration = Duration::from_secs(10);
 
 /// The installer's `edit_reg` writes through one fixed temp file, so two writers clobber it.
 static REGISTERING: Mutex<()> = Mutex::new(());
@@ -245,6 +248,18 @@ pub fn installer_prefix() -> Option<PathBuf> {
 #[cfg(not(windows))]
 pub async fn wait_for_wineserver(pfx: &Path) {
     wait_while(|| wineserver_running(pfx), WINESERVER_WAIT).await;
+}
+
+/// Waits up to `PORTS_WAIT` for the ports the `open-shen.toml` on disk binds to free up.
+#[cfg(not(windows))]
+pub async fn wait_for_ports(paths: &ServerPaths) {
+    let config_path = paths.config();
+    let busy = || {
+        fs::read_to_string(&config_path)
+            .is_ok_and(|text| config::busy_listener(&config::listeners(&text)).is_some())
+    };
+
+    wait_while(busy, PORTS_WAIT).await;
 }
 
 /// Polls `running` until it turns false.
