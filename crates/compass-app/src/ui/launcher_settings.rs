@@ -50,7 +50,7 @@ pub(crate) struct LauncherSettings {
     _list: Option<Task<()>>,
     /// The open file or folder picker, if any.
     pick: Option<Task<()>>,
-    save_logs: Option<Task<()>>,
+    log_copy: Option<Task<()>>,
 }
 
 impl LauncherSettings {
@@ -79,7 +79,7 @@ impl LauncherSettings {
             _subscriptions: subscriptions,
             _list: list,
             pick: None,
-            save_logs: None,
+            log_copy: None,
         }
     }
 }
@@ -444,7 +444,7 @@ impl LauncherSettings {
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let saving = cx.background_spawn(async move { logging::save_latest(&data_dir) });
 
-        self.save_logs = Some(cx.spawn_in(window, async move |_, cx| {
+        self.log_copy = Some(cx.spawn_in(window, async move |_, cx| {
             let notification = match saving.await {
                 Ok(path) => Notification::success(tf(
                     "settings.save_logs_done",
