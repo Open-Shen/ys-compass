@@ -291,6 +291,7 @@ mod tests {
         for name in ["first", "second", "third"] {
             inbox.push(now, name.to_owned(), String::new(), Severity::Error);
         }
+
         let second = inbox.entries().nth(1).expect("three entries").id;
 
         inbox.dismiss(second);
