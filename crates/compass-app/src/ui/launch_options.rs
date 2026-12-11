@@ -86,6 +86,8 @@ pub(crate) struct LaunchOptions {
     found: [bool; 3],
     _subscriptions: Vec<Subscription>,
     tasks: Vec<Task<()>>,
+    /// The folder picker, kept so a second press can't open another.
+    pick: Option<Task<()>>,
 }
 
 impl LaunchOptions {
@@ -143,6 +145,7 @@ impl LaunchOptions {
             found,
             _subscriptions: subscriptions,
             tasks: Vec::new(),
+            pick: None,
         };
 
         sheet.env = saved_env
@@ -180,13 +183,18 @@ impl LaunchOptions {
     }
 
     fn browse_prefix(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.pick.as_ref().is_some_and(|pick| !pick.is_ready()) {
+            return;
+        }
+
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
             prompt: None,
         });
-        self.tasks.push(cx.spawn_in(window, async move |this, cx| {
+
+        self.pick = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };

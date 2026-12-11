@@ -223,6 +223,7 @@ Wine Prefix box.
 - Rows save on Enter, on blur and on Remove, as the prefix box does.
 - Browse… opens a directories-only `prompt_for_paths` and saves the pick through `save_prefix`.
   GPUI's prompt has no starting folder, so it opens where the portal last was.
+- [12-11-2026] The picker task sits in its own `pick` slot; a press while it's open does nothing.
 - Tests: `env_map` (trimming, empty rows, each error, duplicates, values with spaces and quotes).
   The launch side is already covered by `compat::launch`'s user variable tests. In-app (LINUX-4):
   add, remove and reload variables, a duplicate's error, and the Browse… button's name and focus;

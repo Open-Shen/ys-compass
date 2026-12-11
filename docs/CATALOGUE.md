@@ -442,6 +442,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** a screen reader names the button beside the Wine Prefix box "Browse…".
   - [ ] **In-app (Linux):** Browse… opens the system folder picker; the picked folder fills the
     Wine Prefix box and `compass.toml` saves it.
+  - [ ] **In-app (Linux):** press Browse… again while its picker is open; no second picker opens.
   - [x] **In-app (Linux):** add three environment variables and Tab away, then remove the middle
     one; `compass.toml` holds the other two under the install's `env`, and focus moves to the
     next row's name, or to Add Variable after the last row.
