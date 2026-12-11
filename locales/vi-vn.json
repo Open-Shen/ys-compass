@@ -279,6 +279,8 @@
   "mods.library": "Thư viện mod",
   "mods.list_failed": "Không đọc được thư viện mod.",
   "mods.newer_version": "Một phiên bản Compass mới hơn đã lưu các mod của bản cài đặt này, nên không thể thay đổi chúng ở đây.",
+  "mods.others_off": "\"Bật các mod khác\" đang tắt trong Cài đặt nhanh nên không mod nào ở đây được tải. Lựa chọn của bạn ở đây vẫn được giữ.",
+  "mods.others_off_title": "Mod đã tắt",
   "mods.patch": "Bản vá máy khách Open Shen",
   "mods.patch_off": "Không được nạp: bản cài đặt này chơi trên máy chủ chính thức.",
   "mods.patch_on": "Đã nạp cho chế độ {mode}.",

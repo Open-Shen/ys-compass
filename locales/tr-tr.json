@@ -279,6 +279,8 @@
   "mods.library": "Mod kitaplığı",
   "mods.list_failed": "Mod kitaplığı okunamadı.",
   "mods.newer_version": "Bu kurulumun modları Compass'ın daha yeni bir sürümüyle kaydedildi, bu yüzden burada değiştirilemez.",
+  "mods.others_off": "Hızlı Ayarlar'da Diğer Modları Etkinleştir kapalı, bu yüzden bu modların hiçbiri yüklenmez. Buradaki seçimlerin korunur.",
+  "mods.others_off_title": "Modlar Kapalı",
   "mods.patch": "Open Shen istemci yaması",
   "mods.patch_off": "Yüklenmedi: bu kurulum resmî sunucularda oynuyor.",
   "mods.patch_on": "Yüklendi, sunucu modu: {mode}.",

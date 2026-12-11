@@ -279,6 +279,8 @@
   "mods.library": "模組庫",
   "mods.list_failed": "無法讀取模組庫。",
   "mods.newer_version": "此安裝的模組由較新版本的 Compass 儲存，因此無法在此變更。",
+  "mods.others_off": "快速設定中的「啟用其他模組」已關閉，因此這些模組都不會載入。你在此處的選擇會保留。",
+  "mods.others_off_title": "模組已關閉",
   "mods.patch": "Open Shen 用戶端修補程式",
   "mods.patch_off": "未載入：此安裝在官方伺服器上遊玩。",
   "mods.patch_on": "已在 {mode} 模式中載入。",

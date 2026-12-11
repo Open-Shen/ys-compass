@@ -279,6 +279,8 @@
   "mods.library": "Mod Library",
   "mods.list_failed": "Couldn't read the mod library.",
   "mods.newer_version": "A newer version of Compass saved this install's mods, so they can't be changed here.",
+  "mods.others_off": "Enable Other Mods is off in Quick Settings, so none of these mods load. Your picks here are kept.",
+  "mods.others_off_title": "Mods Off",
   "mods.patch": "Open Shen Client Patch",
   "mods.patch_off": "Not loaded: this install plays on the official servers.",
   "mods.patch_on": "Loaded for {mode}.",

@@ -432,14 +432,11 @@ impl Render for ModsPage {
         };
 
         let target = target(install.server_mode.known().copied());
-        let enabled = match &install.mods {
-            Lenient::Known(mods) => mods.enabled.as_slice(),
-            Lenient::Unknown(_) => &[][..],
-        };
+        let loaded = install.mods.known().map_or(&[][..], InstallMods::loaded);
         let any_enabled = self
             .mods
             .iter()
-            .any(|loaded| loads_on(loaded, target) && enabled.contains(&loaded.id));
+            .any(|shown| loads_on(shown, target) && loaded.contains(&shown.id));
 
         let sections = v_flex()
             .gap(tokens::SECTION_GAP + tokens::BUTTON_GAP)
@@ -456,7 +453,7 @@ impl Render for ModsPage {
 }
 
 impl ModsPage {
-    /// An unreadable library or mods table, then the last notice.
+    /// An unreadable library or mods table, mods switched off, then the last notice.
     fn info_bars(&self, install: &Install, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
         let mut bars = Vec::new();
         if self.list_failed {
@@ -471,6 +468,19 @@ impl ModsPage {
 
         if matches!(install.mods, Lenient::Unknown(_)) {
             let bar = InfoBar::new("mods-newer", t("mods.read_only"), t("mods.newer_version"));
+            bars.push(bar.into_any_element());
+        }
+
+        if install
+            .mods
+            .known()
+            .is_some_and(|mods| !mods.others_enabled)
+        {
+            let bar = InfoBar::new(
+                "mods-others-off",
+                t("mods.others_off_title"),
+                t("mods.others_off"),
+            );
             bars.push(bar.into_any_element());
         }
 
