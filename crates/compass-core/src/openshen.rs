@@ -70,7 +70,7 @@ pub enum AddressError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Scheme {
+enum Scheme {
     Http,
     Https,
 }
@@ -98,11 +98,11 @@ impl Scheme {
 #[serde(try_from = "String", into = "String")]
 pub struct ServerAddress {
     /// None for a bare `host:port`, which the patch reads as http.
-    pub(crate) scheme: Option<Scheme>,
+    scheme: Option<Scheme>,
     pub(crate) host: String,
     pub(crate) port: u16,
     /// A URL's path and query as typed, empty for a bare address.
-    pub(crate) path: String,
+    path: String,
 }
 
 impl ServerAddress {
