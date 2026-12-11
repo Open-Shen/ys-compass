@@ -162,7 +162,7 @@ lists every check nobody has run yet.
     then picks a listed install again, back on its own region.
   - [ ] **In-app (Linux):** after "Add an Install…", cancel the install flow; Install Game stays on
     show.
-  - [ ] **In-app (Linux):** open the server mode combo; Official, Offline, Hosted and Local server
+  - [x] **In-app (Linux):** open the server mode combo; Official, Offline, Hosted and Local server
     are listed, the install's own checked. Picking Local server writes
     `server_mode = "local_server"` for that install only, and Offline `server_mode = "offline"`.
   - [ ] **In-app (Linux):** with a Global install, Change Game Location on a second Global game
