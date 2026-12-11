@@ -81,6 +81,8 @@ pub(crate) struct Home {
     network: Entity<NetworkPage>,
     /// Quick Settings' Server Address, while an install is on show.
     address: Option<Entity<AddressBox>>,
+    /// Open Screenshot Folder's target, looked for each time Quick Settings opens.
+    screenshots: Option<PathBuf>,
     language: Language,
     disk: Disk,
     branches: Remote<GameBranches>,
@@ -197,6 +199,7 @@ impl Home {
             games,
             network,
             address,
+            screenshots: None,
             language,
             disk: if install.is_some() {
                 Disk::Checking
@@ -1035,11 +1038,14 @@ impl Home {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let home = cx.entity().downgrade();
+        let probe = home.clone();
+        let folder = installed.map(|install| install.folder.clone());
         let actions = Rc::new(QuickActions {
             install: installed.cloned(),
             store: self.store.clone(),
             network: self.network.clone(),
             address: self.address.clone(),
+            screenshots: installed.and(self.screenshots.clone()),
             can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
             busy: matches!(
                 state,
@@ -1059,9 +1065,15 @@ impl Home {
             .anchor(Anchor::BottomRight)
             .p(tokens::CARD_PAD)
             .trigger(MenuTrigger::new(pill))
-            // Escape or a press outside saves a half-typed address, as leaving any box does.
-            .on_open_change(|open, window, cx| {
-                if !*open {
+            .on_open_change(move |open, window, cx| {
+                if *open {
+                    let screenshots = folder.as_deref().and_then(screenshots_folder);
+                    let _ = probe.update(cx, |home, cx| {
+                        home.screenshots = screenshots;
+                        cx.notify();
+                    });
+                } else {
+                    // Closing saves a half-typed address, as leaving any box does.
                     commit_focused(window, cx);
                 }
             })
@@ -1256,6 +1268,7 @@ impl Home {
 struct QuickActions {
     /// The install, while its game is on disk.
     install: Option<Install>,
+    screenshots: Option<PathBuf>,
     store: Entity<SettingsStore>,
     network: Entity<NetworkPage>,
     address: Option<Entity<AddressBox>>,
@@ -1290,7 +1303,7 @@ fn quick_settings_flyout(
         .install
         .as_ref()
         .map(|install| install.folder.clone());
-    let screenshots = folder.as_deref().and_then(screenshots_folder);
+    let screenshots = actions.screenshots.clone();
     let custom_server = custom_server(actions, cx);
     // Scrolls like Collapse's flyout once the groups outgrow the room above the pill.
     let room = window.viewport_size().height
