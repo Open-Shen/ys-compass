@@ -3,7 +3,9 @@
 use std::slice;
 
 use compass_core::hyp::Region;
-use compass_core::mods::{InstallMods, Mod, ModId, ModLibrary, ModsError, Target, plan};
+use compass_core::mods::{
+    CompanionStart, InstallMods, Mod, ModId, ModLibrary, ModsError, Target, plan,
+};
 use compass_core::openshen::ServerMode;
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
@@ -50,19 +52,27 @@ fn target(mode: Option<ServerMode>) -> Target {
     }
 }
 
-/// Plans the enabled mods plus `candidate`, last so a holder is named, for both targets.
+/// Why `candidate` can't join the enabled mods on either target, naming the enabled holder.
 fn conflict(library: &[Mod], enabled: &[ModId], candidate: &ModId) -> Option<Conflict> {
+    let listed = |id: &ModId| library.iter().find(|loaded| loaded.id == *id);
+    let adding = listed(candidate)?;
+    if wraps_the_game(adding)
+        && let Some(holder) = enabled
+            .iter()
+            .filter(|id| *id != candidate)
+            .filter_map(listed)
+            .find(|loaded| wraps_the_game(loaded))
+    {
+        return Some(Conflict::Wrapping { holder: holder.manifest.name.clone() });
+    }
+
+    // Planned with the candidate last, so the holder a proxy conflict names is an enabled mod.
     let mut would_be: Vec<Mod> = library
         .iter()
         .filter(|loaded| loaded.id != *candidate && enabled.contains(&loaded.id))
         .cloned()
         .collect();
-    would_be.extend(
-        library
-            .iter()
-            .find(|loaded| loaded.id == *candidate)
-            .cloned(),
-    );
+    would_be.push(adding.clone());
 
     [Target::Official, Target::OpenShen]
         .into_iter()
@@ -70,9 +80,16 @@ fn conflict(library: &[Mod], enabled: &[ModId], candidate: &ModId) -> Option<Con
             Err(ModsError::ProxyConflict { name, holder, .. }) => {
                 Some(Conflict::Proxy { name, holder })
             }
-            Err(ModsError::WrappingConflict { holder, .. }) => Some(Conflict::Wrapping { holder }),
             _ => None,
         })
+}
+
+fn wraps_the_game(loaded: &Mod) -> bool {
+    loaded
+        .manifest
+        .companion
+        .as_ref()
+        .is_some_and(|companion| companion.start == CompanionStart::Wrapping)
 }
 
 /// Does anything in the mod load on `target`?
@@ -860,6 +877,23 @@ mod tests {
             None,
             "a companion started before the game fits beside it"
         );
+    }
+
+    #[test]
+    fn a_mod_that_doesnt_wrap_the_game_is_never_refused_for_a_wrapping_conflict() {
+        let other = ModManifest {
+            name: "Other unlocker".to_owned(),
+            ..Preset::FpsUnlocker.manifest("other.exe")
+        };
+        let library = [
+            library_mod("other", other),
+            library_mod("reshade", Preset::ReShade.manifest("ReShade64.dll")),
+            library_mod("unlocker", Preset::FpsUnlocker.manifest("unlocker.exe")),
+        ];
+
+        let found = conflict(&library, &[id("unlocker"), id("other")], &id("reshade"));
+
+        assert_eq!(found, None);
     }
 
     #[test]

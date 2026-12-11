@@ -94,7 +94,7 @@ placing and cleanup).
   `Astrolabe.dll` becomes a chainload of its file. A `wrapping` companion loads on Official only.
   Two proxies of one name (case ignored) are a `ProxyConflict` naming the holder; the UI runs the
   planner on the would-be set to show it. A second `wrapping` companion is a `WrappingConflict`
-  naming the holder, found the same way.
+  naming the holder.
 - `start_order(companions)` sorts the plan's companions by when they start: the `before` ones in
   plan order, then the game, or in its place the `wrapping` one, which starts the game itself, then
   the `after` ones in plan order.
@@ -171,7 +171,9 @@ remove. Every library call runs on the background executor.
   for the rest, so an unknown mode still gets the ban-risk notice.
 - Enabling runs `plan` on the would-be enabled set for both targets, so a later mode switch can't
   turn two enabled mods into a conflict; a `ProxyConflict` leaves the mod off and shows the holder
-  under its row. On an Official target with `ban_risk_accepted` unset, the Error dialog asks
+  under its row. A mod that wraps the game is left off the same way, as a `WrappingConflict`,
+  while another enabled mod wraps it, and that mod is the holder shown; a mod that doesn't wrap
+  the game is never refused for it. On an Official target with `ban_risk_accepted` unset, the Error dialog asks
   first; accepting sets it and enables. The `warning` caption shows on an Official target while any
   shown mod is enabled.
 - An install whose `mods` table a newer version wrote is shown read only, as launch options do:

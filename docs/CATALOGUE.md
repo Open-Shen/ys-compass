@@ -712,7 +712,7 @@ lists every check nobody has run yet.
     Other's name field, kind radios and Loads As field.
   - [x] **In-app (Linux):** with a companion-only mod in the library, its switch turns it on and
     off, and no bar says companion programs don't start.
-  - [x] **In-app (Linux):** with the FPS unlocker preset on, turning on a second mod that starts the
+  - [ ] **In-app (Linux):** with the FPS unlocker preset on, turning on a second mod that starts the
     game leaves it off and names the FPS unlocker in an Error bar under its row; XXMI still turns
     on beside it.
   - [x] **In-app (Linux):** in Add a Mod, the FPS unlocker and XXMI presets, and Other with the
