@@ -67,6 +67,10 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
     the notifications drawer under the band, listing it with the install's name and its age; Clear
     all empties the list and the empty text shows.
+  - [ ] **In-app (Linux):** with three notifications in the drawer, each row has a round close
+    button at its top right named "Dismiss <install>"; pressing one removes only that row, Tab
+    reaches a row's button and Enter dismisses it, dismissing the last row shows the empty text,
+    and Escape still closes the drawer after a dismiss.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
     newest first, each with the bold name, its age and text: finished and cancelled ones behind
     the accent info glyph, failures behind the red error glyph.
