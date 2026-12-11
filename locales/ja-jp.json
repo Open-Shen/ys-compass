@@ -279,7 +279,7 @@
   "mods.library": "Mod ライブラリ",
   "mods.list_failed": "Mod ライブラリを読み込めませんでした。",
   "mods.newer_version": "このインストールの Mod は新しいバージョンの Compass で保存されたため、ここでは変更できません。",
-  "mods.others_off": "クイック設定で「その他の Mod を有効にする」がオフのため、これらの Mod は読み込まれません。ここでの選択は保持されます。",
+  "mods.others_off": "クイック設定で「その他の Mod を有効にする」がオフのため、Mod ライブラリの Mod は読み込まれません。Open Shen クライアントパッチには影響せず、ここでの選択も保持されます。",
   "mods.others_off_title": "Mod オフ",
   "mods.patch": "Open Shen クライアントパッチ",
   "mods.patch_off": "読み込まれていません：このインストールは公式サーバーでプレイします。",

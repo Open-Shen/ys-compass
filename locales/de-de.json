@@ -279,7 +279,7 @@
   "mods.library": "Mod-Bibliothek",
   "mods.list_failed": "Die Mod-Bibliothek konnte nicht gelesen werden.",
   "mods.newer_version": "Eine neuere Version von Compass hat die Mods dieser Installation gespeichert, daher können sie hier nicht geändert werden.",
-  "mods.others_off": "„Andere Mods aktivieren“ ist in den Schnelleinstellungen aus, daher wird keiner dieser Mods geladen. Deine Auswahl hier bleibt erhalten.",
+  "mods.others_off": "„Andere Mods aktivieren“ ist in den Schnelleinstellungen aus, daher wird kein Mod aus der Mod-Bibliothek geladen. Der Open Shen-Client-Patch ist davon nicht betroffen, und deine Auswahl hier bleibt erhalten.",
   "mods.others_off_title": "Mods aus",
   "mods.patch": "Open Shen-Client-Patch",
   "mods.patch_off": "Nicht geladen: Diese Installation spielt auf den offiziellen Servern.",

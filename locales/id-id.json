@@ -279,7 +279,7 @@
   "mods.library": "Pustaka mod",
   "mods.list_failed": "Gagal membaca pustaka mod.",
   "mods.newer_version": "Mod instalasi ini disimpan oleh versi Compass yang lebih baru, jadi tidak bisa diubah di sini.",
-  "mods.others_off": "Aktifkan Mod Lain mati di Pengaturan Cepat, jadi tidak ada mod di sini yang dimuat. Pilihan Anda di sini tetap disimpan.",
+  "mods.others_off": "Aktifkan Mod Lain mati di Pengaturan Cepat, jadi tidak ada mod dari Pustaka mod yang dimuat. Patch klien Open Shen tidak terpengaruh, dan pilihan Anda di sini tetap disimpan.",
   "mods.others_off_title": "Mod Mati",
   "mods.patch": "Patch klien Open Shen",
   "mods.patch_off": "Tidak dimuat: instalasi ini bermain di server resmi.",

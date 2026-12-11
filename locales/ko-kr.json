@@ -279,7 +279,7 @@
   "mods.library": "모드 라이브러리",
   "mods.list_failed": "모드 라이브러리를 읽지 못했습니다.",
   "mods.newer_version": "이 설치의 모드는 더 새로운 버전의 Compass에서 저장되어 여기서 변경할 수 없습니다.",
-  "mods.others_off": "빠른 설정에서 '기타 모드 사용'이 꺼져 있어 이 모드들은 로드되지 않습니다. 여기서 고른 항목은 유지됩니다.",
+  "mods.others_off": "빠른 설정에서 '기타 모드 사용'이 꺼져 있어 모드 라이브러리의 모드는 로드되지 않습니다. Open Shen 클라이언트 패치에는 영향이 없으며, 여기서 고른 항목은 유지됩니다.",
   "mods.others_off_title": "모드 꺼짐",
   "mods.patch": "Open Shen 클라이언트 패치",
   "mods.patch_off": "로드되지 않음: 이 설치는 공식 서버에서 플레이합니다.",

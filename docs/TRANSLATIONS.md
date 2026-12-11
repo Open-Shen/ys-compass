@@ -287,3 +287,4 @@ Source issues:
 - home.enable_other_mods: switches off every library mod for the install at once; "Other" means besides the GM UI, which has its own switch. mods.others_off must name it exactly as home.enable_other_mods reads, and "Quick Settings" as home.quick_settings does.
 - home.open_to_lan: lets players on the same network join the Local Server; "LAN" may stay as is where the locale uses it. home.server_address is the Hosted server's address.
 - home.startup_args is gone: Custom Start-up Arguments now lives only in Game Settings.
+- mods.others_off, reworded in every locale: it sits above the patch row, which can still read Loaded, so it names the Mod Library as mods.library reads and says the client patch (mods.patch) isn't affected.

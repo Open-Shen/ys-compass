@@ -279,7 +279,7 @@
   "mods.library": "Biblioteca de mods",
   "mods.list_failed": "Não foi possível ler a biblioteca de mods.",
   "mods.newer_version": "Uma versão mais nova do Compass salvou os mods desta instalação, então eles não podem ser alterados aqui.",
-  "mods.others_off": "«Ativar outros mods» está desligado nas Definições rápidas, por isso nenhum destes mods é carregado. As tuas escolhas aqui mantêm-se.",
+  "mods.others_off": "«Ativar outros mods» está desligado nas Definições rápidas, por isso nenhum mod da Biblioteca de mods é carregado. O Patch de cliente do Open Shen não é afetado e as tuas escolhas aqui mantêm-se.",
   "mods.others_off_title": "Mods desligados",
   "mods.patch": "Patch de cliente do Open Shen",
   "mods.patch_off": "Não carregado: esta instalação joga nos servidores oficiais.",
