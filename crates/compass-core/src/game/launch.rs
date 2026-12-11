@@ -42,7 +42,7 @@ impl Install {
     }
 }
 
-/// Starts the game elevated with the `runas` verb, since the game asks for administrator rights.
+/// Starts the game or a companion with the `runas` verb, since either may ask for admin rights.
 ///
 /// Blocks until the UAC prompt is answered, so call it off the UI thread (`spawn_blocking`).
 #[cfg(windows)]
