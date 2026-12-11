@@ -50,6 +50,7 @@ pub(crate) struct LauncherSettings {
     _list: Option<Task<()>>,
     /// The open file or folder picker, if any.
     pick: Option<Task<()>>,
+    /// The running Save Logs copy, if any.
     log_copy: Option<Task<()>>,
 }
 
@@ -393,6 +394,7 @@ impl LauncherSettings {
         let open = PillButton::standard("open-data-folder", t("settings.open_folder"))
             .on_click(move |_, _, cx| cx.open_with_system(&data_dir));
         let save_logs = PillButton::standard("save-logs", t("settings.save_logs"))
+            .when(self.log_copy.is_some(), PillButton::disabled)
             .on_click(cx.listener(|this, _, window, cx| this.save_logs(window, cx)));
 
         section("section-app-files", t("settings.app_files"))
@@ -444,7 +446,7 @@ impl LauncherSettings {
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let saving = cx.background_spawn(async move { logging::save_latest(&data_dir) });
 
-        self.log_copy = Some(cx.spawn_in(window, async move |_, cx| {
+        self.log_copy = Some(cx.spawn_in(window, async move |this, cx| {
             let notification = match saving.await {
                 Ok(path) => Notification::success(tf(
                     "settings.save_logs_done",
@@ -458,7 +460,14 @@ impl LauncherSettings {
 
             cx.update(|window, cx| window.push_notification(notification, cx))
                 .ok();
+            this.update(cx, |this, cx| {
+                this.log_copy = None;
+                cx.notify();
+            })
+            .ok();
         }));
+
+        cx.notify();
     }
 
     fn runners(&self, cx: &App) -> Div {
