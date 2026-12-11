@@ -161,8 +161,8 @@ game with an error box. The server runs in `<UserDir>\server`, the Local server'
 so both modes share one `open-shen.toml`, one `data/`, one set of keys and port 8080.
 
 Compass keeps those values true: before every Offline launch, and right after the Server page
-downloads the server. HKLM is admin-only, so on Windows Compass runs as administrator
-(`DESIGN.md`) and writes it in-process. On Linux it edits `system.reg` directly, which a running
+downloads the server. HKLM is admin-only, so on Windows Compass is to run as administrator
+and writes it in-process; without admin rights an Offline launch is refused with that reason. On Linux it edits `system.reg` directly, which a running
 wineserver would undo, so the write waits for the prefix's wineserver to exit. The patch writes a
 default `open-shen.toml` when none exists; Compass writes its own first, through `write_guarded`.
 
@@ -574,8 +574,8 @@ same binary.
 - `register(paths, layout, pfx)` hashes the binary, decides, and writes through
   `locations::write_server`. On Windows it refuses `NotAdmin` while `server_needs_admin` says
   HKLM isn't writable; on Linux it refuses `WineserverRunning` while one serves `pfx`.
-- `wait_while(running, timeout)` polls until `running` turns false, false on timeout; the Linux
-  launch waits up to 5 s for the prefix's wineserver with it.
+- `wait_for_wineserver(pfx)` waits up to 5 s for the wineserver serving `pfx` to exit, polling
+  through the private `wait_while(running, timeout)`.
 - `check_files(paths)`: the binary or `resources.zip` missing is `MissingFiles` (the patch would
   run the regular edition), no `resources/keys` folder is `MissingKeys`.
 - `write_config(paths, settings, last_sha256)`: the install's server settings as Local only,
@@ -594,17 +594,29 @@ same binary.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any
   spawn: wait for the wineserver, then `register` into `<prefix>/pfx`. A refusal there settles the
   staged files like any failed launch.
-- After any Server page download: Windows re-registers HKLM; Linux each Offline install's
-  prefix, plus the installer state's `wine_prefix`. Failures go to the log; the next launch tells
+- After any Server page download, `registry_targets`: Windows re-registers HKLM, as an Offline
+  install's when one exists; Linux each Offline install's prefix, plus the installer state's
+  `wine_prefix` when no Offline install shares it. Failures go to the log; the next launch tells
   the user.
 - `OfflineError` reaches the user through `LaunchError::Offline`, one sentence per variant.
+
+Windows, elevated (12-11-2026): Compass stays always-admin, but the `requireAdministrator`
+manifest and the de-elevated server work (the Local server on the shell's unelevated token, every
+user-folder and server-folder file operation impersonating that user, as the patch does) are a
+follow-up branch. That branch has to replace GPUI's own manifest: `gpui-pre`'s default
+`windows-manifest` feature links an `asInvoker` manifest into `ys-compass.exe`, and a second one
+fails the link with a duplicate `MANIFEST` resource. An elevated window changes:
+
+- Drag and drop from an unelevated Explorer is blocked (UIPI); Compass takes no drops today.
+- Every child inherits the elevation: the game and companions, the Local server, `cmd.exe`.
+  `launch_elevated` and `run_elevated_cmd` still work, with no prompt of their own.
 
 Unit tests: `decide` (equal, portable over another binary, portable over none or the same file,
 installed over another); `ServerPaths` dirs for both layouts; `registered` reading a
 `system.reg` written by `write_server`, with Wine's escaping and non-ASCII; `register` into a
 fake `pfx/system.reg` (written, then `Current`, portable refusal); `check_files`;
 `write_config` writing once and leaving a hand-edited file; `reregister` (Offline target,
-installer target naming this binary or another); `wait_while` with paused time; the Offline
-plan. In-app (OS-8): the Windows HKLM values, the Linux prefix, the wineserver refusal and a
-stale hash.
+installer target naming this binary or another); `registry_targets` on both OS; `wait_while`
+with paused time; the Offline plan. In-app (OS-8): the Windows HKLM values, the Linux prefix,
+the wineserver refusal and a stale hash.
 
