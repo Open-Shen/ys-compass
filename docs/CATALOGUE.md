@@ -664,6 +664,11 @@ lists every check nobody has run yet.
     game's prefix before the game, and its mods show in game.
   - [ ] **In-app (Linux):** with the XXMI preset on, start the game under Proton and exit it; the
     loader closes with it, and a Start with XXMI turned off then starts the game.
+  - [ ] **In-app (Linux):** on an Official install with the FPS unlocker on, delete its exe from
+    `<data>/mods/<id>/` and press Start; the game starts without the unlocker, and the Mods page
+    no longer lists it.
+  - [ ] **In-app (Linux):** with two companions that start the game in an Official install's
+    `enabled` in `compass.toml`, Start shows an error naming both and moves no file.
   - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, Start shows
     the unlocker's administrator prompt, it starts the game itself, the frame rate unlocks and Home
     shows the game running.
