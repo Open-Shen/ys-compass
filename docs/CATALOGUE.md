@@ -422,7 +422,7 @@ lists every check nobody has run yet.
     gamescope window.
   - [ ] **In-app (Linux):** with MangoHud on, its overlay shows in game.
   - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
-- [ ] **LINUX-4** Launch Options section of Game Settings: runner, prefix and wrappers per install.
+- [ ] **LINUX-4** Launch Options section of Game Settings: runner, prefix, wrappers and environment variables per install.
   - [ ] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
     saves it to `compass.toml` and Home's "Choose a Runner…" turns into Start Game.
   - [ ] **In-app (Linux):** Download Latest GE-Proton shows its percentage, then the new runner
