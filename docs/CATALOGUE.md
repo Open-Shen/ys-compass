@@ -186,11 +186,11 @@ lists every check nobody has run yet.
     dark mode and deep in light mode.
   - [ ] **In-app (Linux):** pick a region whose art differs; the accent changes once it loads.
 - [ ] **APP-8** Elevated broker (Windows): one UAC prompt at startup starts a helper that launches
-  the game and its companions and writes the Offline server's HKLM values; nothing else runs
-  elevated.
+  the game, only when its publisher signed it, and writes the Offline server's HKLM values;
+  nothing else runs elevated, and each companion keeps a prompt of its own.
   - [ ] **In-app (Windows):** start Compass; one UAC prompt names YS Compass. Accepted, Task
     Manager's Details tab shows a second `ys-compass.exe` with Elevated "Yes", and Start Game
-    starts the game with no prompt of its own.
+    starts the game with no prompt of its own and the game's window in front of Compass.
   - [ ] **In-app (Windows):** decline the startup prompt; Compass opens as usual. Start Game shows
     the prompt again and, accepted, starts the game. Declined there too, Home says to accept the
     administrator prompt, and the game folder is as it was.
@@ -201,13 +201,32 @@ lists every check nobody has run yet.
     writes it back with no prompt beyond the startup one, matching `certutil -hashfile`.
   - [ ] **In-app (Windows):** add `COMPASS_CHECK=1` to the install's environment variables and
     start the game; Process Explorer's Environment tab for the game shows it.
+  - [ ] **In-app (Windows):** add `PATH` (then `DOTNET_X`) to the install's environment variables
+    and press Start Game; Home shows the helper couldn't do it, the log names the variable, and
+    no game starts.
+  - [ ] **In-app (Windows):** point an install at a scratch folder holding a copy of
+    `C:\Windows\notepad.exe` named `GenshinImpact.exe`; Start Game shows the helper couldn't do
+    it, the log says it isn't signed by the game's publisher, and Notepad doesn't open.
+  - [ ] **In-app (Windows):** while the broker checks a launch, try to rename the game's folder in
+    Explorer; Windows says it's in use. After the game starts, the rename works again once the
+    game exits.
+  - [ ] **In-app (Windows):** turn on a mod with a companion (`before`) and press Start Game; a
+    separate UAC prompt names the companion's exe, a downloaded one also shows Windows'
+    downloaded-file warning, and the game itself starts with no further prompt.
   - [ ] **In-app (Windows):** quit Compass; the elevated `ys-compass.exe` exits within a second,
     and a running game keeps running.
+  - [ ] **In-app (Windows):** quit Compass while the startup prompt is still open, then start
+    Compass again before answering it; the new Compass opens its own window.
+  - [ ] **In-app (Windows):** decline the startup prompt, then download the server on the Server
+    page; no prompt shows, and the log says the next Offline launch registers the server.
   - [ ] **In-app (Windows):** while the broker runs, from an unelevated PowerShell, find the pipe
     (`Get-ChildItem \\.\pipe\ | Where-Object Name -like 'ys-compass-broker-*'`) and connect to it
     (`[System.IO.Pipes.NamedPipeClientStream]::new('.', '<name>', 'InOut')`, then `.Connect(1000)`);
     it times out, and the next Start Game still starts the game.
-  - [x] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
+  - [ ] **In-app (Windows):** from an elevated PowerShell, run `ys-compass.exe --broker
+    \\.\pipe\ys-compass-broker-00 $PID`; it exits straight away, since its parent is
+    PowerShell, not Compass's exe.
+  - [ ] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
 
 ### GAME: installs and jobs
 
@@ -504,7 +523,8 @@ lists every check nobody has run yet.
     scratch copy, Local server mode with the server stopped and no launch arguments: Start Game
     starts the server, the game logs a new account in and reaches the world, and the swap is undone
     on exit.
-  - [ ] **In-app (Windows):** same, through the administrator prompt.
+  - [ ] **In-app (Windows):** same, with the startup prompt accepted; Start Game asks for nothing
+    more.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, Hosted
     with `play.example.org` in Game Settings starts the game with `--server play.example.org:8080`
     on its command line.
