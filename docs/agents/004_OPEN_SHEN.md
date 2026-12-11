@@ -97,7 +97,8 @@ the installer's `keys::place`, which generates `server.der` and `password.der` a
 `client/2-5.der` in `<UserDir>/server/resources/keys`, never replacing a key already there. It
 does so before a Local server start, before an Offline launch, and right after a server download
 on the Server page or in an Offline launch; a start or launch is refused only when placing fails.
-Client key files the server would refuse (`keys::rejected`) are logged as a warning. Generated
+A client key file the server would refuse (`keys::rejected`) refuses the start or launch, naming
+the file, before any key is written. Generated
 keys work: the offline client fetches its keys from the server it started, and falls back to the
 keys built into the patch only when that fetch fails with `require_fetched_keys` off.
 
@@ -189,7 +190,10 @@ exit, and skips the wait when the values already match. The patch writes a defau
 
 The Local server and an Offline game never run at once. An Offline launch refuses while the Local
 server starts or runs, while the Server page downloads, while another Offline game starts or runs,
-or while another program holds a port the config binds; the Server page's Start and Download refuse while an Offline game runs.
+or while another program holds a port the config binds; the Server page's Start and Download
+refuse while an Offline game runs. On Linux the patch stops its server on a heartbeat, a few
+seconds after the game exits, so a launch within 15 s of the last Offline game's end first waits
+up to 10 s for the ports `open-shen.toml` binds to free up.
 
 Unconfirmed: whether pressure-vessel (steamrt) shows the native server an install or user folder
 outside `$HOME` (if not, the patch finds no file at `ServerPath`, runs the regular edition and
@@ -234,7 +238,9 @@ serve it yet (`008`, item 7).
   An advertised IP goes to `[gate] advertise_host`, a host name to `advertise_domain`; an
   unspecified IP, a bad name or port 0 is a `ConfigError`; Local only ignores both advertise
   fields. `config::listeners(text)` lists each listener's address from the file and
-  `config::busy_listener` returns the first one another program holds. `config::write_guarded` writes it only
+  `config::busy_listener` returns the first one another program holds; on Windows it also binds
+  the port's wildcard address, since Windows lets a loopback bind succeed beside another
+  program's `0.0.0.0` (`probes`). `config::write_guarded` writes it only
   over a file whose sha256 is the last one Compass wrote, through a temp file and a rename, and
   returns the new hash, which the caller stores at once. `config::bound_ports` reads the HTTP and
   game ports back from a hand-edited file. The admin token goes in through
@@ -607,9 +613,9 @@ same binary.
   `keys::dir(user_dir)`, `<working>/resources/keys`.
 - `local::place_keys(paths)` places the keys the server lacks through the installer's
   `keys::place`, never replacing one, one call at a time behind a process-wide lock (the
-  installer's temp file is named by process id), and logs `keys::rejected`'s stray client files
-  as a warning.
-  `KeysError` is `UserDir` or `Place { dir, source }`. The decision is the pure
+  installer's temp file is named by process id). Before writing any it refuses `Rejected` with
+  `keys::rejected`'s stray client files, since `place` never adds one of those.
+  `KeysError` is `UserDir`, `Place { dir, source }` or `Rejected(files)`. The decision is the pure
   `keys_target(paths)`: the keys folder, refused as `UserDir` unless `UserDir` is absolute, since
   a relative one would put the keys under Compass's own working folder. Called before a Local
   start, in an Offline launch after its download, and after a Server page download.
@@ -658,8 +664,14 @@ same binary.
   then failed or was cancelled (`binary_landed`), re-registers the installer's registry through
   `reregister`, as the Server page does: HKLM on Windows, the installer state's `wine_prefix` on
   Linux unless it is this install's own.
-- The Server page's Start calls `place_keys` before it writes the config; a failure is the
-  start's error (`server.error_keys`). Its old "stock keys missing" bar is gone.
+- The Server page's Start calls `place_keys` before it creates the server folder or writes the
+  config; a failure is the start's error (`server.error_keys`, `server.error_keys_rejected`, or
+  `launch.offline_user_dir` for a relative user folder). Its Download refuses a relative user
+  folder the same way, before anything is fetched. Its old "stock keys missing" bar is gone.
+- `server_use::offline_game_ended` notes when an Offline game exits; on Linux
+  `offline_server_lingers` (within 15 s, the pure `lingers`) makes the next Offline launch call
+  `offline::wait_for_ports`, which waits up to 10 s for the on-disk config's ports, before its
+  config and port checks.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any
   spawn: when `needs_register` says so, wait for the wineserver (`LaunchStep::Wineserver`, which
   Cancel stops), then `register` into `<prefix>/pfx`. A refusal or Cancel there settles the
@@ -690,7 +702,8 @@ file); `needs_register`; `check_files` (`UserDir`); `keys_target` (relative and 
 existing keys, which stay byte for byte; `write_config` refusing a held port before it writes;
 `write_config` writing once and leaving a hand-edited file; `reregister` (Offline target, one
 with no `system.reg`, installer target naming this binary or another); `registry_targets` on
-both OS; `binary_landed`; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;
+both OS; `binary_landed`; `place_keys` refusing a stray client key before writing; `prepare` refusing a
+relative user folder before creating anything; `probes` per OS; `lingers`; `wait_while` with paused time; a wineserver without `WINEPREFIX`; `server_use` clashes;
 the Offline plan. In-app (OS-8): the Windows HKLM values, the Linux prefix, the download on
 launch, the clashes, the wineserver wait and its Cancel, a stale hash, and keys placed on a
 Local start, an Offline launch and a download.

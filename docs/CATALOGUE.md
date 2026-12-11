@@ -401,8 +401,8 @@ lists every check nobody has run yet.
     for byte and the five missing keys are added.
   - [x] **In-app (Linux):** with the keys folder's parent read-only and no keys, press Start;
     nothing is spawned and the page says it couldn't create the server's keys in that folder.
-  - [x] **In-app (Linux):** with a stray `client/x.der` beside the keys, press Start; the log warns
-    that the server won't start with it.
+  - [ ] **In-app (Linux):** with a stray `client/x.der` beside the keys, press Start; nothing is
+    spawned, no key is written, and the page names that file.
   - [ ] **In-app (Windows):** with no keys folder, press Start; the six keys appear and the server
     reaches Ready.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
@@ -634,6 +634,15 @@ lists every check nobody has run yet.
     places the six keys before the game starts and leaves any key already there as it was.
   - [ ] **In-app (Linux):** with the keys folder unwritable and no keys, an Offline Start Game
     refuses with the couldn't-create-keys sentence and no file in the game folder moves.
+  - [ ] **In-app (Linux):** with a stray `client/x.der` beside the keys, an Offline Start Game
+    refuses naming that file, and no file in the game folder moves.
+  - [ ] **In-app (Linux):** quit an Offline game and press Start Game again within a few seconds;
+    the launch waits for the last game's server to free its ports, then starts the game.
+  - [ ] **In-app (Windows):** with another program listening on `0.0.0.0` at the install's HTTP
+    port, Start Game on an Offline install refuses naming that port; the Server page's Start
+    refuses the same way.
+  - [ ] **In-app (Linux):** with the installer's `UserDir` relative, the Server page's Download and
+    Start each say the user folder isn't usable, and no `server` folder appears beside Compass.
   - [ ] **In-app (Linux):** while one Offline install downloads the server or plays, Start Game on
     a second Offline install refuses with the another-Offline-game sentence and starts nothing.
   - [ ] **In-app (Linux):** with the installer's prefix naming this binary, an Offline launch that
