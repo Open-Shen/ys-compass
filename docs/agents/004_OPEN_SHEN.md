@@ -177,8 +177,8 @@ doesn't match the file ends the game with an error box. The server runs in `<Use
 Local server's working folder, so both modes share one `open-shen.toml`, one `data/`, one set of
 keys and port 8080.
 
-Compass keeps those values true: before every Offline launch, and right after the Server page
-downloads the server. An Offline launch that finds the binary or `resources.zip`
+Compass keeps those values true: before every Offline launch, and right after a server download,
+on the Server page or in a launch. An Offline launch that finds the binary or `resources.zip`
 missing downloads it first, with its progress on Home, and places any missing keys (Keys, above).
 Two launches download one at a time; the second then fetches only what is still missing. HKLM is
 admin-only, so on Windows Compass is to run as administrator and writes it in-process; without
@@ -654,7 +654,8 @@ same binary.
   `write_config` with the last hash read from the store right before and the new one saved,
   `check_ports`, then on Windows `register` with no prefix. The download holds a process-wide
   async lock, so a second Offline launch waits (Cancel still stops it) and then fetches only what
-  is still missing.
+  is still missing. On Linux a launch that downloaded also re-registers the installer state's
+  `wine_prefix` through `reregister`, as the Server page does, unless it is this install's own.
 - The Server page's Start calls `place_keys` before it writes the config; a failure is the
   start's error (`server.error_keys`). Its old "stock keys missing" bar is gone.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any

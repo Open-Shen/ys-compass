@@ -635,6 +635,8 @@ lists every check nobody has run yet.
     refuses with the couldn't-create-keys sentence and no file in the game folder moves.
   - [ ] **In-app (Linux):** with no server downloaded, start two Offline installs one after the
     other; the second waits on the first's download, downloads nothing itself, and both start.
+  - [ ] **In-app (Linux):** with the installer's prefix naming this binary, an Offline launch that
+    downloads the server leaves that prefix's `system.reg` holding the new `ServerSha256`.
   - [ ] **In-app (Linux):** after a download on the Server page, the keys folder holds the six
     keys before any start.
   - [ ] **In-app (Linux):** with the install and user folders outside `$HOME` (on `/mnt`), an
