@@ -1379,24 +1379,35 @@ fn custom_server(actions: &QuickActions, cx: &App) -> Vec<AnyElement> {
     let Some(&mode) = install.server_mode.known() else {
         return Vec::new();
     };
-    if mode == ServerMode::Official {
-        return Vec::new();
-    }
 
-    let mut rows = Vec::new();
-    if install.region.known() == Some(&Region::Global) {
-        rows.push(gm_ui_switch(cx));
-    }
+    custom_server_rows(mode, install.region.known().copied())
+        .into_iter()
+        .filter_map(|row| match row {
+            ServerRow::GmUi => Some(gm_ui_switch(cx)),
+            ServerRow::Address => actions.address.clone().map(IntoElement::into_any_element),
+            ServerRow::OpenToLan => Some(open_to_lan(&actions.store, &actions.network, cx)),
+        })
+        .collect()
+}
 
-    match mode {
-        ServerMode::Hosted => {
-            rows.extend(actions.address.clone().map(IntoElement::into_any_element));
-        }
-        ServerMode::LocalServer => rows.push(open_to_lan(&actions.store, &actions.network, cx)),
-        ServerMode::Official | ServerMode::Offline => {}
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerRow {
+    GmUi,
+    Address,
+    OpenToLan,
+}
 
-    rows
+/// Picks the Custom Server rows for an install's mode and region.
+fn custom_server_rows(mode: ServerMode, region: Option<Region>) -> Vec<ServerRow> {
+    let last = match mode {
+        ServerMode::Official => return Vec::new(),
+        ServerMode::Offline => None,
+        ServerMode::Hosted => Some(ServerRow::Address),
+        ServerMode::LocalServer => Some(ServerRow::OpenToLan),
+    };
+    let gm_ui = (region == Some(Region::Global)).then_some(ServerRow::GmUi);
+
+    gm_ui.into_iter().chain(last).collect()
 }
 
 /// Disabled until autopatch serves `gm_overlay.dll`, as on the Mods page.
@@ -1424,7 +1435,7 @@ fn open_to_lan(
     let (store, network) = (store.clone(), network.clone());
     let checkbox = Checkbox::new("quick-open-to-lan")
         .label(t("home.open_to_lan"))
-        .checked(method != Method::LocalOnly)
+        .checked(lan_open(method))
         .disabled(locked)
         .on_click(move |_, _, cx| {
             let method = store.read(cx).settings().network.get_or_default().method;
@@ -1443,12 +1454,17 @@ fn open_to_lan(
         .into_any_element()
 }
 
-/// The method Open to LAN switches to: any method but Local only counts as open.
+/// Is Open to LAN ticked? Any method but Local only lets others join.
+fn lan_open(method: Method) -> bool {
+    method != Method::LocalOnly
+}
+
+/// Picks the method a press on Open to LAN switches to.
 fn lan_toggled(method: Method) -> Method {
-    if method == Method::LocalOnly {
-        Method::Lan
-    } else {
+    if lan_open(method) {
         Method::LocalOnly
+    } else {
+        Method::Lan
     }
 }
 
@@ -2158,18 +2174,49 @@ mod tests {
         );
     }
 
+    const OPEN_METHODS: [Method; 6] = [
+        Method::Lan,
+        Method::Upnp,
+        Method::Frp,
+        Method::Playit,
+        Method::Tailscale,
+        Method::ZeroTier,
+    ];
+
     #[test]
     fn open_to_lan_opens_local_only_and_closes_every_other_method() {
         assert_eq!(lan_toggled(Method::LocalOnly), Method::Lan, "opened");
-        for method in [
-            Method::Lan,
-            Method::Upnp,
-            Method::Frp,
-            Method::Playit,
-            Method::Tailscale,
-            Method::ZeroTier,
-        ] {
+        for method in OPEN_METHODS {
             assert_eq!(lan_toggled(method), Method::LocalOnly, "{method:?} closed");
+        }
+    }
+
+    #[test]
+    fn open_to_lan_is_ticked_for_every_method_but_local_only() {
+        assert!(!lan_open(Method::LocalOnly), "local only");
+        for method in OPEN_METHODS {
+            assert!(lan_open(method), "{method:?}");
+        }
+    }
+
+    #[test]
+    fn custom_server_rows_follow_the_mode_with_the_gm_ui_only_on_global() {
+        use ServerMode::{Hosted, LocalServer, Official, Offline};
+        use ServerRow::{Address, GmUi, OpenToLan};
+
+        let (global, cn) = (Some(Region::Global), Some(Region::Cn));
+        let cases: [(ServerMode, Option<Region>, &[ServerRow], &str); 7] = [
+            (Official, global, &[], "official"),
+            (Offline, global, &[GmUi], "offline"),
+            (Offline, cn, &[], "offline, cn"),
+            (Hosted, global, &[GmUi, Address], "hosted"),
+            (Hosted, cn, &[Address], "hosted, cn"),
+            (LocalServer, global, &[GmUi, OpenToLan], "local"),
+            (LocalServer, None, &[OpenToLan], "local, unknown region"),
+        ];
+
+        for (mode, region, rows, case) in cases {
+            assert_eq!(custom_server_rows(mode, region), rows, "{case}");
         }
     }
 }
