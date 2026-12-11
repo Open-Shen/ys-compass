@@ -62,23 +62,101 @@ pub enum AddressError {
     Host(String),
     #[error("`{0}` is not a port from 1 to 65535")]
     Port(String),
+    #[error("`{0}://` is not http:// or https://")]
+    UnsupportedScheme(String),
+    #[error("the patch drops a `#fragment`, so leave it out")]
+    Fragment,
+    #[error("port 443 without a scheme is plain http; type `{0}` instead")]
+    BareHttpsPort(String),
 }
 
-/// An Open Shen server's HTTP address, `host:port`, as a friend types it into Hosted mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Scheme {
+    Http,
+    Https,
+}
+
+impl Scheme {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+        }
+    }
+
+    const fn default_port(self) -> u16 {
+        match self {
+            Self::Http => 80,
+            Self::Https => 443,
+        }
+    }
+}
+
+/// An Open Shen server's HTTP address, a URL or `host:port`, as typed into Hosted mode.
 ///
 /// `host` holds an IPv6 address without its brackets.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ServerAddress {
+    /// None for a bare `host:port`: the patch reads it as http.
+    scheme: Option<Scheme>,
     pub(crate) host: String,
     pub(crate) port: u16,
+    /// A URL's path and query as typed, empty for a bare address.
+    path: String,
 }
 
 impl ServerAddress {
-    /// Reads `host[:port]`, with the port 8080 when it's left out.
+    pub(crate) fn new(host: String, port: u16) -> Self {
+        Self { scheme: None, host, port, path: String::new() }
+    }
+
+    /// Reads `http(s)://host[:port][path]`, or a bare `host[:port]` with the port 8080 by default.
+    ///
+    /// A URL without a port takes its scheme's, as the patch does.
     pub fn parse(text: &str) -> Result<Self, AddressError> {
-        let (host, port) = parse_host_port(text, DEFAULT_HTTP_PORT)?;
-        Ok(Self { host, port })
+        let text = text.trim();
+        if text.chars().any(char::is_whitespace) {
+            return Err(AddressError::Whitespace);
+        }
+
+        if text.contains('#') {
+            return Err(AddressError::Fragment);
+        }
+
+        let Some((scheme, rest)) = text.split_once("://") else {
+            let (host, port) = hosted_host_port(text, DEFAULT_HTTP_PORT)?;
+            if port == Scheme::Https.default_port() {
+                let url = Self {
+                    scheme: Some(Scheme::Https),
+                    ..Self::new(host, port)
+                };
+                return Err(AddressError::BareHttpsPort(url.to_string()));
+            }
+
+            return Ok(Self::new(host, port));
+        };
+
+        let scheme = match scheme.to_ascii_lowercase().as_str() {
+            "http" => Scheme::Http,
+            "https" => Scheme::Https,
+            "" => return Err(AddressError::Host(text.to_owned())),
+            _ => return Err(AddressError::UnsupportedScheme(scheme.to_owned())),
+        };
+
+        let (authority, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+        if authority.is_empty() {
+            return Err(AddressError::Host(String::new()));
+        }
+
+        let (host, port) = hosted_host_port(authority, scheme.default_port())?;
+
+        Ok(Self {
+            scheme: Some(scheme),
+            host,
+            port,
+            path: path.to_owned(),
+        })
     }
 
     pub fn host(&self) -> &str {
@@ -92,11 +170,24 @@ impl ServerAddress {
 
 impl fmt::Display for ServerAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.host.contains(':') {
-            write!(f, "[{}]:{}", self.host, self.port)
-        } else {
-            write!(f, "{}:{}", self.host, self.port)
+        if let Some(scheme) = self.scheme {
+            write!(f, "{}://", scheme.name())?;
         }
+
+        if self.host.contains(':') {
+            write!(f, "[{}]", self.host)?;
+        } else {
+            f.write_str(&self.host)?;
+        }
+
+        if self
+            .scheme
+            .is_none_or(|scheme| self.port != scheme.default_port())
+        {
+            write!(f, ":{}", self.port)?;
+        }
+
+        f.write_str(&self.path)
     }
 }
 
@@ -171,7 +262,17 @@ pub(crate) fn parse_host_port(
     Ok((host.to_owned(), port))
 }
 
-/// Open Shen's host rule, minus empty or dash-edged labels and dotted digits that aren't IPv4.
+/// Splits a Hosted `host[:port]`, refusing the `_` that frps allows and the patch doesn't.
+fn hosted_host_port(text: &str, default_port: u16) -> Result<(String, u16), AddressError> {
+    let (host, port) = parse_host_port(text, default_port)?;
+    if host.contains('_') {
+        return Err(AddressError::Host(host));
+    }
+
+    Ok((host, port))
+}
+
+/// Labels of letters, digits, `_` and inner `-`, where dotted digits must be IPv4.
 fn is_host_name(host: &str) -> bool {
     let valid_label = |label: &str| {
         !label.is_empty()
@@ -202,7 +303,7 @@ pub fn launch_args(
     let server = match mode {
         ServerMode::Official | ServerMode::Offline => return Ok(Vec::new()),
         ServerMode::Hosted => hosted.ok_or(AddressError::Empty)?.to_string(),
-        ServerMode::LocalServer => local.to_string(),
+        ServerMode::LocalServer => format!("http://{local}"),
     };
 
     Ok(vec!["--server".to_owned(), server])
@@ -290,7 +391,16 @@ mod tests {
     use super::*;
 
     fn address(host: &str, port: u16) -> ServerAddress {
-        ServerAddress { host: host.to_owned(), port }
+        ServerAddress::new(host.to_owned(), port)
+    }
+
+    fn url(scheme: Scheme, host: &str, port: u16, path: &str) -> ServerAddress {
+        ServerAddress {
+            scheme: Some(scheme),
+            host: host.to_owned(),
+            port,
+            path: path.to_owned(),
+        }
     }
 
     #[test]
@@ -340,15 +450,82 @@ mod tests {
     }
 
     #[test]
-    fn an_address_refuses_whitespace_schemes_paths_and_bad_ports() {
+    fn a_url_without_a_port_takes_its_schemes_and_keeps_its_path() {
+        let parsed = ServerAddress::parse;
+
+        assert_eq!(
+            parsed("https://play.example.org"),
+            Ok(url(Scheme::Https, "play.example.org", 443, ""))
+        );
+        assert_eq!(
+            parsed("http://10.0.0.5"),
+            Ok(url(Scheme::Http, "10.0.0.5", 80, ""))
+        );
+        assert_eq!(
+            parsed(" HTTPS://play.example.org:8443/ "),
+            Ok(url(Scheme::Https, "play.example.org", 8443, "/"))
+        );
+        assert_eq!(
+            parsed("http://[::1]:8080/os/server.json?key=1"),
+            Ok(url(Scheme::Http, "::1", 8080, "/os/server.json?key=1"))
+        );
+        assert_eq!(
+            parsed("https://play.example.org?token=a"),
+            Ok(url(Scheme::Https, "play.example.org", 443, "?token=a"))
+        );
+    }
+
+    #[test]
+    fn a_url_is_shown_as_the_patch_reads_it() {
+        for (typed, shown) in [
+            ("https://play.example.org", "https://play.example.org"),
+            ("HTTPS://play.example.org:443/", "https://play.example.org/"),
+            ("Http://play.example.org:80", "http://play.example.org"),
+            ("http://play.example.org:443", "http://play.example.org:443"),
+            ("http://[fe80::2]/a.json", "http://[fe80::2]/a.json"),
+            ("https://[::1]:8443?x=1", "https://[::1]:8443?x=1"),
+        ] {
+            let address = ServerAddress::parse(typed).map(|address| address.to_string());
+            assert_eq!(address, Ok(shown.to_owned()), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_url_refuses_other_schemes_whitespace_an_empty_host_and_bad_ports() {
+        for (typed, error) in [
+            (
+                "ftp://play.example.org",
+                AddressError::UnsupportedScheme("ftp".into()),
+            ),
+            (
+                "://play.example.org",
+                AddressError::Host("://play.example.org".into()),
+            ),
+            ("https://", AddressError::Host(String::new())),
+            ("https:///server.json", AddressError::Host(String::new())),
+            ("https://my host.org", AddressError::Whitespace),
+            ("https://play.example.org/a b", AddressError::Whitespace),
+            ("https://play.example.org:0", AddressError::Port("0".into())),
+            (
+                "http://play.example.org:",
+                AddressError::Port(String::new()),
+            ),
+            ("https://::1", AddressError::UnbracketedIpv6),
+            (
+                "https://me@play.example.org",
+                AddressError::Host("me@play.example.org".into()),
+            ),
+        ] {
+            assert_eq!(ServerAddress::parse(typed), Err(error), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_bare_address_refuses_whitespace_paths_and_bad_ports() {
         assert_eq!(ServerAddress::parse(" "), Err(AddressError::Empty));
         assert_eq!(
             ServerAddress::parse("my host"),
             Err(AddressError::Whitespace)
-        );
-        assert_eq!(
-            ServerAddress::parse("http://host"),
-            Err(AddressError::Scheme)
         );
         assert_eq!(
             ServerAddress::parse("host/path"),
@@ -387,13 +564,59 @@ mod tests {
             );
         }
         for host in [
-            "my_host.example-1.org",
+            "my-host.example-1.org",
             "10.0.0.5",
             "localhost",
             "1password.com",
         ] {
             assert!(ServerAddress::parse(host).is_ok(), "{host} refused");
         }
+    }
+
+    #[test]
+    fn a_hosted_host_with_an_underscore_is_refused_but_frps_keeps_it() {
+        assert_eq!(
+            ServerAddress::parse("https://a_b.example.org"),
+            Err(AddressError::Host("a_b.example.org".to_owned()))
+        );
+        assert_eq!(
+            ServerAddress::parse("my_host:8080"),
+            Err(AddressError::Host("my_host".to_owned()))
+        );
+        assert_eq!(
+            parse_host_port("my_host:7000", 7000),
+            Ok(("my_host".to_owned(), 7000))
+        );
+    }
+
+    #[test]
+    fn a_fragment_is_refused_wherever_it_sits() {
+        for typed in [
+            "https://play.example.org#x",
+            "https://play.example.org/#x",
+            "https://play.example.org?a=1#x",
+            "play.example.org:8080#x",
+        ] {
+            assert_eq!(
+                ServerAddress::parse(typed),
+                Err(AddressError::Fragment),
+                "{typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_address_on_port_443_is_refused_with_its_https_url() {
+        assert_eq!(
+            ServerAddress::parse("play.example.net:443"),
+            Err(AddressError::BareHttpsPort(
+                "https://play.example.net".to_owned()
+            ))
+        );
+        assert_eq!(
+            ServerAddress::parse("[::1]:443"),
+            Err(AddressError::BareHttpsPort("https://[::1]".to_owned()))
+        );
     }
 
     #[test]
@@ -412,22 +635,31 @@ mod tests {
     #[test]
     fn launch_args_pass_the_server_only_for_hosted_and_local_server() {
         let hosted = ServerAddress::parse("play.example.org").expect("valid address");
+        let secure = ServerAddress::parse("HTTPS://play.example.org/").expect("valid address");
         let local = SocketAddr::from(([127, 0, 0, 1], 8085));
         let args = |mode, hosted| launch_args(mode, hosted, local);
+        let server = |url: &str| Ok(vec!["--server".to_owned(), url.to_owned()]);
 
         assert_eq!(args(ServerMode::Official, Some(&hosted)), Ok(vec![]));
         assert_eq!(args(ServerMode::Offline, None), Ok(vec![]));
         assert_eq!(
             args(ServerMode::Hosted, Some(&hosted)),
-            Ok(vec![
-                "--server".to_owned(),
-                "play.example.org:8080".to_owned()
-            ])
+            server("play.example.org:8080")
+        );
+        assert_eq!(
+            args(ServerMode::Hosted, Some(&secure)),
+            server("https://play.example.org/")
         );
         assert_eq!(args(ServerMode::Hosted, None), Err(AddressError::Empty));
         assert_eq!(
             args(ServerMode::LocalServer, None),
-            Ok(vec!["--server".to_owned(), "127.0.0.1:8085".to_owned()])
+            server("http://127.0.0.1:8085")
+        );
+
+        let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, 9090));
+        assert_eq!(
+            launch_args(ServerMode::LocalServer, None, v6),
+            server("http://[::1]:9090")
         );
     }
 

@@ -288,9 +288,9 @@ follows dark, light and both high contrast palettes.
 
 One scrolling page of Collapse sections: Game Resolution (Fullscreen switch, resolution combo),
 Language Settings (text and voice combos), Server (the Hosted address, checked and saved on Enter
-or blur, a red line under it when it isn't `host[:port]`), Custom Start-up Arguments (Advanced) (a
-field that saves on Enter or blur, straight double quotes group a value with spaces) and, on
-Linux, Launch Options
+or blur, a red line under it when it isn't a URL or `host[:port]`), Custom Start-up Arguments
+(Advanced) (a field that saves on Enter or blur, straight double quotes group a value with spaces)
+and, on Linux, Launch Options
 (runner combo, Download Latest GE-Proton, Wine Prefix, gamemode, gamescope and MangoHud). The
 GE-Proton download belongs to the shell, so it carries on through page rebuilds; one runs at a time.
 

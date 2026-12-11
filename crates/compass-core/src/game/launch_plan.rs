@@ -648,10 +648,23 @@ mod tests {
     }
 
     #[test]
+    fn hosted_sends_a_url_as_the_patch_reads_it() {
+        let mut hosted = install(ServerMode::Hosted);
+        hosted.hosted_address = Some("HTTPS://play.example.org:443/os".to_owned());
+
+        let plan = launch_plan(&hosted, &[], LOCAL).expect("plans");
+
+        assert_eq!(
+            plan.args,
+            args_with(&["--server", "https://play.example.org/os"])
+        );
+    }
+
+    #[test]
     fn hosted_without_a_good_address_is_refused() {
         let mut hosted = install(ServerMode::Hosted);
         let missing = launch_plan(&hosted, &[], LOCAL);
-        hosted.hosted_address = Some("https://play.example.org".to_owned());
+        hosted.hosted_address = Some("ftp://play.example.org".to_owned());
         let schemed = launch_plan(&hosted, &[], LOCAL);
 
         assert!(
@@ -659,8 +672,28 @@ mod tests {
             "missing: {missing:?}"
         );
         assert!(
-            matches!(schemed, Err(LaunchRefusal::Hosted(AddressError::Scheme))),
+            matches!(
+                schemed,
+                Err(LaunchRefusal::Hosted(AddressError::UnsupportedScheme(_)))
+            ),
             "scheme: {schemed:?}"
+        );
+    }
+
+    #[test]
+    fn a_saved_bare_address_on_port_443_is_refused_with_its_https_url() {
+        let mut hosted = install(ServerMode::Hosted);
+        hosted.hosted_address = Some("play.example.net:443".to_owned());
+
+        let refused = launch_plan(&hosted, &[], LOCAL);
+
+        assert!(
+            matches!(
+                &refused,
+                Err(LaunchRefusal::Hosted(AddressError::BareHttpsPort(url)))
+                    if url == "https://play.example.net"
+            ),
+            "{refused:?}"
         );
     }
 
@@ -669,7 +702,10 @@ mod tests {
         let bound = SocketAddr::from(([192, 168, 1, 5], 18080));
         let plan = launch_plan(&install(ServerMode::LocalServer), &[], bound).expect("plans");
 
-        assert_eq!(plan.args, args_with(&["--server", "192.168.1.5:18080"]));
+        assert_eq!(
+            plan.args,
+            args_with(&["--server", "http://192.168.1.5:18080"])
+        );
     }
 
     #[test]

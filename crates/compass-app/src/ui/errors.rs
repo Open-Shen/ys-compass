@@ -79,6 +79,9 @@ fn refusal_text(refusal: &LaunchRefusal) -> String {
     match refusal {
         LaunchRefusal::UnknownMode => t("launch.mode_unknown"),
         LaunchRefusal::Hosted(AddressError::Empty) => t("launch.hosted_missing"),
+        LaunchRefusal::Hosted(AddressError::BareHttpsPort(url)) => {
+            tf("launch.hosted_https_port", &[("url", url)])
+        }
         LaunchRefusal::Hosted(_) => t("launch.hosted_invalid"),
         LaunchRefusal::BanRisk => t("launch.ban_risk"),
         LaunchRefusal::Mods(ModsError::ProxyConflict { name, holder, other }) => tf(
