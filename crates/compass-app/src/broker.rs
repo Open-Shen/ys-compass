@@ -54,15 +54,6 @@ pub(crate) struct RegisterRequest {
     pub(crate) install_dir: PathBuf,
     pub(crate) user_dir: PathBuf,
     pub(crate) layout: Layout,
-    pub(crate) registry: Registry,
-}
-
-/// Which HKLM write a registration is, as `offline::Target` names them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Registry {
-    Offline,
-    /// Rewritten only while it already names this binary.
-    Installer,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,12 +274,7 @@ mod tests {
     }
 
     fn register(install_dir: PathBuf, user_dir: PathBuf) -> RegisterRequest {
-        RegisterRequest {
-            install_dir,
-            user_dir,
-            layout: Layout::Installed,
-            registry: Registry::Offline,
-        }
+        RegisterRequest { install_dir, user_dir, layout: Layout::Installed }
     }
 
     fn touch(path: &Path) -> PathBuf {
@@ -330,7 +316,6 @@ mod tests {
             install_dir: PathBuf::from(r"C:\Open Shen"),
             user_dir: PathBuf::from(r"C:\Users\me\Open Shen"),
             layout: Layout::Portable,
-            registry: Registry::Installer,
         });
 
         assert_eq!(round_trip(&launch).await.unwrap(), launch, "launch");
@@ -527,18 +512,12 @@ mod tests {
         let install_dir = root.path().join("open-shen");
         let user_dir = root.path().join("user");
         let binary = open_shen_install::paths::server_exe(&install_dir);
-        let request = |install_dir: PathBuf, user_dir: PathBuf| RegisterRequest {
-            install_dir,
-            user_dir,
-            layout: Layout::Installed,
-            registry: Registry::Offline,
-        };
 
-        let missing = check_register(&request(install_dir.clone(), user_dir.clone()));
+        let missing = check_register(&register(install_dir.clone(), user_dir.clone()));
         touch(&binary);
-        let paths = check_register(&request(install_dir.clone(), user_dir.clone())).unwrap();
-        let relative = check_register(&request(PathBuf::from("open-shen"), user_dir.clone()));
-        let climbing = check_register(&request(install_dir, root.path().join("a/../b")));
+        let paths = check_register(&register(install_dir.clone(), user_dir.clone())).unwrap();
+        let relative = check_register(&register(PathBuf::from("open-shen"), user_dir.clone()));
+        let climbing = check_register(&register(install_dir, root.path().join("a/../b")));
 
         assert!(matches!(missing, Err(Refusal::Missing(_))), "{missing:?}");
         assert_eq!(paths.binary, binary, "binary");

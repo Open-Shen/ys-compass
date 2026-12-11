@@ -50,7 +50,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows_sys::core::BOOL;
 
 use super::{
-    BrokerError, LaunchRequest, PIPE_PREFIX, RegisterRequest, Registry, Reply, Request, arguments,
+    BrokerError, LaunchRequest, PIPE_PREFIX, RegisterRequest, Reply, Request, arguments,
     check_launch, check_register, encode_frame, is_publisher, parse_arguments, read_frame, send,
     write_frame,
 };
@@ -114,15 +114,10 @@ pub(crate) async fn register(
         return Ok(());
     }
 
-    let registry = match target {
-        Target::Offline(_) => Registry::Offline,
-        Target::Installer(_) => Registry::Installer,
-    };
     let request = Request::Register(RegisterRequest {
         install_dir: paths.install_dir().to_owned(),
         user_dir: paths.user_dir().to_owned(),
         layout,
-        registry,
     });
 
     match exchange(&request).await? {
@@ -655,12 +650,9 @@ fn signer_name(state: HANDLE) -> io::Result<String> {
 
 fn write_hklm(request: &RegisterRequest) -> Result<(), String> {
     let paths = check_register(request).map_err(|refusal| refusal.to_string())?;
-    let target = match request.registry {
-        Registry::Offline => Target::Offline(None),
-        Registry::Installer => Target::Installer(None),
-    };
 
-    offline::reregister(&paths, request.layout, &target)
+    // On Windows every target is the one HKLM key, and Compass asked only after checking it.
+    offline::reregister(&paths, request.layout, &Target::Offline(None))
         .map(|_| ())
         .map_err(|error| error.to_string())
 }
