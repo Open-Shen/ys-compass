@@ -1363,7 +1363,9 @@ fn quick_settings_flyout(
         })
 }
 
-/// The master switch for the install's library mods; the GM UI has its own.
+/// Switches the install's library mods on or off, all at once.
+///
+/// The GM UI isn't a library mod.
 fn other_mods_switch(install: &Install, store: &Entity<SettingsStore>, cx: &App) -> AnyElement {
     let label = t("home.enable_other_mods");
     let on = install.mods.known().map(|mods| mods.others_enabled);
@@ -1399,7 +1401,7 @@ fn other_mods_switch(install: &Install, store: &Entity<SettingsStore>, cx: &App)
         .into_any_element()
 }
 
-/// The Custom Server group's rows for the install's mode, none in Official.
+/// Draws the Custom Server group's rows, none in Official.
 fn custom_server(actions: &QuickActions, cx: &App) -> Vec<AnyElement> {
     let Some(install) = &actions.install else {
         return Vec::new();
