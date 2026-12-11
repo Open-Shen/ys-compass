@@ -914,7 +914,8 @@ drive the unelevated Compass) can still:
   startup prompt, as with any `runas` of a user-writable program.
 - Over the shoulder (the prompt answered with another account), the broker runs as that account
   and the game starts under its profile, as a `runas` launch did before.
-- A launch made while a prompt is still unanswered waits on it; Cancel doesn't reach it.
+- A launch made while a prompt is still unanswered waits on it; Cancel doesn't reach it. So does
+  a job's `Release`, and with it the job.
 - Have the broker check and lock any signed game exe it can name, until Compass exits. That only
   keeps the user's own copy from being written, which they could do to themselves anyway.
 
