@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FocusHandle, FontWeight, Role, Stateful, Text, Window, div, text,
-    transparent_black,
+    AnyElement, App, ClickEvent, Div, Entity, FocusHandle, FontWeight, Role, Stateful, Text,
+    Window, div, text, transparent_black,
 };
 
 use super::components::{Fills, Glyph, PillButton, Press, Severity, tooltip};
@@ -212,14 +212,44 @@ fn dismiss_button(
     .rounded(tokens::RADIUS_CONTROL)
     .tooltip(tooltip(label))
     .child(Icon::new(Glyph::Close).with_size(tokens::ICON))
-    .on_click(move |_, window, cx| {
-        inbox.update(cx, |inbox, cx| {
-            inbox.dismiss(id);
-            cx.notify();
-        });
-        // The pressed button is gone, so we focus the sheet or Escape stops closing it.
+    .on_click(move |event, window, cx| dismiss(&inbox, &sheet, id, event, window, cx))
+}
+
+fn dismiss(
+    inbox: &Entity<Inbox>,
+    sheet: &FocusHandle,
+    id: u64,
+    event: &ClickEvent,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let inside = sheet.contains_focused(window, cx);
+    let (count, bottom) = {
+        let inbox = inbox.read(cx);
+        (
+            inbox.entries().count(),
+            inbox.entries().last().map(|entry| entry.id),
+        )
+    };
+
+    let to_neighbour = inside && event.is_keyboard() && count > 1;
+
+    // Before the dismiss, while the frame's tab order still holds this button.
+    if to_neighbour && bottom == Some(id) {
+        window.focus_prev(cx);
+    } else if to_neighbour {
+        window.focus_next(cx);
+    }
+
+    inbox.update(cx, |inbox, cx| {
+        inbox.dismiss(id);
+        cx.notify();
+    });
+
+    // Focus left on the removed button would stop Escape closing the sheet.
+    if inside && !to_neighbour {
         sheet.focus(window, cx);
-    })
+    }
 }
 
 #[cfg(test)]
