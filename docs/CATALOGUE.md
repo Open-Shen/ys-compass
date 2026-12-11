@@ -722,13 +722,15 @@ lists every check nobody has run yet.
     Other's name field, kind radios and Loads As field.
   - [x] **In-app (Linux):** with a companion-only mod in the library, its switch turns it on and
     off, and no bar says companion programs don't start.
-  - [ ] **In-app (Linux):** with the FPS unlocker preset on, turning on a second mod that starts the
-    game leaves it off and names the FPS unlocker in an Error bar under its row; XXMI still turns
-    on beside it.
+  - [x] **In-app (Linux):** on an Official install with the FPS unlocker preset on, turning on a
+    second mod that starts the game leaves it off and names the FPS unlocker in an Error bar under
+    its row; XXMI still turns on beside it.
   - [x] **In-app (Linux):** in Add a Mod, the FPS unlocker and XXMI presets, and Other with the
     Companion kind, show no line about companion programs.
-  - [ ] **In-app (Linux):** on an install in an Open Shen mode, add the FPS unlocker preset; it
-    isn't listed, and a Mod Added bar says it shows on installs that play on the official servers.
+  - [x] **In-app (Linux):** on an install in an Open Shen mode, mods that start the game themselves
+    aren't listed, and XXMI is.
+  - [ ] **In-app (Linux):** on an install in an Open Shen mode, add the FPS unlocker preset; a Mod
+    Added bar says it shows on installs that play on the official servers.
 
 ### UI: Home and the other screens
 
