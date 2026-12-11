@@ -196,7 +196,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** pick a region whose art differs; the accent changes once it loads.
 - [ ] **APP-8** Elevated broker (Windows): one UAC prompt at startup starts a helper that launches
   the game, only when its publisher signed it, and writes the Offline server's HKLM values;
-  nothing else runs elevated, and each companion keeps a prompt of its own.
+  nothing else runs elevated, and each companion keeps a prompt of its own. It checks each game at
+  startup and holds its exe locked until Compass exits, so a launch skips the signature check.
   - [ ] **In-app (Windows):** start Compass; one UAC prompt names YS Compass. Accepted, Task
     Manager's Details tab shows a second `ys-compass.exe` with Elevated "Yes", and Start Game
     starts the game with no prompt of its own and the game's window in front of Compass.
@@ -214,11 +215,27 @@ lists every check nobody has run yet.
     and press Start Game; Home shows the helper couldn't do it, the log names the variable, and
     no game starts.
   - [ ] **In-app (Windows):** point an install at a scratch folder holding a copy of
-    `C:\Windows\notepad.exe` named `GenshinImpact.exe`; Start Game shows the helper couldn't do
-    it, the log says it isn't signed by the game's publisher, and Notepad doesn't open.
-  - [ ] **In-app (Windows):** while the broker checks a launch, try to rename the game's folder in
-    Explorer; Windows says it's in use. After the game starts, the rename works again once the
-    game exits.
+    `C:\Windows\notepad.exe` named `GenshinImpact.exe` and an empty `GenshinImpact_Data` folder;
+    Start Game shows the helper couldn't do it, the log says it isn't signed by the game's
+    publisher, and Notepad doesn't open.
+  - [ ] **In-app (Windows):** list that scratch folder too, then start Compass and accept the
+    prompt; nothing shows, the log says the helper refused it at startup, and Start Game on it
+    still refuses.
+  - [ ] **In-app (Windows):** start Compass with an install listed and accept the prompt; the log
+    says the helper checked and locked its game exe. Start Game then starts the game with no
+    signature pause, and so does a second Start Game after it exits.
+  - [ ] **In-app (Windows):** with Compass running and its startup check logged, try to rename the
+    game's folder in Explorer, and to open its `GenshinImpact.exe` for writing from PowerShell
+    (`[IO.File]::Open('<exe>', 'Open', 'ReadWrite')`); both fail as in use. The same goes for a
+    writable mapping (`[IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile('<exe>', 'Open')`).
+  - [ ] **In-app (Windows):** start a repair from Compass while the lock is held; it runs to the
+    end with no sharing violation. The log then says the helper checked the exe again, and the
+    next Start Game pauses for no signature check.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, Delete from disk removes the game's
+    files, and on another, Remove from the list then lets Explorer rename its folder. After
+    Locate points an install at a new folder, Explorer can rename the old one.
+  - [ ] **In-app (Windows):** quit Compass; the exe opens for writing from PowerShell again, and
+    the game's folder renames in Explorer.
   - [ ] **In-app (Windows):** turn on a mod with a companion (`before`) and press Start Game; a
     separate UAC prompt names the companion's exe, a downloaded one also shows Windows'
     downloaded-file warning, and the game itself starts with no further prompt.
