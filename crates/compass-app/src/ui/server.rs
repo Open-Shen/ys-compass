@@ -955,7 +955,7 @@ impl ServerPage {
                 warn!("couldn't download the Local server: {error:?}");
                 self.download_error = Some(describe_download_failure(error.failure()));
             }
-            Some(Ok(())) => self.reregister(cx),
+            Some(Ok(())) => self.after_download(cx),
             None => {}
         }
 
@@ -963,10 +963,10 @@ impl ServerPage {
         cx.notify();
     }
 
-    /// Points every registry that trusts the server at the new binary, as Offline needs it.
+    /// Places missing keys and points every registry that trusts the server at the new binary.
     ///
-    /// A failure only logs: the next Offline launch tries again and says why.
-    fn reregister(&mut self, cx: &mut Context<'_, Self>) {
+    /// A failure only logs: the next start or Offline launch tries again and says why.
+    fn after_download(&mut self, cx: &mut Context<'_, Self>) {
         let paths = self.paths.clone();
         let store = self.store.read(cx);
         let data_dir = store.data_dir().to_owned();
@@ -979,6 +979,10 @@ impl ServerPage {
             .collect();
 
         self.reregistering = Some(cx.background_spawn(async move {
+            if let Err(error) = local::place_keys(&paths) {
+                warn!("couldn't place the keys after a download: {error}");
+            }
+
             let layout = Layout::of(&data_dir);
             let installer = offline::installer_prefix();
             for target in registry_targets(&offline_installs, &data_dir, installer) {
