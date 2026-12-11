@@ -377,7 +377,7 @@ fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
 /// Runs the broker on the pipe named after `--broker` until Compass hangs up.
 ///
 /// It writes no file, not even a log, so stderr and the exit code are all a failure leaves.
-pub(crate) fn serve(args: impl Iterator<Item = String>) -> ExitCode {
+pub(crate) fn serve(args: impl Iterator<Item = OsString>) -> ExitCode {
     let Some((pipe, parent)) = parse_arguments(args) else {
         eprintln!("usage: ys-compass --broker <pipe> <pid>");
         return ExitCode::FAILURE;

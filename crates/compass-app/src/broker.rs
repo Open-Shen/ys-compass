@@ -3,6 +3,7 @@
 #[cfg(windows)]
 mod windows;
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -114,9 +115,9 @@ fn arguments(pipe: &str, parent: u32) -> String {
 }
 
 /// Reads the pipe and Compass's pid back from the arguments after `--broker`.
-fn parse_arguments(mut args: impl Iterator<Item = String>) -> Option<(String, u32)> {
-    let pipe = args.next()?;
-    let parent = args.next()?.parse().ok()?;
+fn parse_arguments(mut args: impl Iterator<Item = OsString>) -> Option<(String, u32)> {
+    let pipe = args.next()?.into_string().ok()?;
+    let parent = args.next()?.to_str()?.parse().ok()?;
     let suffix = pipe.strip_prefix(PIPE_PREFIX)?;
     let ours = !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_hexdigit());
 
@@ -383,7 +384,7 @@ mod tests {
     #[test]
     fn the_arguments_read_back_and_refuse_anything_else() {
         let pipe = format!("{PIPE_PREFIX}00ff");
-        let parse = |line: &str| parse_arguments(line.split(' ').map(str::to_owned));
+        let parse = |line: &str| parse_arguments(line.split(' ').map(OsString::from));
 
         let line = arguments(&pipe, 7);
         let after = line

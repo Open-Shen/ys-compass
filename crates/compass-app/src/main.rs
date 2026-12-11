@@ -30,8 +30,11 @@ use crate::store::SettingsStore;
 
 fn main() -> ExitCode {
     #[cfg(windows)]
-    if std::env::args().nth(1).as_deref() == Some(broker::SUBCOMMAND) {
-        return broker::serve(std::env::args().skip(2));
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == broker::SUBCOMMAND)
+    {
+        return broker::serve(std::env::args_os().skip(2));
     }
 
     match run() {
