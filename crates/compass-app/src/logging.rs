@@ -25,7 +25,7 @@ const LOG_SUFFIX: &str = "log";
 /// Keep in sync with `tracing_appender`'s daily file names.
 const LOG_DATE: &[BorrowedFormatItem<'_>] = format_description!("[year]-[month]-[day]");
 
-/// The crates Debug and Trace turn up, `ys_compass` being this binary.
+/// Debug and Trace turn up only these, so a new crate of ours that logs goes here.
 const OUR_CRATES: [&str; 3] = [
     env!("CARGO_CRATE_NAME"),
     "compass_core",
