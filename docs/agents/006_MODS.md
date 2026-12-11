@@ -190,9 +190,9 @@ remove. Every library call runs on the background executor.
   turn two enabled mods into a conflict; a `ProxyConflict` leaves the mod off and shows the holder
   under its row. A mod that wraps the game is left off the same way, as a `WrappingConflict`,
   while another enabled mod wraps it, and that mod is the holder shown; a mod that doesn't wrap
-  the game is never refused for it. On an Official target with `ban_risk_accepted` unset, the Error dialog asks
-  first; accepting sets it and enables. The `warning` caption shows on an Official target while any
-  shown mod is enabled.
+  the game is never refused for it. On an Official target with `ban_risk_accepted` unset, the
+  Error dialog asks first; accepting sets it and enables. The `warning` caption shows on an
+  Official target while any shown mod is enabled.
 - An install whose `mods` table a newer version wrote is shown read only, as launch options do:
   every row is drawn, the patch row included, with its controls disabled. A server mode this
   version can't read gets its own patch row text, since whether it loads the patch isn't known.
