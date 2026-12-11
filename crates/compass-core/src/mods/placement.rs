@@ -82,10 +82,12 @@ pub struct Placement {
 }
 
 /// The mods half of an install's settings.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InstallMods {
     pub enabled: Vec<ModId>,
+    /// Quick Settings' master switch; off keeps `enabled` but launches none of them.
+    pub others_enabled: bool,
     pub ban_risk_accepted: bool,
     pub placement: Option<Placement>,
     /// Keys a newer version wrote, kept for the save.
@@ -259,7 +261,28 @@ impl Plan {
     }
 }
 
+impl Default for InstallMods {
+    fn default() -> Self {
+        Self {
+            enabled: Vec::new(),
+            others_enabled: true,
+            ban_risk_accepted: false,
+            placement: None,
+            extra: toml::Table::new(),
+        }
+    }
+}
+
 impl InstallMods {
+    /// The enabled mods a launch places.
+    pub fn loaded(&self) -> &[ModId] {
+        if self.others_enabled {
+            &self.enabled
+        } else {
+            &[]
+        }
+    }
+
     /// Records where `plan` writes, to persist before `Placement::place`.
     ///
     /// Refused while the last placement still has files left to clean.
@@ -957,6 +980,14 @@ mod tests {
 
         assert!(outside.is_file(), "outside file kept: {cleaned:?}");
         assert!(game.dir.is_dir(), "game folder kept");
+    }
+
+    #[test]
+    fn a_mods_table_saved_before_the_master_switch_reads_with_other_mods_on() {
+        let mods: InstallMods = toml::from_str("enabled = [\"reshade\"]").expect("parses");
+
+        assert!(mods.others_enabled, "on by default");
+        assert_eq!(mods.loaded().len(), 1, "reshade loads");
     }
 
     #[cfg(unix)]

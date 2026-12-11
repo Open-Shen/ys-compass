@@ -108,7 +108,7 @@ pub fn needs_ban_risk_notice(install: &settings::Install) -> bool {
         && install
             .mods
             .known()
-            .is_some_and(|mods| !mods.enabled.is_empty() && !mods.ban_risk_accepted)
+            .is_some_and(|mods| !mods.loaded().is_empty() && !mods.ban_risk_accepted)
 }
 
 /// Plans a launch of `install`, with `library` holding every mod Compass has.
@@ -141,7 +141,7 @@ pub fn launch_plan(
         .mods
         .known()
         .into_iter()
-        .flat_map(|mods| &mods.enabled)
+        .flat_map(InstallMods::loaded)
         .filter_map(|id| library.iter().find(|loaded| loaded.id == *id))
         .cloned()
         .collect();
@@ -751,6 +751,33 @@ mod tests {
 
         assert_eq!(plan.mods.chainload, ["mods/gi-dlss/mod.dll"], "chainload");
         assert!(plan.mods.dll_overrides.is_empty(), "reshade stays off");
+    }
+
+    #[test]
+    fn other_mods_switched_off_place_nothing_and_skip_the_notice() {
+        let library = [library_mod(
+            Path::new("/data/mods"),
+            "reshade",
+            Loads::Proxy("dxgi.dll"),
+        )];
+        let mut install = with_mods(
+            install(ServerMode::Official),
+            &["reshade"],
+            Notice::Unaccepted,
+        );
+        if let Lenient::Known(mods) = &mut install.mods {
+            mods.others_enabled = false;
+        }
+
+        let plan = launch_plan(&install, &library, LOCAL).expect("plans");
+
+        assert!(!needs_ban_risk_notice(&install), "no notice");
+        assert_eq!(plan.mods, Plan::default(), "nothing placed");
+        assert_eq!(
+            install.mods.known().map(|mods| mods.enabled.len()),
+            Some(1),
+            "the enabled list is kept"
+        );
     }
 
     #[test]
