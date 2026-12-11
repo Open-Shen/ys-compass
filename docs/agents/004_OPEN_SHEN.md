@@ -604,8 +604,8 @@ same binary.
   `Registry`, `Config`).
 - `decide(current, wanted, layout)` is the pure rule: equal values are `Current`; a portable
   Compass refuses `OtherServer` when the values name another binary; anything else is written.
-- `registered(pfx)` reads the values back: HKLM on Windows, `<pfx>/system.reg` on Linux (Wine's
-  string escaping, `Z:` paths mapped back). The installer has no public reader (`008`, item 15).
+- The installer's `locations::read_server(pfx)` reads the values back: HKLM on Windows,
+  `<pfx>/system.reg` on Linux.
 - `register(paths, layout, pfx)` hashes the binary, decides, and writes through
   `locations::write_server`, one call at a time behind a process-wide lock (the installer's
   `edit_reg` writes through one fixed temp file). On Windows it refuses `NotAdmin` while

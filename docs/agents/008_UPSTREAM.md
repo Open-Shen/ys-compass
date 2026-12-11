@@ -27,8 +27,8 @@ files cite them.
 | 12 | Open Shen installer | Harden its release workflow like Compass's: `contents: read` at the top and `contents: write` only on the job that publishes, `persist-credentials: false` on every checkout, a numbered `appimagetool` release checked against its sha256 instead of `continuous`, and every action pinned by commit | Nothing in Compass; a build script or a moved tag reaching the installer's release token | Not sent |
 | 13 | Open Shen installer | Make the `user.reg` value editing public in `open-shen-install` (read one value, set one value under any key, Wine's escaping and line wrapping); `edit_user_reg` and `reg_escape` in `locations.rs` are private and only handle the Open Shen key | Compass dropping its own `game::user_reg` (phase 7) | Not sent |
 | 14 | openshen.net (autopatch API) | Serve the client patch stream: `/manifest/client?edition=patch` answered 404 on 12-10-2026, so Compass can't fetch the patch and an Open Shen launch only works with one already kept in `<data>/client/<edition>/` | Hosted and Local server launches (phase 4) | Not sent |
-| 15 | Open Shen installer | Make `locations::read_server(wine_prefix)` public on both OS: Windows has a private one, Linux none. Compass reads HKLM and `system.reg` itself (`openshen::offline::registered`) to skip equal writes and apply the portable rule | Compass dropping its own registry reader (phase 4) | Not sent |
-| 16 | Open Shen installer | A run with `install_server` but not `patch_game` replaces the server binary without rehashing it (`writes_server` needs `patch_game`), so the patch's `ServerSha256` goes stale and the offline game ends with the hash error until Compass or a patching run rewrites it | Offline after an installer-only server update | Not sent |
+| 15 | Open Shen installer | Make `locations::read_server(wine_prefix)` public on both OS: Windows has a private one, Linux none. Compass reads HKLM and `system.reg` itself (`openshen::offline::registered`) to skip equal writes and apply the portable rule | Compass dropping its own registry reader (phase 4) | Done 12-11-2026 in installer main (1d0a22e, not pushed): public `locations::read_server` on both OS; Compass uses it |
+| 16 | Open Shen installer | A run with `install_server` but not `patch_game` replaces the server binary without rehashing it (`writes_server` needs `patch_game`), so the patch's `ServerSha256` goes stale and the offline game ends with the hash error until Compass or a patching run rewrites it | Offline after an installer-only server update | Done 12-11-2026 in installer main (1d0a22e, not pushed): a server install that replaces the binary rewrites `ServerSha256`, and it now generates `server.der` and `password.der` and places `client/2-5.der` in `<UserDir>/server/resources/keys`, never replacing existing keys |
 
 ## Notes on the items
 
@@ -36,5 +36,5 @@ Items 1 to 3 and 5 are done and item 9 is built (table). Item 1 gives the Window
 and completion; item 2 lines the installer's swap up with the patch; item 3 is the crate Compass
 now builds on; item 5 gives Hosted and Local server their `--server` launch.
 
-Items 4, 6, 7, 10 and 12 to 16 are written down so whoever plans each phase can raise them with the
+Items 4, 6, 7, 10 and 12 to 14 are written down so whoever plans each phase can raise them with the
 right owner; none has been sent, since the human scoped this session's messages to items 1 to 3.
