@@ -143,19 +143,24 @@ impl Install {
     ///
     /// `None` while a job is unfinished, so the next update repairs.
     pub fn installed_version(&self) -> Result<Option<Version>, GameError> {
-        if self.folder.join(PATCHING_MARKER).try_exists()? {
-            return Ok(None);
-        }
-
-        if let Some(version) = self.written_version()? {
+        if let Some(version) = self.finished_version()? {
             return Ok(Some(version));
         }
 
-        if self.holds_job_folder() {
+        if self.holds_unfinished_job() {
             return Ok(None);
         }
 
         Ok(self.executable_version())
+    }
+
+    /// The `game_version` in `config.ini`, or `None` while a job is unfinished.
+    pub(crate) fn finished_version(&self) -> Result<Option<Version>, GameError> {
+        if self.folder.join(PATCHING_MARKER).try_exists()? {
+            return Ok(None);
+        }
+
+        self.written_version()
     }
 
     /// The version in the executable's release tag, like `OSRELWin7.2.0`.
@@ -208,13 +213,14 @@ impl Install {
         Ok(version)
     }
 
-    /// Did a fischl job stop partway? A finished preload's `.patching` doesn't count.
-    fn holds_job_folder(&self) -> bool {
+    /// Did a job stop partway? A finished preload's `.patching` doesn't count.
+    fn holds_unfinished_job(&self) -> bool {
         let preloaded = self.folder.join(FINISHED_PRELOAD).is_file();
-        STAGING_FOLDERS.iter().any(|name| {
-            let preload_folder = preloaded && Path::new(FINISHED_PRELOAD).starts_with(name);
-            !preload_folder && self.folder.join(name).exists()
-        })
+        self.folder.join(PATCHING_MARKER).exists()
+            || STAGING_FOLDERS.iter().any(|name| {
+                let preload_folder = preloaded && Path::new(FINISHED_PRELOAD).starts_with(name);
+                !preload_folder && self.folder.join(name).exists()
+            })
     }
 
     /// The `game_version` in `config.ini`, even mid-patch.
