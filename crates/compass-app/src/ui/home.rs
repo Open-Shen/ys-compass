@@ -1441,6 +1441,7 @@ fn open_to_lan(
             let method = store.read(cx).settings().network.get_or_default().method;
             network.update(cx, |page, cx| page.select_method(lan_toggled(method), cx));
         });
+
     let caption = if locked {
         t("network.locked")
     } else {
