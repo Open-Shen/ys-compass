@@ -148,7 +148,7 @@ impl Install {
 
         let executable = self.region.executable();
         tracing::info!("config.ini had no game_version; read {version} from {executable}");
-        if let Err(error) = self.write_version(&version) {
+        if let Err(error) = self.write_version_only(&version) {
             tracing::warn!("couldn't write game_version, so the next read scans again: {error}");
         }
 
@@ -193,6 +193,17 @@ impl Install {
                 Ok(None)
             }
         }
+    }
+
+    /// Writes `game_version` alone: with no `config.ini`, a Bilibili folder reads as CN.
+    fn write_version_only(&self, version: &Version) -> Result<(), GameError> {
+        let path = self.folder.join(CONFIG_INI);
+        let text = read_optional(&path)?.unwrap_or_default();
+
+        write_replacing(
+            &path,
+            &config_ini::with_value(&text, GAME_VERSION, &version.to_string()),
+        )
     }
 
     /// Writes `game_version`, keeping every other key, seeding the region's keys when missing.
@@ -1116,11 +1127,24 @@ mod tests {
             Some("7.2.0"),
             "version written"
         );
+        assert_eq!(config_ini::value(&written, "cps"), None, "channel left out");
+    }
+
+    #[test]
+    fn a_cn_executable_writes_only_game_version() {
+        let dir = game_folder(Region::Cn);
+        fs::write(dir.path().join("YuanShen.exe"), b"\0CNRELWin7.2.0\0").expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        assert_eq!(install.region(), Region::Cn, "bilibili reads as cn here");
         assert_eq!(
-            config_ini::value(&written, "cps"),
-            Some("hoyoverse"),
-            "channel seeded"
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0"))
         );
+
+        let written = fs::read_to_string(dir.path().join(CONFIG_INI)).expect("ini");
+        for key in ["channel", "cps", "sub_channel"] {
+            assert_eq!(config_ini::value(&written, key), None, "{key}");
+        }
     }
 
     #[test]
