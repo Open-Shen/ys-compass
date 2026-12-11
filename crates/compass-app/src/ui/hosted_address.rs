@@ -9,7 +9,7 @@ use gpui_kit::{Entity, Role, Subscription, Window, div, text};
 
 use super::components::TextBox;
 use super::tokens;
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::store::SettingsStore;
 
 pub(crate) struct AddressBox {
@@ -48,6 +48,12 @@ impl AddressBox {
             cx.observe_in(store, window, |this, _, window, cx| this.refill(window, cx)),
         ];
 
+        let error = install
+            .hosted_address
+            .as_deref()
+            .and_then(|saved| ServerAddress::parse(saved).err())
+            .map(|error| error_text(&error));
+
         Self {
             id: install.id.clone(),
             store: store.clone(),
@@ -55,7 +61,7 @@ impl AddressBox {
             header,
             help,
             saved: install.hosted_address.clone(),
-            error: None,
+            error,
             _subscriptions: subscriptions,
         }
     }
@@ -63,10 +69,13 @@ impl AddressBox {
     /// Saves the address as the launch sends it, or shows why it can't be one.
     fn save(&mut self, cx: &mut Context<'_, Self>) {
         let typed = self.input.read(cx).value();
-        let Ok(address) = hosted_address(&typed) else {
-            self.error = Some(t("game_settings.hosted_invalid"));
-            cx.notify();
-            return;
+        let address = match hosted_address(&typed) {
+            Ok(address) => address,
+            Err(error) => {
+                self.error = Some(error_text(&error));
+                cx.notify();
+                return;
+            }
         };
 
         self.error = None;
@@ -151,9 +160,28 @@ fn hosted_address(typed: &str) -> Result<Option<String>, AddressError> {
     ServerAddress::parse(typed).map(|address| Some(address.to_string()))
 }
 
+fn error_text(error: &AddressError) -> String {
+    match error {
+        AddressError::BareHttpsPort(url) => tf("game_settings.hosted_https_port", &[("url", url)]),
+        _ => t("game_settings.hosted_invalid"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_port_443_names_its_https_url_and_other_errors_the_address_forms() {
+        let url = "https://play.example.net";
+        let https = error_text(&AddressError::BareHttpsPort(url.to_owned()));
+
+        assert!(https.contains(url), "{https}");
+        assert_eq!(
+            error_text(&AddressError::Fragment),
+            t("game_settings.hosted_invalid")
+        );
+    }
 
     #[test]
     fn the_hosted_address_is_saved_as_the_launch_sends_it_and_a_blank_one_clears_it() {
