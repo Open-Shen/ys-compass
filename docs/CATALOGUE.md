@@ -255,10 +255,26 @@ lists every check nobody has run yet.
     PowerShell while Compass runs and the game is closed.
   - [ ] **In-app (Windows):** on a scratch copy of an install, with Compass closed, run a
     Herpaderping-style swap on its exe (write a payload, map it as an image section, write the
-    signed bytes back, close the write handle), then start Compass and press Start Game. Note
-    whether the startup check was refused, and confirm the game that starts is the genuine one
-    (Process Explorer's image signature), never the payload; with the swapping tool's section
-    closed first, the startup check locks the exe.
+    signed bytes back, close the write handle, keep the section), then start Compass and press
+    Start Game; the log says the helper refused the exe at startup, and Start Game shows the
+    helper couldn't do it, the log naming a program still mapping it. With the section closed
+    first, the startup check locks the exe and the game that starts is the genuine one (Process
+    Explorer's image signature).
+  - [ ] **In-app (Windows):** on a scratch copy of an install, set the exe read-only
+    (`attrib +r <exe>`) with Compass closed, then start Compass and press Start Game; Home shows
+    the helper couldn't do it, and the log says the exe won't open for writing, read-only named
+    among the causes.
+  - [ ] **In-app (Windows):** list a scratch copy of an install inside a OneDrive folder, with
+    its exe online-only (then always kept on this device); the log says the helper refused it at
+    startup as a cloud file, and Start Game shows the helper couldn't do it, with no game started.
+  - [ ] **In-app (Windows):** in Developer Mode, make `C:\pipetest` a directory symlink to
+    `\\localhost\pipe\`, serve a pipe named `GenshinImpact.exe` from an unelevated PowerShell
+    (`NamedPipeServerStream`, then `RunAsClient` reading `WindowsIdentity.GetCurrent()`), and
+    Locate an install at `C:\pipetest`, then press Start Game; the server sees the broker at
+    Identification level only, never Impersonation, and nothing launches.
+  - [ ] **In-app (Windows):** with Compass running, add an existing game folder through Add
+    (then one found by detection); the log says the helper checked and locked its exe, and its
+    first Start Game has no signature pause.
   - [ ] **In-app (Windows):** with the lock held, Start Game; the game reaches the world and its
     protection raises no error for the whole session.
   - [ ] **In-app (Windows):** with the lock held, turn on a wrapping companion (XXMI) and press
