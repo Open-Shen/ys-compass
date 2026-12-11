@@ -464,12 +464,15 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
     server running; while the game runs `Plugins/Astrolabe.dll` is the patch and `AstrolabeOrig.dll`
     sits beside the exe; after it exits the original is back and `AstrolabeOrig.dll` is gone.
-  - [x] **In-app (Linux):** on a scratch copy, Local server mode with the server stopped and
-    `--ps-addr 127.0.0.1 --ps-port <http port>` in the launch arguments: Start Game starts the
-    server, the game logs a new account in and reaches the world, and the swap is undone on exit.
+  - [ ] **In-app (Linux):** on a scratch copy, Local server mode with the server stopped and no
+    launch arguments: Start Game starts the server, the game logs a new account in and reaches the
+    world, and the swap is undone on exit.
   - [ ] **In-app (Windows):** same, through the administrator prompt.
-  - [ ] **In-app (Linux):** Hosted with an address in Game Settings starts the game with
-    `--server <host>:<port>` on its command line.
+  - [ ] **In-app (Linux):** Hosted with `play.example.org` in Game Settings starts the game with
+    `--server play.example.org:8080` on its command line.
+  - [ ] **In-app (Linux):** Hosted with `https://<server>` in Game Settings, a server behind an
+    https proxy, starts the game with `--server https://<server>`; the patch log names the
+    fetched `server.json` and the game logs in.
   - [x] **In-app (Linux):** Hosted with no address refuses with "Type the server's address in Game
     Settings first." and touches no file.
   - [ ] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
@@ -482,8 +485,11 @@ lists every check nobody has run yet.
     the kept patch; with no kept patch it refuses with the download error.
   - [ ] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no
     `config.toml`, no `AstrolabeOrig.dll`, nothing saved to `compass.toml` but the play time.
-  - [x] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
+  - [ ] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
     red and isn't saved; `play.example.org` saves as `play.example.org:8080`.
+  - [ ] **In-app (Linux):** Game Settings, Server: the empty box's placeholder reads
+    `https://play.example.org`; `ftp://play.example.org` and Enter shows the invalid-address line
+    in red and isn't saved; `HTTPS://play.example.org:443/` saves as `https://play.example.org/`.
   - [ ] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
     the Error dialog; Cancel starts nothing, Play with mods saves the acceptance and goes on to the
     launch, and the dialog doesn't come back.
@@ -522,8 +528,11 @@ lists every check nobody has run yet.
     Server install says the server runs for the first and starts nothing.
   - [ ] **In-app (Linux):** same, with a server that fails to start (its HTTP port taken): "The
     Local Server didn't start" shows and no file in the game folder moved.
+  - [ ] **In-app (Linux):** a Local server launch passes `--server http://127.0.0.1:<http port>`,
+    the HTTP port from the Server page's settings, never the game port.
   - [ ] **In-app (Linux):** with `open-shen.toml` hand-edited to listen on `0.0.0.0:8080`, a Local
-    server launch passes `--server 127.0.0.1:8080`; on a LAN address, it passes that address.
+    server launch passes `--server http://127.0.0.1:8080`; on a LAN address, it passes that
+    address.
   - [ ] **In-app (Linux):** a launch whose runner is gone while a `patch_swap` record can't be put
     back (the folder read-only) shows both notices, the launch's and the restore's.
 - [ ] **OS-7** Server page in Collapse's idiom: title, status row with Start, Stop and Restart,
@@ -841,7 +850,7 @@ lists every check nobody has run yet.
     the Network page's lock note.
   - [x] **In-app (Linux):** with `[network]` holding a `method` this version can't read, Open to
     LAN is disabled and its caption is the Network page's newer-version note.
-  - [x] **In-app (Linux):** on a Hosted install, Server Address with `http://bad` and Enter shows
+  - [ ] **In-app (Linux):** on a Hosted install, Server Address with `ftp://bad` and Enter shows
     the red error line; `play.test.org` and Enter saves `play.test.org:8080`, which Game
     Settings' Server box then shows.
   - [x] **In-app (Linux):** on a Hosted install, type an address in Server Address, then press
