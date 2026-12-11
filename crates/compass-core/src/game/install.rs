@@ -26,6 +26,9 @@ const UNLISTED_FOLDERS: [&str; 2] = ["ScreenShot", "BeyondAssets"];
 /// Where fischl stages its jobs, under the game folder.
 const STAGING_FOLDERS: [&str; 3] = [".downloading", ".patching", ".repairing"];
 
+/// fischl's mark of a finished preload, whose `.patching` stays until the update.
+const FINISHED_PRELOAD: &str = ".patching/.preload";
+
 /// The game's hot-update data and `audio_lang_14`, under the data folder.
 const PERSISTENT: &str = "Persistent";
 
@@ -125,7 +128,7 @@ impl Install {
 
     /// The `game_version` in `config.ini`, or else the executable's, written back to it.
     ///
-    /// `None` while a patch is unfinished, so the next update repairs.
+    /// `None` while a job is unfinished, so the next update repairs.
     pub fn installed_version(&self) -> Result<Option<Version>, GameError> {
         if self.folder.join(PATCHING_MARKER).try_exists()? {
             return Ok(None);
@@ -133,6 +136,10 @@ impl Install {
 
         if let Some(version) = self.written_version()? {
             return Ok(Some(version));
+        }
+
+        if self.holds_job_folder() {
+            return Ok(None);
         }
 
         let Some(version) = self.executable_version()? else {
@@ -158,6 +165,15 @@ impl Install {
 
         let marker = release_marker(self.region);
         Ok(scan_release_version(file, marker, SCAN_CHUNK)?)
+    }
+
+    /// Did a fischl job stop partway? A finished preload's `.patching` doesn't count.
+    fn holds_job_folder(&self) -> bool {
+        let preloaded = self.folder.join(FINISHED_PRELOAD).is_file();
+        STAGING_FOLDERS.iter().any(|name| {
+            let preload_folder = preloaded && Path::new(FINISHED_PRELOAD).starts_with(name);
+            !preload_folder && self.folder.join(name).exists()
+        })
     }
 
     /// The `game_version` in `config.ini`, even mid-patch.
@@ -1104,6 +1120,28 @@ mod tests {
             config_ini::value(&written, "cps"),
             Some("hoyoverse"),
             "channel seeded"
+        );
+    }
+
+    #[test]
+    fn a_leftover_job_folder_stops_the_executable_scan() {
+        let dir = game_folder(Region::Global);
+        fs::write(dir.path().join("GenshinImpact.exe"), GLOBAL_TAG).expect("exe");
+        let install = Install::open(dir.path()).expect("opens");
+        for folder in [".downloading", ".patching", ".repairing"] {
+            let path = dir.path().join(folder);
+            fs::create_dir(&path).expect("job folder");
+            assert_eq!(install.installed_version().ok(), Some(None), "{folder}");
+            assert!(!dir.path().join(CONFIG_INI).exists(), "{folder} wrote");
+            fs::remove_dir(&path).expect("removed");
+        }
+
+        fs::create_dir(dir.path().join(".patching")).expect("preload folder");
+        fs::write(dir.path().join(".patching/.preload"), b"").expect("preload mark");
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0")),
+            "a finished preload"
         );
     }
 
