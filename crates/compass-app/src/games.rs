@@ -20,9 +20,11 @@ use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
+use compass_core::openshen::config::{self, WriteOutcome};
 use compass_core::openshen::local::ServerPaths;
+use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
-use compass_core::openshen::{ServerMode, config};
+use compass_core::openshen::{Edition, ServerMode};
 use compass_core::settings::{Install, InstallId, Launcher, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use tokio::sync::oneshot::error::RecvError;
@@ -167,6 +169,8 @@ pub(crate) enum LaunchError {
     Task(#[from] JoinError),
     #[error(transparent)]
     Refused(#[from] LaunchRefusal),
+    #[error("offline: {0}")]
+    Offline(#[from] OfflineError),
     #[error("mod library: {0}")]
     Mods(#[from] ModsError),
     #[error("client patch download: {0}")]
@@ -684,6 +688,13 @@ impl Games {
         cx.emit(GamesEvent::LaunchFailed { name, error });
     }
 
+    /// Says why a launch was refused before anything started.
+    pub(crate) fn refuse(install: &Install, error: LaunchError, cx: &mut Context<'_, Self>) {
+        warn!("not launching {}: {error}", install.name);
+        let name = install.name.clone();
+        cx.emit(GamesEvent::LaunchFailed { name, error });
+    }
+
     fn listed(&self, id: &InstallId, cx: &App) -> Option<Install> {
         self.store
             .read(cx)
@@ -700,7 +711,9 @@ impl Games {
             return;
         }
 
-        let data_dir = self.store.read(cx).data_dir().to_owned();
+        let store = self.store.read(cx);
+        let data_dir = store.data_dir().to_owned();
+        let config_sha256 = store.settings().launcher.server_config_sha256.clone();
         let persist = self.persister(&install.id, cx);
         let (state_sender, mut state) = watch::channel(GameState::Starting);
         let (runtime_sender, mut runtime_progress) = watch::channel(None);
@@ -715,6 +728,7 @@ impl Games {
             let ended = run_launch(
                 launched,
                 data_dir,
+                config_sha256,
                 persist,
                 download,
                 cancelled,
@@ -972,16 +986,22 @@ impl Games {
         let (sender, mut requests) = mpsc::unbounded_channel::<SaveRequest>();
         let (store, id) = (self.store.clone(), id.clone());
         cx.spawn(async move |_, cx| {
-            while let Some((files, landed)) = requests.recv().await {
+            while let Some((record, landed)) = requests.recv().await {
                 let saved = store.update(cx, |store, cx| {
-                    store.update_installs(
-                        |installs| {
-                            if let Some(install) = installs.iter_mut().find(|i| i.id == id) {
-                                write_launch_files(install, &files);
-                            }
-                        },
-                        cx,
-                    );
+                    match record {
+                        Record::Files(files) => store.update_installs(
+                            |installs| {
+                                if let Some(install) = installs.iter_mut().find(|i| i.id == id) {
+                                    write_launch_files(install, &files);
+                                }
+                            },
+                            cx,
+                        ),
+                        Record::ServerConfig(sha256) => store.update_launcher(
+                            |launcher| launcher.server_config_sha256 = Some(sha256),
+                            cx,
+                        ),
+                    }
                     store.saved(cx)
                 });
                 landed.send(saved.await).ok();
@@ -1199,8 +1219,15 @@ impl Games {
     }
 }
 
-/// A launch record and the answer to send once its save lands or fails.
-type SaveRequest = (LaunchFiles, oneshot::Sender<bool>);
+/// What a launch saves through the settings store.
+enum Record {
+    Files(LaunchFiles),
+    /// The hash of the `open-shen.toml` an Offline launch wrote.
+    ServerConfig(String),
+}
+
+/// A record and the answer to send once its save lands or fails.
+type SaveRequest = (Record, oneshot::Sender<bool>);
 
 /// Saves launch records from a blocking thread through the settings store.
 #[derive(Clone)]
@@ -1209,8 +1236,17 @@ struct Persister(mpsc::UnboundedSender<SaveRequest>);
 impl Persister {
     /// Blocks until the save lands, so only call it off the async threads.
     fn save(&self, files: &LaunchFiles) -> bool {
+        self.send(Record::Files(files.clone()))
+    }
+
+    /// Blocks like `save`, storing the hash as the last `open-shen.toml` Compass wrote.
+    fn save_server_config(&self, sha256: String) -> bool {
+        self.send(Record::ServerConfig(sha256))
+    }
+
+    fn send(&self, record: Record) -> bool {
         let (landed, saved) = oneshot::channel();
-        self.0.send((files.clone(), landed)).is_ok() && saved.blocking_recv().unwrap_or(false)
+        self.0.send((record, landed)).is_ok() && saved.blocking_recv().unwrap_or(false)
     }
 }
 
@@ -1235,6 +1271,7 @@ fn write_launch_files(install: &mut Install, files: &LaunchFiles) {
 async fn run_launch(
     launched: Install,
     data_dir: PathBuf,
+    config_sha256: Option<String>,
     persist: Persister,
     download: RuntimeDownload,
     cancelled: oneshot::Receiver<()>,
@@ -1258,6 +1295,10 @@ async fn run_launch(
             ready = ready => ready?,
             _ = cancelled => return Err(LaunchError::Cancelled),
         };
+
+        if plan.edition == Some(Edition::Offline) {
+            prepare_offline(&launched, &data_dir, config_sha256, &persist).await?;
+        }
 
         stage_files(
             &launched, &game, &data_dir, &plan, client, &mut files, &persist,
@@ -1297,6 +1338,36 @@ async fn plan_and_fetch(
     };
 
     Ok((plan, client))
+}
+
+/// Readies the server the offline patch starts: its files, its config and, on Windows, HKLM.
+async fn prepare_offline(
+    install: &Install,
+    data_dir: &Path,
+    config_sha256: Option<String>,
+    persist: &Persister,
+) -> Result<(), LaunchError> {
+    let (settings, data_dir) = (install.server.clone(), data_dir.to_owned());
+    let persist = persist.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
+        let paths = ServerPaths::locate(&data_dir);
+        offline::check_files(&paths)?;
+
+        let written = offline::write_config(&paths, &settings, config_sha256.as_deref())?;
+        if let WriteOutcome::Written { sha256 } = written
+            && !persist.save_server_config(sha256)
+        {
+            warn!("couldn't save the hash of {}", paths.config().display());
+        }
+
+        #[cfg(windows)]
+        offline::register(&paths, Layout::of(&data_dir), None)?;
+
+        Ok(())
+    })
+    .await??;
+
+    Ok(())
 }
 
 /// Puts the plan's patch and mods in the game folder.
@@ -1924,6 +1995,11 @@ async fn launch(
             .map_err(LaunchError::FirstRun)?;
     }
 
+    // After the first run, which creates `system.reg`.
+    if plan.edition == Some(Edition::Offline) {
+        register_offline(data_dir, &prefix.join("pfx")).await?;
+    }
+
     // Every command is built before any spawns, so a build error leaves nothing running.
     let mut commands = Vec::new();
     for start in start_order(&plan.mods.companions) {
@@ -1940,6 +2016,21 @@ async fn launch(
     })?;
 
     Ok((!plan.mods.companions.is_empty()).then(|| stop_prefix_command(&input)))
+}
+
+/// Registers the server in the prefix's `system.reg` once its wineserver has exited.
+#[cfg(not(windows))]
+async fn register_offline(data_dir: &Path, pfx: &Path) -> Result<(), LaunchError> {
+    offline::wait_for_wineserver(pfx).await;
+
+    let (data_dir, pfx) = (data_dir.to_owned(), pfx.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let paths = ServerPaths::locate(&data_dir);
+        offline::register(&paths, Layout::of(&data_dir), Some(&pfx))
+    })
+    .await??;
+
+    Ok(())
 }
 
 #[cfg(test)]

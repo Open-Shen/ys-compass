@@ -6,6 +6,8 @@ use compass_core::hyp::HypError;
 use compass_core::jobs::JobError;
 use compass_core::mods::ModsError;
 use compass_core::openshen::AddressError;
+use compass_core::openshen::config::ConfigError;
+use compass_core::openshen::offline::OfflineError;
 
 use super::play::gigabytes;
 use crate::games::{JobFailure, LaunchError, Leftover, RemoveError};
@@ -40,6 +42,7 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Job(error) => job_error_text(error),
         LaunchError::Compat(_) | LaunchError::Task(_) => t("job.error_other"),
         LaunchError::Refused(refusal) => refusal_text(refusal),
+        LaunchError::Offline(error) => offline_error_text(error),
         LaunchError::Mods(_) => t("launch.files_failed"),
         LaunchError::Client(_) => t("launch.client_failed"),
         LaunchError::Files(error) => files_error_text(error),
@@ -75,7 +78,6 @@ pub(crate) fn leftover_text(leftover: Leftover) -> String {
 fn refusal_text(refusal: &LaunchRefusal) -> String {
     match refusal {
         LaunchRefusal::UnknownMode => t("launch.mode_unknown"),
-        LaunchRefusal::OfflineUnavailable => t("server_mode.offline_unavailable"),
         LaunchRefusal::Hosted(AddressError::Empty) => t("launch.hosted_missing"),
         LaunchRefusal::Hosted(_) => t("launch.hosted_invalid"),
         LaunchRefusal::BanRisk => t("launch.ban_risk"),
@@ -88,6 +90,27 @@ fn refusal_text(refusal: &LaunchRefusal) -> String {
             &[("holder", holder), ("other", other)],
         ),
         LaunchRefusal::Mods(_) => t("launch.files_failed"),
+    }
+}
+
+fn offline_error_text(error: &OfflineError) -> String {
+    match error {
+        OfflineError::MissingFiles => t("launch.offline_files"),
+        OfflineError::MissingKeys(folder) => {
+            tf("launch.offline_keys", &[("folder", &folder.display())])
+        }
+        OfflineError::LocalServerRunning => t("launch.offline_server_running"),
+        OfflineError::OtherServer(path) => {
+            tf("launch.offline_other_server", &[("path", &path.display())])
+        }
+        #[cfg(windows)]
+        OfflineError::NotAdmin => t("launch.offline_admin"),
+        #[cfg(not(windows))]
+        OfflineError::WineserverRunning(_) => t("game_settings.wineserver_running"),
+        OfflineError::Config(ConfigError::Region(region)) => {
+            tf("server.error_region", &[("region", region)])
+        }
+        OfflineError::Registry(_) | OfflineError::Config(_) => t("launch.offline_failed"),
     }
 }
 
