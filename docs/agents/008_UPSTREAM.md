@@ -32,7 +32,7 @@ files cite them.
 
 Items 1 to 3 and 5 are done and item 9 is built (table). Item 1 gives the Windows terminal colour
 and completion; item 2 lines the installer's swap up with the patch; item 3 is the crate Compass
-now builds on; item 5 is the `--server` Hosted and Local server launch with.
+now builds on; item 5 gives Hosted and Local server their `--server` launch.
 
 Items 4, 6, 7, 10 and 12 to 14 are written down so whoever plans each phase can raise them with the
 right owner; none has been sent, since the human scoped this session's messages to items 1 to 3.
