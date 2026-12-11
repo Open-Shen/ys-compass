@@ -86,7 +86,7 @@ pub struct Placement {
 #[serde(default)]
 pub struct InstallMods {
     pub enabled: Vec<ModId>,
-    /// Quick Settings' master switch; off keeps `enabled` but launches none of them.
+    /// Should the enabled mods load? Off keeps `enabled` as it is.
     pub others_enabled: bool,
     pub ban_risk_accepted: bool,
     pub placement: Option<Placement>,
@@ -274,7 +274,7 @@ impl Default for InstallMods {
 }
 
 impl InstallMods {
-    /// The enabled mods a launch places.
+    /// Lists the enabled mods a launch places.
     pub fn loaded(&self) -> &[ModId] {
         if self.others_enabled {
             &self.enabled
