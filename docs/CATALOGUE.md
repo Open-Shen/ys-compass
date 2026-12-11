@@ -475,8 +475,11 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, Hosted
     with `https://<server>` in Game Settings, a server behind an https proxy, starts the game with
     `--server https://<server>`; the patch log names the fetched `server.json` and the game logs in.
-  - [x] **In-app (Linux):** Hosted with no address refuses with "Type the server's address in Game
+  - [ ] **In-app (Linux):** Hosted with no address refuses with "Type the server's address in Game
     Settings first." and touches no file.
+  - [ ] **In-app (Linux):** Hosted with `play.example.net:443` saved refuses with "The server
+    address in Game Settings uses port 443 without https. Change it to https://play.example.net."
+    and touches no file.
   - [ ] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
     fails with the runner message before the patch is swapped in; the folder is as it was.
   - [ ] **In-app (Linux):** kill Compass while the game runs patched, close the game, start Compass
@@ -492,6 +495,10 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** Game Settings, Server: the empty box's placeholder reads
     `https://play.example.org`; `ftp://play.example.org` and Enter shows the invalid-address line
     in red and isn't saved; `HTTPS://play.example.org:443/` saves as `https://play.example.org/`.
+  - [ ] **In-app (Linux):** Game Settings, Server: `play.example.net:443` and Enter shows "Port 443
+    is for https. Type https://play.example.net instead." in red and isn't saved; with
+    `play.example.net:443` already in `compass.toml`, Compass starts and Game Settings opens with
+    that line shown.
   - [ ] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
     the Error dialog; Cancel starts nothing, Play with mods saves the acceptance and goes on to the
     launch, and the dialog doesn't come back.
@@ -536,6 +543,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later and
     `open-shen.toml` hand-edited to listen on `0.0.0.0:8080`, a Local server launch passes
     `--server http://127.0.0.1:8080`; on a LAN address, it passes that address.
+  - [ ] **In-app (Linux):** same, listening on `[::]:8080` passes `--server http://127.0.0.1:8080`,
+    and on `127.0.0.1:0` passes `--server http://127.0.0.1:<http port>` from the Server page.
   - [ ] **In-app (Linux):** a launch whose runner is gone while a `patch_swap` record can't be put
     back (the folder read-only) shows both notices, the launch's and the restore's.
 - [ ] **OS-7** Server page in Collapse's idiom: title, status row with Start, Stop and Restart,
