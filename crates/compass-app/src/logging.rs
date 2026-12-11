@@ -1,7 +1,8 @@
 //! Tracing to a daily log file in the data folder, and to stderr in debug builds.
 
-use std::fs;
-use std::path::Path;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result};
@@ -30,6 +31,16 @@ struct Filter {
     handle: reload::Handle<EnvFilter, Registry>,
     /// Did `RUST_LOG` set the filter?
     from_env: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SaveLogError {
+    #[error("no Downloads folder")]
+    NoDownloads,
+    #[error("no log file yet")]
+    NoLog,
+    #[error(transparent)]
+    Io(#[from] io::Error),
 }
 
 /// Starts logging, without the file log when the log folder can't be written.
@@ -111,6 +122,75 @@ fn directives(level: LogLevel) -> String {
     format!("{dependencies},{crates}")
 }
 
+/// Copies the newest log to the Downloads folder, next to whatever is already there.
+pub(crate) fn save_latest(data_dir: &Path) -> Result<PathBuf, SaveLogError> {
+    // `dirs` reads only Linux's `user-dirs.dirs`, which a bare install may not have.
+    let downloads = dirs::download_dir()
+        .or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
+        .filter(|dir| dir.is_dir())
+        .ok_or(SaveLogError::NoDownloads)?;
+
+    copy_newest(&data_dir.join(LOG_DIR), &downloads)
+}
+
+/// Copies the newest `compass.<date>.log` in `logs` to `ys-compass-<date>.log` in `downloads`.
+fn copy_newest(logs: &Path, downloads: &Path) -> Result<PathBuf, SaveLogError> {
+    let date = newest_log_date(logs)?.ok_or(SaveLogError::NoLog)?;
+    let mut log = File::open(logs.join(format!("{LOG_PREFIX}.{date}.{LOG_SUFFIX}")))?;
+    let (path, mut copy) = create_free(downloads, &format!("ys-compass-{date}"))?;
+
+    if let Err(error) = io::copy(&mut log, &mut copy) {
+        fs::remove_file(&path).ok();
+        return Err(error.into());
+    }
+
+    Ok(path)
+}
+
+/// The `<date>` of the newest `compass.<date>.log`, which sorts by name.
+fn newest_log_date(logs: &Path) -> io::Result<Option<String>> {
+    let entries = match fs::read_dir(logs) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+
+    let mut newest: Option<String> = None;
+    for entry in entries {
+        let name = entry?.file_name();
+        let Some(date) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(LOG_PREFIX)?.strip_prefix('.'))
+            .and_then(|name| name.strip_suffix(LOG_SUFFIX)?.strip_suffix('.'))
+        else {
+            continue;
+        };
+        if newest.as_deref() < Some(date) {
+            newest = Some(date.to_owned());
+        }
+    }
+
+    Ok(newest)
+}
+
+/// Creates `<stem>.log` in `dir`, or `<stem> (2).log` and up when that's taken.
+fn create_free(dir: &Path, stem: &str) -> io::Result<(PathBuf, File)> {
+    let mut number = 1;
+    loop {
+        let name = match number {
+            1 => format!("{stem}.{LOG_SUFFIX}"),
+            _ => format!("{stem} ({number}).{LOG_SUFFIX}"),
+        };
+        let path = dir.join(name);
+
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +224,45 @@ mod tests {
                 "{level:?} parses"
             );
         }
+    }
+
+    #[test]
+    fn saved_logs_take_the_next_free_name_and_overwrite_nothing() {
+        let (logs, downloads) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        fs::write(logs.path().join("compass.2026-12-10.log"), "old").unwrap();
+        fs::write(logs.path().join("compass.2026-12-11.log"), "new").unwrap();
+        fs::write(logs.path().join("notes.txt"), "not a log").unwrap();
+
+        let first = copy_newest(logs.path(), downloads.path()).unwrap();
+        fs::write(&first, "edited by the user").unwrap();
+        let second = copy_newest(logs.path(), downloads.path()).unwrap();
+        let third = copy_newest(logs.path(), downloads.path()).unwrap();
+
+        assert_eq!(first, downloads.path().join("ys-compass-2026-12-11.log"));
+        assert_eq!(
+            second,
+            downloads.path().join("ys-compass-2026-12-11 (2).log")
+        );
+        assert_eq!(
+            third,
+            downloads.path().join("ys-compass-2026-12-11 (3).log")
+        );
+        assert_eq!(fs::read_to_string(&first).unwrap(), "edited by the user");
+        assert_eq!(fs::read_to_string(&third).unwrap(), "new");
+    }
+
+    #[test]
+    fn saving_with_no_log_yet_says_so() {
+        let (logs, downloads) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let missing = logs.path().join("never-made");
+
+        assert!(matches!(
+            copy_newest(&missing, downloads.path()),
+            Err(SaveLogError::NoLog)
+        ));
+        assert!(matches!(
+            copy_newest(logs.path(), downloads.path()),
+            Err(SaveLogError::NoLog)
+        ));
     }
 }

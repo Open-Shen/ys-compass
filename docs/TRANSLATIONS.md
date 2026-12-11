@@ -316,8 +316,9 @@ Source issues:
 
 - notifications.dismiss: new. The accessible name and tooltip of the close button on each row of the notifications drawer: "dismiss this notification", then `{name}`, the install it's about, and `{age}`, its age ("2 min ago"), so rows about one install still read apart. Every locale names the notification, so it never reads as closing or quitting the game.
 
-## Every locale: log level
+## Every locale: log level and Save Logs
 
-- settings.log_level, settings.log_level_*: ours in every locale. `RUST_LOG` stays as written.
+- settings.log_level, settings.log_level_*, settings.save_logs, settings.save_logs_*: ours in every locale. `RUST_LOG`, `{path}` and `{error}` stay as written; `{error}` is the system's own (English) reason.
 - settings.log_level_debug, settings.log_level_trace: id-id, it-it and de-de keep the English "Debug" and "Trace" as developer terms; check whether the others' translated words (Depuración, 调试, 追蹤...) read as log levels.
+- settings.save_logs_no_downloads: names the system's Downloads folder as each OS shows it (Descargas, Téléchargements, Transferências, «Загрузки», 下载...); confirm the name on a localised system.
 - pt-pt: "registo" for log, as the launch errors say it; the job errors say "log", so pick one.

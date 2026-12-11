@@ -23,8 +23,8 @@ use super::components::{
 use super::shell::Quit;
 use super::tokens::{self, WindowProfile};
 use crate::games::runners_dir;
-use crate::i18n::{Locale, t};
-use crate::logging;
+use crate::i18n::{Locale, t, tf};
+use crate::logging::{self, SaveLogError};
 use crate::store::SettingsStore;
 use crate::video;
 
@@ -50,6 +50,7 @@ pub(crate) struct LauncherSettings {
     _list: Option<Task<()>>,
     /// The open file or folder picker, if any.
     pick: Option<Task<()>>,
+    save_logs: Option<Task<()>>,
 }
 
 impl LauncherSettings {
@@ -78,6 +79,7 @@ impl LauncherSettings {
             _subscriptions: subscriptions,
             _list: list,
             pick: None,
+            save_logs: None,
         }
     }
 }
@@ -386,10 +388,12 @@ impl LauncherSettings {
         section("section-window-size", t("settings.window_size")).child(sizes)
     }
 
-    fn app_files(&self, launcher: &Launcher, cx: &App) -> Div {
+    fn app_files(&self, launcher: &Launcher, cx: &mut Context<'_, Self>) -> Div {
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let open = PillButton::standard("open-data-folder", t("settings.open_folder"))
             .on_click(move |_, _, cx| cx.open_with_system(&data_dir));
+        let save_logs = PillButton::standard("save-logs", t("settings.save_logs"))
+            .on_click(cx.listener(|this, _, window, cx| this.save_logs(window, cx)));
 
         section("section-app-files", t("settings.app_files"))
             .child(labelled(
@@ -397,7 +401,12 @@ impl LauncherSettings {
                 path_text(self.store.read(cx).data_dir(), cx),
             ))
             .child(self.log_level(launcher, cx))
-            .child(h_flex().child(open))
+            .child(
+                h_flex()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(open)
+                    .child(save_logs),
+            )
     }
 
     fn log_level(&self, launcher: &Launcher, cx: &App) -> Div {
@@ -428,6 +437,28 @@ impl LauncherSettings {
             .when(logging::level_from_env(), |el| {
                 el.child(note(t("settings.log_level_from_env"), cx))
             })
+    }
+
+    /// Copies the newest log to Downloads off the UI thread, then says where it went.
+    fn save_logs(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let data_dir = self.store.read(cx).data_dir().to_owned();
+        let saving = cx.background_spawn(async move { logging::save_latest(&data_dir) });
+
+        self.save_logs = Some(cx.spawn_in(window, async move |_, cx| {
+            let notification = match saving.await {
+                Ok(path) => Notification::success(tf(
+                    "settings.save_logs_done",
+                    &[("path", &path.display())],
+                )),
+                Err(error) => {
+                    tracing::warn!("couldn't save the log: {error}");
+                    Notification::error(save_logs_failure(&error))
+                }
+            };
+
+            cx.update(|window, cx| window.push_notification(notification, cx))
+                .ok();
+        }));
     }
 
     fn runners(&self, cx: &App) -> Div {
@@ -570,6 +601,14 @@ fn path_text(path: &Path, cx: &App) -> Div {
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(tokens::palette(cx).text_secondary)
         .child(text!(path.display().to_string()))
+}
+
+fn save_logs_failure(error: &SaveLogError) -> String {
+    match error {
+        SaveLogError::NoDownloads => t("settings.save_logs_no_downloads"),
+        SaveLogError::NoLog => t("settings.save_logs_no_log"),
+        SaveLogError::Io(error) => tf("settings.save_logs_failed", &[("error", error)]),
+    }
 }
 
 /// Can `compass.toml` hold this path? TOML is UTF-8, so a Latin-1 name would fail every save.

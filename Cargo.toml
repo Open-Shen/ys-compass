@@ -13,6 +13,7 @@ publish = false
 alacritty_terminal = "0.26"
 anyhow = "1"
 compass-core = { path = "crates/compass-core" }
+dirs = "6"
 fischl = { path = "vendor/fischl" }
 getrandom = "0.3"
 gpui-kit = "=0.12.0"

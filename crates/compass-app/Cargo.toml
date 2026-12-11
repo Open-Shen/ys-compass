@@ -13,6 +13,7 @@ path = "src/main.rs"
 alacritty_terminal = { workspace = true }
 anyhow = { workspace = true }
 compass-core = { workspace = true }
+dirs = { workspace = true }
 gpui-kit = { workspace = true }
 image = { workspace = true }
 interprocess = { workspace = true }
