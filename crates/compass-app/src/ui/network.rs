@@ -513,7 +513,7 @@ impl NetworkPage {
     }
 
     /// A newer version wrote `[network]`, so the page shows it and never writes over it.
-    fn read_only(&self, cx: &App) -> bool {
+    pub(crate) fn read_only(&self, cx: &App) -> bool {
         matches!(self.store.read(cx).settings().network, Lenient::Unknown(_))
     }
 

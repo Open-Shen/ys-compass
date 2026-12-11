@@ -1431,7 +1431,8 @@ fn open_to_lan(
     cx: &App,
 ) -> AnyElement {
     let method = store.read(cx).settings().network.get_or_default().method;
-    let locked = network.read(cx).method_locked(cx);
+    let page = network.read(cx);
+    let (locked, read_only) = (page.method_locked(cx), page.read_only(cx));
     let (store, network) = (store.clone(), network.clone());
     let checkbox = Checkbox::new("quick-open-to-lan")
         .label(t("home.open_to_lan"))
@@ -1442,7 +1443,9 @@ fn open_to_lan(
             network.update(cx, |page, cx| page.select_method(lan_toggled(method), cx));
         });
 
-    let caption = if locked {
+    let caption = if read_only {
+        t("network.read_only")
+    } else if locked {
         t("network.locked")
     } else {
         t("home.open_to_lan_help")
