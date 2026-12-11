@@ -197,7 +197,8 @@ lists every check nobody has run yet.
 - [ ] **APP-8** Elevated broker (Windows): one UAC prompt at startup starts a helper that launches
   the game, only when its publisher signed it, and writes the Offline server's HKLM values;
   nothing else runs elevated, and each companion keeps a prompt of its own. It checks each game at
-  startup and holds its exe locked until Compass exits, so a launch skips the signature check.
+  startup and holds its exe locked until Compass exits or a job writes it, so a launch skips the
+  signature check. A game on a share or a removable disk is checked at every launch instead.
   - [ ] **In-app (Windows):** start Compass; one UAC prompt names YS Compass. Accepted, Task
     Manager's Details tab shows a second `ys-compass.exe` with Elevated "Yes", and Start Game
     starts the game with no prompt of its own and the game's window in front of Compass.
@@ -233,9 +234,32 @@ lists every check nobody has run yet.
     next Start Game pauses for no signature check.
   - [ ] **In-app (Windows):** on a scratch copy of an install, Delete from disk removes the game's
     files, and on another, Remove from the list then lets Explorer rename its folder. After
-    Locate points an install at a new folder, Explorer can rename the old one.
+    Locate points an install at a new folder, Explorer can rename the old one, the log says the
+    helper locked the new one, and the next Start Game has no signature pause.
+  - [ ] **In-app (Windows):** on a scratch copy of an install whose exe the startup check locked,
+    delete its `GenshinImpact_Data` folder, then Install into that folder; the install writes the
+    exe with no sharing violation.
   - [ ] **In-app (Windows):** quit Compass; the exe opens for writing from PowerShell again, and
     the game's folder renames in Explorer.
+  - [ ] **In-app (Windows):** with Compass closed, map the exe writable from PowerShell and keep
+    it (`$m = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile('<exe>', 'Open')`, then
+    `$v = $m.CreateViewAccessor()`), and start Compass; the log says the helper refused the exe at
+    startup, and Start Game is refused too. After `$v.Dispose(); $m.Dispose()`, Start Game starts
+    the game after a signature pause, and the one after it with none.
+  - [ ] **In-app (Windows):** Locate an install on a network share (then one under
+    `\\wsl.localhost\<distro>\`); the log says the helper won't lock it on a network share,
+    each Start Game starts the game after a signature pause, and the exe on the share stays
+    writable from PowerShell while Compass runs and the game is closed.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, with Compass closed, run a
+    Herpaderping-style swap on its exe (write a payload, map it as an image section, write the
+    signed bytes back, close the write handle), then start Compass and press Start Game. Note
+    whether the startup check was refused, and confirm the game that starts is the genuine one
+    (Process Explorer's image signature), never the payload; with the swapping tool's section
+    closed first, the startup check locks the exe.
+  - [ ] **In-app (Windows):** with the lock held, Start Game; the game reaches the world and its
+    protection raises no error for the whole session.
+  - [ ] **In-app (Windows):** with the lock held, turn on a wrapping companion (XXMI) and press
+    Start Game; the companion starts the game, which reaches the world.
   - [ ] **In-app (Windows):** turn on a mod with a companion (`before`) and press Start Game; a
     separate UAC prompt names the companion's exe, a downloaded one also shows Windows'
     downloaded-file warning, and the game itself starts with no further prompt.
