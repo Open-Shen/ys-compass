@@ -6,8 +6,7 @@ use std::fs;
 use std::io;
 use std::net::SocketAddr;
 use std::ops::ControlFlow;
-#[cfg(windows)]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::slice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,12 +14,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use compass_core::network::{Method, Ports};
-use compass_core::openshen::ServerSettings;
 use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
 use compass_core::openshen::local::{self, DownloadFailure, LocalError, ServerFile, ServerPaths};
+use compass_core::openshen::offline::{self, Layout, Target};
 use compass_core::openshen::readiness::{self, NotReady};
 use compass_core::openshen::stop::{Os, StopPlan};
-use compass_core::settings::InstallId;
+use compass_core::openshen::{ServerMode, ServerSettings};
+use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
@@ -923,13 +923,44 @@ impl ServerPage {
             .download
             .take()
             .is_some_and(|download| download.cancel.load(Ordering::Relaxed));
-        if let Some(Err(error)) = result.filter(|_| !cancelled) {
-            warn!("couldn't download the Local server: {error:?}");
-            self.download_error = Some(describe_download_failure(error.failure()));
+        match result.filter(|_| !cancelled) {
+            Some(Err(error)) => {
+                warn!("couldn't download the Local server: {error:?}");
+                self.download_error = Some(describe_download_failure(error.failure()));
+            }
+            Some(Ok(())) => self.reregister(cx),
+            None => {}
         }
 
         self.check_files();
         cx.notify();
+    }
+
+    /// Points every registry that trusts the server at the new binary, as Offline needs it.
+    ///
+    /// A failure only logs: the next Offline launch tries again and says why.
+    fn reregister(&self, cx: &mut Context<'_, Self>) {
+        let store = self.store.read(cx);
+        let data_dir = store.data_dir().to_owned();
+        let offline_installs: Vec<Install> = store
+            .settings()
+            .installs
+            .iter()
+            .filter(|install| install.server_mode == Lenient::Known(ServerMode::Offline))
+            .cloned()
+            .collect();
+        let paths = self.paths.clone();
+
+        cx.background_spawn(async move {
+            let layout = Layout::of(&data_dir);
+            let installer = offline::installer_prefix();
+            for target in registry_targets(&offline_installs, &data_dir, installer) {
+                if let Err(error) = offline::reregister(&paths, layout, &target) {
+                    warn!("couldn't register the new server in {target:?}: {error}");
+                }
+            }
+        })
+        .detach();
     }
 
     fn cancel_download(&mut self, cx: &mut Context<'_, Self>) {
@@ -1081,6 +1112,46 @@ fn prepare(
     }
 
     Ok(prepared)
+}
+
+/// HKLM, as an Offline install's when there is one, else as the installer's.
+#[cfg(windows)]
+fn registry_targets(
+    offline_installs: &[Install],
+    _data_dir: &Path,
+    _installer: Option<PathBuf>,
+) -> Vec<Target> {
+    if offline_installs.is_empty() {
+        vec![Target::Installer(None)]
+    } else {
+        vec![Target::Offline(None)]
+    }
+}
+
+/// Each Offline install's `pfx`, then the installer's when no Offline install shares it.
+#[cfg(not(windows))]
+fn registry_targets(
+    offline_installs: &[Install],
+    data_dir: &Path,
+    installer: Option<PathBuf>,
+) -> Vec<Target> {
+    let prefixes = crate::games::prefixes_dir(data_dir);
+    let pfxs: Vec<PathBuf> = offline_installs
+        .iter()
+        .map(|install| {
+            let linux = install.linux.get_or_default();
+            linux.prefix_dir(&prefixes, &install.id.0).join("pfx")
+        })
+        .collect();
+    let installer = installer.filter(|pfx| !pfxs.contains(pfx));
+
+    let mut targets: Vec<Target> = pfxs
+        .into_iter()
+        .map(|pfx| Target::Offline(Some(pfx)))
+        .collect();
+    targets.extend(installer.map(|pfx| Target::Installer(Some(pfx))));
+
+    targets
 }
 
 fn server_command(paths: &ServerPaths, admin_token: String) -> Command {
@@ -1798,5 +1869,50 @@ mod tests {
     fn uptime_shows_hours_only_once_there_are_some() {
         assert_eq!(uptime(Duration::from_secs(65)), "01:05", "minutes");
         assert_eq!(uptime(Duration::from_secs(3723)), "1:02:03", "hours");
+    }
+
+    fn offline(id: &str) -> Install {
+        Install {
+            id: InstallId(id.to_owned()),
+            server_mode: Lenient::Known(ServerMode::Offline),
+            ..Install::default()
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_new_binary_goes_to_each_offline_prefix_and_the_installers_once() {
+        let data = Path::new("/data");
+        let installs = [offline("a"), offline("b")];
+        let pfx = |id: &str| PathBuf::from(format!("/data/prefixes/{id}/pfx"));
+
+        let shared = registry_targets(&installs, data, Some(pfx("a")));
+        let own = registry_targets(&installs, data, Some(PathBuf::from("/home/me/.wine")));
+        let none = registry_targets(&[], data, None);
+
+        let offline_targets = [
+            Target::Offline(Some(pfx("a"))),
+            Target::Offline(Some(pfx("b"))),
+        ];
+        assert_eq!(shared, offline_targets, "shares an Offline prefix");
+        assert_eq!(own[..2], offline_targets, "offline first");
+        assert_eq!(
+            own[2..],
+            [Target::Installer(Some(PathBuf::from("/home/me/.wine")))],
+            "its own prefix"
+        );
+        assert_eq!(none, [], "nothing to register");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn hklm_is_registered_for_offline_while_an_install_uses_it() {
+        let data = Path::new(r"C:\data");
+
+        let used = registry_targets(&[offline("a")], data, None);
+        let unused = registry_targets(&[], data, None);
+
+        assert_eq!(used, [Target::Offline(None)], "an Offline install");
+        assert_eq!(unused, [Target::Installer(None)], "only the installer's");
     }
 }
