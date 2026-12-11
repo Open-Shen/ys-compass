@@ -779,6 +779,12 @@ What the broker checks (the unelevated side is untrusted):
   drive one (`\\?\C:\`, the form Compass saves): `\\.\`, `\\?\pipe`, `\\?\GLOBALROOT`,
   `\\?\UNC\` and plain UNC, either slash. Even resolving `\\.\pipe\GenshinImpact.exe` would
   connect the elevated broker to someone's pipe. So an install on a share doesn't launch at all.
+- Every path the broker opens (resolving one, the game's deny-write open, the purge) asks for
+  `SECURITY_IDENTIFICATION` (std's `security_qos_flags`, which adds `SECURITY_SQOS_PRESENT`). A
+  link, a junction or a legacy device name on a `C:\` path can still reach a pipe, but its
+  server only learns who the broker is and can't act as it. Paths resolve through the broker's
+  own open (no access, `FILE_FLAG_BACKUP_SEMANTICS`, like `fs::canonicalize`) and
+  `GetFinalPathNameByHandleW`, never `fs::canonicalize`, which opens without a QoS.
 - Launch: `program` is absolute and canonicalizes to a file named `GenshinImpact.exe` or
   `YuanShen.exe`, any case. The broker opens it denying write and delete sharing, so neither the
   file nor any folder above it can be replaced or renamed while the handle is open, and requires
@@ -844,10 +850,18 @@ another handle kept the file open, could leave the USN as it was.
   while one is mapped. So a section cached from other bytes (a Herpaderping-style swap: write a
   payload, map it as an image, write the signed bytes back) can't be reused once its maps are
   gone. Mitigation, unverified: it rests on NTFS following the FastFat sample. A failed purge
-  refuses `Verify` and keeps a launch from keeping its handle; a read-only exe or a running game
-  fails it too. While someone still maps such a section, a launch goes ahead with its full check
-  as it did before the lock, so that exposure stays. A narrow window also remains between the
-  purge and the deny-write open.
+  refuses `Verify` and the launch alike, naming the likely causes: a read-only exe, an ACL that
+  denies the write, or a program still mapping it (the running game among them). Letting the
+  launch go ahead would leave the one case the purge is for, since an attacker that keeps its
+  section mapped makes the purge fail on purpose, as does one that sets read-only or adds a
+  deny ACE (it owns the file). A narrow window remains between the purge and the deny-write open.
+- On every launch and `Verify`, the broker reads the attributes on the handle it opened and
+  refuses the game outright, fast path or full check, when it's a reparse point, offline,
+  recalled on open or on data access, pinned or unpinned: any cloud-file or filter state. A
+  Cloud Files provider can dehydrate a file through a `WRITE_DAC` handle, which the share modes
+  don't stop, and serve other bytes when it's read back. A conversion after the lock sets those
+  attributes, so the next launch's check catches it. This also refuses a game in a OneDrive
+  folder, and one compressed with `compact /exe` (a WOF reparse point).
 - The broker keeps the handle of each check that passed, in memory only, keyed by the canonical
   path. While it's held, nobody can open the exe for writing, delete or rename it or a folder
   above it, or map it writable (that needs a write handle). A writable mapping made before the
@@ -874,7 +888,8 @@ another handle kept the file open, could leave the USN as it was.
 - Compass's `Holds` keeps a `Verify` off a folder while a job writes it (a count per folder) and
   off a folder whose install left it, so a startup `Verify` still queued can't lock a removed
   install. Both are read under the broker mutex, so a startup `Verify` can't land between a
-  `Release` and its job. A job on the folder or a Locate to it clears the left mark.
+  `Release` and its job. A job on the folder, or listing it again (Locate, Add an existing game,
+  detection), clears the left mark. A folder listed during the session gets its `Verify` then.
 - The Astrolabe swap, its put-back and mods write beside the exe, never the exe or a folder above
   it, so they run under the lock.
 - The broker exiting closes every handle, so no lock outlives Compass.
@@ -950,6 +965,13 @@ drive the unelevated Compass) can still:
   a job's `Release`, and with it the job.
 - Have the broker check and lock any signed game exe it can name, until Compass exits. That only
   keeps the user's own copy from being written, which they could do to themselves anyway.
+- Win the race on a cloud placeholder: an oplock on the exe tells a sync provider when
+  `CreateProcessW` opens it, and it can convert the file inside the break, after the attribute
+  check. The outcome matches DLL planting above.
+- Redirect a drive letter for the broker. The elevated token has its own logon session and
+  DosDevices, so the user's `subst` and `DefineDosDevice` don't reach it. Under Administrator
+  Protection a limited process could create that directory first (fixed in KB5067036); anyone
+  who wins that controls every path the broker resolves.
 
 What the lock costs: while Compass runs, nothing else (HoYoPlay, the user in Explorer, another
 tool) can update the game exe, or delete, rename or move it or any folder above it. Closing
@@ -964,6 +986,6 @@ environment rule; the publisher-name match; `check_register` (relative, `..`, de
 folders, a missing binary, a link to another file, a good one); `check_game`'s path rule (pipe,
 `GLOBALROOT`, device, UNC refused; plain and verbatim drives pass); the reply-timeout decision;
 `quote_windows_arg`; `needs_reregister` on Linux prefixes; `Holds` (the job count, a left folder
-after a job and after a Locate, an end with no job). Everything Win32 (the signature, the held
-handle and the lock, the parent check, the foreground, the startup check) is an in-app (Windows)
-check under APP-8, unticked.
+after a job and once listed again, an end with no job); the unsettled-attribute rule. Everything
+Win32 (the signature, the held handle and the lock, the parent check, the foreground, the startup
+check) is an in-app (Windows) check under APP-8, unticked.
