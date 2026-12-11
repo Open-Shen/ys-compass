@@ -41,7 +41,7 @@
   "game_settings.description": "Changes take effect the next time the game starts.",
   "game_settings.fullscreen": "Fullscreen",
   "game_settings.hosted_address": "Hosted Server Address",
-  "game_settings.hosted_help": "Used when the server mode is Hosted. Type the server's URL, like https://play.example.org, or host[:port], where the port is 8080 when left out.",
+  "game_settings.hosted_help": "Used when the server mode is Hosted. Type the server's URL, like https://play.example.org, or host[:port]; a host[:port] with no port uses 8080.",
   "game_settings.hosted_https_port": "Port 443 is for https. Type {url} instead.",
   "game_settings.hosted_invalid": "That isn't an http:// or https:// URL or a host[:port], like https://play.example.org or play.example.org:8080.",
   "game_settings.hosted_placeholder": "https://play.example.org",

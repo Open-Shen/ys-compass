@@ -41,7 +41,7 @@
   "game_settings.description": "Les modifications prennent effet au prochain lancement du jeu.",
   "game_settings.fullscreen": "Plein écran",
   "game_settings.hosted_address": "Adresse du serveur hébergé",
-  "game_settings.hosted_help": "Utilisée quand le mode serveur est Hébergé. Saisissez l'URL du serveur, comme https://play.example.org, ou hôte[:port] ; sans port, 8080 est alors utilisé.",
+  "game_settings.hosted_help": "Utilisée quand le mode serveur est Hébergé. Saisissez l'URL du serveur, comme https://play.example.org, ou hôte[:port] ; un hôte[:port] sans port utilise 8080.",
   "game_settings.hosted_https_port": "Le port 443 est réservé à https. Saisissez plutôt {url}.",
   "game_settings.hosted_invalid": "Ce n'est ni une URL http:// ou https:// ni un hôte[:port], comme https://play.example.org ou play.example.org:8080.",
   "game_settings.hosted_placeholder": "https://play.example.org",
