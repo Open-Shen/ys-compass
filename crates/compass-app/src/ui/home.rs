@@ -9,6 +9,7 @@ use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLi
 use compass_core::jobs::JobProgress;
 use compass_core::network::Method;
 use compass_core::openshen::ServerMode;
+use compass_core::openshen::local::{DownloadProgress, ServerFile};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
@@ -41,9 +42,10 @@ use super::play::{
     offers_retry, percent, phase_text, play_state, remaining_text,
 };
 use super::remove_install;
+use super::server::megabytes;
 use super::tokens::{self, SidePanel, WindowProfile};
 use crate::art;
-use crate::games::{Games, JobKind, region_code, selected_region};
+use crate::games::{Games, JobKind, LaunchStep, region_code, selected_region};
 use crate::i18n::{self, t, tf};
 use crate::news::{BackgroundArt, News, Social, fetch_backgrounds, fetch_news, fetch_videos};
 use crate::runtime::{self, RuntimeTask};
@@ -540,14 +542,15 @@ impl Render for Home {
             .as_ref()
             .and_then(|id| self.games.read(cx).job(id))
             .map(|job| (job.kind, job.progress));
-        let runtime = self
+        let step = self
             .id
             .as_ref()
-            .and_then(|id| self.games.read(cx).runtime_download(id));
+            .and_then(|id| self.games.read(cx).launch_step(id));
         let side = WindowProfile::drawn(window.viewport_size()).side_panel();
-        let panel = match (job, runtime) {
+        let panel = match (job, step) {
             (Some((kind, progress)), _) => job_card(kind, progress, cx),
-            (None, Some((current, total))) => runtime_card(current, total, cx),
+            (None, Some(LaunchStep::Runtime(current, total))) => runtime_card(current, total, cx),
+            (None, Some(LaunchStep::Server(progress))) => server_card(progress, cx),
             (None, None) => self.render_news(side, window, cx),
         };
         let notice = self
@@ -897,7 +900,7 @@ impl Home {
         let launching = self
             .id
             .as_ref()
-            .is_some_and(|id| self.games.read(cx).runtime_download(id).is_some());
+            .is_some_and(|id| self.games.read(cx).launch_step(id).is_some());
         let waiting = self
             .id
             .as_ref()
@@ -1744,6 +1747,37 @@ fn runtime_card(current: u64, total: u64, cx: &App) -> AnyElement {
     progress_card(
         t("home.runtime_downloading"),
         percent(current, total),
+        sizes,
+        None,
+        None,
+        None,
+        cx,
+    )
+}
+
+/// The Open Shen server an Offline launch downloads first, as the Server page shows it.
+fn server_card(progress: DownloadProgress, cx: &App) -> AnyElement {
+    let title = match progress.file {
+        Some(ServerFile::Binary) => t("server.downloading_binary"),
+        Some(ServerFile::Resources) => t("server.downloading_resources"),
+        None => t("server.download_preparing"),
+    };
+    let total = progress.total.unwrap_or(0);
+    let sizes = if total == 0 {
+        String::new()
+    } else {
+        tf(
+            "server.download_size",
+            &[
+                ("done", &megabytes(progress.done)),
+                ("total", &megabytes(total)),
+            ],
+        )
+    };
+
+    progress_card(
+        title,
+        percent(progress.done, total),
         sizes,
         None,
         None,

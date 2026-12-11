@@ -193,7 +193,6 @@
   "launch.offline_admin": "El modo sin conexión necesita que YS Compass se ejecute como administrador para registrar el servidor. Reinícialo como administrador y vuelve a intentarlo.",
   "launch.offline_downloading": "La página del servidor está descargando el servidor de Open Shen. Espera a que termine y vuelve a intentarlo.",
   "launch.offline_failed": "No se pudo registrar el servidor de Open Shen para el modo sin conexión. El registro tiene los detalles.",
-  "launch.offline_files": "El servidor de Open Shen no está descargado. Elige Servidor local, descárgalo en la página del servidor y vuelve a elegir Sin conexión.",
   "launch.offline_keys": "El servidor de Open Shen no tiene claves en {folder}. Reinstala Open Shen o coloca allí sus claves de serie y vuelve a intentarlo.",
   "launch.offline_other_server": "{path} ya está registrado como servidor del modo sin conexión, y un YS Compass portátil no lo sustituye. Juega sin conexión desde el YS Compass instalado.",
   "launch.offline_server_running": "El servidor local está en marcha, y el modo sin conexión inicia su propio servidor en los mismos puertos. Detenlo antes en la página del servidor.",

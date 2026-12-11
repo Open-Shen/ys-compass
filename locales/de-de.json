@@ -193,7 +193,6 @@
   "launch.offline_admin": "Offline muss YS Compass als Administrator ausführen, um den Server zu registrieren. Starte es als Administrator neu und versuche es dann erneut.",
   "launch.offline_downloading": "Die Serverseite lädt gerade den Open-Shen-Server herunter. Warte, bis der Download fertig ist, und versuche es dann erneut.",
   "launch.offline_failed": "Der Open-Shen-Server konnte nicht für Offline registriert werden. Details stehen im Protokoll.",
-  "launch.offline_files": "Der Open-Shen-Server ist nicht heruntergeladen. Wähle Lokaler Server, lade ihn auf der Serverseite herunter und wähle dann wieder Offline.",
   "launch.offline_keys": "Der Open-Shen-Server hat keine Schlüssel in {folder}. Installiere Open Shen neu oder lege seine Standardschlüssel dort ab und versuche es dann erneut.",
   "launch.offline_other_server": "{path} ist bereits als Server für Offline registriert, und ein portables YS Compass ersetzt ihn nicht. Spiele Offline stattdessen über das installierte YS Compass.",
   "launch.offline_server_running": "Der lokale Server läuft, und Offline startet seinen eigenen Server auf denselben Ports. Stoppe ihn zuerst auf der Serverseite.",

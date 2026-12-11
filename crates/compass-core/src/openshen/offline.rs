@@ -13,7 +13,7 @@ use tokio::time::{self, Instant};
 
 use super::ServerSettings;
 use super::config::{self, ConfigError, Listener, WriteOutcome};
-use super::local::ServerPaths;
+use super::local::{LocalError, ServerPaths};
 #[cfg(not(windows))]
 use crate::game::process::wineserver_running;
 #[cfg(not(windows))]
@@ -38,8 +38,6 @@ static REGISTERING: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub enum OfflineError {
-    #[error("the server binary or resources.zip isn't downloaded")]
-    MissingFiles,
     #[error("the server has no keys in {}", .0.display())]
     MissingKeys(PathBuf),
     #[error("the server's user folder {:?} isn't an absolute path", .0)]
@@ -58,6 +56,8 @@ pub enum OfflineError {
     #[cfg(not(windows))]
     #[error("a wineserver still runs in {}", .0.display())]
     WineserverRunning(PathBuf),
+    #[error("server download: {0}")]
+    Download(#[from] LocalError),
     #[error("server registration: {0}")]
     Registry(#[from] open_shen_install::Error),
     #[error(transparent)]
@@ -116,14 +116,13 @@ pub fn decide(
     Ok(Registration::Written)
 }
 
-/// Refuses an Offline launch the patch would run as the regular edition, or without keys.
+/// Refuses an Offline launch whose server has no keys or no usable user folder.
+///
+/// A missing binary or `resources.zip` is the launch's to download.
 pub fn check_files(paths: &ServerPaths) -> Result<(), OfflineError> {
     // An unset `UserDir` reads back as "", and a relative one resolves against the game's folder.
     if !paths.user_dir().is_absolute() {
         return Err(OfflineError::UserDir(paths.user_dir().to_owned()));
-    }
-    if !paths.missing().is_empty() {
-        return Err(OfflineError::MissingFiles);
     }
 
     let keys = paths.keys_dir();
@@ -406,24 +405,20 @@ mod tests {
     fn make_executable(_: &Path) {}
 
     #[test]
-    fn a_launch_needs_the_binary_the_pack_and_the_keys() {
+    fn a_launch_needs_the_keys_but_downloads_the_rest() {
         let root = tempfile::tempdir().unwrap();
         let paths = layout_with_files(root.path());
+        fs::remove_file(&paths.binary).unwrap();
+        fs::remove_file(&paths.resources).unwrap();
 
-        let complete = check_files(&paths);
+        let no_files = check_files(&paths);
         fs::remove_dir(paths.keys_dir()).unwrap();
         let no_keys = check_files(&paths);
-        fs::remove_file(&paths.resources).unwrap();
-        let no_pack = check_files(&paths);
 
-        assert!(complete.is_ok(), "complete: {complete:?}");
+        assert!(no_files.is_ok(), "no files: {no_files:?}");
         assert!(
             matches!(&no_keys, Err(OfflineError::MissingKeys(dir)) if *dir == paths.keys_dir()),
             "no keys: {no_keys:?}"
-        );
-        assert!(
-            matches!(no_pack, Err(OfflineError::MissingFiles)),
-            "no pack: {no_pack:?}"
         );
     }
 

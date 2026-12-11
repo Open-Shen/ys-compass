@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +22,7 @@ use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::{self, WriteOutcome};
-use compass_core::openshen::local::ServerPaths;
+use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
 use compass_core::openshen::{Edition, ServerMode};
@@ -255,11 +256,23 @@ pub(crate) struct ActiveJob {
     _run: RuntimeTask<()>,
 }
 
+/// What a launch waits on before the game starts, shown with a Cancel button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LaunchStep {
+    /// Bytes done and total of the runner's runtime.
+    #[cfg_attr(
+        windows,
+        expect(dead_code, reason = "Windows launches need no runtime")
+    )]
+    Runtime(u64, u64),
+    /// The Open Shen server an Offline launch found missing.
+    Server(DownloadProgress),
+}
+
 struct Session {
     /// When the watch first saw the game, for the play time of a session cut short by quitting.
     started: Option<Instant>,
-    /// Bytes done and total while the runner's runtime downloads.
-    runtime: Option<(u64, u64)>,
+    step: Option<LaunchStep>,
     /// Stops the launch, until its first file moves.
     cancel: watch::Sender<bool>,
     _run: RuntimeTask<()>,
@@ -273,7 +286,7 @@ struct Session {
 struct RuntimeDownload {
     /// One runtime download at a time, so two launches never extract into one folder.
     lock: Arc<tokio::sync::Mutex<()>>,
-    progress: watch::Sender<Option<(u64, u64)>>,
+    progress: watch::Sender<Option<LaunchStep>>,
 }
 
 pub(crate) struct Games {
@@ -357,9 +370,8 @@ impl Games {
             .is_some_and(|session| session.started.is_some())
     }
 
-    /// Bytes done and total of the runtime a launch is downloading, if any.
-    pub(crate) fn runtime_download(&self, id: &InstallId) -> Option<(u64, u64)> {
-        self.sessions.get(id).and_then(|session| session.runtime)
+    pub(crate) fn launch_step(&self, id: &InstallId) -> Option<LaunchStep> {
+        self.sessions.get(id).and_then(|session| session.step)
     }
 
     /// Is the install's settle waiting for its game to close before it moves a file?
@@ -737,7 +749,7 @@ impl Games {
             done_sender.send(ended.await).ok();
         });
 
-        let session = Session { started: None, runtime: None, cancel, _run: run };
+        let session = Session { started: None, step: None, cancel, _run: run };
         self.sessions.insert(install.id.clone(), session);
         cx.notify();
 
@@ -747,7 +759,7 @@ impl Games {
                 let latest = *runtime_progress.borrow_and_update();
                 let updated = this.update(cx, |games, cx| {
                     if let Some(session) = games.sessions.get_mut(&id) {
-                        session.runtime = latest;
+                        session.step = latest;
                         cx.notify();
                     }
                 });
@@ -1279,6 +1291,7 @@ async fn run_launch(
 
     let backup_root = swap::backup_root(&data_dir, &launched.id.0);
     let mut files = launch_files(&launched);
+    let launch_step = download.progress.clone();
     let result = async {
         let ready = async {
             let (plan, client) = plan_and_fetch(&launched, &data_dir).await?;
@@ -1293,9 +1306,17 @@ async fn run_launch(
 
         // Held until the game exits, so the Server page can't start or replace the server.
         let _offline = match plan.edition {
-            Some(Edition::Offline) => {
-                Some(prepare_offline(&launched, &data_dir, config_sha256, &persist).await?)
-            }
+            Some(Edition::Offline) => Some(
+                prepare_offline(
+                    &launched,
+                    &data_dir,
+                    config_sha256,
+                    &persist,
+                    &launch_step,
+                    &cancelled,
+                )
+                .await?,
+            ),
             _ => None,
         };
 
@@ -1345,18 +1366,34 @@ async fn prepare_offline(
     data_dir: &Path,
     config_sha256: Option<String>,
     persist: &Persister,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
 ) -> Result<Claim, LaunchError> {
     let claim = server_use::claim(ServerUse::Offline).map_err(|clash| match clash {
         ServerUse::Download => OfflineError::ServerDownloading,
         ServerUse::Local | ServerUse::Offline => OfflineError::LocalServerRunning,
     })?;
 
-    let (settings, data_dir) = (install.server.clone(), data_dir.to_owned());
-    let persist = persist.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
-        let paths = ServerPaths::locate(&data_dir);
-        offline::check_files(&paths)?;
+    let (paths, missing) = {
+        let data_dir = data_dir.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let paths = ServerPaths::locate(&data_dir);
+            offline::check_files(&paths).map(|()| {
+                let missing = paths.missing();
+                (paths, missing)
+            })
+        })
+        .await??
+    };
 
+    if !missing.is_empty() {
+        download_server(&paths, missing, step, cancelled).await?;
+    }
+
+    let (settings, persist) = (install.server.clone(), persist.clone());
+    #[cfg(windows)]
+    let layout = Layout::of(data_dir);
+    tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
         let written = offline::write_config(&paths, &settings, config_sha256.as_deref())?;
         if let WriteOutcome::Written { sha256 } = written
             && !persist.save_server_config(sha256)
@@ -1367,13 +1404,44 @@ async fn prepare_offline(
         offline::check_ports(&paths)?;
 
         #[cfg(windows)]
-        offline::register(&paths, Layout::of(&data_dir), None)?;
+        offline::register(&paths, layout, None)?;
 
         Ok(())
     })
     .await??;
 
     Ok(claim)
+}
+
+/// Downloads the server files an Offline launch found missing, as the Server page does.
+async fn download_server(
+    paths: &ServerPaths,
+    files: Vec<ServerFile>,
+    step: &watch::Sender<Option<LaunchStep>>,
+    cancelled: &watch::Receiver<bool>,
+) -> Result<(), LaunchError> {
+    info!("downloading the Open Shen server's {files:?} for Offline");
+    step.send_replace(Some(LaunchStep::Server(DownloadProgress::default())));
+
+    let report = {
+        let (step, cancelled) = (step.clone(), cancelled.clone());
+        move |now| {
+            step.send_replace(Some(LaunchStep::Server(now)));
+            if *cancelled.borrow() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }
+    };
+    let downloaded = local::download_all(files, paths, report).await;
+    step.send_replace(None);
+
+    if *cancelled.borrow() {
+        return Err(LaunchError::Cancelled);
+    }
+
+    downloaded.map_err(|error| LaunchError::Offline(error.into()))
 }
 
 /// Puts the plan's patch and mods in the game folder.
@@ -1845,7 +1913,7 @@ async fn prepare(
         let _one_at_a_time = download.lock.lock().await;
         let progress = download.progress.clone();
         let report = move |current, total, _, _| {
-            progress.send_replace(Some((current, total)));
+            progress.send_replace(Some(LaunchStep::Runtime(current, total)));
         };
         let downloaded = download_steamrt(runtime, &steamrt_dir(data_dir), report, |_, _| {}).await;
         download.progress.send_replace(None);

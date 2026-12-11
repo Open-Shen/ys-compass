@@ -297,7 +297,7 @@ fn uptime(elapsed: Duration) -> String {
     clippy::cast_precision_loss,
     reason = "a download is far below 2^52 bytes"
 )]
-fn megabytes(bytes: u64) -> String {
+pub(crate) fn megabytes(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / BYTES_PER_MB)
 }
 
@@ -888,6 +888,8 @@ impl ServerPage {
             return;
         };
 
+        // An Offline launch may have downloaded them since the page last looked.
+        self.check_files();
         let files = self.missing.clone();
         let paths = self.paths.clone();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1035,7 +1037,7 @@ impl fmt::Display for StartFailure {
     }
 }
 
-fn describe_download_failure(failure: DownloadFailure) -> String {
+pub(crate) fn describe_download_failure(failure: DownloadFailure) -> String {
     match failure {
         DownloadFailure::Network => t("server.download_error_network"),
         DownloadFailure::Damaged => t("server.download_error_damaged"),

@@ -193,7 +193,6 @@
   "launch.offline_admin": "オフラインでサーバーを登録するには、YS Compass を管理者として実行する必要があります。管理者として再起動してから、もう一度お試しください。",
   "launch.offline_downloading": "サーバーページが Open Shen サーバーをダウンロード中です。完了するまで待ってから、もう一度お試しください。",
   "launch.offline_failed": "オフライン用に Open Shen サーバーを登録できませんでした。詳細はログにあります。",
-  "launch.offline_files": "Open Shen サーバーがダウンロードされていません。ローカルサーバーを選び、サーバーページでダウンロードしてから、もう一度オフラインを選んでください。",
   "launch.offline_keys": "Open Shen サーバーの {folder} にキーがありません。Open Shen を再インストールするか、標準キーをそこに配置してから、もう一度お試しください。",
   "launch.offline_other_server": "{path} はすでにオフライン用のサーバーとして登録されており、ポータブル版 YS Compass はこれを置き換えません。インストール版の YS Compass からオフラインでプレイしてください。",
   "launch.offline_server_running": "ローカルサーバーが実行中で、オフラインは同じポートで独自のサーバーを起動します。先にサーバーページで停止してください。",

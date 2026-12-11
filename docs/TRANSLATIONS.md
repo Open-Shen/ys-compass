@@ -297,10 +297,10 @@ Source issues:
 
 ## Every locale: Offline mode
 
-- launch.offline_admin, launch.offline_failed, launch.offline_files, launch.offline_keys, launch.offline_other_server, launch.offline_server_running: ours in every locale. "Offline" is the server mode as server_mode.offline names it; es-es, fr-fr and the others that translate the mode keep its translated name. "Register" means writing the server's path and hash where the client patch looks for them (the Windows registry, or the Wine prefix's), not an account sign-up.
-- launch.offline_files: the Server page only shows for Local Server, so the sentence sends the user there and back; it must name the modes as server_mode.local and server_mode.offline read.
+- launch.offline_admin, launch.offline_failed, launch.offline_keys, launch.offline_other_server, launch.offline_server_running: ours in every locale. "Offline" is the server mode as server_mode.offline names it; es-es, fr-fr and the others that translate the mode keep its translated name. "Register" means writing the server's path and hash where the client patch looks for them (the Windows registry, or the Wine prefix's), not an account sign-up.
 - launch.offline_keys: `{folder}` is the server's `resources/keys` folder; "stock keys" as server.keys_missing says it.
 - launch.offline_other_server: `{path}` is another copy's server binary; "portable" is YS Compass run from a folder with a `portable` file beside it, keeping its data there.
 - server_mode.offline_unavailable is gone: Offline is a normal choice in the server mode combo now.
 - launch.offline_user_dir: new. The installer left `UserDir` unset or relative; "repair" is the installer's own repair, not a Compass action.
 - launch.offline_downloading, server.offline_running: new. They keep an Offline game and the Server page's server or download from running at once; "Offline" as server_mode.offline reads, "Server page" as launch.offline_server_running says it.
+- launch.offline_files is gone: an Offline launch now downloads a missing server itself.
