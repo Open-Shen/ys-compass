@@ -227,4 +227,4 @@ whether a mod shows on a target, and the manifest Other builds; in core, the id 
 enabled ids and the game folder guard, a launch with `others_enabled` off placing nothing, and an
 old mods table reading it as on. The rest is in-app (MOD-3).
 
-[12-11-2026] On Windows, companions now start through the elevated broker (`004`, "Elevated broker") instead of `launch_elevated`: no prompt of their own, still no environment and their exe's folder as the working folder, and the broker refuses an exe outside the mod library.
+[12-11-2026] On Windows the game starts through the elevated broker (`004`, "Elevated broker"); companions don't. Each still goes through `launch_elevated` with its own prompt, as above, and a launch with a wrapping companion asks for no broker.

@@ -723,7 +723,8 @@ and a download.
 [12-11-2026] Design for `feat/app-elevated-broker`. The human's decision of 12-11-2026, which
 replaces always-admin (the "Windows, elevated" paragraph and the always-administrator decision in
 "Offline build", the HKLM sentence of the overview's "Compass keeps those values true" paragraph,
-and `register`'s `NotAdmin` refusal): "Back to normal elevation. When the app launches, the app
+`OfflineError::NotAdmin` and `register`'s refusal with it, and `needs_register`'s "(Linux)":
+it's built on both now): "Back to normal elevation. When the app launches, the app
 should ask to 'elevate' a sub-process which is essentially used for limited registry writes and
 launching the game." Compass stays `asInvoker`. On Linux nothing changes: there is no broker.
 

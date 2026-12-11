@@ -50,7 +50,7 @@ Outside dependencies the plan commits to:
 | `tracing`, `tracing-subscriber` | Logging, to a rolling file in the data folder |
 | `tracing-appender` | The daily rolling log file |
 | `sys-locale` | The system language, for the first start's pick |
-| `windows-sys` | A message box for startup failures, which a Windows release build can't print; the elevated broker's UAC prompt, pipe ACL and pipe peer checks (`004`) |
+| `windows-sys` | A message box for startup failures, which a Windows release build can't print; the elevated broker's UAC prompt, pipe ACL, peer and parent checks and the game's signature check (`004`) |
 | `thiserror`, `anyhow` | Errors, per `rust.md` |
 | `self-replace` | Swapping the running binary during self-update |
 
@@ -214,7 +214,8 @@ code asks for exists in `en-us.json`, every locale file is embedded, and an unkn
 falls back to English.
 
 `compass-app`: `runtime` (the tokio `Handle` as a GPUI `Global`, `spawn` returning a handle that
-aborts on drop), `instance` (the lock and the socket), `logging`, `i18n` (`Locale` with all 15
+aborts on drop), `instance` (the lock and the socket), `broker` (the elevated helper on Windows,
+`004`), `logging`, `i18n` (`Locale` with all 15
 codes, `t`/`tf`, the system-locale pick, the coverage test), and `ui` (`theme`, `shell`,
 `launcher_settings`), plus `store` (the loaded settings as an entity that saves on change). The
 installer's Hyprland resize workaround isn't carried over: Hyprland honours the requested and
