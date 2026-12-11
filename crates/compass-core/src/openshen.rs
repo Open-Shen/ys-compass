@@ -172,11 +172,13 @@ impl fmt::Display for ServerAddress {
         if let Some(scheme) = self.scheme {
             write!(f, "{}://", scheme.name())?;
         }
+
         if self.host.contains(':') {
             write!(f, "[{}]", self.host)?;
         } else {
             f.write_str(&self.host)?;
         }
+
         if self
             .scheme
             .is_none_or(|scheme| self.port != scheme.default_port())
