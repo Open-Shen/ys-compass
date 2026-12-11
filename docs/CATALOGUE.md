@@ -461,7 +461,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** paste two lines; Compass asks before sending them.
 - [x] **OS-6** Launch in an Open Shen mode: the client patch is swapped in for the launch and the
   original is back after it; Hosted and Local server pass `--server`.
-  - [x] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
+  - [ ] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
     server running; while the game runs `Plugins/Astrolabe.dll` is the patch and `AstrolabeOrig.dll`
     sits beside the exe; after it exits the original is back and `AstrolabeOrig.dll` is gone.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, on a
