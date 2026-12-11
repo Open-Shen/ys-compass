@@ -120,7 +120,12 @@ fn offline_error_text(error: &OfflineError) -> String {
         OfflineError::Config(ConfigError::Region(region)) => {
             tf("server.error_region", &[("region", region)])
         }
-        OfflineError::Registry(_) | OfflineError::Config(_) => t("launch.offline_failed"),
+        OfflineError::Config(ConfigError::AdvertiseHost(host)) => {
+            tf("server.error_advertise_host", &[("host", host)])
+        }
+        OfflineError::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+        OfflineError::Config(ConfigError::Io(_)) => t("server.error_files"),
+        OfflineError::Registry(_) => t("launch.offline_failed"),
     }
 }
 
