@@ -246,6 +246,11 @@ impl AddInstall {
             added
         });
 
+        #[cfg(windows)]
+        if let Some(install) = install.as_ref().filter(|_| mode == Mode::Existing) {
+            crate::games::lock_listed(vec![install.folder.clone()], cx);
+        }
+
         if let Some(install) = install.filter(|_| mode == Mode::Download) {
             self.games.update(cx, |games, cx| {
                 games.start_job(&install, JobKind::Install, cx);
@@ -737,14 +742,20 @@ pub(crate) fn change_location(
                 (Ok(folder), Some(target)) => games.update(cx, |games, cx| {
                     games.relocate(&target, folder, region, cx);
                 }),
-                (Ok(folder), None) => store.update(cx, |store, cx| {
-                    store.update_settings(
-                        |settings| {
-                            locate_install(settings, None, folder, region, None);
-                        },
-                        cx,
-                    );
-                }),
+                (Ok(folder), None) => {
+                    #[cfg(windows)]
+                    let listed = folder.clone();
+                    store.update(cx, |store, cx| {
+                        store.update_settings(
+                            |settings| {
+                                locate_install(settings, None, folder, region, None);
+                            },
+                            cx,
+                        );
+                    });
+                    #[cfg(windows)]
+                    crate::games::lock_listed(vec![listed], cx);
+                }
                 (Err(refusal), _) => window.push_notification(Notification::error(refusal), cx),
             })
             .ok();

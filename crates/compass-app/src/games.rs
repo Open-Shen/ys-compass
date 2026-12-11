@@ -1062,12 +1062,14 @@ impl Games {
                 .position(|(_, found, _)| *found == region)
                 .map(|index| found.remove(index));
             this.update(cx, |games, cx| {
-                let mut added = 0;
+                let mut added = Vec::new();
                 games.store.update(cx, |store, cx| {
                     store.update_settings(|settings| added = add_found(settings, found), cx);
                 });
-                if added > 0 {
-                    cx.emit(GamesEvent::Detected { added });
+                if !added.is_empty() {
+                    cx.emit(GamesEvent::Detected { added: added.len() });
+                    #[cfg(windows)]
+                    lock_listed(added, cx);
                 }
             })
             .ok();
@@ -1252,6 +1254,18 @@ impl Games {
             store.update_installs(|installs| installs.retain(|install| install.id != *id), cx);
         });
     }
+}
+
+/// Has the broker lock the games in `folders`, which installs were just listed in.
+#[cfg(windows)]
+pub(crate) fn lock_listed(folders: Vec<PathBuf>, cx: &App) {
+    let work = async move {
+        for folder in folders {
+            crate::broker::list(folder).await;
+        }
+    };
+
+    on_broker(work, cx);
 }
 
 /// Runs `work` on the broker's lock to its end, though the install it serves moves on.
@@ -1793,11 +1807,14 @@ async fn open_or_prepare(
     Ok(opened?)
 }
 
-/// Lists the games detection found in regions with no install and returns how many it added.
+/// Lists the games detection found in regions with no install and gives the folders it added.
 ///
 /// The install on show stays on show, since detection runs inside its Locate flow.
-fn add_found(settings: &mut Settings, found: Vec<(PathBuf, Region, Option<PathBuf>)>) -> usize {
-    let before = settings.installs.len();
+fn add_found(
+    settings: &mut Settings,
+    found: Vec<(PathBuf, Region, Option<PathBuf>)>,
+) -> Vec<PathBuf> {
+    let mut added = Vec::new();
     let shown = (
         settings.launcher.region.clone(),
         settings.launcher.install.clone(),
@@ -1811,10 +1828,11 @@ fn add_found(settings: &mut Settings, found: Vec<(PathBuf, Region, Option<PathBu
         if let Some(prefix) = prefix {
             take_prefix(settings, &install.id, prefix);
         }
+        added.push(install.folder);
     }
 
     (settings.launcher.region, settings.launcher.install) = shown;
-    settings.installs.len() - before
+    added
 }
 
 /// Points `target` at a located game folder, or lists a new install of `region` there.
@@ -2635,7 +2653,7 @@ mod tests {
 
         let added = add_found(&mut settings, found(&[Region::Cn, Region::Bilibili]));
 
-        assert_eq!(added, 2, "both listed");
+        assert_eq!(added.len(), 2, "both listed");
         assert_eq!(
             selected_region(&settings.launcher),
             Region::Global,
@@ -2654,7 +2672,11 @@ mod tests {
 
         let added = add_found(&mut settings, found(&[Region::Cn, Region::Global]));
 
-        assert_eq!(added, 1, "only Global");
+        assert_eq!(
+            added,
+            [PathBuf::from(region_code(Region::Global))],
+            "only Global"
+        );
         assert_eq!(
             settings.launcher.install,
             Some(InstallId("cn-1".to_owned())),

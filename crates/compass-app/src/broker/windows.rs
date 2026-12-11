@@ -143,10 +143,15 @@ pub(crate) async fn leave(folder: PathBuf) {
 /// Moves the broker's lock from the game in `old` to the one in `new`, after a Locate.
 pub(crate) async fn relocate(old: PathBuf, new: PathBuf) {
     leave(old).await;
-    BROKER.lock().await.holds.enter(&new);
+    list(new).await;
+}
 
-    if let Err(error) = lock_game(new).await {
-        warn!("couldn't lock the located game: {error}");
+/// Has the broker lock the game in `folder`, now an install lists it.
+pub(crate) async fn list(folder: PathBuf) {
+    BROKER.lock().await.holds.enter(&folder);
+
+    if let Err(error) = lock_game(folder).await {
+        warn!("couldn't lock a newly listed game: {error}");
     }
 }
 

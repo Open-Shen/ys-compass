@@ -20,7 +20,7 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use windows::resolve_file;
 #[cfg(windows)]
 pub(crate) use windows::{
-    launch, leave, ready, register, relocate, running, serve, start_for_session, unlock,
+    launch, leave, list, ready, register, relocate, running, serve, start_for_session, unlock,
 };
 
 /// Far above any launch's arguments and environment, far below what a flood could make us hold.
@@ -704,7 +704,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_its_install_left_locks_again_once_located() {
+    fn a_folder_its_install_left_locks_again_once_listed_again() {
         let game = Path::new(r"C:\Games\a");
         let mut holds = Holds::new();
 
