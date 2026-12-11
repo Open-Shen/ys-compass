@@ -151,7 +151,9 @@ impl Render for AddressBox {
     }
 }
 
-/// The Hosted address as the launch sends it, a URL or `host:port`; an empty field clears it.
+/// Formats the typed address as the launch sends it.
+///
+/// An empty field clears it.
 fn hosted_address(typed: &str) -> Result<Option<String>, AddressError> {
     if typed.trim().is_empty() {
         return Ok(None);
