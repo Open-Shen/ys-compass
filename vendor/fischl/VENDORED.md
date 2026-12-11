@@ -9,5 +9,11 @@ this folder with a git dependency once it does.
 - Left out: the zip's `.idea/` folder and `Cargo.lock` (the workspace lock covers it).
 - Changed: the `ttarchive` and `hdiffpatch-rs` git dependencies are pinned to the revisions the
   zip's `Cargo.lock` recorded, instead of following their branches.
+- Changed (12-11-2026): `fetch_bytes` retries the whole GET when reading the body fails, with the
+  send's backoff and cancel checks.
+- Changed (12-11-2026): `DownloadingError::from(reqwest::Error)` keeps the error's causes in its
+  message (`utils::error_chain`), and `FischlError::Other` forwards its error's `source()`.
 
-Nothing else differs from the zip. Fixes to fischl itself go upstream; don't patch this copy.
+Nothing else differs from the zip. The 12-11-2026 changes ship ahead of upstream by the human's
+call and go upstream once fischl v2's repository is released (`docs/agents/008_UPSTREAM.md`, item
+20). Any other fix to fischl goes upstream; don't patch this copy.
