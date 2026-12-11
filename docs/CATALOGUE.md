@@ -446,13 +446,13 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** add three environment variables and Tab away, then remove the middle
     one; `compass.toml` holds the other two under the install's `env`, and focus moves to the
     next row's name, or to Add Variable after the last row.
-  - [ ] **In-app (Linux):** give two rows the same name; both say "Not saved: <name> is repeated"
+  - [x] **In-app (Linux):** give two rows the same name; both say "Not saved: <name> is repeated"
     and `compass.toml` keeps that name's previous value until one is renamed or removed.
-  - [ ] **In-app (Linux):** with two rows repeated, type in one row's name; its error goes at the
+  - [x] **In-app (Linux):** with two rows repeated, type in one row's name; its error goes at the
     first key, and the other row's error still names the repeated variable.
-  - [ ] **In-app (Linux):** with one row in error, remove another row and edit a third;
+  - [x] **In-app (Linux):** with one row in error, remove another row and edit a third;
     `compass.toml` drops the removed variable and saves the edit.
-  - [ ] **In-app (Linux):** name a row `WINEPREFIX`, then another `STEAM_COMPAT_TOOL_PATHS`; they
+  - [x] **In-app (Linux):** name a row `WINEPREFIX`, then another `STEAM_COMPAT_TOOL_PATHS`; they
     say "Not saved: use Wine Prefix above" and "Not saved: Compass sets this", and neither reaches
     `compass.toml`.
   - [x] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
