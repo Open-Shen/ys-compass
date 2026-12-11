@@ -101,7 +101,9 @@ right after a server download on the Server page or in an Offline launch; a star
 refused when placing fails. A client key file the server would refuse (`keys::rejected`) refuses
 the start or launch, naming the file, before any key is written. Generated keys work: the offline
 client fetches its keys from the server it started, and falls back to the keys built into the
-patch only when that fetch fails with `require_fetched_keys` off.
+patch only when that fetch fails with `require_fetched_keys` off. Seen 12-11-2026 on Linux: the
+real server reaches Ready on them and serves them from `/starlight/patchConfig`; a client logging
+in on them is unconfirmed.
 
 **Start.** Compass spawns the server in a pseudo-terminal (the `terminal` module), with `--config`,
 the working folder above, `TERM=xterm-256color` and `COLORTERM=truecolor`. A real terminal is what

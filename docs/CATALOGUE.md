@@ -394,20 +394,24 @@ lists every check nobody has run yet.
 
 - [ ] **OS-1** Local server lifecycle: Compass writes `open-shen.toml`, waits for `/healthz`, and
   stops the server so every player is saved.
-  - [ ] **In-app (Linux):** with no `server/resources/keys` folder, press Start; `server.der`,
+  - [x] **In-app (Linux):** with no `server/resources/keys` folder, press Start; `server.der`,
     `password.der` and `client/2.der` to `client/5.der` appear there, the log lists them, and the
     server reaches Ready.
-  - [ ] **In-app (Linux):** with only `server.der` in the keys folder, press Start; it stays byte
+  - [x] **In-app (Linux):** after that start, `/starlight/patchConfig` answers with `sdkKey` from
+    the generated `password.der` and `checkSignKey` from the generated `server.der`.
+  - [ ] **In-app (Linux):** with a server built from Open Shen main at 65b5f850f or later, after
+    that start `/server.json` answers instead of 404.
+  - [x] **In-app (Linux):** with only `server.der` in the keys folder, press Start; it stays byte
     for byte and the five missing keys are added.
-  - [ ] **In-app (Linux):** with the keys folder's parent read-only and no keys, press Start;
+  - [x] **In-app (Linux):** with the keys folder's parent read-only and no keys, press Start;
     nothing is spawned and the page says it couldn't create the server's keys in that folder.
-  - [ ] **In-app (Linux):** with a stray `client/x.der` beside the keys, press Start; nothing is
+  - [x] **In-app (Linux):** with a stray `client/x.der` beside the keys, press Start; nothing is
     spawned, no key is written, and the page names that file.
   - [ ] **In-app (Windows):** with no keys folder, press Start; the six keys appear and the server
     reaches Ready.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
     unchanged afterwards.
-  - [ ] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
+  - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
     `shutdown requested` and the server exits 0.
   - [ ] **In-app (Linux):** type Ctrl+C at an empty prompt; the page switches to Stopping, Stop
     sends nothing more, and the server saves and exits 0.
@@ -463,7 +467,7 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** paste text holding an ESC or Ctrl+C character; it arrives without it
     and the server doesn't react to it.
   - [x] **In-app (Linux):** the wheel scrolls back through the log.
-  - [ ] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped.
+  - [x] **In-app (Linux):** shrink the window below the server's width; lines stay unwrapped.
   - [x] **In-app (Linux):** in a narrow window, Shift+wheel scrolls the log sideways.
   - [ ] **In-app (Linux):** the hint under the console reads that Ctrl+Tab leaves it, and Ctrl+Tab
     moves focus out.
@@ -632,6 +636,8 @@ lists every check nobody has run yet.
     writes HKLM and starts the game.
   - [ ] **In-app (Linux):** with the server's `resources/keys` folder gone, an Offline Start Game
     places the six keys before the game starts and leaves any key already there as it was.
+  - [ ] **In-app (Linux):** on keys Compass generated, an Offline game logs in to the server the
+    patch started.
   - [ ] **In-app (Linux):** with the keys folder unwritable and no keys, an Offline Start Game
     refuses with the couldn't-create-keys sentence and no file in the game folder moves.
   - [ ] **In-app (Linux):** with a stray `client/x.der` beside the keys, an Offline Start Game
