@@ -32,16 +32,20 @@ async fn send_with_retry(cancel: Option<&AtomicBool>, max_retries: u32, request:
         if !retryable || retry >= max_retries {
             return outcome.map_err(DownloadingError::from);
         }
-        let deadline = tokio::time::Instant::now() + delay;
-        while tokio::time::Instant::now() < deadline {
-            if cancel.is_some_and(|token| token.load(Ordering::Relaxed)) {
-                return Err(DownloadingError::Cancelled);
-            }
-            tokio::time::sleep(Duration::from_millis(50).min(deadline - tokio::time::Instant::now())).await;
-        }
-        delay = (delay * 2).min(Duration::from_secs(30));
+        delay = backoff(cancel, delay).await?;
     }
     Err(DownloadingError::Cancelled)
+}
+
+async fn backoff(cancel: Option<&AtomicBool>, delay: Duration) -> Result<Duration, DownloadingError> {
+    let deadline = tokio::time::Instant::now() + delay;
+    while tokio::time::Instant::now() < deadline {
+        if cancel.is_some_and(|token| token.load(Ordering::Relaxed)) {
+            return Err(DownloadingError::Cancelled);
+        }
+        tokio::time::sleep(Duration::from_millis(50).min(deadline - tokio::time::Instant::now())).await;
+    }
+    Ok((delay * 2).min(Duration::from_secs(30)))
 }
 
 pub async fn fetch_bytes(client: &Client, url: &str, cancel: Option<&AtomicBool>) -> Result<Vec<u8>, DownloadingError> {
