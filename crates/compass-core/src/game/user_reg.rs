@@ -1,4 +1,4 @@
-//! Reading and editing single values in a Wine prefix's `user.reg`.
+//! Reading and editing single values in a Wine prefix's `user.reg` or `system.reg`.
 
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -20,6 +20,15 @@ pub(super) fn read_value(text: &str, key: &str, name: &str) -> Option<Value> {
     let entry = entry(&lines, section(&lines, key)?, name)?;
 
     parse(&lines[entry], name)
+}
+
+/// Reads a string value, undoing Wine's escaping; any other type is `None`.
+pub(crate) fn read_string(text: &str, key: &str, name: &str) -> Option<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let line = lines[entry(&lines, section(&lines, key)?, name)?.start];
+    let quoted = line.get(format!("\"{name}\"=").len()..)?;
+
+    unescape(quoted.strip_prefix('"')?.strip_suffix('"')?)
 }
 
 /// Replaces `name` under `key`, or adds it at the key's end; every other line stays as it was.
@@ -117,6 +126,35 @@ fn encode(name: &str, value: &Value) -> String {
     out
 }
 
+/// Undoes `\\`, `\"` and Wine's one to four digit `\x` UTF-16 units.
+fn unescape(escaped: &str) -> Option<String> {
+    let mut units = Vec::new();
+    let mut chars = escaped.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            units.extend(c.encode_utf16(&mut [0; 2]).iter());
+            continue;
+        }
+
+        match chars.next()? {
+            'x' => {
+                let mut unit = 0;
+                for _ in 0..4 {
+                    let Some(digit) = chars.peek().and_then(|c| c.to_digit(16)) else {
+                        break;
+                    };
+                    unit = unit * 16 + digit;
+                    chars.next();
+                }
+                units.push(u16::try_from(unit).ok()?);
+            }
+            other => units.extend(other.encode_utf16(&mut [0; 2]).iter()),
+        }
+    }
+
+    String::from_utf16(&units).ok()
+}
+
 /// Escapes a key path the way Wine writes it in a header: `\x539f` for `原`.
 fn escape(key: &str) -> String {
     let units: Vec<u16> = key.encode_utf16().collect();
@@ -190,6 +228,31 @@ mod tests {
         };
         assert!(bytes.starts_with(b"{\"id\":0,\"app_id\":4,"), "decoded");
         assert_eq!(written.as_deref(), Some(FIXTURE), "same bytes");
+    }
+
+    #[test]
+    fn a_string_reads_back_without_wine_escaping() {
+        let text = "WINE REGISTRY Version 2\n\n[Software\\\\Open Shen] 1\n\"Path\"=\"Z:\\\\a \\\"b\\\"\\\\donn\\x00e9es\"\n\"Short\"=\"caf\\xe9\"\n\"Number\"=dword:00000001\n";
+
+        assert_eq!(
+            read_string(text, r"Software\Open Shen", "path").as_deref(),
+            Some(r#"Z:\a "b"\données"#)
+        );
+        assert_eq!(
+            read_string(text, r"Software\Open Shen", "Short").as_deref(),
+            Some("café"),
+            "two hex digits"
+        );
+        assert_eq!(
+            read_string(text, r"Software\Open Shen", "Number"),
+            None,
+            "dword"
+        );
+        assert_eq!(
+            read_string(text, r"Software\Open Shen", "Gone"),
+            None,
+            "missing"
+        );
     }
 
     #[test]

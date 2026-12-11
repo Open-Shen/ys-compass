@@ -5,9 +5,9 @@ mod install;
 mod launch;
 mod launch_plan;
 mod plan;
-mod process;
+pub(crate) mod process;
 mod settings;
-mod user_reg;
+pub(crate) mod user_reg;
 mod version;
 mod voice;
 

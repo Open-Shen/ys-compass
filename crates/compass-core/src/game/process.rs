@@ -128,7 +128,7 @@ fn on_wine_drive(_arg: &str, _prefix: Option<&Path>, _folder: &Path) -> bool {
 
 /// Is a `wineserver` of this user serving `pfx`? It rewrites `user.reg` from memory when it saves.
 #[cfg(not(windows))]
-pub(super) fn wineserver_running(pfx: &Path) -> bool {
+pub(crate) fn wineserver_running(pfx: &Path) -> bool {
     let Ok(processes) = fs::read_dir("/proc") else {
         return false;
     };
