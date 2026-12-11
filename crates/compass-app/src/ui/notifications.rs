@@ -220,8 +220,8 @@ fn dismiss_button(
         label: label.clone().into(),
         fills: Fills {
             rest: clear,
-            hover: palette.nav_hover,
-            pressed: palette.nav_pressed,
+            hover: palette.subtle_hover,
+            pressed: palette.subtle_pressed,
             disabled: clear,
         },
         text: Fills::text(palette),
