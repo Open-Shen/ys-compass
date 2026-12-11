@@ -1063,6 +1063,7 @@ impl Home {
 
         Popover::new("quick-settings-flyout")
             .anchor(Anchor::BottomRight)
+            .offset(tokens::POPOVER_GAP)
             .p(tokens::CARD_PAD)
             .trigger(MenuTrigger::new(pill))
             .on_open_change(move |open, window, cx| {
@@ -1305,17 +1306,19 @@ fn quick_settings_flyout(
         .map(|install| install.folder.clone());
     let screenshots = actions.screenshots.clone();
     let custom_server = custom_server(actions, cx);
-    // Scrolls like Collapse's flyout once the groups outgrow the room above the pill.
     let room = window.viewport_size().height
         - tokens::TOP_BAND
         - tokens::PAGE_MARGIN_X
         - tokens::BUTTON_HEIGHT
-        - tokens::CARD_PAD * 2.;
+        - tokens::POPOVER_GAP
+        - tokens::POPOVER_RING;
+    // The padding sits inside the cap, so the scrolling body gets what's left.
+    let body = room.min(tokens::QUICK_SETTINGS_MAX_HEIGHT) - tokens::CARD_PAD * 2.;
 
     v_flex()
         .id("quick-settings-body")
         .w(tokens::QUICK_SETTINGS_WIDTH)
-        .max_h(room)
+        .max_h(body)
         .overflow_y_scroll()
         .gap(tokens::CARD_PAD)
         .child(flyout_title(t("home.quick_settings")))
