@@ -1865,7 +1865,7 @@ fn companion_spec(step: &compass_core::mods::CompanionStep) -> game::LaunchSpec 
     }
 }
 
-/// Starts the game and its companions through the prepared runner, setting up its prefix first.
+/// Starts the game and its companions, setting up the prefix first.
 ///
 /// Gives the command that stops the companions once the game is gone.
 #[cfg(not(windows))]

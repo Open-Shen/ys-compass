@@ -194,7 +194,7 @@ impl ModsPage {
         }
     }
 
-    /// Leaves the mod off on a conflict with an enabled one, and asks first on an official install.
+    /// Leaves the mod off on a conflict, and asks first on an official install.
     fn enable(&mut self, id: ModId, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.refused = None;
         let Some(install) = self.install(cx) else {
