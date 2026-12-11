@@ -101,6 +101,20 @@ impl ServerPaths {
         self.working_dir.join(KEYS_DIR)
     }
 
+    /// The installer's `install_dir`, which `Server::hash` finds the binary in.
+    pub fn install_dir(&self) -> &Path {
+        self.binary
+            .parent()
+            .expect("`server_exe` joins a file name")
+    }
+
+    /// The installer's `user_dir`, the patch's `UserDir`.
+    pub fn user_dir(&self) -> &Path {
+        self.working_dir
+            .parent()
+            .expect("`from_dirs` joins the server folder")
+    }
+
     /// The files not on disk, counting a binary without its execute bit on Unix.
     pub fn missing(&self) -> Vec<ServerFile> {
         [ServerFile::Binary, ServerFile::Resources]
@@ -179,6 +193,8 @@ mod tests {
         assert_eq!(paths.resources, data.join("resources.zip"), "resources");
         assert_eq!(paths.working_dir, data.join("server"), "working folder");
         assert_eq!(paths.config(), data.join("server/open-shen.toml"), "config");
+        assert_eq!(paths.install_dir(), data, "install folder");
+        assert_eq!(paths.user_dir(), data, "user folder");
     }
 
     #[test]
@@ -200,6 +216,8 @@ mod tests {
             Path::new("/home/me/os/server"),
             "working folder"
         );
+        assert_eq!(paths.install_dir(), Path::new("/opt/os"), "install folder");
+        assert_eq!(paths.user_dir(), Path::new("/home/me/os"), "user folder");
     }
 
     #[test]
