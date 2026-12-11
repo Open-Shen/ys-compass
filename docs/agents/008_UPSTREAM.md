@@ -29,6 +29,7 @@ files cite them.
 | 14 | openshen.net (autopatch API) | Serve the client patch stream: `/manifest/client?edition=patch` answered 404 on 12-10-2026, so Compass can't fetch the patch and an Open Shen launch only works with one already kept in `<data>/client/<edition>/` | Hosted and Local server launches (phase 4) | Not sent |
 | 15 | Open Shen installer | Make `locations::read_server(wine_prefix)` public on both OS: Windows has a private one, Linux none. Compass reads HKLM and `system.reg` itself (`openshen::offline::registered`) to skip equal writes and apply the portable rule | Compass dropping its own registry reader (phase 4) | Done 12-11-2026 in installer main (1d0a22e, not pushed): public `locations::read_server` on both OS; Compass uses it |
 | 16 | Open Shen installer | A run with `install_server` but not `patch_game` replaces the server binary without rehashing it (`writes_server` needs `patch_game`), so the patch's `ServerSha256` goes stale and the offline game ends with the hash error until Compass or a patching run rewrites it | Offline after an installer-only server update | Done 12-11-2026 in installer main (1d0a22e, not pushed): a server install that replaces the binary rewrites `ServerSha256`, and it now generates `server.der` and `password.der` and places `client/2-5.der` in `<UserDir>/server/resources/keys`, never replacing existing keys |
+| 17 | Open Shen installer | Give `edit_reg` in `open-shen-install`'s `locations.rs` a unique temp file: it writes every `user.reg` or `system.reg` edit through the fixed `<file>.reg.open-shen` before renaming it over, so two writers to one prefix (two threads, or Compass and the installer at once) overwrite each other's temp file and one edit is lost or a half-written file renamed in | Nothing in Compass, which runs its own `register` calls one at a time; a Compass and an installer writing one prefix at once | Not sent |
 
 ## Notes on the items
 
@@ -36,5 +37,6 @@ Items 1 to 3 and 5 are done and item 9 is built (table). Item 1 gives the Window
 and completion; item 2 lines the installer's swap up with the patch; item 3 is the crate Compass
 now builds on; item 5 gives Hosted and Local server their `--server` launch.
 
-Items 4, 6, 7, 10 and 12 to 14 are written down so whoever plans each phase can raise them with the
-right owner; none has been sent, since the human scoped this session's messages to items 1 to 3.
+Items 4, 6, 7, 10, 12 to 14 and 17 are written down so whoever plans each phase can raise them
+with the right owner; none has been sent, since the human scoped this session's messages to items
+1 to 3.
