@@ -94,9 +94,8 @@ One scrolling page with no cards, after Collapse's settings page: a left column 
 a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
 on the right. Sections, in Collapse's order: App Language (combo), App Behaviour (close combo,
 Quit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
-App Background (Use Custom Background with Select, an accent tab flush with the page's left edge,
-radius 0,16,16,0, Font Awesome's regular image glyph before the label, and the path, then Video
-Background Settings:
+App Background (Use Custom Background with a plain Select an Image button, Font Awesome's regular
+image glyph before the label, and the path beside it, then Video Background Settings:
 Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use FFmpeg for Video
 Decoding with its install status and Locate & Use Existing Install), Window Size (Normal/Small
 radios with Font Awesome's expand and compress glyphs), App Files (the App Data Folder's path,
@@ -199,6 +198,7 @@ Each one matches Collapse Launcher, the user's direction.
   parallax, video audio with its toggle and volume (no audio dependency), the seek bar, Waifu2X
   upscaling, the swap-chain renderer settings and the per-region custom background.
 - Keep Play Video When Unfocused sits in App Settings, not in the art's context menu.
+- Use Custom Background's Select: a plain "Select an Image" button, not the edge tab (user's call).
 - The FFmpeg Decoding Mode combo: FFmpeg is the only decoder, so there's nothing to pick. The
   accent button reads "Locate & Use Existing Install", not "Start New Install or Locate Wizard",
   since it only locates.

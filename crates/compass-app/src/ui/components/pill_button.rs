@@ -17,8 +17,6 @@ use crate::ui::tokens::{self, Palette};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Accent,
-    /// Collapse's accent tab, flush with the page's left edge.
-    EdgeTab,
     Icon,
     Standard,
 }
@@ -56,15 +54,6 @@ impl PillButton {
     /// The one accent action on a screen, with its label on the left and the glyph on the right.
     pub(crate) fn accent(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self::new(id, Kind::Accent, label)
-    }
-
-    /// An accent tab hanging off the page's left edge, its glyph before the label.
-    pub(crate) fn edge_tab(
-        id: impl Into<ElementId>,
-        glyph: Glyph,
-        label: impl Into<SharedString>,
-    ) -> Self {
-        Self::new(id, Kind::EdgeTab, label).glyph(glyph)
     }
 
     /// A round glass button showing only `glyph`.
@@ -121,7 +110,7 @@ impl PillButton {
 
 fn fills(kind: Kind, accent: Hsla, palette: &Palette) -> (Fills, Fills) {
     match kind {
-        Kind::Accent | Kind::EdgeTab => (
+        Kind::Accent => (
             Fills {
                 rest: accent,
                 hover: accent.opacity(0.9),
@@ -202,7 +191,6 @@ impl RenderOnce for PillButton {
         let fills = Fills { rest: fill, hover: fill, ..fills };
         let wrap_id = part("wrap");
         let height = match self.kind {
-            Kind::EdgeTab => tokens::EDGE_TAB_HEIGHT,
             Kind::Icon => tokens::CONTROL_HEIGHT,
             _ if self.compact => tokens::CONTROL_HEIGHT,
             _ => tokens::BUTTON_HEIGHT,
@@ -215,7 +203,6 @@ impl RenderOnce for PillButton {
         let icon = self.icon.map(|glyph| {
             Icon::new(glyph).with_size(match self.kind {
                 Kind::Icon => tokens::ICON,
-                Kind::EdgeTab => tokens::ICON_RADIO,
                 Kind::Accent | Kind::Standard => tokens::ICON_LARGE,
             })
         });
@@ -228,7 +215,6 @@ impl RenderOnce for PillButton {
         let disabled = self.disabled;
         let radius = match self.kind {
             Kind::Standard => tokens::RADIUS_FIELD,
-            Kind::EdgeTab => tokens::RADIUS_PANEL,
             Kind::Accent | Kind::Icon => tokens::pill(height),
         };
         let button = Press {
@@ -255,15 +241,6 @@ impl RenderOnce for PillButton {
                 .justify_between()
                 .children(label)
                 .children(icon),
-            Kind::EdgeTab => el
-                .ml(-tokens::PAGE_MARGIN_X)
-                .pl(tokens::PAGE_MARGIN_X)
-                .pr(tokens::EDGE_TAB_PAD_RIGHT)
-                .rounded_l(Pixels::ZERO)
-                .gap(tokens::BUTTON_GAP)
-                .font_weight(FontWeight::MEDIUM)
-                .children(icon)
-                .children(label),
             Kind::Standard => el
                 .px(tokens::BUTTON_PAD_X)
                 .gap(tokens::BUTTON_GAP)

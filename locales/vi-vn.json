@@ -561,7 +561,7 @@
   "settings.runners_description": "Mỗi bản cài đặt chọn trình chạy của nó trong Cài đặt trò chơi.",
   "settings.runners_empty": "Chưa tìm thấy trình chạy nào.",
   "settings.save_failed": "Không lưu được cài đặt. Hãy kiểm tra thư mục dữ liệu có quyền ghi.",
-  "settings.select": "Chọn",
+  "settings.select_image": "Chọn hình ảnh",
   "settings.use_ffmpeg": "Dùng FFmpeg để giải mã video",
   "settings.video_background": "Cài đặt video nền",
   "settings.window_size": "Kích thước cửa sổ",

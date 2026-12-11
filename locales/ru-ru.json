@@ -561,7 +561,7 @@
   "settings.runners_description": "Каждая установка выбирает свой раннер в настройках игры.",
   "settings.runners_empty": "Раннеры пока не найдены.",
   "settings.save_failed": "Не удалось сохранить настройки. Проверьте, что папка данных доступна для записи.",
-  "settings.select": "Выбрать",
+  "settings.select_image": "Выбрать изображение",
   "settings.use_ffmpeg": "Использовать FFmpeg для декодирования видео",
   "settings.video_background": "Настройки видеофона",
   "settings.window_size": "Размер окна",

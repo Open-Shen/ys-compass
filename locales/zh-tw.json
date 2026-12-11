@@ -561,7 +561,7 @@
   "settings.runners_description": "每個安裝會在遊戲設定中選擇自己的執行器。",
   "settings.runners_empty": "尚未找到執行器。",
   "settings.save_failed": "無法儲存設定。請確認資料目錄可以寫入。",
-  "settings.select": "選擇",
+  "settings.select_image": "選擇圖片",
   "settings.use_ffmpeg": "使用 FFmpeg 進行影片解碼",
   "settings.video_background": "視頻背景設定",
   "settings.window_size": "視窗大小",

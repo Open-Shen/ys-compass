@@ -1028,13 +1028,15 @@ lists every check nobody has run yet.
     again.
   - [x] **In-app (Linux):** Force Static Image over Dynamic Background stops `ffmpeg` and shows the
     region's art with its accent.
-  - [ ] **In-app (Linux):** App Background lists Use Custom Background with Select and the path,
-    then the three video switches and "Install Status: Installed", with no path for an `ffmpeg`
-    found on PATH and "- <folder>" after it for a located one.
+  - [ ] **In-app (Linux):** App Background lists Use Custom Background with Select an Image and the
+    path, then the three video switches and "Install Status: Installed", with no path for an
+    `ffmpeg` found on PATH and "- <folder>" after it for a located one.
   - [x] **In-app (Linux):** Locate & Use Existing Install is an accent button with a chevron, and
     is disabled while a video background plays.
-  - [x] **In-app (Linux):** Select is an accent tab 35 high touching the page's left edge, square
-    on the left and round on the right, the image glyph before "Select".
+  - [x] **In-app (Linux):** with Use Custom Background on, "Select an Image" is a plain button like
+    Open Folder, lined up with the toggle above, the image glyph before its label and the path
+    beside it, in both themes.
+  - [ ] **In-app (Windows):** same.
   - [ ] **In-app (Linux):** with Keep Play Video When Unfocused off, the video pauses when another
     window takes focus and plays again on return.
   - [ ] **In-app (Linux):** with no `ffmpeg` on PATH, the status reads "Not Installed", a video

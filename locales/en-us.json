@@ -561,7 +561,7 @@
   "settings.runners_description": "Each install picks its runner in Game Settings.",
   "settings.runners_empty": "No runners found yet.",
   "settings.save_failed": "Couldn't save settings. Check that the data folder is writable.",
-  "settings.select": "Select",
+  "settings.select_image": "Select an Image",
   "settings.use_ffmpeg": "Use FFmpeg for Video Decoding",
   "settings.video_background": "Video Background Settings",
   "settings.window_size": "Window Size",

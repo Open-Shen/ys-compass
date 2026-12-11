@@ -561,7 +561,7 @@
   "settings.runners_description": "Her kurulum çalıştırıcısını Oyun Ayarları'nda seçer.",
   "settings.runners_empty": "Henüz çalıştırıcı bulunamadı.",
   "settings.save_failed": "Ayarlar kaydedilemedi. Veri klasörünün yazılabilir olduğunu kontrol edin.",
-  "settings.select": "Seç",
+  "settings.select_image": "Görsel seç",
   "settings.use_ffmpeg": "Video Kod Çözme için FFmpeg Kullan",
   "settings.video_background": "Video Arka Plan Ayarları",
   "settings.window_size": "Pencere Boyutu",
