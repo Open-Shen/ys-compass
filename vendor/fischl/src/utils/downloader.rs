@@ -49,12 +49,20 @@ async fn backoff(cancel: Option<&AtomicBool>, delay: Duration) -> Result<Duratio
 }
 
 pub async fn fetch_bytes(client: &Client, url: &str, cancel: Option<&AtomicBool>) -> Result<Vec<u8>, DownloadingError> {
-    let response = send_with_retry(cancel, DEFAULT_MAX_RETRIES, || client.get(url)).await?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(DownloadingError::Reqwest(format!("HTTP status {status} for {url}")));
+    let mut delay = Duration::from_secs(1);
+    for retry in 0.. {
+        let response = send_with_retry(cancel, DEFAULT_MAX_RETRIES, || client.get(url)).await?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(DownloadingError::Reqwest(format!("HTTP status {status} for {url}")));
+        }
+        match response.bytes().await {
+            Ok(bytes) => return Ok(bytes.to_vec()),
+            Err(error) if retry >= DEFAULT_MAX_RETRIES => return Err(error.into()),
+            Err(_) => delay = backoff(cancel, delay).await?,
+        }
     }
-    Ok(response.bytes().await?.to_vec())
+    Err(DownloadingError::Cancelled)
 }
 
 pub(crate) struct SpeedTracker {
