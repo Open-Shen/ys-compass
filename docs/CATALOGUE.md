@@ -264,6 +264,9 @@ lists every check nobody has run yet.
     (`attrib +r <exe>`) with Compass closed, then start Compass and press Start Game; Home shows
     the helper couldn't do it, and the log says the exe won't open for writing, read-only named
     among the causes.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, compress the exe with Compass
+    closed (`compact /c /exe:lzx <exe>`), then start Compass; the log says the helper checked
+    and locked it, Start Game starts the game, and the exe still won't open for writing.
   - [ ] **In-app (Windows):** list a scratch copy of an install inside a OneDrive folder, with
     its exe online-only (then always kept on this device); the log says the helper refused it at
     startup as a cloud file, and Start Game shows the helper couldn't do it, with no game started.

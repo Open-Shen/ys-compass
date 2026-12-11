@@ -855,13 +855,15 @@ another handle kept the file open, could leave the USN as it was.
   launch go ahead would leave the one case the purge is for, since an attacker that keeps its
   section mapped makes the purge fail on purpose, as does one that sets read-only or adds a
   deny ACE (it owns the file). A narrow window remains between the purge and the deny-write open.
-- On every launch and `Verify`, the broker reads the attributes on the handle it opened and
-  refuses the game outright, fast path or full check, when it's a reparse point, offline,
-  recalled on open or on data access, pinned or unpinned: any cloud-file or filter state. A
-  Cloud Files provider can dehydrate a file through a `WRITE_DAC` handle, which the share modes
-  don't stop, and serve other bytes when it's read back. A conversion after the lock sets those
-  attributes, so the next launch's check catches it. This also refuses a game in a OneDrive
-  folder, and one compressed with `compact /exe` (a WOF reparse point).
+- On every launch and `Verify`, the broker reads the attributes and reparse tag on the handle it
+  opened (`FileAttributeTagInfo`) and refuses the game outright, fast path or full check, when
+  it's a reparse point, offline, recalled on open or on data access, pinned or unpinned: any
+  cloud-file or filter state. A Cloud Files provider can dehydrate a file through a `WRITE_DAC`
+  handle, which the share modes don't stop, and serve other bytes when it's read back. A
+  conversion after the lock sets those attributes, so the next launch's check catches it. This
+  also refuses a game in a OneDrive folder. The one reparse point that passes is
+  `IO_REPARSE_TAG_WOF` (0x80000017, from `compact /exe`) with none of the other bits set: its
+  bytes stay on the volume, and recompressing or expanding them needs a write handle.
 - The broker keeps the handle of each check that passed, in memory only, keyed by the canonical
   path. While it's held, nobody can open the exe for writing, delete or rename it or a folder
   above it, or map it writable (that needs a write handle). A writable mapping made before the
@@ -965,6 +967,9 @@ drive the unelevated Compass) can still:
   a job's `Release`, and with it the job.
 - Have the broker check and lock any signed game exe it can name, until Compass exits. That only
   keeps the user's own copy from being written, which they could do to themselves anyway.
+- Back the exe with a WIM it controls (WOF's WIMBoot provider, through `WofSetFileDataLocation`)
+  before Compass starts, then change the WIM: the exe passes as WOF. Registering a WIM data
+  source is assumed to need an administrator (unverified).
 - Win the race on a cloud placeholder: an oplock on the exe tells a sync provider when
   `CreateProcessW` opens it, and it can convert the file inside the break, after the attribute
   check. The outcome matches DLL planting above.
@@ -972,6 +977,8 @@ drive the unelevated Compass) can still:
   DosDevices, so the user's `subst` and `DefineDosDevice` don't reach it. Under Administrator
   Protection a limited process could create that directory first (fixed in KB5067036); anyone
   who wins that controls every path the broker resolves.
+- Not an attack, a cost: `FILE_ATTRIBUTE_RECALL_ON_OPEN` shares 0x40000 with `FILE_ATTRIBUTE_EA`,
+  so an exe Windows reports with extended attributes would be refused; refusing is the safe side.
 
 What the lock costs: while Compass runs, nothing else (HoYoPlay, the user in Explorer, another
 tool) can update the game exe, or delete, rename or move it or any folder above it. Closing
@@ -986,6 +993,7 @@ environment rule; the publisher-name match; `check_register` (relative, `..`, de
 folders, a missing binary, a link to another file, a good one); `check_game`'s path rule (pipe,
 `GLOBALROOT`, device, UNC refused; plain and verbatim drives pass); the reply-timeout decision;
 `quote_windows_arg`; `needs_reregister` on Linux prefixes; `Holds` (the job count, a left folder
-after a job and once listed again, an end with no job); the unsettled-attribute rule. Everything
-Win32 (the signature, the held handle and the lock, the parent check, the foreground, the startup
-check) is an in-app (Windows) check under APP-8, unticked.
+after a job and once listed again, an end with no job); the unsettled-attribute rule (WOF alone
+passes, WOF with another bit or any other tag doesn't). Everything Win32 (the signature, the held
+handle and the lock, the parent check, the foreground, the startup check) is an in-app (Windows)
+check under APP-8, unticked.
