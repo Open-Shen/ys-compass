@@ -214,6 +214,8 @@ Wine Prefix box.
   gone, and a row in error keeps whatever was saved for its name. Its error opens "Not saved".
 - [12-11-2026] Editing a row clears its error until the next save. `Duplicate` carries the name
   that was checked, so the error never follows the box as it's retyped.
+- [12-11-2026] Rows sharing a name take the numbered accessible names ("Remove variable 2"), so
+  a screen reader can tell them apart.
 - Rows save on Enter, on blur and on Remove, as the prefix box does.
 - Browse… opens a directories-only `prompt_for_paths` and saves the pick through `save_prefix`.
   GPUI's prompt has no starting folder, so it opens where the portal last was.

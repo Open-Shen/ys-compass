@@ -561,11 +561,15 @@ impl LaunchOptions {
     }
 
     fn env_section(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let rows = self
+        let names: Vec<String> = self
             .env
             .iter()
-            .enumerate()
-            .map(|(index, row)| Self::env_row_element(index + 1, row, cx));
+            .map(|row| row.name.read(cx).value().trim().to_owned())
+            .collect();
+        let rows = self.env.iter().enumerate().map(|(index, row)| {
+            let repeated = names.iter().filter(|name| **name == names[index]).count() > 1;
+            Self::env_row_element(index + 1, repeated, row, cx)
+        });
         let add = PillButton::standard("env-add", t("launch_options.env_add"))
             .track_focus(&self.add_env)
             .on_click(cx.listener(|this, _, window, cx| this.add_env_row(window, cx)));
@@ -588,9 +592,15 @@ impl LaunchOptions {
             .into_any_element()
     }
 
-    fn env_row_element(number: usize, row: &EnvRow, cx: &Context<'_, Self>) -> AnyElement {
+    /// Draws one row, named by number when its name is empty or `repeated` by another row.
+    fn env_row_element(
+        number: usize,
+        repeated: bool,
+        row: &EnvRow,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let typed = row.name.read(cx).value().trim().to_owned();
-        let (value_label, remove_label) = if typed.is_empty() {
+        let (value_label, remove_label) = if typed.is_empty() || repeated {
             (
                 tf("launch_options.env_value_unnamed", &[("number", &number)]),
                 tf("launch_options.env_remove_unnamed", &[("number", &number)]),

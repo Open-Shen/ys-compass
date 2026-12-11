@@ -457,6 +457,8 @@ lists every check nobody has run yet.
     Add Variable adds a row with its name box focused.
   - [ ] **In-app (Linux):** a screen reader names a row's controls "Variable name 1", "Value of
     DXVK_HUD" and "Remove DXVK_HUD".
+  - [ ] **In-app (Linux):** with two rows both named `DXVK_HUD`, a screen reader names the second
+    row's controls "Value of variable 2" and "Remove variable 2".
 
 ### OS: Open Shen modes, server, terminal
 
