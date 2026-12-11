@@ -1,5 +1,6 @@
 //! Tracing to a daily log file in the data folder, and to stderr in debug builds.
 
+use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use time::format_description::BorrowedFormatItem;
 use time::macros::format_description;
 use tracing::warn;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
+use tracing_subscriber::filter::ParseError;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{EnvFilter, Registry, fmt, reload};
@@ -56,7 +58,11 @@ pub(crate) fn init(data_dir: &Path) -> Result<()> {
     };
     let stderr = cfg!(debug_assertions).then(|| fmt::layer().with_writer(std::io::stderr));
 
-    let env_filter = EnvFilter::try_from_default_env().ok();
+    let rust_log = env::var(EnvFilter::DEFAULT_ENV).ok();
+    let (env_filter, invalid) = match parse_rust_log(rust_log.as_deref()) {
+        Ok(env_filter) => (env_filter, None),
+        Err(error) => (None, Some(error)),
+    };
     let from_env = env_filter.is_some();
     let (filter, handle) = reload::Layer::new(
         env_filter.unwrap_or_else(|| EnvFilter::new(directives(LogLevel::default()))),
@@ -74,6 +80,10 @@ pub(crate) fn init(data_dir: &Path) -> Result<()> {
         warn!("logging without a file: {error:#}");
     }
 
+    if let Some(error) = invalid {
+        warn!("ignoring RUST_LOG, the setting applies: {error}");
+    }
+
     Ok(())
 }
 
@@ -88,6 +98,14 @@ fn open_log_file(data_dir: &Path) -> Result<RollingFileAppender> {
         .max_log_files(KEPT_LOG_FILES)
         .build(logs)
         .context("open the log folder")
+}
+
+/// Parses `RUST_LOG`'s value, `None` when it's unset or blank.
+fn parse_rust_log(value: Option<&str>) -> Result<Option<EnvFilter>, ParseError> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(value) => EnvFilter::builder().parse(value).map(Some),
+    }
 }
 
 /// Logs at `level` from now on, unless `RUST_LOG` set the filter.
@@ -250,6 +268,18 @@ mod tests {
                 "{level:?} parses"
             );
         }
+    }
+
+    #[test]
+    fn a_blank_rust_log_counts_as_unset_and_a_bad_one_as_an_error() {
+        assert!(matches!(parse_rust_log(None), Ok(None)), "unset");
+        assert!(matches!(parse_rust_log(Some("")), Ok(None)), "empty");
+        assert!(matches!(parse_rust_log(Some("  ")), Ok(None)), "blank");
+        assert!(
+            matches!(parse_rust_log(Some("debug")), Ok(Some(_))),
+            "valid"
+        );
+        assert!(parse_rust_log(Some("debug,wgpu=loud")).is_err(), "invalid");
     }
 
     #[test]
