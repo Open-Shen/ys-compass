@@ -9,10 +9,9 @@ use std::time::Duration;
 use std::{env, io, process, ptr, slice};
 
 use compass_core::game::{LaunchSpec, without_verbatim_prefix};
-use compass_core::mods::ModLibrary;
+use compass_core::openshen;
 use compass_core::openshen::local::ServerPaths;
 use compass_core::openshen::offline::{self, Layout, OfflineError, Target};
-use compass_core::{openshen, settings};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
 use tokio::sync::Mutex;
 use tokio::time;
@@ -45,8 +44,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows_sys::core::BOOL;
 
 use super::{
-    LaunchRequest, PIPE_PREFIX, Program, RegisterRequest, Registry, Reply, Request, arguments,
-    check_launch, check_register, is_publisher, parse_arguments, read_frame, write_frame,
+    LaunchRequest, PIPE_PREFIX, RegisterRequest, Registry, Reply, Request, arguments, check_launch,
+    check_register, is_publisher, parse_arguments, read_frame, write_frame,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -94,13 +93,12 @@ pub(crate) async fn ready() -> Result<(), BrokerError> {
     Ok(())
 }
 
-/// Starts `spec` elevated through the broker, giving its pid.
-pub(crate) async fn launch(spec: &LaunchSpec, kind: Program) -> Result<u32, BrokerError> {
+/// Starts the game `spec` names elevated through the broker, giving its pid.
+pub(crate) async fn launch(spec: &LaunchSpec) -> Result<u32, BrokerError> {
     let request = Request::Launch(LaunchRequest {
         program: spec.program.clone(),
         args: spec.args.clone(),
         env: spec.env.clone(),
-        kind,
     });
 
     match exchange(&request).await? {
@@ -404,8 +402,6 @@ async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
         )));
     }
 
-    let data_dir = settings::data_dir().map_err(io::Error::other)?;
-    let library = ModLibrary::new(&data_dir);
     loop {
         let request = match read_frame(&mut pipe).await {
             Ok(request) => request,
@@ -413,7 +409,7 @@ async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
             Err(error) => return Err(error),
         };
 
-        write_frame(&mut pipe, &handle(request, library.root())).await?;
+        write_frame(&mut pipe, &handle(request)).await?;
     }
 }
 
@@ -424,25 +420,20 @@ fn is_hang_up(error: &io::Error) -> bool {
     )
 }
 
-fn handle(request: Request, library: &Path) -> Reply {
+fn handle(request: Request) -> Reply {
     let outcome = match request {
-        Request::Launch(launch) => {
-            start_program(&launch, library).map(|pid| Reply::Launched { pid })
-        }
+        Request::Launch(launch) => start_game(&launch).map(|pid| Reply::Launched { pid }),
         Request::Register(register) => write_hklm(&register).map(|()| Reply::Registered),
     };
 
     outcome.unwrap_or_else(Reply::Refused)
 }
 
-fn start_program(request: &LaunchRequest, library: &Path) -> Result<u32, String> {
-    let checked = check_launch(request, library).map_err(|refusal| refusal.to_string())?;
+fn start_game(request: &LaunchRequest) -> Result<u32, String> {
+    let checked = check_launch(request).map_err(|refusal| refusal.to_string())?;
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
     // Held until the spawn returns, so the file that runs is the one we checked.
-    let _held = match request.kind {
-        Program::Game => Some(open_signed_game(&program, &checked.program)?),
-        Program::Companion => None,
-    };
+    let _held = open_signed_game(&program, &checked.program)?;
 
     let child = Command::new(&program)
         .args(&request.args)

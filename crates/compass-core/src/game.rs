@@ -15,6 +15,8 @@ use std::io;
 use std::path::PathBuf;
 
 pub use install::{Entries, Install, PatchRecord, refuse_linked_folder, split_entries};
+#[cfg(windows)]
+pub use launch::launch_elevated;
 #[cfg(any(windows, test))]
 pub use launch::without_verbatim_prefix;
 pub use launch::{GameState, LaunchSpec, watch_game};

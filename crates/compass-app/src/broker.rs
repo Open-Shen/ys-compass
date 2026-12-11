@@ -46,13 +46,6 @@ pub(crate) struct LaunchRequest {
     pub(crate) program: PathBuf,
     pub(crate) args: Vec<String>,
     pub(crate) env: Vec<(String, String)>,
-    pub(crate) kind: Program,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Program {
-    Game,
-    Companion,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,12 +80,6 @@ pub(crate) enum Refusal {
     Missing(PathBuf),
     #[error("{} isn't the game's executable", .0.display())]
     NotTheGame(PathBuf),
-    #[error("{} isn't an .exe", .0.display())]
-    NotAnExe(PathBuf),
-    #[error("{} is outside the mod library", .0.display())]
-    OutsideLibrary(PathBuf),
-    #[error("a companion starts with no environment variables")]
-    CompanionEnv,
     #[error("the game can't take `{0}`, which loads code into it")]
     LoadsCode(String),
 }
@@ -119,8 +106,8 @@ fn parse_arguments(mut args: impl Iterator<Item = String>) -> Option<(String, u3
     (ours && args.next().is_none()).then_some((pipe, parent))
 }
 
-/// Refuses a launch of anything but the game, or a companion from the mod library.
-pub(crate) fn check_launch(request: &LaunchRequest, library: &Path) -> Result<Checked, Refusal> {
+/// Refuses a launch of anything but the game.
+pub(crate) fn check_launch(request: &LaunchRequest) -> Result<Checked, Refusal> {
     if !is_plain_absolute(&request.program) {
         return Err(Refusal::NotAbsolute(request.program.clone()));
     }
@@ -131,11 +118,11 @@ pub(crate) fn check_launch(request: &LaunchRequest, library: &Path) -> Result<Ch
         .filter(|program| program.is_file())
         .ok_or_else(|| Refusal::Missing(request.program.clone()))?;
 
-    match request.kind {
-        Program::Game if !is_game(&program) => return Err(Refusal::NotTheGame(program)),
-        Program::Game => check_game_env(&request.env)?,
-        Program::Companion => check_companion(request, &program, library)?,
+    if !is_game(&program) {
+        return Err(Refusal::NotTheGame(program));
     }
+
+    check_game_env(&request.env)?;
 
     let cwd = program
         .parent()
@@ -171,26 +158,6 @@ fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
         Some((name, _)) => Err(Refusal::LoadsCode(name.clone())),
         None => Ok(()),
     }
-}
-
-fn check_companion(request: &LaunchRequest, program: &Path, library: &Path) -> Result<(), Refusal> {
-    if !request.env.is_empty() {
-        return Err(Refusal::CompanionEnv);
-    }
-
-    let is_exe = program
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
-    if !is_exe {
-        return Err(Refusal::NotAnExe(program.to_owned()));
-    }
-
-    let inside = fs::canonicalize(library).is_ok_and(|library| program.starts_with(library));
-    if !inside {
-        return Err(Refusal::OutsideLibrary(program.to_owned()));
-    }
-
-    Ok(())
 }
 
 /// Refuses a registration unless it names an `open-shen` binary by a plain absolute path.
@@ -251,16 +218,7 @@ mod tests {
     use super::*;
 
     fn game(program: PathBuf) -> LaunchRequest {
-        LaunchRequest {
-            program,
-            args: Vec::new(),
-            env: Vec::new(),
-            kind: Program::Game,
-        }
-    }
-
-    fn companion(program: PathBuf) -> LaunchRequest {
-        LaunchRequest { kind: Program::Companion, ..game(program) }
+        LaunchRequest { program, args: Vec::new(), env: Vec::new() }
     }
 
     fn touch(path: &Path) -> PathBuf {
@@ -297,7 +255,6 @@ mod tests {
             program: PathBuf::from(r"C:\Games\GenshinImpact.exe"),
             args: vec!["-screen-width".to_owned(), "a \"b\"".to_owned()],
             env: vec![("DXVK_HUD".to_owned(), "1".to_owned())],
-            kind: Program::Game,
         });
         let register = Request::Register(RegisterRequest {
             install_dir: PathBuf::from(r"C:\Open Shen"),
@@ -333,8 +290,8 @@ mod tests {
 
     #[tokio::test]
     async fn malformed_and_unknown_messages_are_refused() {
-        let launch = r#"{"Launch":{"program":"a","args":[],"env":[],"kind":"Game"}}"#;
-        let extra = r#"{"Launch":{"program":"a","args":[],"env":[],"kind":"Game","shell":true}}"#;
+        let launch = r#"{"Launch":{"program":"a","args":[],"env":[]}}"#;
+        let extra = r#"{"Launch":{"program":"a","args":[],"env":[],"shell":true}}"#;
 
         assert!(
             read_bytes(&frame(launch)).await.is_ok(),
@@ -369,9 +326,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let global = touch(&root.path().join("global/genshinimpact.EXE"));
         let cn = touch(&root.path().join("cn/YuanShen.exe"));
-        let library = root.path().join("mods");
 
-        let checked = check_launch(&game(global.clone()), &library).unwrap();
+        let checked = check_launch(&game(global.clone())).unwrap();
 
         assert_eq!(
             checked,
@@ -381,15 +337,14 @@ mod tests {
             },
             "global"
         );
-        assert!(check_launch(&game(cn), &library).is_ok(), "cn");
+        assert!(check_launch(&game(cn)).is_ok(), "cn");
     }
 
     #[test]
     fn a_game_launch_refuses_other_programs() {
         let root = tempfile::tempdir().unwrap();
         let other = touch(&root.path().join("game/cmd.exe"));
-        let library = root.path().join("mods");
-        let check = |path: PathBuf| check_launch(&game(path), &library);
+        let check = |path: PathBuf| check_launch(&game(path));
 
         assert!(
             matches!(check(other), Err(Refusal::NotTheGame(_))),
@@ -424,7 +379,7 @@ mod tests {
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        let refused = check_launch(&game(link), &root.path().join("mods"));
+        let refused = check_launch(&game(link));
 
         assert!(
             matches!(refused, Err(Refusal::NotTheGame(_))),
@@ -472,39 +427,6 @@ mod tests {
         for name in ["DXVK_HUD", "PATHEXT", "COR_PROFILERX", "MY_DOTNET_"] {
             assert!(check_game_env(&env(name)).is_ok(), "{name}");
         }
-    }
-
-    #[test]
-    fn a_companion_launches_only_from_the_mod_library() {
-        let root = tempfile::tempdir().unwrap();
-        let library = root.path().join("mods");
-        let inside = touch(&library.join("xxmi/XXMI Launcher.EXE"));
-        let outside = touch(&root.path().join("elsewhere/tool.exe"));
-        let script = touch(&library.join("xxmi/run.bat"));
-        let check = |request: LaunchRequest| check_launch(&request, &library);
-
-        let checked = check(companion(inside.clone())).unwrap();
-        let mut with_env = companion(inside.clone());
-        with_env.env.push(("PATH".to_owned(), "x".to_owned()));
-        let climbing = library.join("xxmi/../../elsewhere/tool.exe");
-
-        assert_eq!(checked.program, inside, "inside");
-        assert!(
-            matches!(check(companion(outside)), Err(Refusal::OutsideLibrary(_))),
-            "outside"
-        );
-        assert!(
-            matches!(check(companion(climbing)), Err(Refusal::NotAbsolute(_))),
-            "through .."
-        );
-        assert!(
-            matches!(check(companion(script)), Err(Refusal::NotAnExe(_))),
-            "not an exe"
-        );
-        assert!(
-            matches!(check(with_env), Err(Refusal::CompanionEnv)),
-            "environment"
-        );
     }
 
     #[test]

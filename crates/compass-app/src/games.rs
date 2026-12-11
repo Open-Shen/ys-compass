@@ -2092,33 +2092,36 @@ async fn launch(
     _step: &watch::Sender<Option<LaunchStep>>,
     _cancelled: &watch::Receiver<bool>,
 ) -> Result<Option<LaunchCommand>, LaunchError> {
-    use crate::broker::{self, Program};
+    use crate::broker;
 
-    if wraps_the_game(plan) && !plan.args.is_empty() {
+    let wrapped = wraps_the_game(plan);
+    if wrapped && !plan.args.is_empty() {
         warn!("the companion that starts the game can't pass it the install's launch arguments");
     }
 
-    // A declined prompt fails here, before the first program, rather than as a companion's error.
-    broker::ready().await?;
+    // Asked first, so a declined prompt fails before any companion starts.
+    if !wrapped {
+        broker::ready().await?;
+    }
 
     let companions = plan.mods.companions.clone();
     let mut game_spec = game.launch_spec(plan.args.clone());
     game_spec.env = install.env.clone().into_iter().collect();
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
-        let mut specs = Vec::new();
-        for start in start_order(&companions) {
-            let spec = match start {
-                Start::Game => (game_spec.clone(), Program::Game),
-                Start::Companion(step) => (companion_spec(step), Program::Companion),
-            };
-            specs.push((start, spec));
-        }
+        let starts: Vec<_> = start_order(&companions)
+            .into_iter()
+            .map(|start| (start, start))
+            .collect();
 
-        start_each(&specs, |(spec, kind)| {
-            let pid = runtime.block_on(broker::launch(spec, *kind))?;
-            info!("started {} as pid {pid}", spec.program.display());
-            Ok(())
+        // The game goes through the broker; each companion gets its own prompt.
+        start_each(&starts, |start| match start {
+            Start::Game => {
+                let pid = runtime.block_on(broker::launch(&game_spec))?;
+                info!("started {} as pid {pid}", game_spec.program.display());
+                Ok(())
+            }
+            Start::Companion(step) => Ok(game::launch_elevated(&companion_spec(step))?),
         })
     })
     .await??;
