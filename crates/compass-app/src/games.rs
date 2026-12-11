@@ -1411,9 +1411,9 @@ async fn prepare_offline(
     };
 
     if !missing.is_empty() {
-        download_server(&paths, missing, step, cancelled).await?;
-        #[cfg(not(windows))]
-        reregister_installer(install, data_dir, &paths).await;
+        let downloaded = download_server(&paths, missing.clone(), step, cancelled).await;
+        reregister_installer(install, data_dir, &paths, missing).await;
+        downloaded?;
     }
 
     let (settings, persist) = (install.server.clone(), persist.clone());
@@ -1480,23 +1480,32 @@ async fn download_server(
     downloaded.map_err(|error| LaunchError::Offline(error.into()))
 }
 
-/// Rehashes the installer's prefix after a launch's download, as a Server page download does.
+/// Did a download of `files` land the binary, whatever `still_missing` after it?
+fn binary_landed(files: &[ServerFile], still_missing: &[ServerFile]) -> bool {
+    files.contains(&ServerFile::Binary) && !still_missing.contains(&ServerFile::Binary)
+}
+
+/// Rehashes the installer's registry once a launch's download of `files` landed the binary.
 ///
-/// This install's own prefix is left to the launch. A failure only logs.
-#[cfg(not(windows))]
-async fn reregister_installer(install: &Install, data_dir: &Path, paths: &ServerPaths) {
-    let linux = install.linux.get_or_default();
-    let own = linux
-        .prefix_dir(&prefixes_dir(data_dir), &install.id.0)
-        .join("pfx");
-    let (layout, paths) = (Layout::of(data_dir), paths.clone());
+/// Runs even when the rest of the download failed. A failure only logs.
+async fn reregister_installer(
+    install: &Install,
+    data_dir: &Path,
+    paths: &ServerPaths,
+    files: Vec<ServerFile>,
+) {
+    let (install, data_dir) = (install.clone(), data_dir.to_owned());
+    let (layout, paths) = (Layout::of(&data_dir), paths.clone());
 
     let reregistered = tokio::task::spawn_blocking(move || {
-        let Some(pfx) = offline::installer_prefix().filter(|pfx| *pfx != own) else {
+        if !binary_landed(&files, &paths.missing()) {
             return Ok(None);
-        };
+        }
 
-        offline::reregister(&paths, layout, &offline::Target::Installer(Some(pfx)))
+        match installer_target(&install, &data_dir) {
+            Some(target) => offline::reregister(&paths, layout, &target),
+            None => Ok(None),
+        }
     })
     .await;
 
@@ -1506,7 +1515,29 @@ async fn reregister_installer(install: &Install, data_dir: &Path, paths: &Server
         Err(error) => error.to_string(),
     };
 
-    warn!("couldn't register the new server in the installer's prefix: {error}");
+    warn!("couldn't register the new server in the installer's registry: {error}");
+}
+
+#[cfg(windows)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Linux may find no installer prefix"
+)]
+fn installer_target(_install: &Install, _data_dir: &Path) -> Option<offline::Target> {
+    Some(offline::Target::Installer(None))
+}
+
+/// The installer state's prefix, skipped when it's this install's own: the launch registers that.
+#[cfg(not(windows))]
+fn installer_target(install: &Install, data_dir: &Path) -> Option<offline::Target> {
+    let linux = install.linux.get_or_default();
+    let own = linux
+        .prefix_dir(&prefixes_dir(data_dir), &install.id.0)
+        .join("pfx");
+
+    offline::installer_prefix()
+        .filter(|pfx| *pfx != own)
+        .map(|pfx| offline::Target::Installer(Some(pfx)))
 }
 
 /// Puts the plan's patch and mods in the game folder.
@@ -2217,6 +2248,25 @@ mod tests {
             args: Vec::new(),
             start,
         }
+    }
+
+    #[test]
+    fn the_installer_is_rehashed_whenever_the_binary_landed() {
+        use ServerFile::{Binary, Resources};
+
+        assert!(binary_landed(&[Binary, Resources], &[]), "both landed");
+        assert!(
+            binary_landed(&[Binary, Resources], &[Resources]),
+            "the pack failed or was cancelled"
+        );
+        assert!(
+            !binary_landed(&[Binary, Resources], &[Binary, Resources]),
+            "nothing landed"
+        );
+        assert!(
+            !binary_landed(&[Resources], &[]),
+            "only the pack was missing"
+        );
     }
 
     #[test]
