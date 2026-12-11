@@ -63,6 +63,8 @@ pub enum AddressError {
     Port(String),
     #[error("`{0}://` is not http:// or https://")]
     UnsupportedScheme(String),
+    #[error("the patch drops a `#fragment`, so leave it out")]
+    Fragment,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,6 +115,10 @@ impl ServerAddress {
         let text = text.trim();
         if text.chars().any(char::is_whitespace) {
             return Err(AddressError::Whitespace);
+        }
+
+        if text.contains('#') {
+            return Err(AddressError::Fragment);
         }
 
         let Some((scheme, rest)) = text.split_once("://") else {
@@ -567,6 +573,22 @@ mod tests {
             parse_host_port("my_host:7000", 7000),
             Ok(("my_host".to_owned(), 7000))
         );
+    }
+
+    #[test]
+    fn a_fragment_is_refused_wherever_it_sits() {
+        for typed in [
+            "https://play.example.org#x",
+            "https://play.example.org/#x",
+            "https://play.example.org?a=1#x",
+            "play.example.org:8080#x",
+        ] {
+            assert_eq!(
+                ServerAddress::parse(typed),
+                Err(AddressError::Fragment),
+                "{typed}"
+            );
+        }
     }
 
     #[test]
