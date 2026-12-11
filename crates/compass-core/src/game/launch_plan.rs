@@ -653,10 +653,23 @@ mod tests {
     }
 
     #[test]
+    fn hosted_sends_a_url_as_the_patch_reads_it() {
+        let mut hosted = install(ServerMode::Hosted);
+        hosted.hosted_address = Some("HTTPS://play.example.org:443/os".to_owned());
+
+        let plan = launch_plan(&hosted, &[], LOCAL).expect("plans");
+
+        assert_eq!(
+            plan.args,
+            args_with(&["--server", "https://play.example.org/os"])
+        );
+    }
+
+    #[test]
     fn hosted_without_a_good_address_is_refused() {
         let mut hosted = install(ServerMode::Hosted);
         let missing = launch_plan(&hosted, &[], LOCAL);
-        hosted.hosted_address = Some("https://play.example.org".to_owned());
+        hosted.hosted_address = Some("ftp://play.example.org".to_owned());
         let schemed = launch_plan(&hosted, &[], LOCAL);
 
         assert!(
@@ -664,7 +677,10 @@ mod tests {
             "missing: {missing:?}"
         );
         assert!(
-            matches!(schemed, Err(LaunchRefusal::Hosted(AddressError::Scheme))),
+            matches!(
+                schemed,
+                Err(LaunchRefusal::Hosted(AddressError::UnsupportedScheme(_)))
+            ),
             "scheme: {schemed:?}"
         );
     }
@@ -674,7 +690,10 @@ mod tests {
         let bound = SocketAddr::from(([192, 168, 1, 5], 18080));
         let plan = launch_plan(&install(ServerMode::LocalServer), &[], bound).expect("plans");
 
-        assert_eq!(plan.args, args_with(&["--server", "192.168.1.5:18080"]));
+        assert_eq!(
+            plan.args,
+            args_with(&["--server", "192.168.1.5:18080"])
+        );
     }
 
     #[test]

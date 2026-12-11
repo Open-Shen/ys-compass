@@ -156,16 +156,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hosted_address_is_saved_with_its_port_and_a_blank_one_clears_it() {
+    fn the_hosted_address_is_saved_as_the_launch_sends_it_and_a_blank_one_clears_it() {
         assert_eq!(
             hosted_address(" play.example.org "),
             Ok(Some("play.example.org:8080".to_owned())),
             "port written out"
         );
+        assert_eq!(
+            hosted_address("HTTPS://play.example.org:443/"),
+            Ok(Some("https://play.example.org/".to_owned())),
+            "URL"
+        );
         assert_eq!(hosted_address("  "), Ok(None), "blank");
         assert_eq!(
-            hosted_address("http://play.example.org"),
-            Err(AddressError::Scheme),
+            hosted_address("ftp://play.example.org"),
+            Err(AddressError::UnsupportedScheme("ftp".to_owned())),
             "scheme"
         );
     }
