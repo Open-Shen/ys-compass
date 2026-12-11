@@ -236,6 +236,22 @@ lists every check nobody has run yet.
     \\.\pipe\ys-compass-broker-00 $PID`; it exits straight away, since its parent is
     PowerShell, not Compass's exe.
   - [x] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
+- [x] **APP-9** Logs: App Files' Log Level (Error to Trace, Info by default) applies at once, and
+  Save Logs copies the newest log to the Downloads folder.
+  - [x] **In-app (Linux):** at Info, hold a connection to `compass.socket`'s socket past 2 s; no
+    line is logged. Pick Debug and do it again; "a second launch stalled for 2s" is logged at DEBUG
+    without a restart, and `compass.toml` reads `log_level = "debug"`.
+  - [x] **In-app (Linux):** restart with Debug saved; Compass's own DEBUG lines are logged from
+    the start, and no dependency logs below WARN.
+  - [x] **In-app (Linux):** start with `RUST_LOG=info`; the note under Log Level says `RUST_LOG`
+    decides the level, the combo keeps its width, and the saved Debug logs nothing at DEBUG.
+  - [x] **In-app (Linux):** with `user-dirs.dirs` pointing Downloads at a scratch folder, press
+    Save Logs; `ys-compass-<date>.log` lands there with the log's contents and a notification
+    gives its path. A second press saves `ys-compass-<date> (2).log`.
+  - [x] **In-app (Linux):** with Downloads pointing at a missing folder, Save Logs says there's no
+    Downloads folder and writes nothing.
+  - [ ] **In-app (Windows):** Save Logs saves to the Downloads known folder, a second press adds
+    ` (2)`, and picking Debug logs DEBUG lines without a restart.
 
 ### GAME: installs and jobs
 
