@@ -35,10 +35,10 @@ const PERSISTENT: &str = "Persistent";
 /// Ends the names of the game's file lists, like `Audio_English(US)_pkg_version`.
 const PKG_VERSION: &str = "pkg_version";
 
-const SCAN_CHUNK: u64 = 1 << 20;
+const SCAN_CHUNK_BYTES: u64 = 1 << 20;
 
 /// Longer than any release tag, so a tag one read cuts in two is whole in the next.
-const TAG_OVERLAP: usize = 64;
+const TAG_OVERLAP_BYTES: usize = 64;
 
 /// The top-level entries of a folder, the game's own apart from everything else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -159,8 +159,8 @@ impl Install {
     fn executable_version(&self) -> Option<Version> {
         let path = self.executable();
         let marker = release_marker(self.region);
-        let scanned =
-            fs::File::open(&path).and_then(|file| scan_release_version(file, marker, SCAN_CHUNK));
+        let scanned = fs::File::open(&path)
+            .and_then(|file| scan_release_version(file, marker, SCAN_CHUNK_BYTES));
 
         match scanned {
             Ok(version) => version,
@@ -485,7 +485,7 @@ fn scan_release_version(
     let mut window = Vec::new();
     let mut found = None;
     loop {
-        window.drain(..window.len().saturating_sub(TAG_OVERLAP));
+        window.drain(..window.len().saturating_sub(TAG_OVERLAP_BYTES));
         if reader.by_ref().take(chunk).read_to_end(&mut window)? == 0 {
             return Ok(found);
         }
