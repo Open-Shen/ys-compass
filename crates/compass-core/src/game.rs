@@ -7,7 +7,7 @@ mod launch_plan;
 mod plan;
 pub(crate) mod process;
 mod settings;
-pub(crate) mod user_reg;
+mod user_reg;
 mod version;
 mod voice;
 

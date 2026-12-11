@@ -16,8 +16,6 @@ use super::config::{self, ConfigError, Listener, WriteOutcome};
 use super::local::{LocalError, ServerPaths};
 #[cfg(not(windows))]
 use crate::game::process::wineserver_running;
-#[cfg(not(windows))]
-use crate::game::user_reg;
 use crate::network::Method;
 use crate::settings;
 
@@ -26,12 +24,6 @@ use crate::settings;
 const WINESERVER_WAIT: Duration = Duration::from_secs(5);
 #[cfg(any(not(windows), test))]
 const POLL: Duration = Duration::from_millis(250);
-
-/// Keep in sync with the client patch's `REGISTRY_KEY` and value names.
-const KEY: &str = r"Software\Open Shen";
-const SERVER_PATH: &str = "ServerPath";
-const SERVER_SHA256: &str = "ServerSha256";
-const USER_DIR: &str = "UserDir";
 
 /// The installer's `edit_reg` writes through one fixed temp file, so two writers clobber it.
 static REGISTERING: Mutex<()> = Mutex::new(());
@@ -167,7 +159,7 @@ pub fn register(
     let _one_at_a_time = REGISTERING.lock().unwrap_or_else(PoisonError::into_inner);
 
     let wanted = Server::hash(paths.install_dir(), paths.user_dir())?;
-    let registration = decide(registered(pfx).as_ref(), &wanted, layout)?;
+    let registration = decide(locations::read_server(pfx).as_ref(), &wanted, layout)?;
     if registration == Registration::Written {
         refuse_unwritable(paths, &wanted, pfx)?;
         locations::write_server(&wanted, pfx)?;
@@ -184,7 +176,7 @@ pub fn needs_register(
     pfx: Option<&Path>,
 ) -> Result<bool, OfflineError> {
     let wanted = Server::hash(paths.install_dir(), paths.user_dir())?;
-    let registration = decide(registered(pfx).as_ref(), &wanted, layout)?;
+    let registration = decide(locations::read_server(pfx).as_ref(), &wanted, layout)?;
 
     Ok(registration == Registration::Written)
 }
@@ -230,7 +222,7 @@ pub fn reregister(
         Target::Offline(pfx) => pfx.as_deref(),
         Target::Installer(pfx) => {
             let pfx = pfx.as_deref();
-            if registered(pfx).is_none_or(|current| current.exe != paths.binary) {
+            if locations::read_server(pfx).is_none_or(|current| current.exe != paths.binary) {
                 return Ok(None);
             }
 
@@ -270,50 +262,6 @@ async fn wait_while(mut running: impl FnMut() -> bool, timeout: Duration) -> boo
     }
 
     true
-}
-
-/// Reads the values the registry holds now, if it names a server at all.
-#[cfg(windows)]
-fn registered(_pfx: Option<&Path>) -> Option<Server> {
-    use winreg::RegKey;
-    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY};
-
-    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
-        .open_subkey_with_flags(KEY, KEY_READ | KEY_WOW64_64KEY)
-        .ok()?;
-    let value = |name: &str| key.get_value::<String, _>(name).ok();
-
-    Some(Server {
-        exe: value(SERVER_PATH)?.into(),
-        sha256: value(SERVER_SHA256).unwrap_or_default(),
-        user_dir: value(USER_DIR).unwrap_or_default().into(),
-    })
-}
-
-/// Reads the values the registry holds now, if it names a server at all.
-#[cfg(not(windows))]
-fn registered(pfx: Option<&Path>) -> Option<Server> {
-    let text = fs::read_to_string(pfx?.join("system.reg")).ok()?;
-    let value = |name: &str| user_reg::read_string(&text, KEY, name);
-
-    Some(Server {
-        exe: unix_path(&value(SERVER_PATH)?),
-        sha256: value(SERVER_SHA256).unwrap_or_default(),
-        user_dir: value(USER_DIR).map_or_else(PathBuf::new, |dir| unix_path(&dir)),
-    })
-}
-
-/// `Z:\home\a` -> `/home/a`. Any other drive stays as written, so it never matches ours.
-#[cfg(not(windows))]
-fn unix_path(wine_path: &str) -> PathBuf {
-    let Some(rest) = wine_path
-        .strip_prefix("Z:")
-        .or_else(|| wine_path.strip_prefix("z:"))
-    else {
-        return PathBuf::from(wine_path);
-    };
-
-    PathBuf::from(rest.replace('\\', "/"))
 }
 
 #[cfg(test)]
@@ -559,7 +507,7 @@ mod tests {
                 text,
                 "second left the file alone"
             );
-            let read = registered(Some(&pfx)).expect("values");
+            let read = locations::read_server(Some(&pfx)).expect("values");
             assert_eq!(read.exe, paths.binary, "exe");
             assert_eq!(read.user_dir, paths.user_dir(), "user folder");
             assert_eq!(
@@ -593,7 +541,7 @@ mod tests {
 
             register(&paths, Layout::Installed, Some(&pfx)).unwrap();
 
-            let read = registered(Some(&pfx)).expect("values");
+            let read = locations::read_server(Some(&pfx)).expect("values");
             assert_eq!(read.exe, paths.binary);
         }
 
@@ -683,12 +631,14 @@ mod tests {
             assert_eq!(rehashed, Some(Registration::Written), "names this binary");
             assert_eq!(skipped, None, "names another");
             assert_eq!(written, Some(Registration::Written), "an Offline install's");
-            let foreign_now = registered(Some(&foreign)).expect("values");
+            let foreign_now = locations::read_server(Some(&foreign)).expect("values");
             assert_eq!(foreign_now.exe, other.binary, "foreign untouched");
-            let named_now = registered(Some(&named)).expect("values");
+            let named_now = locations::read_server(Some(&named)).expect("values");
             assert_ne!(
                 named_now.sha256,
-                registered(Some(&foreign)).expect("values").sha256,
+                locations::read_server(Some(&foreign))
+                    .expect("values")
+                    .sha256,
                 "rehashed"
             );
         }
