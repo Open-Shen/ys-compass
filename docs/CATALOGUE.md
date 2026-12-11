@@ -226,7 +226,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** from an elevated PowerShell, run `ys-compass.exe --broker
     \\.\pipe\ys-compass-broker-00 $PID`; it exits straight away, since its parent is
     PowerShell, not Compass's exe.
-  - [ ] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
+  - [x] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
 
 ### GAME: installs and jobs
 
