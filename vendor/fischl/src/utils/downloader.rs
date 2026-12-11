@@ -56,7 +56,7 @@ pub async fn fetch_bytes(client: &Client, url: &str, cancel: Option<&AtomicBool>
         return Err(DownloadingError::Reqwest(format!("HTTP status {} for {url}", response.status())));
     }
     let mut body = Vec::new();
-    let mut outcome = read_body(response, &mut body, url).await;
+    let mut outcome = read_body(response, &mut body, url, cancel).await;
     let mut delay = Duration::from_secs(1);
     for retry in 1..=BODY_RETRIES {
         match &outcome {
@@ -66,14 +66,14 @@ pub async fn fetch_bytes(client: &Client, url: &str, cancel: Option<&AtomicBool>
         delay = backoff(cancel, delay).await?;
         let range = format!("bytes={}-", body.len());
         outcome = match send_with_retry(cancel, 0, || client.get(url).header(RANGE, range.as_str())).await {
-            Ok(response) => read_body(response, &mut body, url).await,
+            Ok(response) => read_body(response, &mut body, url, cancel).await,
             Err(error) => Err(error),
         };
     }
     outcome.map(|()| body)
 }
 
-async fn read_body(mut response: Response, body: &mut Vec<u8>, url: &str) -> Result<(), DownloadingError> {
+async fn read_body(mut response: Response, body: &mut Vec<u8>, url: &str, cancel: Option<&AtomicBool>) -> Result<(), DownloadingError> {
     let (status, start) = (response.status(), body.len());
     let served = response.headers().get(CONTENT_RANGE).and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned();
     match status {
@@ -82,8 +82,16 @@ async fn read_body(mut response: Response, body: &mut Vec<u8>, url: &str) -> Res
         _ => return Err(DownloadingError::Reqwest(format!("HTTP status {status} with content range {served:?} for bytes={start}- of {url}"))),
     }
     let expected = response.content_length().map(|length| body.len() as u64 + length);
-    while let Some(data) = response.chunk().await? {
-        body.extend_from_slice(&data);
+    loop {
+        if cancel.is_some_and(|token| token.load(Ordering::Relaxed)) {
+            return Err(DownloadingError::Cancelled);
+        }
+        match tokio::time::timeout(CHUNK_POLL, response.chunk()).await {
+            Ok(Ok(Some(data))) => body.extend_from_slice(&data),
+            Ok(Ok(None)) => break,
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => continue,
+        }
     }
     match expected {
         Some(expected) if expected != body.len() as u64 => Err(DownloadingError::ConnectionError(format!("body of {url} ended at {} of {expected} bytes", body.len()))),

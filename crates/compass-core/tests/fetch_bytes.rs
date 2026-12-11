@@ -1,4 +1,8 @@
-use fischl::utils::downloader::fetch_bytes;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use fischl::utils::downloader::{DownloadingError, fetch_bytes};
 use reqwest::Client;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -84,4 +88,41 @@ async fn a_dropped_body_read_resumes_from_the_bytes_received() {
         "the retry asks for the rest: {resumed}"
     );
     assert!(fetched == Ok(body()), "the halves join into the whole body");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancel_mid_body_stops_the_read() {
+    let (listener, url) = listen().await;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+
+    let _server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("connection");
+        read_request(&mut stream).await;
+        let served = body();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+            served.len()
+        );
+        stream.write_all(head.as_bytes()).await.expect("head");
+        stream
+            .write_all(&served[..1024])
+            .await
+            .expect("first chunk");
+        flag.store(true, Ordering::Relaxed);
+
+        // Hold the body open until the client hangs up.
+        let _ = stream.read(&mut [0; 1]).await;
+    });
+
+    let fetched = tokio::time::timeout(
+        Duration::from_secs(5),
+        fetch_bytes(&client(), &url, Some(&cancel)),
+    )
+    .await;
+
+    assert!(
+        matches!(fetched, Ok(Err(DownloadingError::Cancelled))),
+        "a stalled body gives up on cancel: {fetched:?}"
+    );
 }
