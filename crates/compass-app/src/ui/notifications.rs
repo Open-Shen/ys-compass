@@ -193,12 +193,12 @@ fn row(
         .child(
             div()
                 .pl(tokens::ICON + gap)
-                .pr(tokens::INFO_BAR_CLOSE + gap)
+                .pr(tokens::NOTIFICATION_CLOSE + gap)
                 .child(Text::new_inaccessible(entry.text.clone().into())),
         )
 }
 
-/// `WinUI` `InfoBar`'s close: a transparent square that only fills under the pointer.
+/// A shrunk `InfoBar` close: a transparent square that only fills under the pointer.
 fn dismiss_button(
     entry: &Entry,
     age: &str,
@@ -230,7 +230,7 @@ fn dismiss_button(
     }
     .build(("notification-dismiss", id), window, cx)
     .justify_center()
-    .size(tokens::INFO_BAR_CLOSE)
+    .size(tokens::NOTIFICATION_CLOSE)
     .rounded(tokens::RADIUS_CONTROL)
     .tooltip(tooltip(label))
     .child(Icon::new(Glyph::Close).with_size(tokens::ICON))

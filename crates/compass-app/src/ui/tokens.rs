@@ -503,6 +503,8 @@ pub(crate) const BELL_GAP: Pixels = px(18.);
 pub(crate) const BADGE_OFFSET: Pixels = px(-4.);
 pub(crate) const BADGE: Pixels = px(16.);
 pub(crate) const SHEET_WIDTH: Pixels = px(608.);
+/// WCAG's minimum target, so don't go smaller. `WinUI`'s 38px swamps the drawer's rows.
+pub(crate) const NOTIFICATION_CLOSE: Pixels = px(24.);
 /// The drawer's dim is its gradient at this opacity.
 pub(crate) const SHEET_DIM: f32 = 0.3;
 pub(crate) const PAGE_MARGIN_X: Pixels = px(32.);
@@ -547,7 +549,6 @@ pub(crate) const DIALOG_PAD_Y: Pixels = px(20.);
 pub(crate) const DIALOG_GLYPH: Pixels = px(20.);
 pub(crate) const CARD_PAD: Pixels = px(16.);
 pub(crate) const INFO_BAR_MAX: Pixels = px(870.);
-pub(crate) const INFO_BAR_CLOSE: Pixels = px(38.);
 /// The gap above an info bar's message once it wraps under the title.
 pub(crate) const INFO_BAR_STACK_GAP: Pixels = px(4.);
 /// Game Repair's bottom band: the status line, the progress columns and the buttons.
