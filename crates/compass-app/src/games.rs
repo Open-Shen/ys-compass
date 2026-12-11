@@ -22,7 +22,7 @@ use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::{self, WriteOutcome};
-use compass_core::openshen::local::{self, DownloadProgress, ServerPaths};
+use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
 use compass_core::openshen::{Edition, ServerMode};
@@ -1237,9 +1237,6 @@ impl Games {
     }
 }
 
-/// Two Offline launches downloading at once would write one `.part` file between them.
-static SERVER_DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 /// What a launch saves through the settings store.
 enum Record {
     Files(LaunchFiles),
@@ -1414,7 +1411,7 @@ async fn prepare_offline(
     };
 
     if !missing.is_empty() {
-        download_server(&paths, step, cancelled).await?;
+        download_server(&paths, missing, step, cancelled).await?;
         #[cfg(not(windows))]
         reregister_installer(install, data_dir, &paths).await;
     }
@@ -1451,33 +1448,13 @@ async fn prepare_offline(
     Ok(claim)
 }
 
-/// Downloads the server files still missing, as the Server page does.
-///
-/// Waits for another launch's download first, so the second fetches only what that one didn't.
+/// Downloads the server's missing `files`, as the Server page does.
 async fn download_server(
     paths: &ServerPaths,
+    files: Vec<ServerFile>,
     step: &watch::Sender<Option<LaunchStep>>,
     cancelled: &watch::Receiver<bool>,
 ) -> Result<(), LaunchError> {
-    step.send_replace(Some(LaunchStep::Server(DownloadProgress::default())));
-    let mut until_cancelled = cancelled.clone();
-    let _one_at_a_time = tokio::select! {
-        turn = SERVER_DOWNLOAD.lock() => turn,
-        _ = until_cancelled.wait_for(|stop| *stop) => {
-            step.send_replace(None);
-            return Err(LaunchError::Cancelled);
-        }
-    };
-
-    let files = {
-        let paths = paths.clone();
-        tokio::task::spawn_blocking(move || paths.missing()).await?
-    };
-    if files.is_empty() {
-        step.send_replace(None);
-        return Ok(());
-    }
-
     info!("downloading the Open Shen server's {files:?} for Offline");
 
     let report = {
@@ -1492,6 +1469,7 @@ async fn download_server(
         }
     };
 
+    step.send_replace(Some(LaunchStep::Server(DownloadProgress::default())));
     let downloaded = local::download_all(files, paths, report).await;
     step.send_replace(None);
 
