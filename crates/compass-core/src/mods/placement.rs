@@ -124,7 +124,11 @@ pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
             None => {}
         }
 
-        if let Some(companion) = &manifest.companion {
+        // The game a wrapping companion starts can't be given `--server`.
+        let companion = manifest.companion.as_ref().filter(|companion| {
+            target == Target::Official || companion.start != CompanionStart::Wrapping
+        });
+        if let Some(companion) = companion {
             if companion.start == CompanionStart::Wrapping {
                 if let Some(holder) = wrapping {
                     return Err(ModsError::WrappingConflict {
@@ -603,11 +607,11 @@ mod tests {
 
     #[test]
     fn companions_start_from_the_library_on_every_target() {
-        let mut mods = [preset("unlocker", Preset::FpsUnlocker, "unlocker.exe")];
+        let mut mods = [preset("xxmi", Preset::Xxmi, "xxmi.exe")];
         mods[0].manifest.companion = Some(CompanionProgram {
-            exe: "unlocker.exe".to_owned(),
-            args: vec!["-fps".to_owned()],
-            start: CompanionStart::Wrapping,
+            exe: "xxmi.exe".to_owned(),
+            args: vec!["--nogui".to_owned()],
+            start: CompanionStart::Before,
         });
 
         for target in [Target::Official, Target::OpenShen] {
@@ -615,15 +619,31 @@ mod tests {
             assert_eq!(
                 plan.companions,
                 [CompanionStep {
-                    id: ModId::try_from("unlocker".to_owned()).expect("valid id"),
-                    exe: PathBuf::from("/data/mods/unlocker/unlocker.exe"),
-                    args: vec!["-fps".to_owned()],
-                    start: CompanionStart::Wrapping,
+                    id: ModId::try_from("xxmi".to_owned()).expect("valid id"),
+                    exe: PathBuf::from("/data/mods/xxmi/xxmi.exe"),
+                    args: vec!["--nogui".to_owned()],
+                    start: CompanionStart::Before,
                 }],
                 "companion on {target:?}"
             );
             assert!(plan.skipped.is_empty(), "not skipped on {target:?}");
         }
+    }
+
+    #[test]
+    fn a_wrapping_companion_is_skipped_on_open_shen_servers() {
+        let mods = [preset("unlocker", Preset::FpsUnlocker, "unlocker.exe")];
+
+        let official = plan(&mods, Target::Official).expect("plans");
+        let open_shen = plan(&mods, Target::OpenShen).expect("plans");
+
+        assert_eq!(official.companions.len(), 1, "starts on official");
+        assert!(open_shen.companions.is_empty(), "no companion in open shen");
+        assert_eq!(
+            open_shen.skipped,
+            [ModId::try_from("unlocker".to_owned()).expect("valid id")],
+            "skipped in open shen"
+        );
     }
 
     fn companion(id: &str, start: CompanionStart) -> Mod {

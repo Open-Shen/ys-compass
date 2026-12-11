@@ -109,8 +109,9 @@ cover.
 
 The client patch is a Windows DLL and runs inside Proton like the game. The Open Shen server is a
 native Linux binary that Compass runs outside the prefix (`004`). Wine shares the host's network,
-so the game reaches a server on `127.0.0.1` with no extra setup. External tools a mod needs (an fps
-unlocker, the XXMI loader) run inside the same prefix through `<runner>/proton run` (`006`).
+so the game reaches a server on `127.0.0.1` with no extra setup. External tools a mod needs (the XXMI
+loader) run inside the same prefix through `<runner>/proton run` (`006`); an fps unlocker that
+starts the game itself runs on official servers only.
 
 ## Phase 2 design
 

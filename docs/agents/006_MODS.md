@@ -32,7 +32,7 @@ Each kind loads a different way, and the kind decides where it can run:
 |---|---|---|---|
 | Proxy DLL (ReShade as `dxgi.dll`, gi-dlss as `Astrolabe.dll`) | Placed in the game folder under the name the game loads; on Linux, also added to `WINEDLLOVERRIDES` as `<name>=n,b` | yes | yes, except a proxy of `Astrolabe.dll`, which the patch already is: those load by chainload instead |
 | Chainload DLL (the GM panel, gi-dlss's main DLL) | Placed in `<game>/mods/` and listed in the patch's `chainload` | no | yes |
-| Companion program (an fps unlocker, the XXMI loader) | Started beside the game: before it, after it, or wrapping it, per the mod; on Linux inside the same prefix through `<runner>/proton run` | yes | yes |
+| Companion program (an fps unlocker, the XXMI loader) | Started beside the game: before it, after it, or wrapping it, per the mod; on Linux inside the same prefix through `<runner>/proton run` | yes | yes, except one that wraps the game, which can't pass the game `--server` |
 
 gi-dlss shows why the table needs both columns: on official servers it loads as the `Astrolabe.dll`
 proxy, and in an Open Shen mode, where the patch holds that name, its DLL goes into `chainload`
@@ -91,9 +91,10 @@ placing and cleanup).
   (relative to the game folder), chainload entries, companion steps, `WINEDLLOVERRIDES` entries
   and the mods skipped because nothing in them loads on that target. Official uses the proxy;
   Open Shen uses the chainload when one is declared, the proxy otherwise, and a proxy of
-  `Astrolabe.dll` becomes a chainload of its file. Two proxies of one name (case ignored) are a
-  `ProxyConflict` naming the holder; the UI runs the planner on the would-be set to show it. A
-  second `wrapping` companion is a `WrappingConflict` naming the holder, found the same way.
+  `Astrolabe.dll` becomes a chainload of its file. A `wrapping` companion loads on Official only.
+  Two proxies of one name (case ignored) are a `ProxyConflict` naming the holder; the UI runs the
+  planner on the would-be set to show it. A second `wrapping` companion is a `WrappingConflict`
+  naming the holder, found the same way.
 - `start_order(companions)` sorts the plan's companions by when they start: the `before` ones in
   plan order, then the game, or in its place the `wrapping` one, which starts the game itself, then
   the `after` ones in plan order.
