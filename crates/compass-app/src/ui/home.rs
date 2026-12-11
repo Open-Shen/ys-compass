@@ -1330,7 +1330,7 @@ fn quick_settings_flyout(
         .children(installation_buttons(actions, home, dismiss, window, cx))
         .when_some(actions.install.as_ref(), |el, install| {
             el.child(flyout_title(t("home.startup_args_group")))
-                .child(other_mods_switch(install, &actions.store))
+                .child(other_mods_switch(install, &actions.store, cx))
         })
         .when(!custom_server.is_empty(), |el| {
             el.child(flyout_title(t("home.custom_server")))
@@ -1342,7 +1342,7 @@ fn quick_settings_flyout(
 }
 
 /// The master switch for the install's library mods; the GM UI has its own.
-fn other_mods_switch(install: &Install, store: &Entity<SettingsStore>) -> AnyElement {
+fn other_mods_switch(install: &Install, store: &Entity<SettingsStore>, cx: &App) -> AnyElement {
     let label = t("home.enable_other_mods");
     let on = install.mods.known().map(|mods| mods.others_enabled);
     let (id, store) = (install.id.clone(), store.clone());
@@ -1359,16 +1359,22 @@ fn other_mods_switch(install: &Install, store: &Entity<SettingsStore>) -> AnyEle
             );
         });
     })
-    .state_text(t(if on == Some(false) {
-        "settings.disabled"
-    } else {
+    .state_text(t(if on == Some(true) {
         "settings.enabled"
+    } else {
+        "settings.disabled"
     }))
-    .when(on != Some(false), ToggleSwitch::on)
-    // A mods table a newer version wrote is read only, as the Mods page shows it.
+    .when(on == Some(true), ToggleSwitch::on)
+    // A newer version's mods table launches nothing and is read only, as on the Mods page.
     .when(on.is_none(), ToggleSwitch::disabled);
 
-    labelled(label, switch).into_any_element()
+    v_flex()
+        .gap(tokens::LABEL_GAP)
+        .child(labelled(label, switch))
+        .when(on.is_none(), |row| {
+            row.child(flyout_caption(t("mods.newer_version"), cx))
+        })
+        .into_any_element()
 }
 
 /// The Custom Server group's rows for the install's mode, none in Official.
