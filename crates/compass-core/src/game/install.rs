@@ -1,7 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use open_shen_install::detect;
 
@@ -39,6 +41,17 @@ const SCAN_CHUNK_BYTES: u64 = 1 << 20;
 
 /// Longer than any release tag, so a tag one read cuts in two is whole in the next.
 const TAG_OVERLAP_BYTES: usize = 64;
+
+/// What each executable's last scan found, so one with no tag isn't reread on every lookup.
+static SCANNED: Mutex<BTreeMap<PathBuf, (ExecutableStamp, Option<Version>)>> =
+    Mutex::new(BTreeMap::new());
+
+/// An executable's size and mtime, which any update or swap of it changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ExecutableStamp {
+    size: u64,
+    modified: SystemTime,
+}
 
 /// The top-level entries of a folder, the game's own apart from everything else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -142,27 +155,13 @@ impl Install {
             return Ok(None);
         }
 
-        let Some(version) = self.executable_version() else {
-            return Ok(None);
-        };
-
-        let executable = self.region.executable();
-        tracing::info!("config.ini had no game_version; read {version} from {executable}");
-        if let Err(error) = self.write_version_only(&version) {
-            tracing::warn!("couldn't write game_version, so the next read scans again: {error}");
-        }
-
-        Ok(Some(version))
+        Ok(self.executable_version())
     }
 
     /// The version in the executable's release tag, like `OSRELWin7.2.0`.
     fn executable_version(&self) -> Option<Version> {
         let path = self.executable();
-        let marker = release_marker(self.region);
-        let scanned = fs::File::open(&path)
-            .and_then(|file| scan_release_version(file, marker, SCAN_CHUNK_BYTES));
-
-        match scanned {
+        match self.scan_executable(&path) {
             Ok(version) => version,
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => {
@@ -170,6 +169,43 @@ impl Install {
                 None
             }
         }
+    }
+
+    /// Scans the executable once per build of it, writing what it finds to `config.ini`.
+    fn scan_executable(&self, path: &Path) -> io::Result<Option<Version>> {
+        let metadata = fs::metadata(path)?;
+        let stamp = ExecutableStamp {
+            size: metadata.len(),
+            modified: metadata.modified()?,
+        };
+
+        let remembered = SCANNED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+            .copied();
+        if let Some((seen, version)) = remembered
+            && seen == stamp
+        {
+            return Ok(version);
+        }
+
+        let file = fs::File::open(path)?;
+        let version = scan_release_version(file, release_marker(self.region), SCAN_CHUNK_BYTES)?;
+        if let Some(version) = version {
+            let executable = self.region.executable();
+            tracing::info!("config.ini had no game_version; read {version} from {executable}");
+            if let Err(error) = self.write_version_only(&version) {
+                tracing::warn!("couldn't write game_version: {error}");
+            }
+        }
+
+        SCANNED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf(), (stamp, version));
+
+        Ok(version)
     }
 
     /// Did a fischl job stop partway? A finished preload's `.patching` doesn't count.
@@ -1179,6 +1215,32 @@ mod tests {
         fs::create_dir(dir.path().join("GenshinImpact.exe")).expect("a folder for an exe");
         let install = Install::prepare(dir.path(), Region::Global).expect("ok");
         assert_eq!(install.installed_version().ok(), Some(None));
+    }
+
+    #[test]
+    fn a_scan_is_remembered_until_the_executable_changes() {
+        let dir = game_folder(Region::Global);
+        let exe = dir.path().join("GenshinImpact.exe");
+        fs::write(&exe, vec![0; GLOBAL_TAG.len()]).expect("untagged exe");
+        let install = Install::open(dir.path()).expect("opens");
+        assert_eq!(install.installed_version().ok(), Some(None), "untagged");
+
+        let modified = fs::metadata(&exe).and_then(|meta| meta.modified());
+        let modified = modified.expect("mtime");
+        fs::write(&exe, GLOBAL_TAG).expect("tagged exe");
+        let set_modified = |time| {
+            let file = fs::File::options().write(true).open(&exe).expect("exe");
+            file.set_modified(time).expect("mtime set");
+        };
+        set_modified(modified);
+        assert_eq!(install.installed_version().ok(), Some(None), "remembered");
+
+        set_modified(modified + std::time::Duration::from_secs(1));
+        assert_eq!(
+            install.installed_version().ok().flatten(),
+            Some(version("7.2.0")),
+            "rescanned"
+        );
     }
 
     #[test]
