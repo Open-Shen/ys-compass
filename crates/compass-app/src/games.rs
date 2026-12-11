@@ -1129,7 +1129,7 @@ impl Games {
         );
         if removal == Removal::ListOnly {
             #[cfg(windows)]
-            release_for_good(folder, cx);
+            on_broker(crate::broker::leave(folder), cx);
             self.forget(&id, cx);
             Self::delete_prefix(prefix, name, cx);
             return;
@@ -1233,7 +1233,7 @@ impl Games {
                 }
                 _ => {
                     #[cfg(windows)]
-                    release_for_good(old, cx);
+                    on_broker(crate::broker::relocate(old, folder.clone()), cx);
                     games.store.update(cx, |store, cx| {
                         store.update_settings(
                             |settings| {
@@ -1254,14 +1254,14 @@ impl Games {
     }
 }
 
-/// Has the broker let go of the game in `folder` for good, now the install has left it.
+/// Runs `work` on the broker's lock to its end, though the install it serves moves on.
 #[cfg(windows)]
-fn release_for_good(folder: PathBuf, cx: &App) {
-    let release = runtime::spawn(cx, crate::broker::leave(folder));
-    // Detached, since `leave` logs its own failure.
+fn on_broker(work: impl Future<Output = ()> + Send + 'static, cx: &App) {
+    let task = runtime::spawn(cx, work);
+    // Detached, since the broker's calls log their own failures.
     cx.background_spawn(async move {
-        if let Err(error) = release.await {
-            warn!("letting go of a removed game stopped early: {error}");
+        if let Err(error) = task.await {
+            warn!("a change to the broker's lock stopped early: {error}");
         }
     })
     .detach();

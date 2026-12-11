@@ -139,6 +139,16 @@ pub(crate) async fn leave(folder: PathBuf) {
     broker.holds.leave(folder);
 }
 
+/// Moves the broker's lock from the game in `old` to the one in `new`, after a Locate.
+pub(crate) async fn relocate(old: PathBuf, new: PathBuf) {
+    leave(old).await;
+    BROKER.lock().await.holds.enter(&new);
+
+    if let Err(error) = lock_game(new).await {
+        warn!("couldn't lock the located game: {error}");
+    }
+}
+
 /// Has the broker on `pipe` let go of every game in `folder`, even one `Install::open` misreads.
 ///
 /// With no broker running there's no lock to let go of.

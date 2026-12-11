@@ -19,7 +19,7 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 #[cfg(windows)]
 pub(crate) use windows::{
-    launch, leave, ready, register, running, serve, start_for_session, unlock,
+    launch, leave, ready, register, relocate, running, serve, start_for_session, unlock,
 };
 
 /// Far above any launch's arguments and environment, far below what a flood could make us hold.
@@ -169,6 +169,10 @@ impl Holds {
     /// Keeps a queued startup `Verify` off `folder` until it's listed again.
     fn leave(&mut self, folder: PathBuf) {
         self.left.insert(folder);
+    }
+
+    fn enter(&mut self, folder: &Path) {
+        self.left.remove(folder);
     }
 
     fn may_lock(&self, folder: &Path) -> bool {
@@ -621,6 +625,17 @@ mod tests {
         holds.end(game);
 
         assert!(holds.may_lock(game), "after that job");
+    }
+
+    #[test]
+    fn a_folder_its_install_left_locks_again_once_located() {
+        let game = Path::new(r"C:\Games\a");
+        let mut holds = Holds::new();
+
+        holds.leave(game.to_owned());
+        holds.enter(game);
+
+        assert!(holds.may_lock(game));
     }
 
     #[test]
