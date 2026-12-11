@@ -335,7 +335,7 @@ pub(crate) struct ServerPage {
     missing: Vec<ServerFile>,
     download: Option<Download>,
     download_error: Option<String>,
-    /// Points the registries at a downloaded binary.
+    /// Places keys and points the registries at a downloaded binary.
     reregistering: Option<Task<()>>,
     phase: Phase,
     session: Option<Session>,
