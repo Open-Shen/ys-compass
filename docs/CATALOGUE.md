@@ -359,7 +359,7 @@ lists every check nobody has run yet.
 - [ ] **LINUX-2** Launch through Proton in the Steam Linux Runtime, or through system Wine.
   - [ ] **In-app (Linux):** a new prefix gets its first run (`pfx/user.reg` appears), then the
     game starts under GE-Proton.
-  - [ ] **In-app (Linux):** the game starts under Proton-CachyOS.
+  - [x] **In-app (Linux):** the game starts under Proton-CachyOS.
   - [ ] **In-app (Linux):** GE-Proton10-26 starts the game through sniper
     (`<data>/steamrt/steamrt3/_v2-entry-point`).
   - [ ] **In-app (Linux):** GE-Proton 11 starts the game through steamrt4
@@ -461,9 +461,12 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** paste two lines; Compass asks before sending them.
 - [x] **OS-6** Launch in an Open Shen mode: the client patch is swapped in for the launch and the
   original is back after it; Hosted and Local server pass `--server`.
-  - [ ] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
+  - [x] **In-app (Linux):** on a scratch copy of a game folder, launch in Local server mode with the
     server running; while the game runs `Plugins/Astrolabe.dll` is the patch and `AstrolabeOrig.dll`
     sits beside the exe; after it exits the original is back and `AstrolabeOrig.dll` is gone.
+  - [x] **In-app (Linux):** on a scratch copy, Local server mode with the server stopped and
+    `--ps-addr 127.0.0.1 --ps-port <http port>` in the launch arguments: Start Game starts the
+    server, the game logs a new account in and reaches the world, and the swap is undone on exit.
   - [ ] **In-app (Windows):** same, through the administrator prompt.
   - [ ] **In-app (Linux):** Hosted with an address in Game Settings starts the game with
     `--server <host>:<port>` on its command line.
@@ -546,7 +549,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Stop, then wait past 2 s without the shutdown line; "Send Ctrl+C
     Again" shows with the data-loss line, and after the wait "Force Stop…" opens the Error dialog
     with Cancel as the accent.
-  - [ ] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
+  - [x] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
     Collapse's dialog and Stop and quit waits for the exit.
   - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
     with Line Breaks?" asks in Collapse's dialog.
