@@ -375,7 +375,7 @@ mod tests {
     fn make_executable(_: &Path) {}
 
     #[test]
-    fn a_launch_fetches_missing_files_and_keys_instead_of_refusing() {
+    fn missing_server_files_and_keys_pass_the_check() {
         let root = tempfile::tempdir().unwrap();
         let paths = layout_with_files(root.path());
         fs::remove_file(&paths.binary).unwrap();
