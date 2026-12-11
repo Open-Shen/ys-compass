@@ -178,8 +178,9 @@ Local server's working folder, so both modes share one `open-shen.toml`, one `da
 keys and port 8080.
 
 Compass keeps those values true: before every Offline launch, and right after the Server page
-downloads the server. An Offline launch that finds the binary or `resources.zip` missing downloads
-it first, with its progress on Home, and places any missing keys (Keys, above). HKLM is
+downloads the server. An Offline launch that finds the binary or `resources.zip`
+missing downloads it first, with its progress on Home, and places any missing keys (Keys, above).
+Two launches download one at a time; the second then fetches only what is still missing. HKLM is
 admin-only, so on Windows Compass is to run as administrator and writes it in-process; without
 admin rights an Offline launch is refused with that reason. On Linux it edits `system.reg`
 directly, which a running wineserver would undo, so the write waits for the prefix's wineserver to
@@ -651,7 +652,9 @@ same binary.
 - `run_launch`, Offline only, before staging: claim `Offline`, `check_files`, download what's
   missing (`LaunchStep::Server`, shown in Home's job card with Cancel), `place_keys`,
   `write_config` with the last hash read from the store right before and the new one saved,
-  `check_ports`, then on Windows `register` with no prefix.
+  `check_ports`, then on Windows `register` with no prefix. The download holds a process-wide
+  async lock, so a second Offline launch waits (Cancel still stops it) and then fetches only what
+  is still missing.
 - The Server page's Start calls `place_keys` before it writes the config; a failure is the
   start's error (`server.error_keys`). Its old "stock keys missing" bar is gone.
 - The Linux `launch`, after the prefix's first run (which creates `system.reg`) and before any

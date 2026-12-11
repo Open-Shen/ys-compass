@@ -633,6 +633,8 @@ lists every check nobody has run yet.
     places the six keys before the game starts and leaves any key already there as it was.
   - [ ] **In-app (Linux):** with the keys folder unwritable and no keys, an Offline Start Game
     refuses with the couldn't-create-keys sentence and no file in the game folder moves.
+  - [ ] **In-app (Linux):** with no server downloaded, start two Offline installs one after the
+    other; the second waits on the first's download, downloads nothing itself, and both start.
   - [ ] **In-app (Linux):** after a download on the Server page, the keys folder holds the six
     keys before any start.
   - [ ] **In-app (Linux):** with the install and user folders outside `$HOME` (on `/mnt`), an
