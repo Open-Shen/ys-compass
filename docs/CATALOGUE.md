@@ -398,10 +398,11 @@ lists every check nobody has run yet.
 - [ ] **GAME-13** Installed version without `config.ini`: read from the executable's release tag
   (`OSRELWin7.2.0`) and written to `config.ini`, so another launcher's install isn't re-verified.
   - [x] **In-app (Linux):** on a scratch folder holding a copy of the 7.2.0 `GenshinImpact.exe`,
-    `pkg_version` and an empty `GenshinImpact_Data`, with no `config.ini`, list it as a Global
-    install; Home shows a playable state (Start Game, Pre-Download, or "Choose a Runner…" with no
-    runner set), not Update, the log reads "config.ini had no game_version; read 7.2.0 from
-    GenshinImpact.exe", and `config.ini` now holds `game_version=7.2.0`.
+    `pkg_version` and an empty `GenshinImpact_Data`, with no `config.ini`, listed as a Global
+    install in `compass.toml` (not through the add flow); once the live version has loaded, Home
+    shows a playable state (Start Game, Pre-Download, or "Choose a Runner…" with no runner set),
+    not Update, the log reads "config.ini had no game_version; read 7.2.0 from
+    GenshinImpact.exe", and `config.ini` holds only `game_version=7.2.0`.
   - [ ] **In-app (Windows):** same.
 
 ### LINUX: runners and launching
