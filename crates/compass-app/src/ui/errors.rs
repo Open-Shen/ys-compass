@@ -125,8 +125,6 @@ fn offline_error_text(error: &OfflineError) -> String {
         OfflineError::OtherServer(path) => {
             tf("launch.offline_other_server", &[("path", &path.display())])
         }
-        #[cfg(windows)]
-        OfflineError::NotAdmin => t("launch.offline_admin"),
         #[cfg(not(windows))]
         OfflineError::WineserverRunning(_) => t("game_settings.wineserver_running"),
         OfflineError::Config(ConfigError::Region(region)) => {

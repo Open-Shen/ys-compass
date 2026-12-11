@@ -189,7 +189,6 @@
   "launch.never_started": "Game tidak dimulai dalam dua menit.",
   "launch.no_runner": "Belum ada runner yang dipilih untuk instalasi ini.",
   "launch.not_saved": "Gagal menyimpan pengaturan launcher, jadi tidak ada yang diubah di folder game.",
-  "launch.offline_admin": "Mode Offline memerlukan YS Compass berjalan sebagai administrator untuk mendaftarkan server. Mulai ulang sebagai administrator, lalu coba lagi.",
   "launch.offline_downloading": "Halaman Server sedang mengunduh server Open Shen. Tunggu sampai selesai, lalu coba lagi.",
   "launch.offline_failed": "Gagal mendaftarkan server Open Shen untuk mode Offline. Detailnya ada di log.",
   "launch.offline_game_running": "Instalasi lain sudah bermain dalam mode Offline, dan hanya satu game dalam satu waktu yang bisa memakai server Open Shen. Tutup game itu, lalu coba lagi.",

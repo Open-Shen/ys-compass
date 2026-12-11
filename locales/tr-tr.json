@@ -189,7 +189,6 @@
   "launch.never_started": "Oyun iki dakika içinde başlamadı.",
   "launch.no_runner": "Bu kurulum için seçilmiş bir çalıştırıcı yok.",
   "launch.not_saved": "Başlatıcı ayarları kaydedilemedi, bu yüzden oyun klasöründe hiçbir şey değiştirilmedi.",
-  "launch.offline_admin": "Çevrimdışı modun sunucuyu kaydetmesi için YS Compass'ın yönetici olarak çalışması gerekir. Yönetici olarak yeniden başlatın, sonra tekrar deneyin.",
   "launch.offline_downloading": "Sunucu sayfası Open Shen sunucusunu indiriyor. Bitmesini bekleyin, sonra tekrar deneyin.",
   "launch.offline_failed": "Open Shen sunucusu Çevrimdışı mod için kaydedilemedi. Ayrıntılar günlükte.",
   "launch.offline_game_running": "Başka bir kurulum zaten Çevrimdışı modda oynuyor ve Open Shen sunucusunu aynı anda yalnızca bir oyun kullanabilir. O oyunu kapatın, sonra tekrar deneyin.",

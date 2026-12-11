@@ -189,7 +189,6 @@
   "launch.never_started": "2분 안에 게임이 시작되지 않았습니다.",
   "launch.no_runner": "이 설치에 선택된 러너가 없습니다.",
   "launch.not_saved": "런처 설정을 저장하지 못해 게임 폴더에서는 아무것도 바뀌지 않았습니다.",
-  "launch.offline_admin": "오프라인 모드에서 서버를 등록하려면 YS Compass를 관리자 권한으로 실행해야 합니다. 관리자 권한으로 다시 시작한 뒤 다시 시도하세요.",
   "launch.offline_downloading": "서버 페이지에서 Open Shen 서버를 다운로드하고 있습니다. 끝날 때까지 기다린 뒤 다시 시도하세요.",
   "launch.offline_failed": "오프라인용 Open Shen 서버를 등록하지 못했습니다. 자세한 내용은 로그에 있습니다.",
   "launch.offline_game_running": "다른 설치본이 이미 오프라인 모드로 플레이 중이며, Open Shen 서버는 한 번에 한 게임만 사용할 수 있습니다. 그 게임을 닫은 뒤 다시 시도하세요.",

@@ -189,7 +189,6 @@
   "launch.never_started": "Le jeu n'a pas démarré dans les deux minutes.",
   "launch.no_runner": "Aucun runner n'est choisi pour cette installation.",
   "launch.not_saved": "Impossible d'enregistrer les paramètres du launcher, donc rien n'a été modifié dans le dossier du jeu.",
-  "launch.offline_admin": "Le mode Hors ligne a besoin que YS Compass tourne en administrateur pour enregistrer le serveur. Relancez-le en administrateur, puis réessayez.",
   "launch.offline_downloading": "La page Serveur télécharge le serveur Open Shen. Attendez la fin du téléchargement, puis réessayez.",
   "launch.offline_failed": "Impossible d'enregistrer le serveur Open Shen pour le mode Hors ligne. Le journal contient les détails.",
   "launch.offline_game_running": "Une autre installation joue déjà en mode Hors ligne, et un seul jeu à la fois peut utiliser le serveur Open Shen. Fermez ce jeu, puis réessayez.",

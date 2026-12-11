@@ -189,7 +189,6 @@
   "launch.never_started": "游戏在两分钟内未能启动。",
   "launch.no_runner": "此安装尚未选择运行器。",
   "launch.not_saved": "无法保存启动器设置，因此游戏文件夹未作任何更改。",
-  "launch.offline_admin": "离线模式需要以管理员身份运行 YS Compass 才能注册服务器。请以管理员身份重新启动后再试。",
   "launch.offline_downloading": "服务器页面正在下载 Open Shen 服务器。请等待下载完成后再试。",
   "launch.offline_failed": "无法为离线模式注册 Open Shen 服务器。详细信息请查看日志。",
   "launch.offline_game_running": "另一个安装已在离线模式下游戏，同一时间只能有一个游戏使用 Open Shen 服务器。请关闭那个游戏后再试。",

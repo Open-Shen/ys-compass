@@ -46,9 +46,6 @@ pub enum OfflineError {
     PortBusy(Listener, u16),
     #[error("the registry names {}, which a portable Compass won't repoint", .0.display())]
     OtherServer(PathBuf),
-    #[cfg(windows)]
-    #[error("HKLM can't be written without administrator rights")]
-    NotAdmin,
     #[cfg(not(windows))]
     #[error("a wineserver still runs in {}", .0.display())]
     WineserverRunning(PathBuf),
@@ -172,6 +169,7 @@ pub fn register(
     let wanted = Server::hash(paths.install_dir(), paths.user_dir())?;
     let registration = decide(locations::read_server(pfx).as_ref(), &wanted, layout)?;
     if registration == Registration::Written {
+        #[cfg(not(windows))]
         refuse_unwritable(paths, &wanted, pfx)?;
         locations::write_server(&wanted, pfx)?;
     }
@@ -189,19 +187,6 @@ pub fn needs_register(
     let registration = decide(locations::read_server(pfx).as_ref(), &wanted, layout)?;
 
     Ok(registration == Registration::Written)
-}
-
-#[cfg(windows)]
-fn refuse_unwritable(
-    paths: &ServerPaths,
-    wanted: &Server,
-    _pfx: Option<&Path>,
-) -> Result<(), OfflineError> {
-    if locations::server_needs_admin(Some(wanted), paths.install_dir()) {
-        return Err(OfflineError::NotAdmin);
-    }
-
-    Ok(())
 }
 
 /// Refuses a `pfx` whose wineserver runs: it saves its own copy over our edit as it exits.

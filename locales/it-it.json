@@ -189,7 +189,6 @@
   "launch.never_started": "Il gioco non si è avviato entro due minuti.",
   "launch.no_runner": "Nessun runner scelto per questa installazione.",
   "launch.not_saved": "Impossibile salvare le impostazioni del launcher, quindi nella cartella del gioco non è cambiato nulla.",
-  "launch.offline_admin": "La modalità Offline richiede che YS Compass sia eseguito come amministratore per registrare il server. Riavvialo come amministratore, poi riprova.",
   "launch.offline_downloading": "La pagina Server sta scaricando il server Open Shen. Attendi che finisca, poi riprova.",
   "launch.offline_failed": "Impossibile registrare il server Open Shen per la modalità Offline. Il registro ha i dettagli.",
   "launch.offline_game_running": "Un'altra installazione sta già giocando in modalità Offline, e un solo gioco alla volta può usare il server Open Shen. Chiudi quel gioco, poi riprova.",
