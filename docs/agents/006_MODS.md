@@ -141,7 +141,11 @@ game has started (a `before` one, or the wrapping one) ends the launch with a
 `LaunchError::Companion` naming the mod, and the files are settled as for any failed launch; an
 `after` one that fails only logs a warning. On Linux every command is built before any is spawned,
 so a build error leaves nothing running. The process watch then runs as for any launch: a wrapping companion that never starts the game ends as never started, and the files
-are settled as usual. Compass doesn't stop companions when the game exits. A companion whose exe
+are settled as usual. On Windows, Compass doesn't stop companions when the game exits. On Linux,
+once the watch ends (the game exited or never started), a launch that started any companion runs
+the runner's `wineserver -k` with `WINEPREFIX=<prefix>/pfx` (`<runner>/files/bin/wineserver`, or
+`wineserver` on `PATH` for system Wine), so a companion left open can't keep the next launch's
+`waitforexitandrun` waiting. A companion whose exe
 is gone by the time the launch plans fails the launch before any file moves.
 
 Whether HoYoverse's anti-cheat accepts a given proxy DLL changes with game versions, and Compass

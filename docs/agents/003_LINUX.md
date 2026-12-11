@@ -171,6 +171,9 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
 - Companions run with the launch environment as `<runner>/proton run 'z:\<exe>' <args>`, outside
   the runtime, as Twintail does, or `wine <exe> <args>`, with the exe's folder as the working
   folder.
+- `stop_prefix_command` is `<runner>/files/bin/wineserver -k`, or `wineserver -k` for system Wine,
+  with only `WINEPREFIX` set. A launch that started a companion runs it once the process watch
+  ends (`006`).
 - `LinuxOptions { runner, prefix, wrappers }` is the per-install part `settings` embeds;
   `prefix_dir(prefixes_root, install_id)` applies the override.
 

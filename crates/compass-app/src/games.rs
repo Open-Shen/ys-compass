@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use compass_core::compat::{CompatError, ProtonFamily, RunnerId, download_runner, latest_release};
+use compass_core::compat::{
+    CompatError, LaunchCommand, ProtonFamily, RunnerId, download_runner, latest_release,
+};
 use compass_core::game::{
     self, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal,
     VoicePack, launch_plan, watch_game,
@@ -1261,10 +1263,17 @@ async fn run_launch(
             &launched, &game, &data_dir, &plan, client, &mut files, &persist,
         )
         .await?;
-        launch(&launched, &game, &data_dir, &plan, prepared).await?;
+        let stop = launch(&launched, &game, &data_dir, &plan, prepared).await?;
         info!("started the game from {}", game.folder().display());
 
-        Ok(watch_game(&game, &state).await)
+        let ended = watch_game(&game, &state).await;
+        if let Some(stop) = stop
+            && let Err(error) = stop.run().await
+        {
+            warn!("couldn't stop the programs left in the prefix: {error}");
+        }
+
+        Ok(ended)
     }
     .await;
 
@@ -1815,7 +1824,7 @@ async fn launch(
     _data_dir: &Path,
     plan: &LaunchPlan,
     Prepared: Prepared,
-) -> Result<(), LaunchError> {
+) -> Result<Option<LaunchCommand>, LaunchError> {
     if !install.env.is_empty() {
         warn!(
             "ignoring {} environment variables: an elevated launch can't carry them",
@@ -1841,7 +1850,9 @@ async fn launch(
 
         start_each(&specs, |spec| Ok(game::launch_elevated(spec)?))
     })
-    .await?
+    .await??;
+
+    Ok(None)
 }
 
 #[cfg(windows)]
@@ -1855,6 +1866,8 @@ fn companion_spec(step: &compass_core::mods::CompanionStep) -> game::LaunchSpec 
 }
 
 /// Starts the game and its companions through the prepared runner, setting up its prefix first.
+///
+/// Gives the command that stops the companions once the game is gone.
 #[cfg(not(windows))]
 async fn launch(
     install: &Install,
@@ -1862,10 +1875,10 @@ async fn launch(
     data_dir: &Path,
     plan: &LaunchPlan,
     Prepared(runner): Prepared,
-) -> Result<(), LaunchError> {
+) -> Result<Option<LaunchCommand>, LaunchError> {
     use compass_core::compat::{
         Companion, LaunchInput, companion_command, first_run_command, launch_command,
-        needs_first_run,
+        needs_first_run, stop_prefix_command,
     };
 
     let linux = install.linux.get_or_default();
@@ -1924,7 +1937,9 @@ async fn launch(
     start_each(&commands, |command| {
         command.command().spawn().map_err(LaunchError::Spawn)?;
         Ok(())
-    })
+    })?;
+
+    Ok((!plan.mods.companions.is_empty()).then(|| stop_prefix_command(&input)))
 }
 
 #[cfg(test)]

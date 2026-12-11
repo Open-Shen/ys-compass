@@ -662,6 +662,8 @@ lists every check nobody has run yet.
     unlocks, Home shows the game running, and the placed files are removed after it exits.
   - [ ] **In-app (Linux):** with the XXMI preset on, Start under Proton starts the loader in the
     game's prefix before the game, and its mods show in game.
+  - [ ] **In-app (Linux):** with the XXMI preset on, start the game under Proton and exit it; the
+    loader closes with it, and a Start with XXMI turned off then starts the game.
   - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, Start shows
     the unlocker's administrator prompt, it starts the game itself, the frame rate unlocks and Home
     shows the game running.

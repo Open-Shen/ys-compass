@@ -12,7 +12,7 @@ use std::process::ExitStatus;
 pub use catalogue::{RunnerRelease, download_runner, download_steamrt, latest_release};
 pub use launch::{
     Companion, LaunchCommand, LaunchInput, LinuxOptions, Wrappers, companion_command, find_on_path,
-    first_run_command, launch_command, needs_first_run,
+    first_run_command, launch_command, needs_first_run, stop_prefix_command,
 };
 pub use runners::{
     ProtonFamily, Runner, RunnerId, RunnerSource, SteamRuntime, below_floor, delete_runner,
