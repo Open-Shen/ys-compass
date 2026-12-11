@@ -319,7 +319,7 @@ Source issues:
 ## Every locale: launch environment variables
 
 - launch_options.env, launch_options.env_add: new, Linux only. The heading and add button of a list of environment variables (name and value pairs) set for the game and its Wine or Proton runner on every launch.
-- launch_options.env_name, launch_options.env_value, launch_options.env_value_unnamed, launch_options.env_remove, launch_options.env_remove_unnamed: new. Screen reader names for each row's boxes and remove button, never drawn. `{number}` is the row's position from 1, `{name}` the variable's name as typed (`DXVK_HUD`).
+- launch_options.env_name, launch_options.env_value, launch_options.env_value_unnamed, launch_options.env_remove, launch_options.env_remove_unnamed: new. Screen reader names for each row's boxes and remove button, never drawn. `{number}` is the row's position from 1, `{name}` the variable's name as typed (`DXVK_HUD`). The numbered forms also name rows that share a name, so they mustn't read as "unnamed".
 - launch_options.env_name_placeholder, launch_options.env_value_placeholder: new. Placeholder text inside the two boxes of a row.
 - launch_options.env_no_name, launch_options.env_bad_name, launch_options.env_bad_value, launch_options.env_duplicate: new. Errors under a row, each opening with "Not saved" because that row's change isn't written; the other rows still save. `{name}` is the variable's name.
 - launch_options.env_prefix, launch_options.env_reserved: new. Errors under a row whose name Compass sets itself. env_prefix points at the Wine Prefix box above the list, so it uses launch_options.prefix's own wording; env_reserved says Compass sets that variable.
