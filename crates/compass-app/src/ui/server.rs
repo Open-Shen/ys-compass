@@ -883,6 +883,13 @@ impl ServerPage {
             return;
         }
 
+        // A relative one would land the files under Compass's own working folder.
+        if !self.paths.user_dir().is_absolute() {
+            self.download_error = Some(t("launch.offline_user_dir"));
+            cx.notify();
+            return;
+        }
+
         let Ok(claim) = server_use::claim(ServerUse::Download) else {
             self.download_error = Some(t("server.offline_running"));
             cx.notify();
@@ -1112,10 +1119,11 @@ fn prepare(
     let config_path = paths.config();
     let generated =
         config::open_shen_toml(server, &paths.resources, method).map_err(StartFailure::Config)?;
+    // First, since it refuses a relative user folder before anything lands in Compass's own.
+    local::place_keys(paths).map_err(StartFailure::Keys)?;
     fs::create_dir_all(&paths.working_dir)
         .with_context(|| format!("create {}", paths.working_dir.display()))
         .map_err(StartFailure::Other)?;
-    local::place_keys(paths).map_err(StartFailure::Keys)?;
 
     let settings_ports = Ports { http: server.http_port, game: server.game_port };
     let written = config::write_guarded(&config_path, &generated, last_sha256)
@@ -1718,6 +1726,24 @@ fn field_text(fields: &Fields, field: Field, cx: &App) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relative_user_folder_is_refused_before_anything_is_created() {
+        let user_dir = Path::new("compass-test-relative-user-folder");
+        let paths = ServerPaths {
+            binary: PathBuf::from("/opt/os/open-shen"),
+            resources: user_dir.join("resources.zip"),
+            working_dir: user_dir.join("server"),
+        };
+
+        let prepared = prepare(&paths, &ServerSettings::default(), Method::LocalOnly, None);
+
+        assert!(matches!(
+            prepared,
+            Err(StartFailure::Keys(KeysError::UserDir(_)))
+        ));
+        assert!(!user_dir.exists(), "nothing created");
+    }
 
     #[test]
     fn exit_codes_take_open_shen_meanings() {
