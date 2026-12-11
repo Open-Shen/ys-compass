@@ -96,8 +96,8 @@ pub struct Advertised {
 /// The public addresses for `active`, or None while a tunnel hasn't reported both yet.
 pub fn choose(active: &Active, ports: Ports) -> Option<Reach> {
     let direct = |ip: IpAddr| Reach {
-        http: ServerAddress { host: ip.to_string(), port: ports.http },
-        game: ServerAddress { host: ip.to_string(), port: ports.game },
+        http: ServerAddress::new(ip.to_string(), ports.http),
+        game: ServerAddress::new(ip.to_string(), ports.game),
     };
 
     match active {
@@ -124,7 +124,7 @@ pub fn advertise(game: &ServerAddress, bound_game_port: u16) -> Advertised {
 /// `host:port` with an explicit port, as tunnel agents print their public addresses.
 fn endpoint(text: &str) -> Option<ServerAddress> {
     let (host, port) = parse_host_port(text, 0).ok()?;
-    (port != 0).then_some(ServerAddress { host, port })
+    (port != 0).then_some(ServerAddress::new(host, port))
 }
 
 #[cfg(test)]
@@ -135,7 +135,7 @@ mod tests {
     const PORTS: Ports = Ports { http: 8080, game: 22102 };
 
     fn address(host: &str, port: u16) -> ServerAddress {
-        ServerAddress { host: host.to_owned(), port }
+        ServerAddress::new(host.to_owned(), port)
     }
 
     #[test]

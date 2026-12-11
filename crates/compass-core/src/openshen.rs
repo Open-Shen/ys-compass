@@ -74,10 +74,14 @@ pub struct ServerAddress {
 }
 
 impl ServerAddress {
+    pub(crate) fn new(host: String, port: u16) -> Self {
+        Self { host, port }
+    }
+
     /// Reads `host[:port]`, with the port 8080 when it's left out.
     pub fn parse(text: &str) -> Result<Self, AddressError> {
         let (host, port) = parse_host_port(text, DEFAULT_HTTP_PORT)?;
-        Ok(Self { host, port })
+        Ok(Self::new(host, port))
     }
 
     pub fn host(&self) -> &str {
@@ -289,7 +293,7 @@ mod tests {
     use super::*;
 
     fn address(host: &str, port: u16) -> ServerAddress {
-        ServerAddress { host: host.to_owned(), port }
+        ServerAddress::new(host.to_owned(), port)
     }
 
     #[test]

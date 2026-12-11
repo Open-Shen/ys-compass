@@ -31,7 +31,7 @@ pub struct FrpProxy {
 /// Reads the user's frps address, `host[:port]` with port 7000 by default.
 pub fn frps_address(text: &str) -> Result<ServerAddress, AddressError> {
     let (host, port) = parse_host_port(text, DEFAULT_FRPS_PORT)?;
-    Ok(ServerAddress { host, port })
+    Ok(ServerAddress::new(host, port))
 }
 
 /// `frpc.toml` with a TCP proxy for HTTP and a UDP one for the game, each on its own port number.
