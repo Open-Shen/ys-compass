@@ -19,6 +19,8 @@ pub(crate) struct AddressBox {
     header: String,
     /// Shown under the box while the address is valid.
     help: Option<String>,
+    /// The saved address this box last saw, so a save from the other box refills it.
+    saved: Option<String>,
     error: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
@@ -37,11 +39,14 @@ impl AddressBox {
                 .placeholder(t("game_settings.hosted_placeholder"))
                 .default_value(install.hosted_address.clone().unwrap_or_default())
         });
-        let subscriptions = vec![cx.subscribe(&input, |this, _, event, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.save(cx);
-            }
-        })];
+        let subscriptions = vec![
+            cx.subscribe(&input, |this, _, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.save(cx);
+                }
+            }),
+            cx.observe_in(store, window, |this, _, window, cx| this.refill(window, cx)),
+        ];
 
         Self {
             id: install.id.clone(),
@@ -49,6 +54,7 @@ impl AddressBox {
             input,
             header,
             help,
+            saved: install.hosted_address.clone(),
             error: None,
             _subscriptions: subscriptions,
         }
@@ -64,6 +70,7 @@ impl AddressBox {
         };
 
         self.error = None;
+        self.saved.clone_from(&address);
         cx.notify();
         let id = self.id.clone();
         self.store.update(cx, |store, cx| {
@@ -76,6 +83,28 @@ impl AddressBox {
                 cx,
             );
         });
+    }
+
+    /// Shows the address another box saved.
+    fn refill(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let stored = self
+            .store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .find(|install| install.id == self.id)
+            .and_then(|install| install.hosted_address.clone());
+        if stored == self.saved {
+            return;
+        }
+
+        let shown = stored.clone().unwrap_or_default();
+        self.input
+            .update(cx, |input, cx| input.set_value(shown, window, cx));
+        self.saved = stored;
+        self.error = None;
+        cx.notify();
     }
 }
 
