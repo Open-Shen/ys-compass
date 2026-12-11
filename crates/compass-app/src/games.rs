@@ -1784,22 +1784,27 @@ async fn launch(
         );
     }
 
-    let specs: Vec<game::LaunchSpec> = start_order(&plan.mods.companions)
-        .into_iter()
-        .map(|start| match start {
+    let mut specs = Vec::new();
+    for start in start_order(&plan.mods.companions) {
+        specs.push(match start {
             Start::Game => game.launch_spec(plan.args.clone()),
-            Start::Companion(step) => game::LaunchSpec {
-                program: step.exe.clone(),
-                args: step.args.clone(),
-                env: Vec::new(),
-                cwd: step.exe.parent().map_or_default(Path::to_path_buf),
-            },
-        })
-        .collect();
+            Start::Companion(step) => companion_spec(step),
+        });
+    }
 
     tokio::task::spawn_blocking(move || specs.iter().try_for_each(game::launch_elevated)).await??;
 
     Ok(())
+}
+
+#[cfg(windows)]
+fn companion_spec(step: &compass_core::mods::CompanionStep) -> game::LaunchSpec {
+    game::LaunchSpec {
+        program: step.exe.clone(),
+        args: step.args.clone(),
+        env: Vec::new(),
+        cwd: step.exe.parent().map_or_default(Path::to_path_buf),
+    }
 }
 
 /// Starts the game and its companions through the prepared runner, setting up its prefix first.
