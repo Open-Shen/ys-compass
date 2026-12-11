@@ -8,6 +8,7 @@ pub(crate) mod components;
 mod errors;
 mod game_settings;
 mod home;
+mod hosted_address;
 mod launch_gate;
 mod launch_options;
 mod launcher_settings;
