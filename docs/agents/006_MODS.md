@@ -113,8 +113,11 @@ placing and cleanup).
   a path outside the game folder, and keeps what it couldn't remove in the record.
   `place` copies through a `.compass-part` file renamed into place, and `clean` removes a part
   file a crash left. The caller checks the game isn't running from the folder first.
-- `InstallMods { enabled, ban_risk_accepted, placement }` is the per-install part `settings`
-  embeds.
+- `InstallMods { enabled, others_enabled, ban_risk_accepted, placement }` is the per-install
+  part `settings` embeds. `others_enabled` is Quick Settings' Enable Other Mods, on by default
+  (a table saved without it reads as on). Off, `loaded()` is empty: the launch places no library
+  mod and needs no ban-risk notice, while `enabled` stays as it is so turning it back on restores
+  the same set. The GM UI isn't a library mod, so the switch leaves it alone.
 
 ## Tests
 
@@ -199,6 +202,8 @@ remove. Every library call runs on the background executor.
   the game is never refused for it. On an Official target with `ban_risk_accepted` unset, the
   Error dialog asks first; accepting sets it and enables. The `warning` caption shows on an
   Official target while any shown mod is enabled.
+- While `others_enabled` is off, an Informational bar says the mods are switched off in Quick
+  Settings; the switches stay usable and the ban-risk warning hides, since nothing loads.
 - An install whose `mods` table a newer version wrote is shown read only, as launch options do:
   every row is drawn, the patch row included, with its controls disabled. A server mode this
   version can't read gets its own patch row text, since whether it loads the patch isn't known.
@@ -219,4 +224,5 @@ The page never places files: the launch places the enabled mods and takes them o
 
 Tests: the target per server mode, the conflict check on the would-be set and on both targets,
 whether a mod shows on a target, and the manifest Other builds; in core, the id that skips
-enabled ids and the game folder guard. The rest is in-app (MOD-3).
+enabled ids and the game folder guard, a launch with `others_enabled` off placing nothing, and an
+old mods table reading it as on. The rest is in-app (MOD-3).

@@ -719,6 +719,10 @@ lists every check nobody has run yet.
     "Copying the mod…" shows, and Escape or a press outside leaves the dialog open.
   - [x] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
     says a newer version set the mode.
+  - [x] **In-app (Linux):** with Enable Other Mods off in Quick Settings, the page shows the Mods
+    Off bar.
+  - [ ] **In-app (Linux):** with Enable Other Mods off on an Official install with a mod on, the Ban
+    Risk bar is gone and the mod switches still toggle.
   - [ ] **In-app (Windows):** same as the ban-risk check.
   - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page shows the Mods title,
     the Open Shen and Mod Library sections with 20px headers, each mod's name, caption, Collapse
@@ -803,17 +807,37 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Quick Settings opens above its pill: Open Game Folder and Open
     Screenshot Folder open in the file manager.
   - [ ] **In-app (Linux):** Quick Settings opens a 280 wide flyout: Quick Settings, Game
-    Installation and Start-up titles over full-width buttons, the first of each in the accent.
+    Installation, Start-up and, in an Open Shen mode, Custom Server titles, the first button of
+    each in the accent.
   - [ ] **In-app (Linux):** Change Game Location shows Font Awesome's solid folder-open, unlike
     Open Game Folder's, and opens the system folder picker with no detection dialog.
-  - [ ] **In-app (Linux):** Repair Game opens the Game Repair page; Custom Start-up Arguments opens
-    Game Settings.
+  - [ ] **In-app (Linux):** Repair Game opens the Game Repair page.
   - [x] **In-app (Linux):** Uninstall Game on a scratch install opens the remove dialog with the
     critical red title strip; Cancel closes it.
   - [ ] **In-app (Linux):** with no install for the region, or one listed in an empty folder, Open
-    Game Folder and Open Screenshot Folder are disabled, Repair Game, Uninstall Game and the
-    Start-up section are hidden, and Change Game Location stays enabled.
-  - [ ] **In-app (Windows):** same as the first two.
+    Game Folder is disabled, Open Screenshot Folder, Repair Game, Uninstall Game, Start-up and
+    Custom Server are hidden, and Change Game Location stays enabled.
+  - [x] **In-app (Linux):** Open Screenshot Folder shows on an install whose folder holds
+    `ScreenShot` and is hidden on one without it.
+  - [x] **In-app (Linux):** at Small, the flyout sits above its pill and the wheel scrolls it down
+    to the last group.
+  - [x] **In-app (Linux):** Enable Other Mods off saves `others_enabled = false` for that install
+    only, and its switch reads Disabled.
+  - [ ] **In-app (Linux):** with ReShade on and Enable Other Mods off, start the game on a scratch
+    copy; no `dxgi.dll` is placed, and no ban-risk dialog opens in Official. Turned back on,
+    ReShade loads again.
+  - [x] **In-app (Linux):** a Global Local Server install shows Custom Server with Enable GM UI
+    disabled under the Mods page's caption, and Open to LAN; ticking it saves `method = "lan"`,
+    unticking saves `local_only`.
+  - [x] **In-app (Linux):** with frp picked on the Network page, Open to LAN shows ticked;
+    unticking it saves `local_only`.
+  - [ ] **In-app (Linux):** while the Local server runs, Open to LAN is disabled and its caption is
+    the Network page's lock note.
+  - [x] **In-app (Linux):** on a Hosted install, Server Address with `http://bad` and Enter shows
+    the red error line; `play.test.org` and Enter saves `play.test.org:8080`, which Game
+    Settings' Server box then shows.
+  - [x] **In-app (Linux):** an Official install shows no Custom Server group.
+  - [ ] **In-app (Windows):** same as the first two, and the ReShade check above.
 - [ ] **UI-4** Backgrounds: cross-faded art switches, the accent cached per art file, the loading
   toast, and video backgrounds through the user's `ffmpeg`.
   - [x] **In-app (Linux):** with the art cached, a pager chevron cross-fades to the next background

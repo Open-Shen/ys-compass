@@ -171,6 +171,8 @@ Each one matches Collapse Launcher, the user's direction.
   over 60% of its width, at 30% opacity, as Collapse's.
 - The Server page's Console and Settings pivot, its terminal panel and Fluent text boxes:
   Collapse has no server, console or text field of its own on a page like it.
+- Quick Settings' Custom Server group and Enable Other Mods switch, where Collapse's Start-up
+  group has its arguments switch: Collapse has no server modes or mods.
 
 ## Not copied
 
@@ -240,11 +242,15 @@ Each one matches Collapse Launcher, the user's direction.
   speed chip and time left.
 - Playtime and Quick Settings: glass pills, right aligned, 8 apart, as in Collapse's screenshot.
   Playtime shows the total in the accent, no glyph after it. Quick Settings opens Collapse's
-  flyout, 280 wide with 16 padding: section titles (Quick Settings, Game Installation, Start-up)
-  over full-width radius-14 buttons, the first of each section in the accent. Game Installation
-  holds Repair Game, Uninstall Game and Change Game Location (Font Awesome's solid folder-open).
-  Until the game is on disk, the folder buttons are disabled, and Repair, Uninstall and the whole
-  Start-up section are hidden.
+  flyout, 280 wide with 16 padding, scrolling once it outgrows the room above the pill: section
+  titles (Quick Settings, Game Installation, Start-up, Custom Server) over full-width radius-14
+  buttons, the first of each section in the accent, or Collapse's label-over-switch rows. Open
+  Screenshot Folder shows only once the game has made `ScreenShot`. Game Installation holds Repair
+  Game, Uninstall Game and Change Game Location (Font Awesome's solid folder-open). Start-up holds
+  the Enable Other Mods switch. Custom Server shows in an Open Shen mode: the GM UI switch on a
+  Global install (disabled, with the Mods page's caption), the Server Address text box in Hosted,
+  and the Open to LAN checkbox with its caption in Local Server. Until the game is on disk, Open
+  Game Folder is disabled, and Repair, Uninstall, Start-up and Custom Server are hidden.
 - Social rail: 64 wide, radius 16, 8 from the window edge, 28 under the band; 48 tiles with 32
   icons. It shows only the whole tiles that fit above the button bar and scrolls the rest. Hover
   grows an icon to 36.8 and lifts it 2; a press darkens the tile. Light mode draws a black copy of
@@ -289,7 +295,7 @@ GE-Proton download belongs to the shell, so it carries on through page rebuilds;
 
 App Settings' idiom: the Mods title, then info bars, then two sections. The bars: Warning while a
 mod loads on the official servers, Error for an unreadable library, Informational for a mods
-table a newer version wrote, and one closable bar for the last failed remove or a new mod that
+table a newer version wrote or for Enable Other Mods turned off in Quick Settings, and one closable bar for the last failed remove or a new mod that
 shows on other installs. Open Shen holds the client patch (name over its state caption) and, on a
 Global install in an Open Shen mode, the GM panel with its disabled switch. Mod Library holds
 Add Mod… (a plain button), then each mod: its name in SemiBold, how it loads as a caption, then
