@@ -63,8 +63,12 @@ the client only ever sends a code from that list.
   them alone, as it does every file no manifest lists. Installing the SDK on a fresh Bilibili
   install isn't built yet.
 - The installed version: `game_version` in the folder's `config.ini`, which HoYoPlay writes and
-  Compass writes after every job, keeping every key it doesn't own. An install with no
-  `config.ini` is offered a repair against the live version, which settles it.
+  Compass writes after every job, keeping every key it doesn't own. With no `game_version` there
+  (Twintail leaves no `config.ini`) and no patch unfinished, `installed_version` reads the
+  executable's release tag (`OSRELWin7.2.0` Global, `CNRELWin<x.y.z>` CN and Bilibili) in 1 MiB
+  chunks, takes it when every tag agrees, and writes it to `config.ini` so the scan runs once.
+  Unit tests cover the tag matcher and the write-back; adopting such an install is an in-app
+  check. With no tag either, the install is offered a repair against the live version.
 - The voice packs: `<Data>/Persistent/audio_lang_14` holds one voice folder name per line
   (`Chinese`, `English(US)`, `Japanese`, `Korean`), which map to HoYoPlay's category codes
   `zh-cn`, `en-us`, `ja-jp` and `ko-kr`.
