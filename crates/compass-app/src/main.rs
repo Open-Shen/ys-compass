@@ -54,7 +54,7 @@ fn run() -> Result<()> {
     logging::init(&data_dir)?;
     log_panics();
 
-    let Some(_lock) = instance::lock(&data_dir).context("lock the data folder")? else {
+    let Some(lock) = instance::lock(&data_dir).context("lock the data folder")? else {
         info!(
             "Compass is already running for {}; asking it to show",
             data_dir.display()
@@ -79,6 +79,9 @@ fn run() -> Result<()> {
         SettingsStore::new(data_dir, settings_path, settings),
         Runtime(runtime.handle().clone()),
     );
+
+    // Let go first: dropping the runtime waits on a startup UAC prompt still open.
+    drop(lock);
 
     Ok(())
 }
