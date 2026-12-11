@@ -597,10 +597,13 @@ impl NetworkPage {
         cx.notify();
     }
 
-    fn select_method(&mut self, method: Method, cx: &mut Context<'_, Self>) {
-        // Read live: the Server page may have started since this page last drew.
-        let locked = self.server.read(cx).busy() || self.read_only(cx);
-        if locked || self.network(cx).method == method {
+    /// Is the method fixed? Read live: the Server page may have started since this page drew.
+    pub(crate) fn method_locked(&self, cx: &App) -> bool {
+        self.server.read(cx).busy() || self.read_only(cx)
+    }
+
+    pub(crate) fn select_method(&mut self, method: Method, cx: &mut Context<'_, Self>) {
+        if self.method_locked(cx) || self.network(cx).method == method {
             return;
         }
 

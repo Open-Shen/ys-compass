@@ -7,13 +7,17 @@ use std::time::Duration;
 use compass_core::game::{self, GameError, Hold};
 use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLink, SocialMedia};
 use compass_core::jobs::JobProgress;
+use compass_core::network::Method;
 use compass_core::openshen::ServerMode;
-use compass_core::settings::{Install, InstallId};
+use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, AnyElement, App, ClickEvent, Div, Entity, EventEmitter, FocusHandle, FontWeight,
@@ -27,9 +31,11 @@ use super::add_install;
 use super::backdrop::Backdrop;
 use super::components::{
     Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, Severity,
-    UnderlineTabs, glass_card, glass_pill, tooltip,
+    ToggleSwitch, UnderlineTabs, glass_card, glass_pill, labelled, tooltip,
 };
 use super::errors::job_failure_text;
+use super::hosted_address::AddressBox;
+use super::network::NetworkPage;
 use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
     offers_retry, percent, phase_text, play_state, remaining_text,
@@ -71,6 +77,10 @@ pub(crate) struct Home {
     id: Option<InstallId>,
     store: Entity<SettingsStore>,
     games: Entity<Games>,
+    /// Open to LAN goes through the Network page, so it locks while the server runs.
+    network: Entity<NetworkPage>,
+    /// Quick Settings' Server Address, while an install is on show.
+    address: Option<Entity<AddressBox>>,
     language: Language,
     disk: Disk,
     branches: Remote<GameBranches>,
@@ -129,12 +139,17 @@ enum Notice {
 impl EventEmitter<HomeEvent> for Home {}
 
 impl Home {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one call site, each a handle the shell owns"
+    )]
     pub(crate) fn new(
         selected: Region,
         install: Option<&Install>,
         store: Entity<SettingsStore>,
         games: Entity<Games>,
         backdrop: Entity<Backdrop>,
+        network: Entity<NetworkPage>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -170,12 +185,18 @@ impl Home {
         ];
 
         let play_focus = cx.focus_handle().tab_stop(true);
+        let address = install.map(|install| {
+            let header = t("home.server_address");
+            cx.new(|cx| AddressBox::new(install, &store, header, None, window, cx))
+        });
 
         let mut home = Self {
             region,
             id: install.map(|install| install.id.clone()),
             store,
             games,
+            network,
+            address,
             language,
             disk: if install.is_some() {
                 Disk::Checking
@@ -551,7 +572,7 @@ impl Render for Home {
                                 h_flex()
                                     .gap(tokens::BUTTON_GAP)
                                     .child(Self::render_playtime(install.as_ref(), window, cx))
-                                    .child(Self::render_quick_settings(
+                                    .child(self.render_quick_settings(
                                         install.as_ref().filter(|_| {
                                             matches!(self.disk, Disk::Installed { .. })
                                         }),
@@ -1007,6 +1028,7 @@ impl Home {
 
     /// Collapse's Quick Settings; `installed` is the install only while its game is on disk.
     fn render_quick_settings(
+        &self,
         installed: Option<&Install>,
         state: PlayState,
         window: &mut Window,
@@ -1014,7 +1036,10 @@ impl Home {
     ) -> AnyElement {
         let home = cx.entity().downgrade();
         let actions = Rc::new(QuickActions {
-            folder: installed.map(|install| install.folder.clone()),
+            install: installed.cloned(),
+            store: self.store.clone(),
+            network: self.network.clone(),
+            address: self.address.clone(),
             can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
             busy: matches!(
                 state,
@@ -1223,8 +1248,11 @@ impl Home {
 
 /// What the Quick Settings flyout can offer for the install as it stands.
 struct QuickActions {
-    /// The game's folder, while the game is on disk.
-    folder: Option<PathBuf>,
+    /// The install, while its game is on disk.
+    install: Option<Install>,
+    store: Entity<SettingsStore>,
+    network: Entity<NetworkPage>,
+    address: Option<Entity<AddressBox>>,
     can_repair: bool,
     busy: bool,
     env_ignored: bool,
@@ -1244,22 +1272,32 @@ fn dismissing(
     }
 }
 
-/// Collapse's Quick Settings groups, minus what Compass doesn't do.
+/// Collapse's Quick Settings groups, minus what Compass doesn't do, plus Custom Server.
 fn quick_settings_flyout(
     actions: &QuickActions,
     home: &WeakEntity<Home>,
     dismiss: &Dismiss,
     window: &mut Window,
     cx: &mut App,
-) -> Div {
-    let palette = tokens::palette(cx);
-    let installed = actions.folder.is_some();
-    let folder = actions.folder.clone().unwrap_or_default();
-    let screenshots = folder.clone();
-    let settings = home.clone();
+) -> Stateful<Div> {
+    let folder = actions
+        .install
+        .as_ref()
+        .map(|install| install.folder.clone());
+    let screenshots = folder.as_deref().and_then(screenshots_folder);
+    let custom_server = custom_server(actions, cx);
+    // Scrolls like Collapse's flyout once the groups outgrow the room above the pill.
+    let room = window.viewport_size().height
+        - tokens::TOP_BAND
+        - tokens::PAGE_MARGIN_X
+        - tokens::BUTTON_HEIGHT
+        - tokens::CARD_PAD * 2.;
 
     v_flex()
+        .id("quick-settings-body")
         .w(tokens::QUICK_SETTINGS_WIDTH)
+        .max_h(room)
+        .overflow_y_scroll()
         .gap(tokens::CARD_PAD)
         .child(flyout_title(t("home.quick_settings")))
         .child(flyout_button(
@@ -1267,7 +1305,7 @@ fn quick_settings_flyout(
             Glyph::Folder,
             t("home.open_game_folder"),
             Emphasis::Accent,
-            installed.then(|| {
+            folder.map(|folder| {
                 dismissing(dismiss, move |_, cx| {
                     cx.open_with_system(&folder);
                 })
@@ -1275,43 +1313,150 @@ fn quick_settings_flyout(
             window,
             cx,
         ))
-        .child(flyout_button(
-            "open-screenshots",
-            Glyph::Image,
-            t("home.open_screenshots"),
-            Emphasis::Standard,
-            installed.then(|| {
-                dismissing(dismiss, move |_, cx| {
-                    cx.open_with_system(&screenshots_folder(&screenshots));
-                })
-            }),
-            window,
-            cx,
-        ))
+        .when_some(screenshots, |el, screenshots| {
+            el.child(flyout_button(
+                "open-screenshots",
+                Glyph::Image,
+                t("home.open_screenshots"),
+                Emphasis::Standard,
+                Some(dismissing(dismiss, move |_, cx| {
+                    cx.open_with_system(&screenshots);
+                })),
+                window,
+                cx,
+            ))
+        })
         .child(flyout_title(t("home.game_installation")))
         .children(installation_buttons(actions, home, dismiss, window, cx))
-        .when(installed, |el| {
+        .when_some(actions.install.as_ref(), |el, install| {
             el.child(flyout_title(t("home.startup_args_group")))
-                .child(flyout_button(
-                    "startup-args",
-                    Glyph::Code,
-                    t("home.startup_args"),
-                    Emphasis::Accent,
-                    Some(dismissing(dismiss, move |_, cx| {
-                        let _ = settings.update(cx, |_, cx| cx.emit(HomeEvent::OpenGameSettings));
-                    })),
-                    window,
-                    cx,
-                ))
+                .child(other_mods_switch(install, &actions.store))
+        })
+        .when(!custom_server.is_empty(), |el| {
+            el.child(flyout_title(t("home.custom_server")))
+                .children(custom_server)
         })
         .when(actions.env_ignored, |el| {
-            el.child(
-                div()
-                    .text_size(tokens::TEXT_CAPTION)
-                    .text_color(palette.text_secondary)
-                    .child(t("home.env_ignored")),
-            )
+            el.child(flyout_caption(t("home.env_ignored"), cx))
         })
+}
+
+/// The master switch for the install's library mods; the GM UI has its own.
+fn other_mods_switch(install: &Install, store: &Entity<SettingsStore>) -> AnyElement {
+    let label = t("home.enable_other_mods");
+    let on = install.mods.known().map(|mods| mods.others_enabled);
+    let (id, store) = (install.id.clone(), store.clone());
+    let switch = ToggleSwitch::new("quick-other-mods", label.clone(), move |on, _, cx| {
+        store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    let found = installs.iter_mut().find(|install| install.id == id);
+                    if let Some(Lenient::Known(mods)) = found.map(|install| &mut install.mods) {
+                        mods.others_enabled = on;
+                    }
+                },
+                cx,
+            );
+        });
+    })
+    .state_text(t(if on == Some(false) {
+        "settings.disabled"
+    } else {
+        "settings.enabled"
+    }))
+    .when(on != Some(false), ToggleSwitch::on)
+    // A mods table a newer version wrote is read only, as the Mods page shows it.
+    .when(on.is_none(), ToggleSwitch::disabled);
+
+    labelled(label, switch).into_any_element()
+}
+
+/// The Custom Server group's rows for the install's mode, none in Official.
+fn custom_server(actions: &QuickActions, cx: &App) -> Vec<AnyElement> {
+    let Some(install) = &actions.install else {
+        return Vec::new();
+    };
+    let Some(&mode) = install.server_mode.known() else {
+        return Vec::new();
+    };
+    if mode == ServerMode::Official {
+        return Vec::new();
+    }
+
+    let mut rows = Vec::new();
+    if install.region.known() == Some(&Region::Global) {
+        rows.push(gm_ui_switch(cx));
+    }
+
+    match mode {
+        ServerMode::Hosted => {
+            rows.extend(actions.address.clone().map(IntoElement::into_any_element));
+        }
+        ServerMode::LocalServer => rows.push(open_to_lan(&actions.store, &actions.network, cx)),
+        ServerMode::Official | ServerMode::Offline => {}
+    }
+
+    rows
+}
+
+/// Disabled until autopatch serves `gm_overlay.dll`, as on the Mods page.
+fn gm_ui_switch(cx: &App) -> AnyElement {
+    let label = t("home.enable_gm_ui");
+    let switch = ToggleSwitch::new("quick-gm-ui", label.clone(), |_, _, _| {})
+        .state_text(t("settings.disabled"))
+        .disabled();
+
+    v_flex()
+        .gap(tokens::LABEL_GAP)
+        .child(labelled(label, switch))
+        .child(flyout_caption(t("mods.gm_unavailable"), cx))
+        .into_any_element()
+}
+
+/// Bound to the global network method, through the Network page so a running server locks it.
+fn open_to_lan(
+    store: &Entity<SettingsStore>,
+    network: &Entity<NetworkPage>,
+    cx: &App,
+) -> AnyElement {
+    let method = store.read(cx).settings().network.get_or_default().method;
+    let locked = network.read(cx).method_locked(cx);
+    let (store, network) = (store.clone(), network.clone());
+    let checkbox = Checkbox::new("quick-open-to-lan")
+        .label(t("home.open_to_lan"))
+        .checked(method != Method::LocalOnly)
+        .disabled(locked)
+        .on_click(move |_, _, cx| {
+            let method = store.read(cx).settings().network.get_or_default().method;
+            network.update(cx, |page, cx| page.select_method(lan_toggled(method), cx));
+        });
+    let caption = if locked {
+        t("network.locked")
+    } else {
+        t("home.open_to_lan_help")
+    };
+
+    v_flex()
+        .gap(tokens::LABEL_GAP)
+        .child(checkbox)
+        .child(flyout_caption(caption, cx))
+        .into_any_element()
+}
+
+/// The method Open to LAN switches to: any method but Local only counts as open.
+fn lan_toggled(method: Method) -> Method {
+    if method == Method::LocalOnly {
+        Method::Lan
+    } else {
+        Method::LocalOnly
+    }
+}
+
+fn flyout_caption(text: String, cx: &App) -> Div {
+    div()
+        .text_size(tokens::TEXT_CAPTION)
+        .text_color(tokens::palette(cx).text_secondary)
+        .child(text)
 }
 
 fn flyout_title(text: String) -> Div {
@@ -1330,7 +1475,7 @@ fn installation_buttons(
     cx: &mut App,
 ) -> Vec<AnyElement> {
     let (repair, remove, relocate) = (home.clone(), home.clone(), home.clone());
-    let installed = actions.folder.is_some();
+    let installed = actions.install.is_some();
     let relocate = flyout_button(
         "change-game-location",
         Glyph::FolderOpen,
@@ -1452,14 +1597,10 @@ fn flyout_button(
     .a11y_disabled(!enabled)
 }
 
-/// `ScreenShot` inside the game folder, or the folder itself before the first screenshot.
-fn screenshots_folder(folder: &Path) -> PathBuf {
+/// `ScreenShot` inside the game folder, once the game has made it.
+fn screenshots_folder(folder: &Path) -> Option<PathBuf> {
     let screenshots = folder.join("ScreenShot");
-    if screenshots.is_dir() {
-        screenshots
-    } else {
-        folder.to_owned()
-    }
+    screenshots.is_dir().then_some(screenshots)
 }
 
 /// A small round button that only fills under the pointer, for the pager's steps.
@@ -2005,15 +2146,30 @@ mod tests {
     }
 
     #[test]
-    fn screenshots_open_their_own_folder_once_the_game_made_it() {
+    fn the_screenshot_folder_is_offered_only_once_the_game_made_it() {
         let dir = tempfile::tempdir().expect("temp dir");
 
-        assert_eq!(screenshots_folder(dir.path()), dir.path(), "none yet");
+        assert_eq!(screenshots_folder(dir.path()), None, "none yet");
         fs::create_dir(dir.path().join("ScreenShot")).expect("screenshots");
         assert_eq!(
             screenshots_folder(dir.path()),
-            dir.path().join("ScreenShot"),
+            Some(dir.path().join("ScreenShot")),
             "made"
         );
+    }
+
+    #[test]
+    fn open_to_lan_opens_local_only_and_closes_every_other_method() {
+        assert_eq!(lan_toggled(Method::LocalOnly), Method::Lan, "opened");
+        for method in [
+            Method::Lan,
+            Method::Upnp,
+            Method::Frp,
+            Method::Playit,
+            Method::Tailscale,
+            Method::ZeroTier,
+        ] {
+            assert_eq!(lan_toggled(method), Method::LocalOnly, "{method:?} closed");
+        }
     }
 }

@@ -387,9 +387,19 @@ impl Shell {
         self.repair = install
             .as_ref()
             .map(|install| cx.new(|cx| RepairPage::new(install, store.clone(), games.clone(), cx)));
-        let backdrop = self.backdrop.clone();
-        let home =
-            cx.new(|cx| Home::new(region, install.as_ref(), store, games, backdrop, window, cx));
+        let (backdrop, network) = (self.backdrop.clone(), self.open_shen.network.clone());
+        let home = cx.new(|cx| {
+            Home::new(
+                region,
+                install.as_ref(),
+                store,
+                games,
+                backdrop,
+                network,
+                window,
+                cx,
+            )
+        });
         self._home = vec![
             // Notified too, so Repair and Game Settings follow what Home read from disk.
             cx.observe_in(&home, window, |this, _, window, cx| {
