@@ -32,7 +32,7 @@ Each kind loads a different way, and the kind decides where it can run:
 |---|---|---|---|
 | Proxy DLL (ReShade as `dxgi.dll`, gi-dlss as `Astrolabe.dll`) | Placed in the game folder under the name the game loads; on Linux, also added to `WINEDLLOVERRIDES` as `<name>=n,b` | yes | yes, except a proxy of `Astrolabe.dll`, which the patch already is: those load by chainload instead |
 | Chainload DLL (the GM panel, gi-dlss's main DLL) | Placed in `<game>/mods/` and listed in the patch's `chainload` | no | yes |
-| Companion program (an fps unlocker, the XXMI loader) | Started beside the game: before it, after it, or wrapping it, per the mod; on Linux inside the same prefix through `<runner>/proton run` | yes | yes |
+| Companion program (an fps unlocker, the XXMI loader) | Started beside the game: before it, after it, or wrapping it, per the mod; on Linux inside the same prefix through `<runner>/proton run` | yes | yes, except one that wraps the game, which can't pass the game `--server` |
 
 gi-dlss shows why the table needs both columns: on official servers it loads as the `Astrolabe.dll`
 proxy, and in an Open Shen mode, where the patch holds that name, its DLL goes into `chainload`
@@ -43,7 +43,8 @@ and the swap order. So Compass always places files (the patch and the mods) befo
 companion, and watches for the game's process by name whoever started it.
 
 Two DLL mods claiming the same proxy name can't both load; enabling the second shows which one
-holds the name.
+holds the name. Two companions that wrap the game can't both start it, so the second is refused
+the same way.
 
 ## Built-in entries
 
@@ -90,8 +91,13 @@ placing and cleanup).
   (relative to the game folder), chainload entries, companion steps, `WINEDLLOVERRIDES` entries
   and the mods skipped because nothing in them loads on that target. Official uses the proxy;
   Open Shen uses the chainload when one is declared, the proxy otherwise, and a proxy of
-  `Astrolabe.dll` becomes a chainload of its file. Two proxies of one name (case ignored) are a
-  `ProxyConflict` naming the holder; the UI runs the planner on the would-be set to show it.
+  `Astrolabe.dll` becomes a chainload of its file. A `wrapping` companion loads on Official only.
+  Two proxies of one name (case ignored) are a `ProxyConflict` naming the holder; the UI runs the
+  planner on the would-be set to show it. A second `wrapping` companion is a `WrappingConflict`
+  naming the holder.
+- `start_order(companions)` sorts the plan's companions by when they start: the `before` ones in
+  plan order, then the game, or in its place the `wrapping` one, which starts the game itself, then
+  the `after` ones in plan order.
 - Proxies are copied to `<game>/<name>`; chainloads to `<game>/mods/<mod id>/<file>`, listed as
   `mods/<mod id>/<file>` so two mods' files can't collide. Writing the chainload list into the
   patch's `config.toml` stays with `openshen`, which owns that file.
@@ -113,17 +119,48 @@ placing and cleanup).
 ## Tests
 
 Unit tests: which files go where for each kind and mode (a plain function from the mod list and the
-mode to placement steps); `WINEDLLOVERRIDES` merging; proxy name conflicts; cleanup of a recorded
-placement after a crash. In-app checks: ReShade on official servers under Windows and Proton; gi-dlss
-in both modes; an fps unlocker as a companion on Linux; the notice shows once per install.
+mode to placement steps); `WINEDLLOVERRIDES` merging; proxy name conflicts; two wrapping
+companions; the companion start order; cleanup of a recorded placement after a crash. In-app
+checks: ReShade on official servers under Windows and Proton; gi-dlss in both modes; an fps
+unlocker wrapping the game and XXMI started before it, on Windows and under Proton; the notice
+shows once per install.
 
 ## Limits
 
-Companion programs aren't started yet: `plan` lists them, but how a companion that wraps the game
-fits the swap and the process watch is undecided. Until it is, the Mods page disables the switch
-of a mod that's only a companion (one already on can still be turned off) and says so in an info
-bar; Add a Mod says the same under a companion preset or kind. A mod with a DLL as well loads its
-DLL only.
+A launch runs plan, fetch, prepare, stage (the patch and the mods), then start, so every file is
+in place before any companion starts. The start step follows `start_order`. On Linux any companion
+switches the game's command to Proton's `run` verb, and each companion runs through
+`companion_command` in the same prefix with its exe's folder as the working folder, spawned and
+not waited on; a wrapping one starts the game inside the prefix itself. On Windows each companion
+goes through `launch_elevated` with no environment and its exe's folder as the working folder,
+since unlockers ask for administrator rights; a wrapping one takes the place of the game's own
+call. "Before" means only spawned first: Compass doesn't wait for a `before` companion to be
+ready, and on Windows waits only for its UAC answer. The game a wrapping companion starts gets
+none of the install's launch arguments, nor on Linux its gamemode, gamescope, MangoHud or command
+template; Compass logs a warning when any of them is set.
+
+A companion that fails before the game has started (a `before` one, or the wrapping one) ends the
+launch with a `LaunchError::Companion` naming the mod, and the files are settled as for any failed
+launch; an `after` one that fails only logs a warning. On Linux every command is built before any
+is spawned, so a build error leaves nothing running. The process watch then runs as for any
+launch: a wrapping companion that never starts the game ends as never started, and the files are
+settled as usual.
+
+On Windows, Compass doesn't stop companions when the game exits. On Linux, once the watch ends
+(the game exited or never started), a launch that started any companion runs the runner's
+`wineserver -k` with `WINEPREFIX=<prefix>/pfx` (`<runner>/files/bin/wineserver`, or `wineserver`
+on `PATH` for system Wine), so a companion left open can't keep the next launch's
+`waitforexitandrun` waiting.
+
+A wrapping companion's own first-run setup can outlast the watch's start timeout, which is sized
+for a UAC prompt. The launch then ends as never started, and on Official the game the companion
+starts afterwards runs without the mods; on Linux the prefix stop closes the companion instead. The
+XXMI preset's start mode (`before`, no arguments) and any arguments XXMI needs to inject without
+its own Start button are unverified until checked on a real XXMI.
+
+A mod whose files are gone fails to load, so it drops out of the library and launches go on
+without it, as for a DLL mod. `CompanionMissing` covers only an exe removed after the library was
+listed for the launch, and fails the launch before any file moves.
 
 Whether HoYoverse's anti-cheat accepts a given proxy DLL changes with game versions, and Compass
 can't test it on the user's behalf. Under Proton, a `dxgi.dll` or `d3d11.dll` proxy collides with
@@ -157,9 +194,11 @@ remove. Every library call runs on the background executor.
   for the rest, so an unknown mode still gets the ban-risk notice.
 - Enabling runs `plan` on the would-be enabled set for both targets, so a later mode switch can't
   turn two enabled mods into a conflict; a `ProxyConflict` leaves the mod off and shows the holder
-  under its row. On an Official target with `ban_risk_accepted` unset, the Error dialog asks
-  first; accepting sets it and enables. The `warning` caption shows on an Official target while any
-  shown mod is enabled.
+  under its row. A mod that wraps the game is left off the same way, as a `WrappingConflict`,
+  while another enabled mod wraps it, and that mod is the holder shown; a mod that doesn't wrap
+  the game is never refused for it. On an Official target with `ban_risk_accepted` unset, the
+  Error dialog asks first; accepting sets it and enables. The `warning` caption shows on an
+  Official target while any shown mod is enabled.
 - An install whose `mods` table a newer version wrote is shown read only, as launch options do:
   every row is drawn, the patch row included, with its controls disabled. A server mode this
   version can't read gets its own patch row text, since whether it loads the patch isn't known.

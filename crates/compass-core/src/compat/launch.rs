@@ -13,6 +13,9 @@ const VERB_RUN: &str = "run";
 const DLL_OVERRIDES: &str = "WINEDLLOVERRIDES";
 const COMMAND_MARKER: &str = "%command%";
 
+/// Relative to a Proton runner's folder.
+const WINESERVER: &str = "files/bin/wineserver";
+
 /// Genshin has no use for Steam's client DLL.
 const BASE_DLL_OVERRIDE: &str = "lsteamclient=d";
 
@@ -192,7 +195,7 @@ pub fn first_run_command(input: &LaunchInput<'_>) -> Result<LaunchCommand, Compa
     Ok(LaunchCommand::from_words(words, env, input.install_dir))
 }
 
-/// A companion program in the game's prefix, run outside the runtime.
+/// A companion program in the game's prefix, run outside the runtime from its own folder.
 pub fn companion_command(
     input: &LaunchInput<'_>,
     exe: &Path,
@@ -200,11 +203,17 @@ pub fn companion_command(
 ) -> Result<LaunchCommand, CompatError> {
     let mut words = match input.runner.source {
         RunnerSource::SystemWine => wine_words(input.runner, vec![exe.display().to_string()]),
-        RunnerSource::Downloaded | RunnerSource::Steam => vec![
-            input.runner.path.join("proton").display().to_string(),
-            VERB_RUN.to_owned(),
-            format!("z:\\{}", exe.display()),
-        ],
+        RunnerSource::Downloaded | RunnerSource::Steam => {
+            if exe.to_string_lossy().contains(':') {
+                return Err(CompatError::ColonInPath(exe.to_path_buf()));
+            }
+
+            vec![
+                input.runner.path.join("proton").display().to_string(),
+                VERB_RUN.to_owned(),
+                format!("z:\\{}", exe.display()),
+            ]
+        }
     };
 
     words.extend(args.iter().cloned());
@@ -212,7 +221,23 @@ pub fn companion_command(
     let mut env = base_env(input)?;
     apply_user_env(&mut env, input);
 
-    Ok(LaunchCommand::from_words(words, env, input.install_dir))
+    let folder = exe.parent().unwrap_or(input.install_dir);
+
+    Ok(LaunchCommand::from_words(words, env, folder))
+}
+
+/// Stops every program left in the prefix, so the next `waitforexitandrun` doesn't wait on one.
+pub fn stop_prefix_command(input: &LaunchInput<'_>) -> LaunchCommand {
+    let wineserver = match input.runner.source {
+        RunnerSource::SystemWine => "wineserver".to_owned(),
+        RunnerSource::Downloaded | RunnerSource::Steam => {
+            input.runner.path.join(WINESERVER).display().to_string()
+        }
+    };
+    let pfx = input.prefix.join("pfx").display().to_string();
+    let env = BTreeMap::from([("WINEPREFIX".to_owned(), pfx)]);
+
+    LaunchCommand::from_words(vec![wineserver, "-k".to_owned()], env, input.prefix)
 }
 
 pub fn needs_first_run(prefix: &Path) -> bool {
@@ -776,6 +801,7 @@ mod tests {
             Some(shown("/data/prefixes/main", "pfx").as_str()),
             "same prefix as the game"
         );
+        assert_eq!(command.cwd, Path::new("/data/mods/xxmi"), "its own folder");
     }
 
     #[test]
@@ -792,6 +818,41 @@ mod tests {
             Some(shown("/data/prefixes/main", "pfx").as_str()),
             "same prefix as the game"
         );
+    }
+
+    #[test]
+    fn a_companion_path_with_a_colon_is_refused_under_proton() {
+        let exe = Path::new("/data/mods/fps: v2").join("unlocker.exe");
+
+        let refused = companion_command(&Fixture::proton().input(), &exe, &[]);
+
+        assert!(
+            matches!(refused, Err(CompatError::ColonInPath(ref path)) if *path == exe),
+            "refused: {refused:?}"
+        );
+        assert!(
+            companion_command(&Fixture::wine().input(), &exe, &[]).is_ok(),
+            "system Wine takes it"
+        );
+    }
+
+    #[test]
+    fn stopping_the_prefix_runs_the_runners_own_wineserver() {
+        let pfx = shown("/data/prefixes/main", "pfx");
+
+        let proton = stop_prefix_command(&Fixture::proton().input());
+        let wine = stop_prefix_command(&Fixture::wine().input());
+
+        assert_eq!(
+            proton.program,
+            shown("/data/runners/GE-Proton10-26", "files/bin/wineserver"),
+            "proton"
+        );
+        assert_eq!(wine.program, "wineserver", "system Wine");
+        for command in [proton, wine] {
+            assert_eq!(command.args, ["-k"], "args");
+            assert_eq!(command.env, env_of(&[("WINEPREFIX", &pfx)]), "env");
+        }
     }
 
     #[test]

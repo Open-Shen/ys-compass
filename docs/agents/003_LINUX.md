@@ -109,8 +109,9 @@ cover.
 
 The client patch is a Windows DLL and runs inside Proton like the game. The Open Shen server is a
 native Linux binary that Compass runs outside the prefix (`004`). Wine shares the host's network,
-so the game reaches a server on `127.0.0.1` with no extra setup. External tools a mod needs (an fps
-unlocker, the XXMI loader) run inside the same prefix through `<runner>/proton run` (`006`).
+so the game reaches a server on `127.0.0.1` with no extra setup. External tools a mod needs (the XXMI
+loader) run inside the same prefix through `<runner>/proton run` (`006`); an fps unlocker that
+starts the game itself runs on official servers only.
 
 ## Phase 2 design
 
@@ -151,7 +152,7 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
 - `LaunchInput` carries everything the builder reads; `launch_command`, `first_run_command` and
   `companion_command` turn it into `LaunchCommand { program, args, env, cwd }`, refusing an
   install folder or prefix with a `:` under Proton, since `STEAM_COMPAT_LIBRARY_PATHS` is
-  `:`-separated. The environment is a sorted map. `WINEDLLOVERRIDES` entries are merged by DLL
+  `:`-separated, and a companion exe with one the same way. The environment is a sorted map. `WINEDLLOVERRIDES` entries are merged by DLL
   name: `lsteamclient=d`, then the mods', then the user's own `WINEDLLOVERRIDES`, later ones
   replacing earlier ones in place; `d3d11,dxgi=n,b` counts as one entry per DLL. Every other user
   variable replaces the base value.
@@ -168,7 +169,11 @@ library folders), `catalogue` (GitHub releases and the downloads), `launch` (the
   Wine;
   `LaunchCommand::run` waits for it and fails on a non-zero exit.
 - Companions run with the launch environment as `<runner>/proton run 'z:\<exe>' <args>`, outside
-  the runtime, as Twintail does, or `wine <exe> <args>`.
+  the runtime, as Twintail does, or `wine <exe> <args>`, with the exe's folder as the working
+  folder.
+- `stop_prefix_command` is `<runner>/files/bin/wineserver -k`, or `wineserver -k` for system Wine,
+  with only `WINEPREFIX` set. A launch that started a companion runs it once the process watch
+  ends (`006`).
 - `LinuxOptions { runner, prefix, wrappers }` is the per-install part `settings` embeds;
   `prefix_dir(prefixes_root, install_id)` applies the override.
 

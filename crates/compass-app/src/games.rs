@@ -9,14 +9,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use compass_core::compat::{CompatError, ProtonFamily, RunnerId, download_runner, latest_release};
+use compass_core::compat::{
+    CompatError, LaunchCommand, ProtonFamily, RunnerId, download_runner, latest_release,
+};
 use compass_core::game::{
     self, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal,
     VoicePack, launch_plan, watch_game,
 };
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
-use compass_core::mods::{ModLibrary, ModsError};
+use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::local::ServerPaths;
 use compass_core::openshen::swap::{self, fetch_client};
@@ -146,6 +148,13 @@ pub(crate) enum LaunchError {
     FirstRun(CompatError),
     #[error("spawning the runner: {0}")]
     Spawn(io::Error),
+    #[error("companion program {} is missing", .0.display())]
+    CompanionMissing(PathBuf),
+    #[error("companion program {name}: {source}")]
+    Companion {
+        name: String,
+        source: Box<LaunchError>,
+    },
     #[error(transparent)]
     Compat(#[from] CompatError),
     #[error(transparent)]
@@ -1254,10 +1263,17 @@ async fn run_launch(
             &launched, &game, &data_dir, &plan, client, &mut files, &persist,
         )
         .await?;
-        launch(&launched, &game, &data_dir, &plan, prepared).await?;
+        let stop = launch(&launched, &game, &data_dir, &plan, prepared).await?;
         info!("started the game from {}", game.folder().display());
 
-        Ok(watch_game(&game, &state).await)
+        let ended = watch_game(&game, &state).await;
+        if let Some(stop) = stop
+            && let Err(error) = stop.run().await
+        {
+            warn!("couldn't stop the programs left in the prefix: {error}");
+        }
+
+        Ok(ended)
     }
     .await;
 
@@ -1274,12 +1290,6 @@ async fn plan_and_fetch(
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
     };
-    if !plan.mods.companions.is_empty() {
-        warn!(
-            "not starting {} companion programs, Compass doesn't run them yet",
-            plan.mods.companions.len()
-        );
-    }
 
     let client = match plan.edition {
         Some(edition) => Some(fetch_client(data_dir, edition).await?),
@@ -1338,7 +1348,12 @@ fn plan_launch(install: &Install, data_dir: &Path) -> Result<LaunchPlan, LaunchE
         loopback
     };
 
-    Ok(launch_plan(install, &library, local)?)
+    let plan = launch_plan(install, &library, local)?;
+    if let Some(step) = plan.mods.companions.iter().find(|step| !step.exe.is_file()) {
+        return Err(LaunchError::CompanionMissing(step.exe.clone()));
+    }
+
+    Ok(plan)
 }
 
 /// Where the server's config file binds its HTTP listener, hand-edited or not.
@@ -1768,6 +1783,40 @@ fn steamrt_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("steamrt")
 }
 
+/// Starts each program in order, naming the companion behind a failure.
+///
+/// Once the game has started, a companion that fails only warns.
+fn start_each<T>(
+    programs: &[(Start<'_>, T)],
+    mut start: impl FnMut(&T) -> Result<(), LaunchError>,
+) -> Result<(), LaunchError> {
+    for (which, program) in programs {
+        let Err(error) = start(program) else {
+            continue;
+        };
+
+        let Start::Companion(step) = which else {
+            return Err(error);
+        };
+
+        let error = LaunchError::Companion { name: step.name.clone(), source: Box::new(error) };
+        if step.start != CompanionStart::After {
+            return Err(error);
+        }
+
+        warn!("{error}, the game already started without it");
+    }
+
+    Ok(())
+}
+
+fn wraps_the_game(plan: &LaunchPlan) -> bool {
+    plan.mods
+        .companions
+        .iter()
+        .any(|step| step.start == CompanionStart::Wrapping)
+}
+
 #[cfg(windows)]
 async fn launch(
     install: &Install,
@@ -1775,8 +1824,7 @@ async fn launch(
     _data_dir: &Path,
     plan: &LaunchPlan,
     Prepared: Prepared,
-) -> Result<(), LaunchError> {
-    let spec = game.launch_spec(plan.args.clone());
+) -> Result<Option<LaunchCommand>, LaunchError> {
     if !install.env.is_empty() {
         warn!(
             "ignoring {} environment variables: an elevated launch can't carry them",
@@ -1784,12 +1832,42 @@ async fn launch(
         );
     }
 
-    tokio::task::spawn_blocking(move || game::launch_elevated(&spec)).await??;
+    if wraps_the_game(plan) && !plan.args.is_empty() {
+        warn!("the companion that starts the game can't pass it the install's launch arguments");
+    }
 
-    Ok(())
+    let companions = plan.mods.companions.clone();
+    let game_spec = game.launch_spec(plan.args.clone());
+    tokio::task::spawn_blocking(move || {
+        let mut specs = Vec::new();
+        for start in start_order(&companions) {
+            let spec = match start {
+                Start::Game => game_spec.clone(),
+                Start::Companion(step) => companion_spec(step),
+            };
+            specs.push((start, spec));
+        }
+
+        start_each(&specs, |spec| Ok(game::launch_elevated(spec)?))
+    })
+    .await??;
+
+    Ok(None)
 }
 
-/// Starts the game through the prepared runner, setting up its prefix first.
+#[cfg(windows)]
+fn companion_spec(step: &compass_core::mods::CompanionStep) -> game::LaunchSpec {
+    game::LaunchSpec {
+        program: step.exe.clone(),
+        args: step.args.clone(),
+        env: Vec::new(),
+        cwd: step.exe.parent().map_or_default(Path::to_path_buf),
+    }
+}
+
+/// Starts the game and its companions, setting up the prefix first.
+///
+/// Gives the command that stops the companions once the game is gone.
 #[cfg(not(windows))]
 async fn launch(
     install: &Install,
@@ -1797,9 +1875,10 @@ async fn launch(
     data_dir: &Path,
     plan: &LaunchPlan,
     Prepared(runner): Prepared,
-) -> Result<(), LaunchError> {
+) -> Result<Option<LaunchCommand>, LaunchError> {
     use compass_core::compat::{
-        Companion, LaunchInput, first_run_command, launch_command, needs_first_run,
+        Companion, LaunchInput, companion_command, first_run_command, launch_command,
+        needs_first_run, stop_prefix_command,
     };
 
     let linux = install.linux.get_or_default();
@@ -1807,6 +1886,23 @@ async fn launch(
     let prefix = linux.prefix_dir(&prefixes_dir(data_dir), &install.id.0);
     tokio::fs::create_dir_all(&prefix).await?;
 
+    let wrappers = &linux.wrappers;
+    let wrapped = wrappers.gamemode
+        || wrappers.mangohud
+        || wrappers.gamescope
+        || !wrappers.command_template.trim().is_empty();
+    if wraps_the_game(plan) && (!plan.args.is_empty() || wrapped) {
+        warn!(
+            "the companion that starts the game can't pass it the install's launch arguments, \
+             wrappers or command template"
+        );
+    }
+
+    let companion = if plan.mods.companions.is_empty() {
+        Companion::Off
+    } else {
+        Companion::On
+    };
     let input = LaunchInput {
         install_dir: game.folder(),
         exe: game.region().executable(),
@@ -1816,7 +1912,7 @@ async fn launch(
         steamrt_root: &steamrt_root,
         wrappers: &linux.wrappers,
         dll_overrides: &plan.mods.dll_overrides,
-        companion: Companion::Off,
+        companion,
         env: &install.env,
     };
 
@@ -1828,17 +1924,93 @@ async fn launch(
             .map_err(LaunchError::FirstRun)?;
     }
 
-    launch_command(&input)?
-        .command()
-        .spawn()
-        .map_err(LaunchError::Spawn)?;
+    // Every command is built before any spawns, so a build error leaves nothing running.
+    let mut commands = Vec::new();
+    for start in start_order(&plan.mods.companions) {
+        let command = match start {
+            Start::Game => launch_command(&input)?,
+            Start::Companion(step) => companion_command(&input, &step.exe, &step.args)?,
+        };
+        commands.push((start, command));
+    }
 
-    Ok(())
+    start_each(&commands, |command| {
+        command.command().spawn().map_err(LaunchError::Spawn)?;
+        Ok(())
+    })?;
+
+    Ok((!plan.mods.companions.is_empty()).then(|| stop_prefix_command(&input)))
 }
 
 #[cfg(test)]
 mod tests {
+    use compass_core::mods::{CompanionStep, ModId};
+
     use super::*;
+
+    fn companion(name: &str, start: CompanionStart) -> CompanionStep {
+        CompanionStep {
+            id: ModId::try_from(name.to_owned()).expect("id"),
+            name: name.to_owned(),
+            exe: PathBuf::from(format!("/data/mods/{name}/{name}.exe")),
+            args: Vec::new(),
+            start,
+        }
+    }
+
+    #[test]
+    fn a_companion_that_doesnt_start_is_named_and_a_game_failure_is_not() {
+        let unlocker = companion("unlocker", CompanionStart::Wrapping);
+        let wrapped = [(Start::Companion(&unlocker), ())];
+        let game = [(Start::Game, ())];
+
+        let failed = start_each(&wrapped, |()| Err(LaunchError::NoRunner));
+        let game_failed = start_each(&game, |()| Err(LaunchError::NoRunner));
+
+        assert!(
+            matches!(failed, Err(LaunchError::Companion { ref name, .. }) if name == "unlocker"),
+            "companion: {failed:?}"
+        );
+        assert!(
+            matches!(game_failed, Err(LaunchError::NoRunner)),
+            "game: {game_failed:?}"
+        );
+    }
+
+    #[test]
+    fn only_a_companion_started_after_the_game_may_fail_without_ending_the_launch() {
+        let (loader, overlay, other) = (
+            companion("loader", CompanionStart::Before),
+            companion("overlay", CompanionStart::After),
+            companion("other", CompanionStart::After),
+        );
+        let programs = [
+            (Start::Companion(&loader), "loader"),
+            (Start::Game, "game"),
+            (Start::Companion(&overlay), "overlay"),
+            (Start::Companion(&other), "other"),
+        ];
+        let failing = |broken: &'static str| {
+            let mut started = Vec::new();
+            let result = start_each(&programs, |name| {
+                started.push(*name);
+                if *name == broken {
+                    return Err(LaunchError::NoRunner);
+                }
+
+                Ok(())
+            });
+            (result.is_ok(), started)
+        };
+
+        assert_eq!(
+            failing("overlay"),
+            (true, vec!["loader", "game", "overlay", "other"]),
+            "after"
+        );
+        assert_eq!(failing("loader"), (false, vec!["loader"]), "before");
+        assert_eq!(failing("game"), (false, vec!["loader", "game"]), "game");
+    }
 
     fn listed(id: &str) -> Install {
         Install { id: InstallId(id.to_owned()), ..Install::default() }

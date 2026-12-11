@@ -35,9 +35,18 @@ pub struct FileCopy {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompanionStep {
     pub id: ModId,
+    /// The mod's name, for an error that names the program.
+    pub name: String,
     pub exe: PathBuf,
     pub args: Vec<String>,
     pub start: CompanionStart,
+}
+
+/// One program a launch starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start<'a> {
+    Game,
+    Companion(&'a CompanionStep),
 }
 
 /// What a launch does with the enabled mods.
@@ -91,10 +100,11 @@ enum Dll<'a> {
 
 /// Decides where each mod goes for `target`.
 ///
-/// Two proxies of one name are refused.
+/// Two proxies of one name are refused, and so are two companions that start the game.
 pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
     let mut plan = Plan::default();
     let mut proxies: Vec<(String, &str)> = Vec::new();
+    let mut wrapping: Option<&str> = None;
     for loaded in mods {
         let manifest = &loaded.manifest;
         let dll = dll_choice(manifest, target);
@@ -116,9 +126,25 @@ pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
             None => {}
         }
 
-        if let Some(companion) = &manifest.companion {
+        // The game a wrapping companion starts can't be given `--server`.
+        let companion = manifest.companion.as_ref().filter(|companion| {
+            target == Target::Official || companion.start != CompanionStart::Wrapping
+        });
+        if let Some(companion) = companion {
+            if companion.start == CompanionStart::Wrapping {
+                if let Some(holder) = wrapping {
+                    return Err(ModsError::WrappingConflict {
+                        holder: holder.to_owned(),
+                        other: manifest.name.clone(),
+                    });
+                }
+
+                wrapping = Some(&manifest.name);
+            }
+
             plan.companions.push(CompanionStep {
                 id: loaded.id.clone(),
+                name: manifest.name.clone(),
                 exe: loaded.dir.join(&companion.exe),
                 args: companion.args.clone(),
                 start: companion.start,
@@ -129,6 +155,26 @@ pub fn plan(mods: &[Mod], target: Target) -> Result<Plan, ModsError> {
     }
 
     Ok(plan)
+}
+
+/// The game and its companions in the order a launch starts them, each group in plan order.
+///
+/// A wrapping companion takes the game's place, since it starts the game itself.
+pub fn start_order(companions: &[CompanionStep]) -> Vec<Start<'_>> {
+    let starting = |start: CompanionStart| {
+        companions
+            .iter()
+            .filter(move |step| step.start == start)
+            .map(Start::Companion)
+    };
+    let game = starting(CompanionStart::Wrapping)
+        .next()
+        .unwrap_or(Start::Game);
+
+    starting(CompanionStart::Before)
+        .chain([game])
+        .chain(starting(CompanionStart::After))
+        .collect()
 }
 
 /// Open Shen prefers the chainload, which an `Astrolabe.dll` proxy also becomes.
@@ -564,11 +610,11 @@ mod tests {
 
     #[test]
     fn companions_start_from_the_library_on_every_target() {
-        let mut mods = [preset("unlocker", Preset::FpsUnlocker, "unlocker.exe")];
+        let mut mods = [preset("xxmi", Preset::Xxmi, "xxmi.exe")];
         mods[0].manifest.companion = Some(CompanionProgram {
-            exe: "unlocker.exe".to_owned(),
-            args: vec!["-fps".to_owned()],
-            start: CompanionStart::Wrapping,
+            exe: "xxmi.exe".to_owned(),
+            args: vec!["--nogui".to_owned()],
+            start: CompanionStart::Before,
         });
 
         for target in [Target::Official, Target::OpenShen] {
@@ -576,15 +622,109 @@ mod tests {
             assert_eq!(
                 plan.companions,
                 [CompanionStep {
-                    id: ModId::try_from("unlocker".to_owned()).expect("valid id"),
-                    exe: PathBuf::from("/data/mods/unlocker/unlocker.exe"),
-                    args: vec!["-fps".to_owned()],
-                    start: CompanionStart::Wrapping,
+                    id: ModId::try_from("xxmi".to_owned()).expect("valid id"),
+                    name: "XXMI".to_owned(),
+                    exe: PathBuf::from("/data/mods/xxmi/xxmi.exe"),
+                    args: vec!["--nogui".to_owned()],
+                    start: CompanionStart::Before,
                 }],
                 "companion on {target:?}"
             );
             assert!(plan.skipped.is_empty(), "not skipped on {target:?}");
         }
+    }
+
+    #[test]
+    fn a_wrapping_companion_is_skipped_on_open_shen_servers() {
+        let mods = [preset("unlocker", Preset::FpsUnlocker, "unlocker.exe")];
+
+        let official = plan(&mods, Target::Official).expect("plans");
+        let open_shen = plan(&mods, Target::OpenShen).expect("plans");
+
+        assert_eq!(official.companions.len(), 1, "starts on official");
+        assert!(open_shen.companions.is_empty(), "no companion in open shen");
+        assert_eq!(
+            open_shen.skipped,
+            [ModId::try_from("unlocker".to_owned()).expect("valid id")],
+            "skipped in open shen"
+        );
+    }
+
+    fn companion(id: &str, start: CompanionStart) -> Mod {
+        Mod {
+            id: ModId::try_from(id.to_owned()).expect("valid id"),
+            dir: PathBuf::from("/data/mods").join(id),
+            manifest: ModManifest {
+                name: id.to_owned(),
+                proxy: None,
+                chainload: None,
+                companion: Some(CompanionProgram {
+                    exe: format!("{id}.exe"),
+                    args: Vec::new(),
+                    start,
+                }),
+            },
+        }
+    }
+
+    fn names(order: &[Start<'_>]) -> Vec<String> {
+        order
+            .iter()
+            .map(|start| match start {
+                Start::Game => "game".to_owned(),
+                Start::Companion(step) => step.id.to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn two_wrapping_companions_conflict_naming_the_holder() {
+        let mods = [
+            companion("unlocker", CompanionStart::Wrapping),
+            companion("loader", CompanionStart::Before),
+            companion("other", CompanionStart::Wrapping),
+        ];
+
+        let refused = plan(&mods, Target::Official);
+
+        assert!(
+            matches!(
+                refused,
+                Err(ModsError::WrappingConflict { ref holder, ref other })
+                    if holder == "unlocker" && other == "other"
+            ),
+            "conflict: {refused:?}"
+        );
+    }
+
+    #[test]
+    fn companions_start_before_then_the_game_then_after_in_plan_order() {
+        let mods = [
+            companion("late-b", CompanionStart::After),
+            companion("early-b", CompanionStart::Before),
+            companion("late-a", CompanionStart::After),
+            companion("early-a", CompanionStart::Before),
+        ];
+        let plan = plan(&mods, Target::OpenShen).expect("plans");
+
+        let order = start_order(&plan.companions);
+
+        let expected = ["early-b", "early-a", "game", "late-b", "late-a"];
+        assert_eq!(names(&order), expected);
+    }
+
+    #[test]
+    fn a_wrapping_companion_starts_in_the_games_place() {
+        let mods = [
+            companion("overlay", CompanionStart::After),
+            companion("unlocker", CompanionStart::Wrapping),
+            companion("loader", CompanionStart::Before),
+        ];
+        let plan = plan(&mods, Target::Official).expect("plans");
+
+        let order = start_order(&plan.companions);
+
+        assert_eq!(names(&order), ["loader", "unlocker", "overlay"]);
     }
 
     struct Game {

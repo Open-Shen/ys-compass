@@ -660,8 +660,26 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** ReShade on official servers under Proton shows its overlay.
   - [ ] **In-app (Linux):** gi-dlss loads as `Astrolabe.dll` on official servers.
   - [ ] **In-app (Linux):** gi-dlss loads through `chainload` in an Open Shen mode.
-  - [ ] **In-app (Linux):** an fps unlocker starts as a companion in the game's prefix and the
-    game reaches the unlocked frame rate.
+  - [ ] **In-app (Linux):** on an Official install with the FPS unlocker preset on, Start under
+    Proton starts the unlocker in the game's prefix, it starts the game itself, the frame rate
+    unlocks, Home shows the game running, and the placed files are removed after it exits.
+  - [ ] **In-app (Linux):** with the XXMI preset on, Start under Proton starts the loader in the
+    game's prefix before the game, and its mods show in game.
+  - [ ] **In-app (Linux):** with the XXMI preset on, start the game under Proton and exit it; the
+    loader closes with it, and a Start with XXMI turned off then starts the game.
+  - [ ] **In-app (Linux):** on an Official install with the FPS unlocker on, delete its exe from
+    `<data>/mods/<id>/` and press Start; the game starts without the unlocker, and the Mods page
+    no longer lists it.
+  - [ ] **In-app (Linux):** with two companions that start the game in an Official install's
+    `enabled` in `compass.toml`, Start shows an error naming both and moves no file.
+  - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, Start shows
+    the unlocker's administrator prompt, it starts the game itself, the frame rate unlocks and Home
+    shows the game running.
+  - [ ] **In-app (Windows):** with the XXMI preset on, Start shows the loader's administrator prompt
+    before the game's, and its mods show in game.
+  - [ ] **In-app (Windows):** on an Official install with the FPS unlocker preset on, decline the
+    unlocker's administrator prompt; an error names the FPS unlocker and the game folder holds no
+    placed file.
   - [ ] **In-app (Linux):** kill Compass while the game runs, exit the game, restart Compass; the
     placed files are removed.
 - [x] **MOD-3** Mods page: the client patch and GM panel rows, the library's mods with a toggle per
@@ -705,11 +723,17 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** the ban-risk and Remove dialogs are Collapse's Error dialog (red strip,
     circle-xmark) with Cancel as the accent; Add a Mod has the accent strip, the preset combo, and
     Other's name field, kind radios and Loads As field.
-  - [x] **In-app (Linux):** with a companion-only mod in the library, the page shows "Companion
-    Programs Don't Start Yet" with its whole message wrapped at Normal and Small, and its switch is
-    disabled while off; one already on can be turned off.
+  - [x] **In-app (Linux):** with a companion-only mod in the library, its switch turns it on and
+    off, and no bar says companion programs don't start.
+  - [x] **In-app (Linux):** on an Official install with the FPS unlocker preset on, turning on a
+    second mod that starts the game leaves it off and names the FPS unlocker in an Error bar under
+    its row; XXMI still turns on beside it.
   - [x] **In-app (Linux):** in Add a Mod, the FPS unlocker and XXMI presets, and Other with the
-    Companion kind, show the line saying companion programs can't be turned on yet.
+    Companion kind, show no line about companion programs.
+  - [x] **In-app (Linux):** on an install in an Open Shen mode, mods that start the game themselves
+    aren't listed, and XXMI is.
+  - [ ] **In-app (Linux):** on an install in an Open Shen mode, add the FPS unlocker preset; a Mod
+    Added bar says it shows on installs that play on the official servers.
 
 ### UI: Home and the other screens
 
