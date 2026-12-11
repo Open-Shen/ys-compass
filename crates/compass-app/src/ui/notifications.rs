@@ -5,16 +5,19 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, FocusHandle, FontWeight, Role, Text, div, text};
+use gpui_kit::{
+    AnyElement, App, Div, Entity, FocusHandle, FontWeight, Role, Stateful, Text, Window, div, text,
+    transparent_black,
+};
 
-use super::components::{Glyph, PillButton, Severity};
+use super::components::{Fills, Glyph, PillButton, Press, Severity, tooltip};
 use super::tokens;
 use crate::i18n::{t, tf};
 
 const SECS_PER_MINUTE: u64 = 60;
 const MINUTES_PER_HOUR: u64 = 60;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Entry {
     /// Unique within the session, so the popover's rows keep their ids.
     pub(crate) id: u64,
@@ -67,7 +70,12 @@ pub(crate) fn age_text(age: Duration) -> String {
 }
 
 /// The sheet's body: Collapse's informational bars, newest first, over "Clear all".
-pub(crate) fn panel(inbox: &Entity<Inbox>, sheet: &FocusHandle, cx: &App) -> AnyElement {
+pub(crate) fn panel(
+    inbox: &Entity<Inbox>,
+    sheet: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let palette = tokens::palette(cx);
     if inbox.read(cx).is_empty() {
         return v_flex()
@@ -87,7 +95,8 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, sheet: &FocusHandle, cx: &App) -> Any
             .into_any_element();
     }
 
-    let rows = inbox.read(cx).entries().map(|entry| {
+    let entries: Vec<Entry> = inbox.read(cx).entries().cloned().collect();
+    let rows = entries.iter().map(|entry| {
         let age = age_text(entry.at.elapsed());
         let (glyph, glyph_colour, _) = entry.severity.look(cx);
         let label = tf(
@@ -137,7 +146,7 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, sheet: &FocusHandle, cx: &App) -> Any
                     )
                     .child(Text::new_inaccessible(entry.text.clone().into())),
             )
-            .child(dismiss_button(entry, &age, inbox, sheet))
+            .child(dismiss_button(entry, &age, inbox, sheet, window, cx))
     });
     let clear =
         PillButton::standard("notifications-clear", t("notifications.clear_all")).on_click({
@@ -167,28 +176,50 @@ pub(crate) fn panel(inbox: &Entity<Inbox>, sheet: &FocusHandle, cx: &App) -> Any
         .into_any_element()
 }
 
+/// `WinUI` `InfoBar`'s close: a transparent square that only fills under the pointer.
 fn dismiss_button(
     entry: &Entry,
     age: &str,
     inbox: &Entity<Inbox>,
     sheet: &FocusHandle,
-) -> PillButton {
-    let name = tf(
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let palette = tokens::palette(cx);
+    let clear = transparent_black();
+    let label = tf(
         "notifications.dismiss",
         &[("name", &entry.name), ("age", &age)],
     );
     let (inbox, sheet, id) = (inbox.clone(), sheet.clone(), entry.id);
 
-    PillButton::icon(("notification-dismiss", id), Glyph::Close, name).on_click(
-        move |_, window, cx| {
-            inbox.update(cx, |inbox, cx| {
-                inbox.dismiss(id);
-                cx.notify();
-            });
-            // The pressed button is gone, so we focus the sheet or Escape stops closing it.
-            sheet.focus(window, cx);
+    Press {
+        role: Role::Button,
+        label: label.clone().into(),
+        fills: Fills {
+            rest: clear,
+            hover: palette.nav_hover,
+            pressed: palette.nav_pressed,
+            disabled: clear,
         },
-    )
+        text: Fills::text(palette),
+        disabled: false,
+        focus: None,
+    }
+    .build(("notification-dismiss", id), window, cx)
+    .justify_center()
+    .size(tokens::INFO_BAR_CLOSE)
+    .rounded(tokens::RADIUS_CONTROL)
+    .tooltip(tooltip(label))
+    .child(Icon::new(Glyph::Close).with_size(tokens::ICON))
+    .on_click(move |_, window, cx| {
+        inbox.update(cx, |inbox, cx| {
+            inbox.dismiss(id);
+            cx.notify();
+        });
+        // The pressed button is gone, so we focus the sheet or Escape stops closing it.
+        sheet.focus(window, cx);
+    })
 }
 
 #[cfg(test)]
