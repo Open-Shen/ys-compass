@@ -45,7 +45,6 @@ use crate::terminal::{Command, Spawned, Terminal, TerminalEvent};
 /// Loading the resource pack takes a while on a slow disk, and `/healthz` waits for all of it.
 const READY_TIMEOUT: Duration = Duration::from_secs(300);
 const TICK: Duration = Duration::from_millis(500);
-const KEYS_DIR: &str = "resources/keys";
 const BYTES_PER_MB: f64 = 1_000_000.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -490,7 +489,7 @@ impl ServerPage {
 
     fn check_files(&mut self) {
         self.missing = self.paths.missing();
-        self.keys_missing = !self.paths.working_dir.join(KEYS_DIR).is_dir();
+        self.keys_missing = !self.paths.keys_dir().is_dir();
         self.config_exists = self.paths.config().is_file();
     }
 
@@ -1370,7 +1369,7 @@ impl ServerPage {
             ));
         }
         if self.keys_missing && !self.is_running() && self.missing.is_empty() {
-            let folder = self.paths.working_dir.join(KEYS_DIR);
+            let folder = self.paths.keys_dir();
             notes.push(bar(
                 "server-keys-missing",
                 t("server.keys_title"),

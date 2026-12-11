@@ -13,6 +13,7 @@ use super::autopatch::{self, AutopatchError};
 use crate::settings;
 
 const CONFIG_FILE: &str = "open-shen.toml";
+const KEYS_DIR: &str = "resources/keys";
 const RESOURCES_FILE: &str = "resources.zip";
 const SERVER_DIR: &str = "server";
 
@@ -94,6 +95,10 @@ impl ServerPaths {
 
     pub fn config(&self) -> PathBuf {
         self.working_dir.join(CONFIG_FILE)
+    }
+
+    pub fn keys_dir(&self) -> PathBuf {
+        self.working_dir.join(KEYS_DIR)
     }
 
     /// The files not on disk, counting a binary without its execute bit on Unix.
