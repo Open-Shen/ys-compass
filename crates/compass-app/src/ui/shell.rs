@@ -1025,13 +1025,7 @@ impl Shell {
                 .children(self.home.clone())
                 .into_any_element(),
             (Page::GameSettings | Page::GameRepair, ..) if !installed => repair::not_installed(cx),
-            // The page draws its own title.
-            (Page::GameSettings, Some(page), _) => div()
-                .size_full()
-                .pt(tokens::PAGE_MARGIN_TOP)
-                .px(tokens::PAGE_MARGIN_X)
-                .child(page.clone())
-                .into_any_element(),
+            (Page::GameSettings, Some(page), _) => page.clone().into_any_element(),
             (Page::GameRepair, _, Some(page)) => page.clone().into_any_element(),
             (Page::GameSettings | Page::GameRepair, ..) => repair::not_installed(cx),
             (Page::AppSettings, ..) => div()
