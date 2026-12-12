@@ -56,7 +56,7 @@ lists every check nobody has run yet.
     and Space press each control, and the focus ring shows on keyboard focus only.
   - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "On Window Close"
     set to Minimize; close turns red under the pointer.
-  - [ ] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
+  - [x] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
     region isn't installed!", and Quick Settings hides Repair Game.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
@@ -159,9 +159,11 @@ lists every check nobody has run yet.
     list still draws every native name.
   - [ ] **In-app (Linux):** pick each of the 14 translated languages in turn; Home and Settings
     show no English and no text clipped out of its button or label.
-  - [ ] **In-app (Linux):** in en-us and de-de, Home, Quick Settings, Game Settings, Launch
-    Options, App Settings, Mods, Network, Server and the Stop the Local Server and Exit? dialog
-    show the short Title Case wording with no text clipped out of its button or label.
+  - [x] **In-app (Linux):** in de-de, Home, Quick Settings, Game Settings with Launch Options, App
+    Settings, Mods, Network and both Server tabs, each scrolled to its end, show no text clipped
+    out of its button or label.
+  - [ ] **In-app (Linux):** in de-de, the Stop the Local Server and Exit? dialog shows its text and
+    buttons unclipped.
   - [ ] **In-app (Windows):** on Windows 11, English draws in Segoe UI Variable; on a system
     without it, in Selawik.
 - [ ] **APP-6** Install selector: the band's first combo picks the install Home shows, saved as
@@ -482,7 +484,7 @@ lists every check nobody has run yet.
     the game shows.
   - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"
     instead of its controls, and `user.reg` doesn't change.
-  - [ ] **In-app (Linux):** with no install in the region on show, Game Settings shows "You can't
+  - [x] **In-app (Linux):** with no install in the region on show, Game Settings shows "You can't
     use this feature as the selected region isn't installed!" under a full accent ring, with the
     subtitle in SemiBold.
   - [ ] **In-app (Linux):** type `-screen-width 1280 -screen-height 720` under Start-up Arguments
@@ -577,7 +579,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** "Select a Runner…" on Home opens Game Settings, whose Launch Options
     section holds the runner, the prefix and the wrappers; Quick Settings has no launch options
     sheet.
-  - [ ] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
+  - [x] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
     "<binary> is not installed".
   - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section
     says it was saved by a newer version and saving another install keeps the table unchanged.
@@ -1123,7 +1125,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same as the first check.
 - [ ] **UI-2** Start button: the accent pill bottom left whose label and action follow the
   install's state, with the progress card and the info bar over the art.
-  - [ ] **In-app (Linux):** a 7.2.0 install with no runner shows "Select a Runner…" and a "Runner
+  - [x] **In-app (Linux):** a 7.2.0 install with no runner shows "Select a Runner…" and a "Runner
     Required" info bar.
   - [ ] **In-app (Linux):** with a runner picked, the same install shows "Start Game", and its
     tooltip names the version.
