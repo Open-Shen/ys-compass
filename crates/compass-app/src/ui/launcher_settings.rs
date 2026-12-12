@@ -115,7 +115,8 @@ impl LauncherSettings {
         section("section-language", t("settings.app_language")).child(combo)
     }
 
-    fn behaviour(&self, launcher: &Launcher) -> Div {
+    /// Leaves out the close choice when the compositor can't minimize, Hyprland for one.
+    fn behaviour(&self, launcher: &Launcher, window: &Window) -> Div {
         let store = self.store.clone();
         let close = ComboBox::new(
             "close-behaviour",
@@ -139,7 +140,9 @@ impl LauncherSettings {
             .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx));
 
         section("section-behaviour", t("settings.app_behaviour"))
-            .child(labelled(t("settings.close"), close))
+            .when(window.window_controls().minimize, |section| {
+                section.child(labelled(t("settings.close"), close))
+            })
             .child(h_flex().child(quit))
     }
 
@@ -566,7 +569,7 @@ impl Render for LauncherSettings {
             .gap(tokens::SECTION_GAP + tokens::BUTTON_GAP)
             .child(title)
             .child(self.language(cx))
-            .child(self.behaviour(&launcher))
+            .child(self.behaviour(&launcher, window))
             .child(self.themes(&launcher, cx))
             .child(self.app_background(&launcher, cx))
             .child(self.window_size(window))
