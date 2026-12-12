@@ -192,7 +192,7 @@
   "launch.offline_downloading": "请等待 Open Shen 服务器下载完成。",
   "launch.offline_failed": "无法为离线模式注册 Open Shen 服务器。",
   "launch.offline_game_running": "另一个安装已在离线模式下运行。",
-  "launch.offline_other_server": "{path} 已注册为离线服务器，便携版不会替换它。请改用已安装的 YS Compass 以离线模式游玩。",
+  "launch.offline_other_server": "{path} 已注册为离线服务器，便携版 YS Compass 不会替换它。请改用已安装的 YS Compass 以离线模式游玩。",
   "launch.offline_server_running": "本地服务器正在运行。离线游玩前请先将其停止。",
   "launch.offline_user_dir": "Open Shen 服务器没有有效的用户文件夹。请用其安装程序修复 Open Shen。",
   "launch.patch_failed": "无法应用客户端补丁。",

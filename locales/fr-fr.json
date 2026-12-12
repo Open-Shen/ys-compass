@@ -192,7 +192,7 @@
   "launch.offline_downloading": "Attendez la fin du téléchargement du serveur Open Shen.",
   "launch.offline_failed": "Impossible d'enregistrer le serveur Open Shen pour le mode Hors ligne.",
   "launch.offline_game_running": "Une autre installation est déjà lancée en mode Hors ligne.",
-  "launch.offline_other_server": "{path} est déjà enregistré comme serveur Hors ligne, et une copie portable ne le remplacera pas. Jouez plutôt Hors ligne depuis un YS Compass installé.",
+  "launch.offline_other_server": "{path} est déjà enregistré comme serveur Hors ligne, et un YS Compass portable ne le remplacera pas. Jouez plutôt Hors ligne depuis un YS Compass installé.",
   "launch.offline_server_running": "Le serveur local est en cours d'exécution. Arrêtez-le avant de jouer en mode Hors ligne.",
   "launch.offline_user_dir": "Le serveur Open Shen n'a aucun dossier utilisateur valide. Réparez Open Shen avec son installateur.",
   "launch.patch_failed": "Impossible d'appliquer le patch client.",

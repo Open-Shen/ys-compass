@@ -192,7 +192,7 @@
   "launch.offline_downloading": "Open Shen sunucusunun indirilmesinin bitmesini bekleyin.",
   "launch.offline_failed": "Open Shen sunucusu Çevrimdışı mod için kaydedilemedi.",
   "launch.offline_game_running": "Başka bir kurulum zaten Çevrimdışı modda çalışıyor.",
-  "launch.offline_other_server": "{path} zaten Çevrimdışı sunucusu olarak kayıtlı ve taşınabilir bir kopya onu değiştirmez. Bunun yerine yüklü bir YS Compass'tan Çevrimdışı oynayın.",
+  "launch.offline_other_server": "{path} zaten Çevrimdışı sunucusu olarak kayıtlı ve taşınabilir bir YS Compass onu değiştirmez. Bunun yerine yüklü bir YS Compass'tan Çevrimdışı oynayın.",
   "launch.offline_server_running": "Yerel sunucu şu anda çalışıyor. Çevrimdışı oynamadan önce durdurun.",
   "launch.offline_user_dir": "Open Shen sunucusunun geçerli bir kullanıcı klasörü yok. Open Shen'i yükleyicisiyle onarın.",
   "launch.patch_failed": "İstemci yaması uygulanamadı.",

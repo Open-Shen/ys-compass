@@ -192,7 +192,7 @@
   "launch.offline_downloading": "Open Shen 서버 다운로드가 끝날 때까지 기다리세요.",
   "launch.offline_failed": "오프라인용 Open Shen 서버를 등록하지 못했습니다.",
   "launch.offline_game_running": "다른 설치가 이미 오프라인 모드로 실행 중입니다.",
-  "launch.offline_other_server": "{path}이(가) 이미 오프라인 서버로 등록되어 있으며, 포터블 사본으로는 바꿀 수 없습니다. 설치된 YS Compass에서 오프라인으로 플레이하세요.",
+  "launch.offline_other_server": "{path}이(가) 이미 오프라인 서버로 등록되어 있으며, 포터블 YS Compass로는 바꿀 수 없습니다. 설치된 YS Compass에서 오프라인으로 플레이하세요.",
   "launch.offline_server_running": "로컬 서버가 실행 중입니다. 오프라인으로 플레이하기 전에 중지하세요.",
   "launch.offline_user_dir": "Open Shen 서버에 올바른 사용자 폴더가 없습니다. 설치 프로그램으로 Open Shen을 복구하세요.",
   "launch.patch_failed": "클라이언트 패치를 적용하지 못했습니다.",

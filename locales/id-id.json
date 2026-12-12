@@ -192,7 +192,7 @@
   "launch.offline_downloading": "Tunggu hingga unduhan server Open Shen selesai.",
   "launch.offline_failed": "Tidak dapat mendaftarkan server Open Shen untuk mode Offline.",
   "launch.offline_game_running": "Instalasi lain sudah berjalan dalam mode Offline.",
-  "launch.offline_other_server": "{path} sudah terdaftar sebagai server Offline, dan salinan portabel tidak akan menggantinya. Mainkan Offline dari YS Compass yang terpasang.",
+  "launch.offline_other_server": "{path} sudah terdaftar sebagai server Offline, dan YS Compass portabel tidak akan menggantinya. Mainkan Offline dari YS Compass yang terpasang.",
   "launch.offline_server_running": "Server lokal sedang berjalan. Hentikan sebelum bermain Offline.",
   "launch.offline_user_dir": "Server Open Shen tidak memiliki folder pengguna yang valid. Perbaiki Open Shen dengan penginstalnya.",
   "launch.patch_failed": "Tidak dapat menerapkan patch klien.",

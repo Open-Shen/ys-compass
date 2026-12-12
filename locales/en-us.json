@@ -192,7 +192,7 @@
   "launch.offline_downloading": "Wait for the Open Shen server download to finish.",
   "launch.offline_failed": "Unable to register the Open Shen server for Offline.",
   "launch.offline_game_running": "Another installation is already running in Offline mode.",
-  "launch.offline_other_server": "{path} is already registered as the Offline server, and a portable copy will not replace it. Play Offline from an installed YS Compass instead.",
+  "launch.offline_other_server": "{path} is already registered as the Offline server, and a portable YS Compass will not replace it. Play Offline from an installed YS Compass instead.",
   "launch.offline_server_running": "The Local Server is currently running. Stop it before playing Offline.",
   "launch.offline_user_dir": "The Open Shen server has no valid user folder. Repair Open Shen with its installer.",
   "launch.patch_failed": "Unable to apply the client patch.",
