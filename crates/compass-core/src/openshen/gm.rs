@@ -15,6 +15,7 @@ use super::autopatch::{self, AutopatchError};
 const GM_DIR: &str = "gm";
 const GM_FILE: &str = "gm_overlay.dll";
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(10);
+const MANIFEST_LIMIT: u64 = 64 * 1024;
 
 /// Two fetches at once would write one `.part` file between them.
 static FETCHING: Mutex<()> = Mutex::const_new(());
@@ -22,7 +23,7 @@ static FETCHING: Mutex<()> = Mutex::const_new(());
 #[derive(Debug, thiserror::Error)]
 pub enum GmError {
     #[error("GM panel manifest: {0}")]
-    Request(#[from] reqwest::Error),
+    Request(#[from] ureq::Error),
     #[error("GM panel manifest: {0}")]
     Parse(#[from] serde_json::Error),
     #[error("GM panel manifest has schema {0}, not 1")]
@@ -70,7 +71,10 @@ pub async fn fetch(
 ) -> Result<PathBuf, GmError> {
     let _one_at_a_time = FETCHING.lock().await;
     let path = gm_file(data_dir);
-    let manifest = match fetch_manifest().await {
+    let manifest = autopatch::blocking(fetch_manifest)
+        .await
+        .unwrap_or_else(|error| Err(AutopatchError::from(error).into()));
+    let manifest = match manifest {
         Ok(manifest) => manifest,
         Err(error) if path.is_file() => {
             warn!("using the kept GM panel, the manifest didn't come: {error}");
@@ -107,18 +111,21 @@ pub async fn fetch(
     Ok(path)
 }
 
-async fn fetch_manifest() -> Result<Manifest, GmError> {
-    let http = reqwest::Client::builder()
+/// Through ureq, as the installer's own manifests are, so both see the same proxy.
+fn fetch_manifest() -> Result<Manifest, GmError> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(true)
+        .timeout_global(Some(MANIFEST_TIMEOUT))
         .user_agent(autopatch::user_agent())
-        .timeout(MANIFEST_TIMEOUT)
-        .build()?;
-    let body = http
+        .build()
+        .into();
+    let body = agent
         .get(manifest_url(DEFAULT_AUTOPATCH))
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+        .call()?
+        .body_mut()
+        .with_config()
+        .limit(MANIFEST_LIMIT)
+        .read_to_vec()?;
 
     parse_manifest(&body)
 }
