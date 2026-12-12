@@ -44,7 +44,7 @@
   "game_settings.hosted_help": "서버 URL을 입력하세요. IP 주소를 직접 입력해도 됩니다. 예: https://openshen.net",
   "game_settings.hosted_https_port": "포트 443에는 https가 필요합니다. 대신 {url}을(를) 사용하세요.",
   "game_settings.hosted_invalid": "서버 주소가 올바르지 않습니다. 예: https://openshen.net",
-  "game_settings.hosted_placeholder": "https://play.example.org",
+  "game_settings.hosted_placeholder": "https://openshen.net",
   "game_settings.no_settings": "게임 설정을 찾을 수 없습니다. 게임을 한 번 실행하면 생성됩니다.",
   "game_settings.reading": "게임 설정을 읽는 중",
   "game_settings.resolution": "해상도",

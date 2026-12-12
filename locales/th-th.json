@@ -44,7 +44,7 @@
   "game_settings.hosted_help": "พิมพ์ URL ของเซิร์ฟเวอร์ ใช้ IP โดยตรงก็ได้ ตัวอย่าง: https://openshen.net",
   "game_settings.hosted_https_port": "พอร์ต 443 ต้องใช้ https ให้ใช้ {url} แทน",
   "game_settings.hosted_invalid": "ที่อยู่เซิร์ฟเวอร์ไม่ถูกต้อง ตัวอย่าง: https://openshen.net",
-  "game_settings.hosted_placeholder": "https://play.example.org",
+  "game_settings.hosted_placeholder": "https://openshen.net",
   "game_settings.no_settings": "ไม่พบการตั้งค่าเกม เปิดเกมหนึ่งครั้งเพื่อสร้างการตั้งค่า",
   "game_settings.reading": "กำลังอ่านการตั้งค่าเกม",
   "game_settings.resolution": "ความละเอียด",

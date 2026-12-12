@@ -44,7 +44,7 @@
   "game_settings.hosted_help": "Gib die URL des Servers ein. Eine direkte IP ist ebenfalls möglich. Beispiel: https://openshen.net",
   "game_settings.hosted_https_port": "Port 443 erfordert https. Verwende stattdessen {url}.",
   "game_settings.hosted_invalid": "Ungültige Serveradresse. Beispiel: https://openshen.net",
-  "game_settings.hosted_placeholder": "https://play.example.org",
+  "game_settings.hosted_placeholder": "https://openshen.net",
   "game_settings.no_settings": "Keine Spieleinstellungen gefunden. Starte das Spiel einmal, um sie anzulegen.",
   "game_settings.reading": "Spieleinstellungen werden gelesen",
   "game_settings.resolution": "Auflösung",

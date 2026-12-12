@@ -381,6 +381,7 @@ under the pointer with WinUI's subtle hover and pressed fills.
 | The launcher's own settings | App Settings | launcher settings, preferences |
 | Closing the launcher | Exit | Quit |
 | Killing the server at once | Terminate | Force Stop, force stop |
+| The user's own PC | computer | machine |
 
 ## Platform notes
 

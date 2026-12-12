@@ -44,7 +44,7 @@
   "game_settings.hosted_help": "Sunucunun URL'sini yazın. Doğrudan IP de kullanılabilir. Örnek: https://openshen.net",
   "game_settings.hosted_https_port": "443 portu https gerektirir. Bunun yerine {url} kullanın.",
   "game_settings.hosted_invalid": "Geçersiz sunucu adresi. Örnek: https://openshen.net",
-  "game_settings.hosted_placeholder": "https://play.example.org",
+  "game_settings.hosted_placeholder": "https://openshen.net",
   "game_settings.no_settings": "Oyun ayarı bulunamadı. Ayarların oluşması için oyunu bir kez başlatın.",
   "game_settings.reading": "Oyun ayarları okunuyor",
   "game_settings.resolution": "Çözünürlük",
