@@ -156,6 +156,7 @@
   "job.error_server": "Risposta non valida dai server HoYoverse. Riprova più tardi.",
   "job.error_settling": "Ripristino dei file del gioco in corso. Riprova tra un momento.",
   "job.error_settling_running": "Il gioco è in esecuzione.",
+  "job.error_shared": "Impossibile continuare: {path} è condiviso con un'altra installazione.",
   "job.error_stopped": "L'operazione si è interrotta inaspettatamente.",
   "job.error_update_first": "Aggiorna alla versione {version} prima di pre-installare.",
   "job.eta_hours": "{hours} h {minutes} min rimanenti",

@@ -156,6 +156,7 @@
   "job.error_server": "HoYoverse sunucularından geçersiz bir yanıt alındı. Lütfen daha sonra yeniden deneyin.",
   "job.error_settling": "Oyun dosyaları geri yükleniyor. Lütfen birazdan yeniden deneyin.",
   "job.error_settling_running": "Oyun şu anda çalışıyor.",
+  "job.error_shared": "Devam edilemiyor: {path} başka bir kurulumla paylaşılıyor.",
   "job.error_stopped": "Görev beklenmedik şekilde durdu.",
   "job.error_update_first": "Ön indirmeden önce {version} sürümüne güncelleyin.",
   "job.eta_hours": "{hours} sa {minutes} dk kaldı",

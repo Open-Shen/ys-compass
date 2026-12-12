@@ -917,7 +917,7 @@ mod tests {
             .delete(link.clone(), LinkedFiles::Delete, vec![folder.clone()])
             .await;
         assert!(
-            matches!(refused, Err(JobError::Game(GameError::LinkIntoGame(_)))),
+            matches!(refused, Err(JobError::Game(GameError::Shared(_)))),
             "{refused:?}"
         );
         assert!(

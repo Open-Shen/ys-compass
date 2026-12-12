@@ -49,8 +49,10 @@ pub enum GameError {
     LinkUnreachable(PathBuf),
     #[error("{0} is a link into the game folder or another link's target")]
     LinkOverlaps(PathBuf),
-    #[error("{0} is a link into another game folder or a listed install")]
+    #[error("{0} is a link into another game folder")]
     LinkIntoGame(PathBuf),
+    #[error("{0} is shared with another listed install")]
+    Shared(PathBuf),
     #[error("{0} is reached through a link, so Compass won't delete it")]
     LinkedFolder(PathBuf),
     #[error("{0} holds files that aren't the game's")]

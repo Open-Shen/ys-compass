@@ -156,6 +156,7 @@
   "job.error_server": "HoYoverse のサーバーから無効な応答を受信しました。しばらくしてからもう一度お試しください。",
   "job.error_settling": "ゲームファイルを復元しています。少し待ってからもう一度お試しください。",
   "job.error_settling_running": "ゲームが実行中です。",
+  "job.error_shared": "続行できません：{path} は別のインストールと共有されています。",
   "job.error_stopped": "ジョブが予期せず停止しました。",
   "job.error_update_first": "事前ダウンロードの前に {version} に更新してください。",
   "job.eta_hours": "残り {hours} 時間 {minutes} 分",

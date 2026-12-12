@@ -156,6 +156,7 @@
   "job.error_server": "Серверы HoYoverse вернули недопустимый ответ. Повторите попытку позже.",
   "job.error_settling": "Восстановление файлов игры. Повторите попытку чуть позже.",
   "job.error_settling_running": "Игра сейчас запущена.",
+  "job.error_shared": "Не удалось продолжить: {path} используется другой установкой.",
   "job.error_stopped": "Задача неожиданно остановилась.",
   "job.error_update_first": "Перед предзагрузкой обновите игру до {version}.",
   "job.eta_hours": "Осталось {hours} ч {minutes} мин",

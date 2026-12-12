@@ -156,6 +156,7 @@
   "job.error_server": "Se recibió una respuesta no válida de los servidores de HoYoverse. Inténtalo de nuevo más tarde.",
   "job.error_settling": "Restaurando los archivos del juego. Inténtalo de nuevo en un momento.",
   "job.error_settling_running": "El juego está en ejecución.",
+  "job.error_shared": "No se puede continuar: {path} se comparte con otra instalación.",
   "job.error_stopped": "La tarea se detuvo de forma inesperada.",
   "job.error_update_first": "Actualiza a {version} antes de preinstalar.",
   "job.eta_hours": "Quedan {hours} h {minutes} min",

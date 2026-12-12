@@ -251,6 +251,7 @@ pub(crate) fn game_error_text(error: &GameError) -> String {
         GameError::LinkIntoGame(path) => {
             tf("job.error_link_into_game", &[("path", &path.display())])
         }
+        GameError::Shared(path) => tf("job.error_shared", &[("path", &path.display())]),
         GameError::LinkedFolder(path) => {
             tf("job.error_linked_folder", &[("path", &path.display())])
         }

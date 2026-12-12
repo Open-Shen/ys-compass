@@ -156,6 +156,7 @@
   "job.error_server": "Ungültige Antwort von den HoYoverse-Servern erhalten. Bitte versuche es später erneut.",
   "job.error_settling": "Spieldateien werden wiederhergestellt. Bitte versuche es gleich noch einmal.",
   "job.error_settling_running": "Das Spiel läuft gerade.",
+  "job.error_shared": "Fortfahren nicht möglich: {path} wird mit einer anderen Installation geteilt.",
   "job.error_stopped": "Die Aufgabe wurde unerwartet beendet.",
   "job.error_update_first": "Vor dem Vorab-Download auf {version} aktualisieren.",
   "job.eta_hours": "Noch {hours} Std. {minutes} Min.",

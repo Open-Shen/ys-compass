@@ -156,6 +156,7 @@
   "job.error_server": "HoYoverse 服务器返回了无效的响应。请稍后重试。",
   "job.error_settling": "正在还原游戏文件。请稍后重试。",
   "job.error_settling_running": "游戏正在运行。",
+  "job.error_shared": "无法继续：{path} 与另一个安装共用。",
   "job.error_stopped": "任务意外停止。",
   "job.error_update_first": "请先更新到 {version}，再进行预下载。",
   "job.eta_hours": "剩余 {hours} 小时 {minutes} 分钟",

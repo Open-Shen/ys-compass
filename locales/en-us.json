@@ -156,6 +156,7 @@
   "job.error_server": "Received an invalid response from the HoYoverse servers. Please try again later.",
   "job.error_settling": "Restoring game files. Please try again in a moment.",
   "job.error_settling_running": "The game is currently running.",
+  "job.error_shared": "Unable to continue: {path} is shared with another installation.",
   "job.error_stopped": "The job stopped unexpectedly.",
   "job.error_update_first": "Update to {version} before preloading.",
   "job.eta_hours": "{hours} h {minutes} min left",

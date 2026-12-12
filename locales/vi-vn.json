@@ -156,6 +156,7 @@
   "job.error_server": "Nhận được phản hồi không hợp lệ từ máy chủ HoYoverse. Hãy thử lại sau.",
   "job.error_settling": "Đang khôi phục tệp trò chơi. Hãy thử lại sau giây lát.",
   "job.error_settling_running": "Trò chơi đang chạy.",
+  "job.error_shared": "Không thể tiếp tục: {path} được dùng chung với một bản cài đặt khác.",
   "job.error_stopped": "Tác vụ dừng đột ngột.",
   "job.error_update_first": "Hãy cập nhật lên {version} trước khi tải trước.",
   "job.eta_hours": "Còn {hours} giờ {minutes} phút",

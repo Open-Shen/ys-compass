@@ -156,6 +156,7 @@
   "job.error_server": "ได้รับการตอบกลับที่ไม่ถูกต้องจากเซิร์ฟเวอร์ HoYoverse โปรดลองอีกครั้งภายหลัง",
   "job.error_settling": "กำลังกู้คืนไฟล์เกม โปรดลองอีกครั้งในอีกสักครู่",
   "job.error_settling_running": "เกมกำลังทำงานอยู่",
+  "job.error_shared": "ไม่สามารถดำเนินการต่อได้: {path} ใช้ร่วมกับการติดตั้งอื่น",
   "job.error_stopped": "งานหยุดลงโดยไม่คาดคิด",
   "job.error_update_first": "อัปเดตเป็น {version} ก่อนดาวน์โหลดล่วงหน้า",
   "job.eta_hours": "เหลืออีก {hours} ชม. {minutes} นาที",

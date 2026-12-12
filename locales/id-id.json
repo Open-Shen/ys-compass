@@ -156,6 +156,7 @@
   "job.error_server": "Respons dari server HoYoverse tidak valid. Coba lagi nanti.",
   "job.error_settling": "Memulihkan file game. Coba lagi sebentar lagi.",
   "job.error_settling_running": "Game sedang berjalan.",
+  "job.error_shared": "Tidak dapat melanjutkan: {path} dipakai bersama instalasi lain.",
   "job.error_stopped": "Tugas berhenti secara tak terduga.",
   "job.error_update_first": "Perbarui ke {version} sebelum pra-unduh.",
   "job.eta_hours": "Sisa {hours} jam {minutes} mnt",
