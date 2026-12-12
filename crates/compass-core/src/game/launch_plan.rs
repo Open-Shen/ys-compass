@@ -78,7 +78,7 @@ pub enum LaunchFilesError {
     StaleBackup,
     #[error("{0} is a link, so the client patch can't be swapped in")]
     PatchThroughLink(PathBuf),
-    #[error("Astrolabe.dll isn't a client Compass knows, so it went to {}", .0.display())]
+    #[error("nothing at hand could replace Astrolabe.dll, so it went to {}", .0.display())]
     MovedAside(PathBuf),
     /// `original`: an original sits beside the game too.
     #[error("Astrolabe.dll is neither the game's own nor a client Compass knows")]
