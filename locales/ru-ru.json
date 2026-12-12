@@ -417,7 +417,7 @@
   "notify.job_failed": "Задача «{job}» для {name} не выполнена. {reason}",
   "notify.launch_failed": "Не удалось запустить {name}. {reason}",
   "notify.relocate_failed": "Не удалось изменить расположение {name}. {reason}",
-  "notify.remove_failed": "Не удалось удалить папку {name}. {reason}",
+  "notify.remove_failed": "Не удалось завершить удаление {name}. {reason}",
   "notify.remove_kept": "Установка {name} не удалена. {reason}",
   "overlay.not_installed_message": "Сначала скачайте игру на странице «Лаунчер»!",
   "overlay.not_installed_title": "Эта функция недоступна: выбранный регион не установлен!",

@@ -417,7 +417,7 @@
   "notify.job_failed": "{job} {name} gagal. {reason}",
   "notify.launch_failed": "Tidak dapat memulai {name}. {reason}",
   "notify.relocate_failed": "Tidak dapat mengubah lokasi {name}. {reason}",
-  "notify.remove_failed": "Tidak dapat menghapus folder {name}. {reason}",
+  "notify.remove_failed": "Tidak dapat menyelesaikan penghapusan {name}. {reason}",
   "notify.remove_kept": "{name} tidak dihapus. {reason}",
   "overlay.not_installed_message": "Unduh game terlebih dahulu di halaman Peluncur!",
   "overlay.not_installed_title": "Fitur ini tidak dapat digunakan karena wilayah yang dipilih belum terpasang!",

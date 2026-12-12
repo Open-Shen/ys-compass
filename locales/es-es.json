@@ -417,7 +417,7 @@
   "notify.job_failed": "Error en {job} de {name}. {reason}",
   "notify.launch_failed": "No se pudo iniciar {name}. {reason}",
   "notify.relocate_failed": "No se pudo cambiar la ubicación de {name}. {reason}",
-  "notify.remove_failed": "No se pudo eliminar la carpeta de {name}. {reason}",
+  "notify.remove_failed": "No se pudo completar la desinstalación de {name}. {reason}",
   "notify.remove_kept": "No se eliminó {name}. {reason}",
   "overlay.not_installed_message": "¡Descarga primero el juego en la página del Launcher!",
   "overlay.not_installed_title": "¡No puedes usar esta función porque la región seleccionada no está instalada!",

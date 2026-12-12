@@ -417,7 +417,7 @@
   "notify.job_failed": "{job} of {name} failed. {reason}",
   "notify.launch_failed": "Unable to start {name}. {reason}",
   "notify.relocate_failed": "Unable to change the location of {name}. {reason}",
-  "notify.remove_failed": "Unable to delete the folder of {name}. {reason}",
+  "notify.remove_failed": "Unable to finish uninstalling {name}. {reason}",
   "notify.remove_kept": "{name} was not removed. {reason}",
   "overlay.not_installed_message": "Please download the game first on the Launcher page!",
   "overlay.not_installed_title": "You can't use this feature as the selected region isn't installed!",

@@ -417,7 +417,7 @@
   "notify.job_failed": "{name} 的{job}失败。{reason}",
   "notify.launch_failed": "无法启动 {name}。{reason}",
   "notify.relocate_failed": "无法更改 {name} 的位置。{reason}",
-  "notify.remove_failed": "无法删除 {name} 的文件夹。{reason}",
+  "notify.remove_failed": "无法完成卸载 {name}。{reason}",
   "notify.remove_kept": "未移除 {name}。{reason}",
   "overlay.not_installed_message": "请先在启动器页面下载游戏！",
   "overlay.not_installed_title": "所选区服尚未安装，无法使用此功能！",

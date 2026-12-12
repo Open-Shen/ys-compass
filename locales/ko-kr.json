@@ -417,7 +417,7 @@
   "notify.job_failed": "{name}의 {job}에 실패했습니다. {reason}",
   "notify.launch_failed": "{name}을(를) 시작하지 못했습니다. {reason}",
   "notify.relocate_failed": "{name}의 위치를 변경하지 못했습니다. {reason}",
-  "notify.remove_failed": "{name}의 폴더를 삭제하지 못했습니다. {reason}",
+  "notify.remove_failed": "{name}의 삭제를 완료하지 못했습니다. {reason}",
   "notify.remove_kept": "{name}은(는) 삭제되지 않았습니다. {reason}",
   "overlay.not_installed_message": "먼저 런처 페이지에서 게임을 다운로드하세요!",
   "overlay.not_installed_title": "선택한 지역이 설치되지 않아 이 기능을 사용할 수 없습니다!",

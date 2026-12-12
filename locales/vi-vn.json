@@ -417,7 +417,7 @@
   "notify.job_failed": "{job} {name} thất bại. {reason}",
   "notify.launch_failed": "Không thể khởi động {name}. {reason}",
   "notify.relocate_failed": "Không thể đổi vị trí của {name}. {reason}",
-  "notify.remove_failed": "Không thể xóa thư mục của {name}. {reason}",
+  "notify.remove_failed": "Không thể hoàn tất gỡ cài đặt {name}. {reason}",
   "notify.remove_kept": "{name} chưa được gỡ bỏ. {reason}",
   "overlay.not_installed_message": "Hãy tải trò chơi ở trang Trình khởi chạy trước!",
   "overlay.not_installed_title": "Không thể dùng tính năng này vì khu vực đã chọn chưa được cài đặt!",
