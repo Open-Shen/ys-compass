@@ -627,17 +627,23 @@ lists every check nobody has run yet.
     linked into another game folder, press Start Game; the launch refuses with "points into
     another game installation" and nothing is placed in the other folder.
 
-- [ ] **GAME-16** Restore one game file: Restore Files with no copy of the game's own
+- [x] **GAME-16** Restore one game file: Restore Files with no copy of the game's own
   `Astrolabe.dll` at hand downloads just that file of the installed version, checks it against
   `pkg_version`, puts it in place and deletes the download folder.
-  - [x] **In-app (Linux):** on a scratch 7.2.0 install whose `pkg_version` lists the live
+  - [ ] **In-app (Linux):** on a scratch 7.2.0 install whose `pkg_version` lists the live
     `Astrolabe.dll` md5, with another server's `Plugins/Astrolabe.dll` and no original, press
     Restore Files in the "Custom Server Patch Detected" dialog; within seconds the game's own
     file is in `Plugins`, the other one is `Astrolabe.dll.aside`, no notice shows and
     `<data>/foreign/fetch/<install>` is gone.
-  - [x] **In-app (Linux):** same, with an md5 in `pkg_version` the download doesn't match; the
+  - [ ] **In-app (Linux):** same, with an md5 in `pkg_version` the download doesn't match; the
     notice reads "Unable to download Astrolabe.dll. Repair the game before playing.", the other
-    server's file stays aside and nothing is left in `Plugins`.
+    server's file is still `Plugins/Astrolabe.dll`, and the next Start Game opens the dialog again.
+  - [ ] **In-app (Linux):** same as the first, with the game's own `Astrolabe.dll` in `Plugins`
+    and an older md5 in `pkg_version`; Start Game opens the dialog, Restore Files downloads the
+    file, sets nothing aside and logs that `pkg_version` is stale.
+  - [ ] **In-app (Linux):** the first check on a CN install, with `YuanShen_Data`.
+  - [ ] **In-app (Linux):** after Compass's own Update, then its Repair, `pkg_version` lists the
+    md5 of the `Astrolabe.dll` in `Plugins`, and an Official Start Game opens no dialog.
   - [ ] **In-app (Linux):** same as the first, on an install one version behind live; the file
     of the installed version comes down, not the live one.
   - [ ] **In-app (Windows):** the first check.
@@ -878,8 +884,16 @@ lists every check nobody has run yet.
     `AstrolabeOrig.dll` beside the exe and no record, an Official Start Game opens "Custom Server
     Patch Detected" and starts nothing; Restore Files moves the original back into
     `Plugins`, and the next Start Game launches.
-  - [ ] **In-app (Linux):** with only the old installer's `Plugins/Astrolabe.dll.orig` beside a
-    patched `Astrolabe.dll`, an Official Start Game opens the same dialog and starts nothing.
+  - [ ] **In-app (Linux):** with only the old installer's `Plugins/Astrolabe.dll.orig` beside the
+    client patch Compass fetched, an Official Start Game opens the same dialog and starts nothing.
+    Beside another server's `Astrolabe.dll`, it opens OS-10's dialog, with no Launch Anyway.
+  - [ ] **In-app (Linux):** with no `pkg_version` line for `Astrolabe.dll`, another server's
+    `Astrolabe.dll` in `Plugins` and `AstrolabeOrig.dll` beside the exe, Restore Files renames
+    both to `.aside` and the notice reads "Unrecognized Astrolabe.dll in the game folder. Repair
+    the game before playing."
+  - [ ] **In-app (Linux):** with no `pkg_version` line, the client patch Compass fetched in
+    `Plugins`, no original and no backup, an Official Start Game opens "Custom Server Patch
+    Detected"; Restore Files renames the patch to `Astrolabe.dll.aside` and shows the same notice.
   - [ ] **In-app (Linux):** on a scratch folder swapped by an Open Shen launch, replace
     `Plugins/Astrolabe.dll` and raise `game_version` in `config.ini` (an official update); Start
     Game opens "Outdated Module Backup", and Discard Backup renames `AstrolabeOrig.dll` aside,
@@ -1058,21 +1072,23 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** every state reads well in both the dark and the light theme.
   - [ ] **In-app (Windows):** the first two, then a bare host that answers over https.
 
-- [ ] **OS-10** Foreign client patch: an Official launch with a `Plugins/Astrolabe.dll` that is
+- [x] **OS-10** Foreign client patch: an Official launch with a `Plugins/Astrolabe.dll` that is
   neither the game's own nor a client Compass fetched opens "Custom Server Patch Detected" with
   Save as Mod, Restore Files, Launch Anyway (only with no original at hand) and Cancel.
-  - [x] **In-app (Linux):** on a scratch install with another server's `Astrolabe.dll` and no
+  - [ ] **In-app (Linux):** on a scratch install with another server's `Astrolabe.dll` and no
     original, Start Game opens the dialog with all four buttons and starts nothing.
-  - [x] **In-app (Linux):** Save as Mod opens Add a Mod with Other, the name "Custom Server Patch"
+  - [ ] **In-app (Linux):** Save as Mod opens Add a Mod with Other, the name "Custom Server Patch"
     and the file picked; Add Mod saves it, closes, then restores the files. Cancel there moves
     nothing.
-  - [x] **In-app (Linux):** with `AstrolabeOrig.dll` beside the exe matching `pkg_version`, the
+  - [ ] **In-app (Linux):** with `AstrolabeOrig.dll` beside the exe matching `pkg_version`, the
     dialog has no Launch Anyway; Restore Files with the network cut puts the original in
     `Plugins` and renames the other file and `AstrolabeOrig.dll` to `.aside`.
   - [x] **In-app (Linux):** Launch Anyway starts the launch with the other server's file left in
     place, and the next Start Game opens the dialog again.
   - [x] **In-app (Linux):** on an install whose `Astrolabe.dll` matches `pkg_version`, Start Game
     opens no dialog and launches.
+  - [ ] **In-app (Linux):** with `Plugins/Astrolabe.dll` deleted after the dialog opened, Save
+    as Mod shows "Unable to add the mod." and opens nothing.
   - [ ] **In-app (Windows):** the first four.
 
 ### NET: network
