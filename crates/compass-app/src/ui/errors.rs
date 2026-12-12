@@ -106,9 +106,8 @@ pub(crate) fn hosted_unreachable_text(address: &ServerAddress) -> String {
 
 pub(crate) fn leftover_text(leftover: Leftover) -> String {
     match leftover {
-        Leftover::Patch => t("launch.leftover_patch"),
+        Leftover::Patch | Leftover::Foreign { .. } => t("launch.leftover_patch"),
         Leftover::StaleBackup => t("launch.stale_backup"),
-        Leftover::Foreign { .. } => t("launch.foreign_patch"),
     }
 }
 

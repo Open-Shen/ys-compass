@@ -205,6 +205,13 @@ pub(crate) fn offer_fix(
         }
         Leftover::StaleBackup => (t("launch.stale_title"), t("launch.discard_backup")),
     };
+
+    // The question needs Save as Mod beside it, so a notification gets `leftover_text` instead.
+    let body = match leftover {
+        Leftover::Foreign { .. } => t("launch.foreign_patch"),
+        _ => leftover_text(leftover),
+    };
+
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, cx| {
         let save = matches!(leftover, Leftover::Foreign { .. }).then(|| {
@@ -248,7 +255,7 @@ pub(crate) fn offer_fix(
             dialog.w(width),
             DialogTheme::Error,
             title.clone(),
-            div().child(text!(leftover_text(leftover))),
+            div().child(text!(body.clone())),
             buttons,
             cx,
         )
