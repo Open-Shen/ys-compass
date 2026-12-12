@@ -25,7 +25,7 @@ use compass_core::openshen::config::{self, WriteOutcome};
 use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
-use compass_core::openshen::{Edition, ServerMode};
+use compass_core::openshen::{Edition, ServerAddress, ServerMode, hosted};
 use compass_core::settings::{Install, InstallId, Launcher, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 use tokio::sync::oneshot::error::RecvError;
@@ -140,6 +140,8 @@ pub(crate) enum LaunchError {
     ServerNotReady,
     #[error("the Local server is running for {0}")]
     ServerInUse(String),
+    #[error("no origin tried for {0} answered with a server.json")]
+    HostedUnreachable(ServerAddress),
     #[error("the game didn't start in time")]
     NeverStarted,
     #[error("no runner is picked")]
@@ -307,7 +309,7 @@ pub(crate) struct Games {
     removing: HashSet<InstallId>,
     /// Installs whose folder is being put back as the last launch found it.
     settling: HashMap<InstallId, Settling>,
-    /// Launches waiting for the Local server to get ready.
+    /// Launches waiting for the Local server to get ready or a bare Hosted host to resolve.
     waiting: HashMap<InstallId, Task<()>>,
     steamrt_lock: Arc<tokio::sync::Mutex<()>>,
     runner_download: RunnerDownload,
@@ -655,11 +657,11 @@ impl Games {
         .detach();
     }
 
-    /// Plays once `ready` says the Local server answers, showing the install as starting meanwhile.
+    /// Plays once `ready` succeeds, showing the install as starting meanwhile.
     pub(crate) fn play_when_ready(
         &mut self,
         install: &Install,
-        ready: Task<bool>,
+        ready: Task<Result<(), LaunchError>>,
         cx: &mut Context<'_, Self>,
     ) {
         if self.busy_reason(&install.id).is_some() {
@@ -672,9 +674,8 @@ impl Games {
             this.update(cx, |games, cx| {
                 games.waiting.remove(&id);
                 cx.notify();
-                if !ready {
-                    warn!("not launching {name}, the Local server isn't ready");
-                    let error = LaunchError::ServerNotReady;
+                if let Err(error) = ready {
+                    warn!("not launching {name}: {error}");
                     cx.emit(GamesEvent::LaunchFailed { name, error });
                     return;
                 }
@@ -690,6 +691,41 @@ impl Games {
 
         self.waiting.insert(install.id.clone(), wait);
         cx.notify();
+    }
+
+    /// Plays once a bare Hosted host resolves, saving the origin that answered first.
+    pub(crate) fn play_once_resolved(
+        &mut self,
+        install: &Install,
+        address: ServerAddress,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.busy_reason(&install.id).is_some() {
+            return;
+        }
+
+        let (store, id) = (self.store.clone(), install.id.clone());
+        let resolve = runtime::spawn(cx, hosted::resolve(address.clone()));
+        let ready = cx.spawn(async move |_, cx| {
+            let Some(origin) = resolve.await.ok().flatten() else {
+                return Err(LaunchError::HostedUnreachable(address));
+            };
+
+            store.update(cx, |store, cx| {
+                store.update_installs(
+                    |installs| {
+                        if let Some(install) = installs.iter_mut().find(|install| install.id == id)
+                        {
+                            install.hosted_address = Some(origin.to_string());
+                        }
+                    },
+                    cx,
+                );
+            });
+
+            Ok(())
+        });
+        self.play_when_ready(install, ready, cx);
     }
 
     /// Says a Local launch can't join the server another install started.

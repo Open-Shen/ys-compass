@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use compass_core::game::needs_ban_risk_notice;
-use compass_core::openshen::ServerMode;
 use compass_core::openshen::offline::OfflineError;
+use compass_core::openshen::{ServerAddress, ServerMode};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::prelude::*;
@@ -102,11 +102,24 @@ fn accept_and_play(
     start(&install, games, server, cx);
 }
 
-/// Plays, starting the Local Server first when the install needs it and it doesn't answer yet.
+/// Plays, resolving a bare Hosted host or starting a Local Server that doesn't answer yet first.
 ///
 /// One server runs at a time, so a launch while it serves another install is refused.
 /// Offline's patch starts its own on the same ports, so it's refused while this one runs at all.
 fn start(install: &Install, games: &Entity<Games>, server: &Entity<ServerPage>, cx: &mut App) {
+    let bare_host = install
+        .hosted_address
+        .as_deref()
+        .and_then(|saved| ServerAddress::parse(saved).ok())
+        .filter(ServerAddress::is_bare_host);
+    let hosted = install.server_mode == Lenient::Known(ServerMode::Hosted);
+    if hosted && let Some(address) = bare_host {
+        games.update(cx, |games, cx| {
+            games.play_once_resolved(install, address, cx);
+        });
+        return;
+    }
+
     let offline = install.server_mode == Lenient::Known(ServerMode::Offline);
     if offline && server.read(cx).serving().is_some() {
         let error = LaunchError::Offline(OfflineError::LocalServerRunning);
@@ -137,7 +150,13 @@ fn start(install: &Install, games: &Entity<Games>, server: &Entity<ServerPage>, 
 
     server.update(cx, |server, cx| server.start(Some(install.id.clone()), cx));
     let (server, id) = (server.clone(), install.id.clone());
-    let ready = cx.spawn(async move |cx| server_ready(&server, &id, cx).await);
+    let ready = cx.spawn(async move |cx| {
+        if server_ready(&server, &id, cx).await {
+            Ok(())
+        } else {
+            Err(LaunchError::ServerNotReady)
+        }
+    });
     games.update(cx, |games, cx| games.play_when_ready(install, ready, cx));
 }
 

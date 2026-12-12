@@ -384,6 +384,9 @@ impl Shell {
         self.game_settings = install.as_ref().map(|install| {
             cx.new(|cx| GameSettingsPage::new(install, &store, games.clone(), window, cx))
         });
+        if self.page == Page::GameSettings {
+            self.game_settings_shown(cx);
+        }
         self.repair = install
             .as_ref()
             .map(|install| cx.new(|cx| RepairPage::new(install, store.clone(), games.clone(), cx)));
@@ -553,6 +556,7 @@ impl Shell {
                 .update(cx, |server, cx| server.focus(window, cx)),
             Page::Network => self.open_shen.network.update(cx, NetworkPage::shown),
             Page::Launcher => self.home_shown(cx),
+            Page::GameSettings => self.game_settings_shown(cx),
             _ => {}
         }
         cx.notify();
@@ -564,6 +568,12 @@ impl Shell {
         }
     }
 
+    fn game_settings_shown(&self, cx: &mut Context<'_, Self>) {
+        if let Some(page) = &self.game_settings {
+            page.update(cx, GameSettingsPage::shown);
+        }
+    }
+
     /// Returns to the last page left that the rail still shows.
     fn back(&mut self, cx: &mut Context<'_, Self>) {
         while let Some(page) = self.history.pop() {
@@ -571,6 +581,9 @@ impl Shell {
                 self.page = page;
                 if page == Page::Launcher {
                     self.home_shown(cx);
+                }
+                if page == Page::GameSettings {
+                    self.game_settings_shown(cx);
                 }
                 cx.notify();
                 return;
@@ -658,11 +671,6 @@ impl Shell {
         }
 
         let (games, server) = (self.games.clone(), self.open_shen.server.clone());
-        let description = if self.server_runs(cx) {
-            t("quit.description_server")
-        } else {
-            t("quit.description")
-        };
         window.open_dialog(cx, move |dialog, _, cx| {
             let (games, server) = (games.clone(), server.clone());
             let quit = PillButton::accent("quit-confirm", t("quit.confirm"))
@@ -684,7 +692,7 @@ impl Shell {
                 dialog,
                 DialogTheme::Informational,
                 t("quit.title"),
-                text!(description.clone()),
+                text!(t("quit.description")),
                 h_flex().gap(tokens::BUTTON_GAP).child(quit).child(keep),
                 cx,
             )
