@@ -1038,3 +1038,27 @@ provider alone passes, as does 0x40000; WOF with another provider or bit, or any
 doesn't); the journal stamp (the same journal id and USN only, never with either unread). Everything
 Win32 (the signature, the held handle and the lock, the parent check, the foreground, the startup
 check) is an in-app (Windows) check under APP-8, unticked.
+
+## Hosted server status
+
+[12-11-2026] (21:28:00) Design for `feat/app-hosted-status`. The human's request of 12-11-2026:
+when the Hosted Server Address box commits (Enter or leaving it), check the address and show
+"Server is online" or "Server is offline" in colour under the box, above the help text.
+
+What the patch fetches first from a Hosted address is its `server.json` (see "Hosted"), so that's
+the probe: one GET of the same URL, 5 s at most, through the app's shared HTTP client. Online is a
+200 whose body is JSON with the string fields the patch can't do without (`sdkServer`,
+`dispatchServer`, `dispatchKey`); anything else (refused, timed out, TLS, another status or body)
+is offline, its cause logged at debug without the query, which may carry a token.
+
+- `compass_core::openshen::hosted`: `server_json_url(&ServerAddress) -> String` (http for a bare
+  address, `/server.json` for an empty or `/` path, the query kept), `answers_like_open_shen(status,
+  body) -> bool`, and `async is_online(Client, ServerAddress) -> bool`.
+- `AddressBox` takes the HTTP client where it shows the status (Game Settings; Quick Settings'
+  compact box doesn't). On each commit of a valid, non-blank address, each time the shell shows
+  Game Settings with a saved one, and when the other box saves, it replaces its probe task; dropping the old one aborts it, so no
+  older answer lands after a newer commit. Blank: no line. Parse error: the error, no probe. No
+  polling. The line is a polite live region, muted while checking, success or critical colour
+  after, the words carrying the state.
+- Unit tests: `server_json_url` and `answers_like_open_shen` (online body, wrong body, error
+  status). The probe and the line are in-app checks under OS-9.

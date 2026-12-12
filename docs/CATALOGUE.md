@@ -891,6 +891,22 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** after downloading the server on the Server page, each Offline
     install's `pfx/system.reg`, and the installer's prefix when it named this binary, hold the new
     `ServerSha256`.
+- [x] **OS-9** Hosted server status: Game Settings' Hosted Server Address box fetches the saved
+  address's `server.json` and shows whether the server is online under the box.
+  - [x] **In-app (Linux):** with a local HTTP server on a free high port serving a `server.json`
+    with `sdkServer`, `dispatchServer` and `dispatchKey`, type `127.0.0.1:<port>` and press Enter;
+    a green "Server is online" sits between the box and the help text.
+  - [x] **In-app (Linux):** same address with the port closed, or the server answering a web page,
+    shows a red "Server is offline" after Enter.
+  - [x] **In-app (Linux):** against a port that accepts and never answers, "Checking…" shows, then
+    "Server is offline" about 5 s later.
+  - [x] **In-app (Linux):** typing an address and clicking outside the box probes it as Enter does.
+  - [x] **In-app (Linux):** with a silent port saved and checking, Enter on a live address shows
+    "Server is online", and it stays after the silent probe's 5 s pass.
+  - [x] **In-app (Linux):** opening Game Settings with a saved address probes it once, and the
+    launcher's start doesn't; a blank address shows no status line, an invalid one only the error.
+  - [x] **In-app (Linux):** the three states read well in both the dark and the light theme.
+  - [ ] **In-app (Windows):** same as the first two.
 
 ### NET: network
 

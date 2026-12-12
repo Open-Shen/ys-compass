@@ -364,3 +364,7 @@ The English was rewritten in the user's voice: one short sentence, "Unable to �
 - fr-fr and id-id: "launcher" inside sentences is now nav.launcher's word (lanceur, peluncur). ja-jp: every colon is full-width. id-id and tr-tr: mods.others_off_title, and id-id's server.start_failed, back to sentence case.
 - English only, casing, after review: add.default_folder, job.phase_moving, job.phase_validating, network.idle_title, network.lan_addresses, network.state_claim, network.state_local, network.state_tunnels, server.download_preparing, server.downloading_binary, server.downloading_resources, server.idle_title.
 - English only, after review: overlay.not_installed_title keeps Collapse's own wording, contractions included; the network.* strings say "computer" instead of "machine" (DESIGN.md lexicon), which most locales already did. game_settings.hosted_placeholder is now https://openshen.net in every locale, the example the help text gives.
+
+## Every locale: Hosted server status
+
+- game_settings.hosted_checking, game_settings.hosted_online, game_settings.hosted_offline: new. The line under Game Settings' Hosted Server Address box while Compass asks the server for its `server.json`, then whether it answered. Collapse has no match; hosted_checking reuses each locale's network.detecting. ru-ru "в сети"/"не в сети", zh-tw 在線上 and the id-id, it-it, pt-pt and de-de loanwords online/offline need native review.
