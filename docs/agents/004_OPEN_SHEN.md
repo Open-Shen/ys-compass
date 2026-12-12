@@ -69,25 +69,37 @@ typed, with no fallback.
 
 ### Socials
 
-Home's social rail shows the server's own links in Hosted and Local server, never HoYoverse's.
-Compass reads them from the same `server.json` the patch fetches (`ServerAddress::server_json_url`:
-no scheme is http, an empty path or `/` is `/server.json`, the query kept), with one GET when Home
-shows that mode or address, a 5 s timeout, no proxy and the `ys-compass/<version>` user agent. A read is kept per URL for the session; a failed one
-is tried again when Home is shown next, so a Local server started later still gets its links.
-`server.json` carries them under `socials`, each key optional (`008`, item 22):
+Home's social rail shows the server's own links in Hosted and Local server, never HoYoverse's, and
+no rail at all in Offline. Compass reads them from the `server.json` the Hosted probe already
+fetches: `hosted::resolve` tries the same origins (a bare host: https, http, then `:8080`) with the
+same 3 s timeout, 64 KiB cap, redirect rule, client and user agent, and only a body the patch
+takes counts. It returns the origin that answered and that body's socials (`Resolved`). Local
+server is `http://<config listen>`, read off the UI thread, so it's one GET. Home looks an address
+up in a session cache first, keyed by the address it asked for and the origin that answered; a
+failed read isn't kept and is tried again when Home is shown next. Home never saves settings. Logs
+carry no URL query, which may hold a token. `server.json` carries the links under `socials`, each
+key optional (`008`, item 24):
 
 ```json
 {"socials": {"youtube": "https://youtube.com/@x", "discord": "https://discord.gg/x",
   "homepage": "https://play.example.org"}}
 ```
 
-`openshen::socials::parse` keeps, in this order, `youtube`, `twitter`, `discord`, `reddit`,
-`messenger`, `whatsapp` and `homepage` whose value is an `http://` or `https://` URL with a host,
-and drops unknown keys and every other value. No `socials`, an unreachable server or a Hosted
-install without a usable address show no rail. Each tile draws Font Awesome's glyph for its
-network (a solid house for `homepage`), names the link's site and opens it in the browser.
-Unit tests: the parser (valid, missing, junk types, non-web schemes, unknown keys, order) and the
-URL. In-app: the fetch against a scratch server (`CATALOGUE`, UI-1).
+`openshen::socials::parse` takes the parsed `socials` value and keeps, in this order, `youtube`,
+`twitter`, `discord`, `reddit`, `messenger`, `whatsapp` and `homepage` whose value passes
+`web_link`: an `http://` or `https://` URL with a host and no user name or password. It drops
+unknown keys and every other value. No `socials`, a server that doesn't answer or a Hosted install
+without a usable address show no rail. Each tile draws Font Awesome's glyph for its network (a
+solid house for `homepage`), names the link's site and opens it in the browser.
+
+Official keeps HoYoverse's rail as Collapse does: a click opens the entry's icon link, else its
+only child link, and hovering an entry with a QR code or child links shows them in a flyout. An
+entry with a flyout but nothing to click opens the flyout on click instead, so it stays in reach
+of the keyboard. Every link the rail opens, HoYoverse's too, goes through `web_link` first.
+
+Unit tests: the parser (valid, missing, junk types, non-web schemes, user info, unknown keys,
+order), the socials kept only from a body the patch takes, the `server.json` URL, and which link
+a HoYoverse tile's click opens. In-app: the fetch against a scratch server (`CATALOGUE`, UI-1).
 
 ## Local server
 
