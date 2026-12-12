@@ -174,7 +174,6 @@ fn copy_for_launch(kept: &Path, copy: &Path) -> io::Result<PathBuf> {
     if let Some(dir) = copy.parent() {
         fs::create_dir_all(dir)?;
     }
-
     fs::copy(kept, copy)?;
 
     Ok(copy.to_owned())
