@@ -215,8 +215,8 @@ reaches whatever answers on `localhost:8080`), and whether Wine's HKLM `Software
 The GM panel is `gm_overlay.dll` from the Open Shen Tools releases. Compass downloads it, places it
 at `<game>/mods/gm_overlay.dll`, and adds `mods/gm_overlay.dll` to the patch's `chainload` list in
 `config.toml`. The GM tools support only the Global 7.2 client (`OSRELWin7.2.0`), so its toggle on
-the Mods page (`006`) is shown only for Global installs in an Open Shen mode. Autopatch doesn't
-serve it yet (`008`, item 7).
+the Mods page (`006`) is shown only for Global installs in an Open Shen mode. Autopatch serves it
+as the `gm` stream since 12-11-2026 (`008`, item 7); "GM panel download" below has the design.
 
 ## Core API
 
@@ -1083,3 +1083,42 @@ do.
   server, saves the origin and plays, or refuses with the status line's error.
 - Unit tests: `candidates`, `server_json_url`, `answers_like_open_shen` (each body rule, the
   status, the size cap). The probe, the fallback and the line are in-app checks under OS-9.
+
+## GM panel download
+
+[12-11-2026] (23:30:00) Design for `feat/mods-gm-overlay`: the Mods page's GM panel toggle and
+Quick Settings' Enable GM UI switch, wired end to end.
+
+Autopatch's `gm` stream: `GET /manifest/gm` answers the usual schema 1 manifest, with no platform
+or edition key, like `resources`; `GET /gm/<version>` (or `latest`) redirects to the release
+asset. `open-shen-install`'s `Stream` has no `Gm`, so Compass builds those two URLs itself and
+hands the download to that crate's `net::download`, which checks the size and sha256 against the
+manifest's release and deletes the part file on a mismatch, so a bad download is never placed.
+
+- `settings::Install::gm_overlay: bool`, off by default. Both switches set it.
+- `LaunchPlan::gm_overlay` is set by `launch_plan` when the install has it on, is Global and its
+  mode is an Open Shen one. Official, CN or an unread region leave it off, so a vanilla launch
+  plans, fetches and places nothing new.
+- `openshen::gm`: `manifest_url(base)`, `download_url(base, version)`, `parse_manifest(text)`
+  (schema 1, versions safe for a URL), `needs_download(kept_sha256, latest)`, `gm_file(data_dir)`
+  (`<data>/gm/gm_overlay.dll`) and `fetch(data_dir, progress)`, shaped like `fetch_client`: one
+  at a time, the kept file when the manifest doesn't come or already names it, else the latest
+  release downloaded over it.
+- `Plan::add_gm_overlay(dll)` adds a copy to `mods/gm_overlay.dll` and the `chainload` entry
+  `patch_config::GM_OVERLAY`, so `stage` places it, records it and lists it, and `settle` takes
+  both back out of the game folder when the game exits. Turning the switch off leaves nothing to
+  remove there; the next launch just doesn't place it. The kept copy in the data folder stays for
+  the next time it's on. A `mods/gm_overlay.dll` the user put there is refused as an occupied
+  target, as any mod's is.
+- `compass-app`: turning either switch on saves it and starts `Games::fetch_gm`, one at a time,
+  its state (`GmDownload`: idle, running with bytes, failed) under both switches as "Downloading
+  GM Panel, 40%" or "Unable to download the GM panel." The launch fetches again after the client
+  patch (an update check when the kept file is current), cancellable with the launch, with no
+  card of its own. A fetch that fails with no kept file launches without the panel and logs why;
+  it never refuses the launch.
+
+Unit tests: the captured manifest parsed, a bad version or schema refused, both URLs,
+`needs_download` (kept equal in any case, different, none), `launch_plan`'s flag per mode and
+region, and a stage and settle cycle placing then removing the file and the entry. In-app: the
+switch's download into a scratch data folder and its caption (OS-4); the staged folder and the
+panel in game need a launch, so they stay with the existing OS-4 checks.
