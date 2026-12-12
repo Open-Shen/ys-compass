@@ -286,11 +286,18 @@ impl JobSlot {
         let checked = install.clone();
         let links = tokio::task::spawn_blocking(move || {
             let others = OtherInstalls::new(others);
-            if fresh {
-                checked.check_fresh(&others)
+            let links = if fresh {
+                checked.check_fresh(&others)?
             } else {
-                checked.check(&others)
+                checked.check(&others)?
+            };
+
+            // Only a job writing in place goes through a hard link; a staged one renames over it.
+            if !links.is_empty() {
+                checked.refuse_hard_links(&links)?;
             }
+
+            Ok::<_, GameError>(links)
         })
         .await??;
 

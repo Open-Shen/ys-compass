@@ -139,6 +139,7 @@
   "job.error_download": "Unduhan gagal.",
   "job.error_files": "Tidak dapat membaca atau menulis file game.",
   "job.error_game_running": "Game sedang berjalan.",
+  "job.error_hard_link": "Tidak dapat melanjutkan: {path} adalah tautan keras. Ganti dengan salinan file.",
   "job.error_link": "Tidak dapat melanjutkan: {path} adalah tautan. Ganti dengan file atau folder asli.",
   "job.error_link_into_game": "Tidak dapat mengikuti tautan {path}: tautan ini mengarah ke instalasi game lain.",
   "job.error_link_overlaps": "Tidak dapat mengikuti tautan {path}: tautan ini mengarah ke folder yang sudah digunakan game.",

@@ -139,6 +139,7 @@
   "job.error_download": "İndirme başarısız oldu.",
   "job.error_files": "Oyun dosyaları okunamadı veya yazılamadı.",
   "job.error_game_running": "Oyun şu anda çalışıyor.",
+  "job.error_hard_link": "Devam edilemiyor: {path} bir sabit bağlantı. Dosyanın bir kopyasıyla değiştirin.",
   "job.error_link": "Devam edilemiyor: {path} bir bağlantı. Gerçek bir dosya veya klasörle değiştirin.",
   "job.error_link_into_game": "{path} bağlantısı takip edilemiyor: başka bir oyun kurulumunu gösteriyor.",
   "job.error_link_overlaps": "{path} bağlantısı takip edilemiyor: oyunun zaten kullandığı bir klasörü gösteriyor.",

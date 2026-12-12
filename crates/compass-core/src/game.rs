@@ -53,6 +53,8 @@ pub enum GameError {
     LinkIntoGame(PathBuf),
     #[error("{0} is shared with another listed install")]
     Shared(PathBuf),
+    #[error("{0} is a hard link, which a job writing in place would change under every name")]
+    HardLinked(PathBuf),
     #[error("the links changed since they were listed")]
     LinksChanged,
     #[error("{0} is reached through a link, so Compass won't delete it")]

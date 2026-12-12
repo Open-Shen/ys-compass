@@ -139,6 +139,7 @@
   "job.error_download": "Der Download ist fehlgeschlagen.",
   "job.error_files": "Die Spieldateien konnten nicht gelesen oder geschrieben werden.",
   "job.error_game_running": "Das Spiel läuft gerade.",
+  "job.error_hard_link": "Fortfahren nicht möglich: {path} ist ein Hardlink. Ersetze ihn durch eine Kopie der Datei.",
   "job.error_link": "Fortfahren nicht möglich: {path} ist ein Link. Ersetze ihn durch eine echte Datei oder einen echten Ordner.",
   "job.error_link_into_game": "Dem Link {path} kann nicht gefolgt werden: Er verweist in eine andere Spielinstallation.",
   "job.error_link_overlaps": "Dem Link {path} kann nicht gefolgt werden: Er verweist in einen Ordner, den das Spiel bereits nutzt.",

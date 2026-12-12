@@ -139,6 +139,7 @@
   "job.error_download": "La descarga falló.",
   "job.error_files": "No se pudieron leer ni escribir los archivos del juego.",
   "job.error_game_running": "El juego está en ejecución.",
+  "job.error_hard_link": "No se puede continuar: {path} es un enlace físico. Sustitúyelo por una copia del archivo.",
   "job.error_link": "No se puede continuar: {path} es un enlace. Sustitúyelo por un archivo o una carpeta reales.",
   "job.error_link_into_game": "No se puede seguir el enlace {path}: apunta a otra instalación del juego.",
   "job.error_link_overlaps": "No se puede seguir el enlace {path}: apunta a una carpeta que el juego ya usa.",

@@ -139,6 +139,7 @@
   "job.error_download": "ダウンロードに失敗しました。",
   "job.error_files": "ゲームファイルを読み書きできませんでした。",
   "job.error_game_running": "ゲームが実行中です。",
+  "job.error_hard_link": "続行できません：{path} はハードリンクです。ファイルのコピーに置き換えてください。",
   "job.error_link": "続行できません：{path} はリンクです。実際のファイルまたはフォルダーに置き換えてください。",
   "job.error_link_into_game": "リンク {path} をたどれません：別のゲームのインストール先を指しています。",
   "job.error_link_overlaps": "リンク {path} をたどれません：ゲームがすでに使用しているフォルダーを指しています。",

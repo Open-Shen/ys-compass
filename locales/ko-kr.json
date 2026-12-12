@@ -139,6 +139,7 @@
   "job.error_download": "다운로드에 실패했습니다.",
   "job.error_files": "게임 파일을 읽거나 쓰지 못했습니다.",
   "job.error_game_running": "게임이 실행 중입니다.",
+  "job.error_hard_link": "계속할 수 없습니다: {path}은(는) 하드 링크입니다. 파일 복사본으로 바꾸세요.",
   "job.error_link": "계속할 수 없습니다: {path}은(는) 링크입니다. 실제 파일이나 폴더로 바꾸세요.",
   "job.error_link_into_game": "링크 {path}을(를) 따라갈 수 없습니다: 다른 게임 설치를 가리킵니다.",
   "job.error_link_overlaps": "링크 {path}을(를) 따라갈 수 없습니다: 게임이 이미 사용 중인 폴더를 가리킵니다.",

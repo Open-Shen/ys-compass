@@ -139,6 +139,7 @@
   "job.error_download": "Tải xuống thất bại.",
   "job.error_files": "Không thể đọc hoặc ghi tệp trò chơi.",
   "job.error_game_running": "Trò chơi đang chạy.",
+  "job.error_hard_link": "Không thể tiếp tục: {path} là một liên kết cứng. Hãy thay bằng bản sao của tệp.",
   "job.error_link": "Không thể tiếp tục: {path} là một liên kết. Hãy thay bằng tệp hoặc thư mục thật.",
   "job.error_link_into_game": "Không thể theo liên kết {path}: liên kết trỏ đến một bản cài đặt game khác.",
   "job.error_link_overlaps": "Không thể theo liên kết {path}: liên kết trỏ đến thư mục mà game đang dùng.",

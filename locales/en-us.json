@@ -139,6 +139,7 @@
   "job.error_download": "The download failed.",
   "job.error_files": "Unable to read or write the game files.",
   "job.error_game_running": "The game is currently running.",
+  "job.error_hard_link": "Unable to continue: {path} is a hard link. Replace it with a copy of the file.",
   "job.error_link": "Unable to continue: {path} is a link. Replace it with a real file or folder.",
   "job.error_link_into_game": "Unable to follow the link {path}: it points into another game installation.",
   "job.error_link_overlaps": "Unable to follow the link {path}: it points into a folder the game already uses.",

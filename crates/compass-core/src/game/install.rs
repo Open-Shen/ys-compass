@@ -443,10 +443,10 @@ impl Install {
     pub(crate) fn size_on_disk(&self, followed: &[FollowedLink]) -> Result<u64, GameError> {
         let links: Vec<_> = followed.iter().map(|link| link.link.as_path()).collect();
         let mut total: u64 = 0;
-        walk_files(&self.folder, &self.folder, &links, &mut |relative, size| {
+        walk_files(&self.folder, &self.folder, &links, &mut |relative, file| {
             let top = relative.split('/').next().unwrap_or_default();
             if !STAGING_FOLDERS.contains(&top) && !UNLISTED_FOLDERS.contains(&top) {
-                total = total.saturating_add(size);
+                total = total.saturating_add(file.len());
             }
         })?;
 
@@ -526,6 +526,26 @@ impl Install {
         Ok(Some(DriveShare { listed, on_drive, present }))
     }
 
+    /// Refuses a hard-linked game file, which an in-place job rewrites under every name it has.
+    ///
+    /// Windows passes everything: std can't count a file's links there yet.
+    pub(crate) fn refuse_hard_links(&self, followed: &[FollowedLink]) -> Result<(), GameError> {
+        let written = Written::job(&self.folder, self.region);
+        let links: Vec<_> = followed.iter().map(|link| link.link.as_path()).collect();
+        let mut shared = None;
+        walk_files(&self.folder, &self.folder, &links, &mut |relative, file| {
+            let written = written.place(&relative.to_ascii_lowercase()).is_some();
+            if shared.is_none() && written && hard_links(file) > 1 {
+                shared = Some(relative);
+            }
+        })?;
+
+        match shared {
+            Some(relative) => Err(GameError::HardLinked(self.folder.join(relative))),
+            None => Ok(()),
+        }
+    }
+
     fn check_writable(&self) -> Result<(), GameError> {
         probe_writable(&self.folder)
     }
@@ -545,6 +565,16 @@ fn probe_writable(dir: &Path) -> Result<(), GameError> {
         }
         result => Ok(result?),
     }
+}
+
+#[cfg(unix)]
+fn hard_links(file: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::nlink(file)
+}
+
+#[cfg(not(unix))]
+fn hard_links(_: &fs::Metadata) -> u64 {
+    1
 }
 
 /// Sorts the folder's top-level entries into the region's game files and everything else.
@@ -1325,14 +1355,14 @@ pub fn refuse_listed(folder: &Path, others: &OtherInstalls) -> Result<(), GameEr
     Ok(())
 }
 
-/// Calls `found` with each file's `/`-joined path relative to `root` and its size.
+/// Calls `found` with each file's `/`-joined path relative to `root` and its metadata.
 ///
 /// Goes through a link only when it's one of `links`.
 fn walk_files(
     root: &Path,
     dir: &Path,
     links: &[&Path],
-    found: &mut dyn FnMut(String, u64),
+    found: &mut dyn FnMut(String, &fs::Metadata),
 ) -> Result<(), GameError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -1349,7 +1379,7 @@ fn walk_files(
             && let Ok(relative) = entry.path().strip_prefix(root)
         {
             let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
-            found(parts.join("/"), entry.metadata()?.len());
+            found(parts.join("/"), &entry.metadata()?);
         }
     }
 
@@ -2038,6 +2068,24 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_linked_game_file_is_refused_where_a_job_writes_in_place() {
+        let (root, folder, data) = linked_data_folder();
+        fs::write(folder.join("notes.txt"), b"mine").expect("note");
+        fs::hard_link(folder.join("notes.txt"), root.path().join("notes")).expect("not listed");
+        let install = Install::open(&folder).expect("opens");
+        let links = install.check(&OtherInstalls::default()).expect("followed");
+        let plain = install.refuse_hard_links(&links);
+        assert!(plain.is_ok(), "{plain:?}");
+
+        fs::hard_link(data.join("Managed/a.dat"), root.path().join("copy")).expect("hard link");
+        let refused = install.refuse_hard_links(&links);
+        assert!(
+            matches!(&refused, Err(GameError::HardLinked(path)) if path.ends_with("Managed/a.dat")),
+            "{refused:?}"
+        );
+    }
     #[cfg(unix)]
     #[test]
     fn a_linked_data_folder_is_followed_with_the_written_links_inside_it() {

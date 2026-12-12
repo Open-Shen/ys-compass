@@ -139,6 +139,7 @@
   "job.error_download": "下載失敗。",
   "job.error_files": "無法讀寫遊戲檔案。",
   "job.error_game_running": "遊戲正在執行。",
+  "job.error_hard_link": "無法繼續：{path} 是硬連結。請以檔案的副本取代。",
   "job.error_link": "無法繼續：{path} 是連結。請以實際的檔案或資料夾取代。",
   "job.error_link_into_game": "無法存取連結 {path}：它指向另一個遊戲安裝。",
   "job.error_link_overlaps": "無法存取連結 {path}：它指向遊戲已在使用的資料夾。",
