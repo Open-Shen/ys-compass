@@ -328,9 +328,9 @@ port as a 40px mono figure, the address with a round Copy button (a check mark f
 address in caption. How Players Reach This Server: the method radios with a caption under each,
 the lock note, the new-accounts switch, then the method's details: WinUI text boxes for frp
 (radius 4, accent bottom edge on focus, an eye button on the token), playit's claim as the compact
-accent pill, the LAN addresses each with Copy. Then Firewall for the direct methods, the agent's
-log in the terminal panel, and the methods not offered in caption. Collapse has no such page, and
-its settings have no radio captions or text boxes; these are WinUI's.
+accent pill, the LAN addresses each with Copy. Then Firewall for the direct methods and the agent's
+log in the terminal panel. Collapse has no such page, and its settings have no radio captions or
+text boxes; these are WinUI's.
 
 ## Install flow
 

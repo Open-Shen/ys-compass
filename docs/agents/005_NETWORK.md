@@ -46,8 +46,7 @@ both: `advertise_host` sets the advertised IP, `advertise_domain` replaces it wi
    Every player then needs to be on the same network, and the page says that.
 
 ngrok, cloudflared and Tailscale Funnel aren't offered: none carries public UDP, so they can't
-reach the game listener. The page lists them with that one-line reason, because users will look
-for ngrok.
+reach the game listener. The page doesn't list them.
 
 ## Tunnel agents
 
