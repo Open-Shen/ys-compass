@@ -40,8 +40,9 @@ use super::errors::job_failure_text;
 use super::hosted_address::{AddressBox, AddressLayout};
 use super::network::NetworkPage;
 use super::play::{
-    Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
-    offers_retry, percent, phase_text, play_state, remaining_text,
+    Disk, Figures, Live, OpeningFocus, PlayInput, PlayState, gigabytes, hours_and_minutes,
+    megabytes_per_second, offers_retry, opening_focus, percent, phase_text, play_state,
+    remaining_text,
 };
 use super::remove_install;
 use super::server::megabytes;
@@ -134,6 +135,8 @@ pub(crate) struct Home {
     post_tab: usize,
     /// Shared by every button the Start slot shows, so focus survives a state change.
     play_focus: FocusHandle,
+    /// Set when Home opens; Start takes focus once its state shows it starts the game.
+    focus_pending: bool,
     carousel: Entity<CarouselState>,
     /// Tracked around the carousel only to tell when a banner inside it has focus.
     banners_focus: FocusHandle,
@@ -260,6 +263,7 @@ impl Home {
             backdrop,
             post_tab: 0,
             play_focus,
+            focus_pending: false,
             carousel: cx.new(|_| CarouselState::new(0).with_looping(true)),
             banners_focus: cx.focus_handle(),
             banners_hovered: false,
@@ -285,15 +289,32 @@ impl Home {
         home
     }
 
-    /// Focuses Start, unless a dialog holds focus.
-    pub(crate) fn focus_start(&self, window: &mut Window, cx: &mut App) {
-        let focus = self.play_focus.clone();
-        // Deferred: the first Home is built before Kit's root, which the dialog check reads.
-        window.defer(cx, move |window, cx| {
-            if !window.has_active_dialog(cx) {
-                focus.focus(window, cx);
+    /// Focuses Start once it starts the game, unless a dialog holds focus.
+    pub(crate) fn focus_start(&mut self, cx: &mut Context<'_, Self>) {
+        self.focus_pending = true;
+        cx.notify();
+    }
+
+    fn settle_opening_focus(&mut self, state: PlayState, window: &mut Window, cx: &mut App) {
+        if !self.focus_pending {
+            return;
+        }
+
+        match opening_focus(state) {
+            OpeningFocus::Wait => return,
+            OpeningFocus::Drop => {}
+            OpeningFocus::Take => {
+                let focus = self.play_focus.clone();
+                // Deferred: the first Home is built before Kit's root, which the dialog check reads.
+                window.defer(cx, move |window, cx| {
+                    if !window.has_active_dialog(cx) {
+                        focus.focus(window, cx);
+                    }
+                });
             }
-        });
+        }
+
+        self.focus_pending = false;
     }
 
     /// Does the folder hold the game, as far as Home has read it?
@@ -640,6 +661,8 @@ impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let install = self.install(cx);
         let state = self.state(install.as_ref(), cx);
+        self.settle_opening_focus(state, window, cx);
+
         let job = self
             .id
             .as_ref()
