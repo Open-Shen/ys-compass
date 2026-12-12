@@ -181,6 +181,9 @@ async fn release(pipe: &mut Option<NamedPipeServer>, folder: PathBuf) {
         return;
     }
 
+    // The broker opens the folder without following links, so it's sent the real one.
+    let folder = std::fs::canonicalize(&folder)
+        .map_or(folder, |real| PathBuf::from(without_verbatim_prefix(&real)));
     let shown = folder.display().to_string();
     let request = Request::Release(ReleaseRequest { folder });
     match exchange_on(pipe, &request, Prompt::Never).await {
