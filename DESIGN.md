@@ -93,7 +93,7 @@ overlays and popup menu.
 One scrolling page with no cards, after Collapse's settings page: a left column of sections, each
 a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
 on the right. Sections, in Collapse's order: App Language (combo), App Behaviour (close combo,
-Quit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
+Exit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
 App Background (Use Custom Background with a plain Select an Image button, Font Awesome's regular
 image glyph before the label, and the path beside it, then Video Background Settings:
 Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use FFmpeg for Video
@@ -157,8 +157,6 @@ Each one matches Collapse Launcher, the user's direction.
 - Drop shadows with blur on floating pieces (pills, cards, the open pane), and a full-window smoke
   layer instead of a scrim.
 - The selected nav item fills and carries an accent bar; the rail labels show only when open.
-- Collapse's casing: Title Case for headers, labels, menu items and page buttons, sentence case
-  for dialog buttons ("Use default directory"), where gpui-taste wants sentence case throughout.
 - A gradient: the open nav pane's left edge shades from `#40000000` (light `#44FFFFFF`) to clear
   over its first 15%, as Collapse's expanded pane does.
 - The selector's halves are an install combo and a server mode combo, not game and region:
@@ -178,6 +176,9 @@ Each one matches Collapse Launcher, the user's direction.
 
 ## Not copied
 
+- English dialog buttons are Title Case ("Use Default Directory"), as are every header, label,
+  tab, menu item and setting name; Collapse sentence-cases its dialog buttons. The human's call,
+  12-11-2026.
 - The 83ms brush transitions on every control but the pills: GPUI's hover styles switch instantly,
   so only `PillButton` animates its fill.
 - The Start button's scale on hover: GPUI can't scale a div. It keeps the 4px lift.
@@ -284,7 +285,7 @@ stroke (the accent while focused) and the Z16 shadow, its hint under it; with th
 missing it is the download column (title, line, Download, then bar, sizes and Cancel). Settings
 holds Region, Ports and Config File as App Settings sections, with Fluent text boxes (radius 4,
 control fill, an accent underline while focused) that save on Enter or blur, locked while the
-server runs. Quit, Force stop and a multi-line paste ask in Collapse's dialog; Force stop on
+server runs. Exit, Terminate and a multi-line paste ask in Collapse's dialog; Terminate on
 the Error strip with Cancel as the accent default.
 The console's colours come from the tokens: its ground is the card over the smoke, its text and
 dim text the token text colours, with a dark and a light ANSI set each held to 4.5:1, so it
@@ -313,8 +314,8 @@ how it loads as a caption, then its switch with Enabled or Disabled and a round 
 refused switch gets an Error bar under its row. Turning a mod on for the official servers, and
 removing one, open Collapse's Error dialog with Cancel as the accent default. Add a Mod is an
 Informational dialog: the preset combo, as Collapse's download settings dialog picks from a list,
-Other's Fluent text boxes for the name and the file the game loads, kind and start radios, Choose
-file… beside the path, and "Copy its whole folder" as a switch. The Warning bar takes WinUI's
+Other's Fluent text boxes for the name and the file the game loads, kind and start radios, Select
+File… beside the path, and "Copy Entire Folder" as a switch. The Warning bar takes WinUI's
 caution fill (`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
 
 ## Network
@@ -327,16 +328,16 @@ port as a 40px mono figure, the address with a round Copy button (a check mark f
 address in caption. How Players Reach This Server: the method radios with a caption under each,
 the lock note, the new-accounts switch, then the method's details: WinUI text boxes for frp
 (radius 4, accent bottom edge on focus, an eye button on the token), playit's claim as the compact
-accent pill, the LAN addresses each with Copy. Then Firewall for the direct methods, the agent's
-log in the terminal panel, and the methods not offered in caption. Collapse has no such page, and
-its settings have no radio captions or text boxes; these are WinUI's.
+accent pill, the LAN addresses each with Copy. Then Firewall for the direct methods and the agent's
+log in the terminal panel. Collapse has no such page, and its settings have no radio captions or
+text boxes; these are WinUI's.
 
 ## Install flow
 
 Install Game opens Collapse's dialog chain over the smoke. It first looks for installs other
 launchers left: one for the region on show offers "Existing Installation Detected!", the rest are
-listed in their empty regions. It then asks for the folder (Use default directory, Locate
-directory), the voice packs, and shows the size against the free space ("Insufficient Disk Space"
+listed in their empty regions. It then asks for the folder (Use Default Directory, Locate
+Directory), the voice packs, and shows the size against the free space ("Insufficient Disk Space"
 on the red strip when it won't fit). A second install of a region defaults to `games/<region>-2`
 and on. Quick Settings' Change Game Location is Collapse's plain folder picker: it re-points the
 install on show, or lists one, with no detection.
@@ -345,7 +346,7 @@ install on show, or lists one, with no detection.
 
 The bell's 608px drawer, with no title, close button or border: rows of Collapse's InfoBar
 (glyph, bold install name, age and close on one line, the text under them), finished and cancelled
-jobs Informational, failures Error; "Clear all" at the foot, and "No new notifications" centred in
+jobs Informational, failures Error; "Clear All" at the foot, and "No new notifications" centred in
 large faded type when empty. Each row's close is a transparent square with the 4px radius, filled
 under the pointer with WinUI's subtle hover and pressed fills.
 
@@ -361,23 +362,25 @@ under the pointer with WinUI's subtle hover and pressed fills.
 | Server mode combo | the region combo while no install is on show | n/a | n/a | n/a |
 | Bell | no badge, "No new notifications" in the drawer | n/a | n/a | n/a |
 | Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
-| Game Settings | not-installed overlay | "Reading the game's settings" | the reason, with Retry | each control while a save runs |
+| Game Settings | not-installed overlay | "Reading game settings" | the reason, with Retry | each control while a save runs |
 | Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
-| Mods | "No mods yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
+| Mods | "No Mods Yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
 | Quick Settings | Open Game Folder disabled, Repair, Uninstall, Start-up and Custom Server hidden until the game is on disk | n/a | the Server Address error line under its box | Enable GM UI always, with the Mods page's caption; Enable Other Mods off on a newer version's mods table, with its note; Open to LAN while the server runs, with the lock note, or on a newer `[network]`, with the newer-version note |
 | Network | the stopped-server info bar | "Status: Starting…", "Downloading frpc…" | an Error info bar with the reason | methods, frp fields and the switch from Start until stopped; all of it on a newer `[network]` |
-| Server | "isn't running" panel, or the download column while files are missing | Starting, the bar while downloading | an Error info bar with the reason; the log stays on the panel | Start while it runs or files are missing; Stop and Restart while stopped; Settings while it runs |
+| Server | "Is Not Running" panel, or the download column while files are missing | Starting, the bar while downloading | an Error info bar with the reason; the log stays on the panel | Start while it runs or files are missing; Stop and Restart while stopped; Settings while it runs |
 
 ## Lexicon
 
 | Object or command | Term | Never |
 | --- | --- | --- |
-| A game folder Compass manages | install | game, profile, instance |
+| A game folder Compass manages | installation in sentences; Install on labels | game, profile, instance |
 | Official servers | Official | vanilla, retail, live |
 | Downloading the next version early | Preload | pre-download, predownload |
 | Checking and fixing game files | Repair | verify, scan |
 | The Wine or Proton build | runner | compat tool, wine version |
 | The launcher's own settings | App Settings | launcher settings, preferences |
+| Closing the launcher | Exit | Quit |
+| Killing the server at once | Terminate | Force Stop, force stop |
 
 ## Platform notes
 

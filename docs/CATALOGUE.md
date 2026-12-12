@@ -54,9 +54,9 @@ lists every check nobody has run yet.
     labelled pane over the page; picking an item or pressing outside it closes the pane.
   - [ ] **In-app (Linux):** Tab goes through the top band, then the rail, then the page; Enter
     and Space press each control, and the focus ring shows on keyboard focus only.
-  - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "When the window
-    closes" set to Minimize; close turns red under the pointer.
-  - [ ] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
+  - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "On Window Close"
+    set to Minimize; close turns red under the pointer.
+  - [x] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
     region isn't installed!", and Quick Settings hides Repair Game.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
@@ -66,9 +66,9 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** on Home, Enter runs Start Game's action without a click first.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
     the notifications drawer under the band, listing it with the install's name and its age; Clear
-    all empties the list and the empty text shows.
-  - [x] **In-app (Linux):** with three notifications in the drawer, each row has a square close
-    button at its top right named "Dismiss notification: <install>, <age>"; clicking one removes
+    All empties the list and the empty text shows.
+  - [ ] **In-app (Linux):** with three notifications in the drawer, each row has a square close
+    button at its top right named "Dismiss Notification: <install>, <age>"; clicking one removes
     only that row.
   - [x] **In-app (Linux):** in dark and light, each row's glyph, bold name, age and close button
     sit centred on one line, and the close is a 24px square, filled under the pointer and ringed
@@ -78,7 +78,7 @@ lists every check nobody has run yet.
     button, or the one above for the last row; Enter again dismisses that row.
   - [x] **In-app (Linux):** dismissing the last row shows the empty text.
   - [x] **In-app (Linux):** after a dismiss, Escape still closes the drawer.
-  - [x] **In-app (Linux):** after Tab to Clear all and Enter, Escape still closes the drawer.
+  - [ ] **In-app (Linux):** after Tab to Clear All and Enter, Escape still closes the drawer.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
     newest first, each with the bold name, its age and text: finished and cancelled ones behind
     the accent info glyph, failures behind the red error glyph.
@@ -108,7 +108,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** turn High Contrast on; the band, rail, caption pill and smoke turn
     opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
-    dialog asks first, Keep running leaves the job going, and Quit and cancel stops it, then exits.
+    dialog asks first, Keep Running leaves the job going, and Exit stops it, then exits.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
   - [ ] **In-app (Linux):** with Compass running, start it again; the second process exits and
     the first window is raised or marked urgent.
@@ -120,13 +120,13 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** change each row; `compass.toml` changes after each one, and the window
     follows the theme, high contrast and language at once.
   - [ ] **In-app (Linux):** Open Folder opens the data folder in the file manager.
-  - [ ] **In-app (Linux):** with "When the window closes" set to Minimize, the close button
+  - [ ] **In-app (Linux):** with "On Window Close" set to Minimize, the close button
     minimizes instead of quitting.
-  - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Quit YS Compass" under App
+  - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Exit YS Compass" under App
     Behaviour.
   - [ ] **In-app (Windows):** same.
   - [ ] **In-app (Linux):** with the data folder read-only, toggle High Contrast; the theme
-    follows and a "Couldn't save settings" notification appears.
+    follows and an "Unable to save settings" notification appears.
   - [ ] **In-app (Linux):** pick Small under Window Size; the window shrinks to 1024 by 576 at
     once, `compass.toml` reads `window_size = "small"`, and the next start opens at that size.
     Normal returns it to 1280 by 720.
@@ -159,6 +159,11 @@ lists every check nobody has run yet.
     list still draws every native name.
   - [ ] **In-app (Linux):** pick each of the 14 translated languages in turn; Home and Settings
     show no English and no text clipped out of its button or label.
+  - [x] **In-app (Linux):** in de-de, Home, Quick Settings, Game Settings with Launch Options, App
+    Settings, Mods, Network and both Server tabs, each scrolled to its end, show no text clipped
+    out of its button or label.
+  - [ ] **In-app (Linux):** in de-de, the Stop the Local Server and Exit? dialog shows its text and
+    buttons unclipped.
   - [ ] **In-app (Windows):** on Windows 11, English draws in Segoe UI Variable; on a system
     without it, in Selawik.
 - [ ] **APP-6** Install selector: the band's first combo picks the install Home shows, saved as
@@ -394,7 +399,7 @@ lists every check nobody has run yet.
     exits and the session's length is reported.
   - [ ] **In-app (Linux):** Start Game is disabled while an update runs on that install.
   - [ ] **In-app (Linux):** with the game running from another folder, a second install shows
-    its own state ("Choose a Runner…"), not Running.
+    its own state ("Select a Runner…"), not Running.
   - [ ] **In-app (Linux):** with the game running from another folder, a repair on a scratch
     install isn't refused as the game running.
   - [ ] **In-app (Linux):** on a scratch install in Local server mode whose runner needs the Steam
@@ -410,16 +415,16 @@ lists every check nobody has run yet.
 - [ ] **GAME-8** Add an install: Collapse's install flow for the region on show: an install
   another launcher left, the folder, the voice packs, then the size against the free space.
   - [ ] **In-app (Linux):** with another launcher's install of the region on this computer, the
-    flow opens on "Existing Installation Detected!" naming its folder; "Use this install" adds it
-    and Home shows its installed version; nothing in the folder changes.
-  - [x] **In-app (Linux):** "Keep installing" moves on to "Locating Installation Folder", which
+    flow opens on "Existing Installation Detected!" naming its folder; "Use Existing Installation"
+    adds it and Home shows its installed version; nothing in the folder changes.
+  - [ ] **In-app (Linux):** "Keep Installing" moves on to "Locating Installation Folder", which
     names the default directory under the data folder.
   - [x] **In-app (Linux):** the dialog sits centred with no light frame, its buttons centred:
-    "Use default directory" in the accent, "Locate directory", then Cancel. Dark and light.
-  - [ ] **In-app (Linux):** "Locate directory" on a non-empty scratch folder that isn't a game
+    "Use Default Directory" in the accent, "Locate Directory", then Cancel. Dark and light.
+  - [ ] **In-app (Linux):** "Locate Directory" on a non-empty scratch folder that isn't a game
     folder shows the reason in red and stays on the step.
-  - [ ] **In-app (Linux):** "Locate directory" on a scratch game folder goes to "Existing
-    Installation Detected!" for it, and "Use this install" adopts it.
+  - [ ] **In-app (Linux):** "Locate Directory" on a scratch game folder goes to "Existing
+    Installation Detected!" for it, and "Use Existing Installation" adopts it.
   - [ ] **In-app (Linux):** with every voice pack unticked, Next is disabled.
   - [ ] **In-app (Linux):** on an empty scratch folder, "Ready to Install" shows the folder, the
     packs, a required size that grows with each pack and the volume's free space; Install starts
@@ -428,7 +433,7 @@ lists every check nobody has run yet.
     the title reads "Insufficient Disk Space" on the critical red strip with the circle-xmark
     glyph, both figures show and Install is disabled.
   - [ ] **In-app (Linux):** add the same folder twice, once through a symlink; the second time
-    says "That folder is already in the install list" and adds nothing.
+    says "This folder is already listed" and adds nothing.
   - [ ] **In-app (Windows):** adopt an existing HoYoPlay install through the flow; Home shows its
     version.
   - [ ] **In-app (Linux):** with a Global install in `games/os`, add a second Global install; the
@@ -438,11 +443,11 @@ lists every check nobody has run yet.
 - [ ] **GAME-9** Detect installs: the install flow first looks for the installs other launchers
   know about, offers the shown region's and lists the rest in empty regions.
   - [ ] **In-app (Linux):** with no installs and another launcher's Global install on disk, Home's
-    Install Game offers it in "Existing Installation Detected!"; "Use this install" lists it as
-    "Genshin Impact (Global)" and Home shows Start Game.
+    Install Game offers it in "Existing Installation Detected!"; "Use Existing Installation" lists
+    it as "Genshin Impact (Global)" and Home shows Start Game.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
   - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Install Game lists the
-    CN install, says "Added 1 install found on this computer." and Global stays on show.
+    CN install, says "Added 1 detected installation." and Global stays on show.
   - [ ] **In-app (Linux):** with Global listed in an empty folder, Quick Settings' Change Game
     Location on a game folder re-points the Global install with no detection, and Home shows
     Start Game; on a folder another install lists, or a CN game folder, it shows an error
@@ -454,7 +459,7 @@ lists every check nobody has run yet.
     Cancel, the accent default, centred.
   - [x] **In-app (Linux):** Uninstall with the box unticked drops it from `compass.toml`
     and the folder stays.
-  - [ ] **In-app (Linux):** tick "Also delete the game folder"; the description turns into the
+  - [ ] **In-app (Linux):** tick "Delete Game Folder"; the description turns into the
     red warning naming the folder.
   - [ ] **In-app (Linux):** tick the box on a folder that isn't a game folder; Uninstall shows the
     reason in the dialog, stays open and keeps the install.
@@ -464,11 +469,11 @@ lists every check nobody has run yet.
     refuses and nothing is deleted.
   - [ ] **In-app (Linux):** while the delete runs, the Start button shows the install as being
     removed and no job or Start Game can start on it.
-  - [ ] **In-app (Linux):** tick "Also delete its Wine prefix" on an install whose prefix is under
+  - [ ] **In-app (Linux):** tick "Delete Wine Prefix" on an install whose prefix is under
     `<data>/prefixes`; the prefix folder is gone after Uninstall. A prefix elsewhere offers no box.
   - [ ] **In-app (Linux):** on a scratch install with a `patch_swap` record and the patch in
     `Plugins`, Uninstall with the box unticked puts the original `Astrolabe.dll` back first, then
-    drops the install; with the game running from it, "stays listed" shows and nothing changes.
+    drops the install; with the game running from it, "was not removed" shows and nothing changes.
 - [ ] **GAME-11** Game settings: text and voice language, window mode and resolution, written where the game reads them.
   - [ ] **In-app (Linux):** on a scratch copy with its own prefix, open Game Settings; the four
     values match the game's own settings menu.
@@ -489,8 +494,8 @@ lists every check nobody has run yet.
     `compass.toml` saves `launch_args = ["-popupwindow"]`.
   - [x] **In-app (Linux):** type more Start-up Arguments and, with the box still focused, press
     Retry; `compass.toml` saves them without a Tab.
-  - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "The game hasn't
-    saved its settings yet" with Retry; after one launch, Retry shows the four values.
+  - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "No game settings
+    found" with Retry; after one launch, Retry shows the four values.
   - [ ] **In-app (Linux):** change a setting in the game, close it; the page shows the new value
     without a restart (pressing Retry is fine if `wineserver` hadn't saved yet).
   - [ ] **In-app (Linux):** with `WINEPREFIX=<prefix>/pfx wineserver -p` running, a pick shows
@@ -520,7 +525,7 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** on a scratch folder holding a copy of the 7.2.0 `GenshinImpact.exe`,
     `pkg_version` and an empty `GenshinImpact_Data`, with no `config.ini`, listed as a Global
     install in `compass.toml` (not through the add flow); once the live version has loaded, Home
-    shows a playable state (Start Game, Pre-Download, or "Choose a Runner…" with no runner set),
+    shows a playable state (Start Game, Pre-Download, or "Select a Runner…" with no runner set),
     not Update, the log reads "config.ini had no game_version; read 7.2.0 from
     GenshinImpact.exe", and `config.ini` holds only `game_version=7.2.0`.
   - [ ] **In-app (Windows):** same.
@@ -566,16 +571,16 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** a template `env FOO=1 %command%` starts the game.
 - [ ] **LINUX-4** Launch Options section of Game Settings: runner, prefix, wrappers and environment variables per install.
   - [ ] **In-app (Linux):** the runner list shows Steam's Protons and system Wine; picking one
-    saves it to `compass.toml` and Home's "Choose a Runner…" turns into Start Game.
+    saves it to `compass.toml` and Home's "Select a Runner…" turns into Start Game.
   - [ ] **In-app (Linux):** Download Latest GE-Proton shows its percentage, then the new runner
     is listed as "(downloaded)", selected and saved.
   - [ ] **In-app (Linux):** start Download Latest GE-Proton, then switch region and back, or
     change the language; the percentage carries on and the runner is still picked when it ends.
-  - [ ] **In-app (Linux):** "Choose a Runner…" on Home opens Game Settings, whose Launch Options
+  - [ ] **In-app (Linux):** "Select a Runner…" on Home opens Game Settings, whose Launch Options
     section holds the runner, the prefix and the wrappers; Quick Settings has no launch options
     sheet.
-  - [ ] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
-    "<binary> isn't installed".
+  - [x] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
+    "<binary> is not installed".
   - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section
     says it was saved by a newer version and saving another install keeps the table unchanged.
   - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
@@ -595,16 +600,16 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** with one row in error, remove another row and edit a third;
     `compass.toml` drops the removed variable and saves the edit.
   - [x] **In-app (Linux):** name a row `WINEPREFIX`, then another `STEAM_COMPAT_TOOL_PATHS`; they
-    say "Not saved: use Wine Prefix above" and "Not saved: Compass sets this", and neither reaches
-    `compass.toml`.
+    say "Not saved: use Wine Prefix above" and "Not saved: reserved by the launcher", and neither
+    reaches `compass.toml`.
   - [x] **In-app (Linux):** a value with spaces and quotes (`--a 'b c' "d"`) is saved as typed and
     shows unchanged after a restart.
   - [x] **In-app (Linux):** Tab runs name, value, remove along each row, then Add Variable; Enter on
     Add Variable adds a row with its name box focused.
-  - [ ] **In-app (Linux):** a screen reader names a row's controls "Variable name 1", "Value of
+  - [ ] **In-app (Linux):** a screen reader names a row's controls "Variable Name 1", "Value of
     DXVK_HUD" and "Remove DXVK_HUD".
   - [ ] **In-app (Linux):** with two rows both named `DXVK_HUD`, a screen reader names the second
-    row's controls "Value of variable 2" and "Remove variable 2".
+    row's controls "Value of Variable 2" and "Remove Variable 2".
 
 ### OS: Open Shen modes, server, terminal
 
@@ -643,9 +648,9 @@ lists every check nobody has run yet.
     spawned and the page names the busy port.
   - [ ] **In-app (Linux):** on the Server page press Start; the state reads Starting, then Ready
     with the bound ports and an uptime figure once `/healthz` answers.
-  - [ ] **In-app (Linux):** with the server running, press Stop and then Force stop…; the dialog
+  - [ ] **In-app (Linux):** with the server running, press Stop and then Terminate…; the dialog
     warns about unsaved progress.
-  - [ ] **In-app (Linux):** confirm Force stop on a server that ignores Ctrl+C; within `force_wait`
+  - [ ] **In-app (Linux):** confirm Terminate on a server that ignores Ctrl+C; within `force_wait`
     the process is gone and its ports are free.
   - [ ] **In-app (Linux):** quit with a download and the server both running; one prompt asks in
     Collapse's dialog, and confirming cancels the download and stops the server with exit 0
@@ -707,11 +712,11 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, Hosted
     with `https://<server>` in Game Settings, a server behind an https proxy, starts the game with
     `--server https://<server>`; the patch log names the fetched `server.json` and the game logs in.
-  - [ ] **In-app (Linux):** Hosted with no address refuses with "Type the server's address in Game
+  - [ ] **In-app (Linux):** Hosted with no address refuses with "Set a server address in Game
     Settings first." and touches no file.
-  - [ ] **In-app (Linux):** Hosted with `play.example.net:443` saved refuses with "The server
-    address in Game Settings uses port 443 without https. Change it to https://play.example.net."
-    and touches no file.
+  - [ ] **In-app (Linux):** Hosted with `play.example.net:443` saved refuses with "Port 443
+    requires https. Change the server address in Game Settings to https://play.example.net." and
+    touches no file.
   - [ ] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
     fails with the runner message before the patch is swapped in; the folder is as it was.
   - [ ] **In-app (Linux):** kill Compass while the game runs patched, close the game, start Compass
@@ -732,33 +737,33 @@ lists every check nobody has run yet.
     `play.example.net:443` already in `compass.toml`, Compass starts and Game Settings opens with
     that line shown.
   - [ ] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
-    the Error dialog; Cancel starts nothing, Play with mods saves the acceptance and goes on to the
+    the Error dialog; Cancel starts nothing, Play with Mods saves the acceptance and goes on to the
     launch, and the dialog doesn't come back.
   - [ ] **In-app (Linux):** on a scratch folder with the client patch Compass fetched in `Plugins`,
-    `AstrolabeOrig.dll` beside the exe and no record, an Official Start Game opens "Client Patch
-    Left in the Game Folder" and starts nothing; Restore files moves the original back into
+    `AstrolabeOrig.dll` beside the exe and no record, an Official Start Game opens "Custom Server
+    Patch Detected" and starts nothing; Restore Files moves the original back into
     `Plugins`, and the next Start Game launches.
-  - [ ] **In-app (Linux):** same, with an unknown `Plugins/Astrolabe.dll`; Restore files leaves it,
+  - [ ] **In-app (Linux):** same, with an unknown `Plugins/Astrolabe.dll`; Restore Files leaves it,
     renames `AstrolabeOrig.dll` to `AstrolabeOrig.dll.aside`, and the notice says to repair.
   - [ ] **In-app (Linux):** with only the old installer's `Plugins/Astrolabe.dll.orig` beside a
     patched `Astrolabe.dll`, an Official Start Game opens the same dialog and starts nothing.
   - [ ] **In-app (Linux):** on a scratch folder swapped by an Open Shen launch, replace
     `Plugins/Astrolabe.dll` and raise `game_version` in `config.ini` (an official update); Start
-    Game opens "Out-of-Date Game Backup", and Discard backup renames `AstrolabeOrig.dll` aside,
+    Game opens "Outdated Module Backup", and Discard Backup renames `AstrolabeOrig.dll` aside,
     clears `patch_swap`, and the next launch patches.
-  - [ ] **In-app (Linux):** same, without raising the version; Start Game opens "Client Patch Left
-    in the Game Folder" instead and `patch_swap` stays until Restore files.
-  - [x] **In-app (Linux):** Uninstall, list only, on an install with that out-of-date backup opens
-    the same dialog instead of a notice; after Discard backup, Uninstall goes through.
+  - [ ] **In-app (Linux):** same, without raising the version; Start Game opens "Custom Server Patch
+    Detected" instead and `patch_swap` stays until Restore Files.
+  - [ ] **In-app (Linux):** Uninstall, list only, on an install with that out-of-date backup opens
+    the same dialog instead of a notice; after Discard Backup, Uninstall goes through.
   - [ ] **In-app (Linux):** with a `patch_swap` record and the game running from that folder when
     Compass starts, Start Game reads Cancel, its tooltip says the game from this folder is still
     running; once the game exits the original is back within seconds and `patch_swap` is gone,
     with nothing pressed. Cancel instead leaves `patch_swap` for the next start.
   - [ ] **In-app (Windows):** with an antivirus scan holding `AstrolabeOrig.dll` as the game exits,
-    the settle retries for about 30 s, then opens the Restore files dialog.
+    the settle retries for about 30 s, then opens the Restore Files dialog.
   - [ ] **In-app (Linux):** Change Game Location on an install with a `patch_swap` record puts the
-    original back in the old folder before re-pointing; with its game running, "still points at
-    its old folder" shows.
+    original back in the old folder before re-pointing; with its game running, "Unable to change
+    the location" shows.
   - [x] **In-app (Linux):** with a `patch_swap` record on a folder whose drive is unmounted,
     Compass starts with the record kept and Home says the game folder is missing.
   - [ ] **In-app (Linux):** same; Change Game Location keeps the install where it was and says to
@@ -768,7 +773,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the server running for one install, Start Game on another Local
     Server install says the server runs for the first and starts nothing.
   - [ ] **In-app (Linux):** same, with a server that fails to start (its HTTP port taken): "The
-    Local Server didn't start" shows and no file in the game folder moved.
+    Local Server did not start" shows and no file in the game folder moved.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, a Local
     server launch passes `--server http://127.0.0.1:<http port>`, the HTTP port from the Server
     page's settings, never the game port.
@@ -783,8 +788,8 @@ lists every check nobody has run yet.
   info bars, Console and Settings tabs, the terminal on a rounded panel in the token palette.
   - [x] **In-app (Linux):** with the server files missing, the Console tab shows "Download the Open
     Shen Server" with an accent Download; Start is disabled and no Kit-styled control shows.
-  - [x] **In-app (Linux):** with the files present and no run yet, the Console tab shows "The
-    Local Server Isn't Running" on an outlined panel, the status row says Stopped with the ports
+  - [ ] **In-app (Linux):** with the files present and no run yet, the Console tab shows "The
+    Local Server Is Not Running" on an outlined panel, the status row says Stopped with the ports
     from the install's settings, and Stop and Restart are disabled.
   - [x] **In-app (Linux):** on the Settings tab, type 0 into HTTP Port and press Enter; the red
     line under Ports explains, nothing is saved, and a valid port saves on Tab.
@@ -800,10 +805,10 @@ lists every check nobody has run yet.
     stroke, the uptime counts, and the Settings tab's boxes are disabled with "Stop the server to
     change its settings."
   - [ ] **In-app (Linux):** Stop, then wait past 2 s without the shutdown line; "Send Ctrl+C
-    Again" shows with the data-loss line, and after the wait "Force Stop…" opens the Error dialog
+    Again" shows with the data-loss line, and after the wait "Terminate…" opens the Error dialog
     with Cancel as the accent.
-  - [ ] **In-app (Linux):** quit while the server runs; "Stop the Local Server and Quit?" opens in
-    Collapse's dialog and Stop and quit waits for the exit.
+  - [ ] **In-app (Linux):** exit while the server runs; "Stop the Local Server and Exit?" opens in
+    Collapse's dialog and Stop and Exit waits for the exit.
   - [ ] **In-app (Linux):** paste two lines into the console with no bracketed paste; "Paste Text
     with Line Breaks?" asks in Collapse's dialog.
   - [ ] **In-app (Windows):** the same states and dialogs, with the console under ConPTY.
@@ -823,7 +828,7 @@ lists every check nobody has run yet.
     `ServerSha256` matches the new file before any launch, and the next Offline launch starts
     without the patch's hash error.
   - [ ] **In-app (Windows):** a portable YS Compass, with HKLM naming the installer's server,
-    refuses Offline with "already registered" and leaves HKLM alone.
+    refuses Offline with "is configured for offline use" and leaves HKLM alone.
   - [ ] **In-app (Linux):** on a scratch game folder's prefix, an Offline launch writes
     `[Software\\Open Shen]` into `pfx/system.reg` with `Z:\` paths; the native server starts
     through the patch's sh wrapper and stops when the game exits.
@@ -894,7 +899,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** on a UPnP router, map both ports; the router lists them, and they are
     gone after Stop.
   - [ ] **In-app (Linux):** behind carrier-grade NAT, or with UPnP off in the router, the page
-    shows the reason and points at frp or playit; Restart maps again without a "refused" error.
+    shows the reason and points at frp or playit; Restart maps again without the "rejected the
+    port mapping" error.
   - [ ] **In-app (Linux):** press Stop while the page still says "Starting…"; once the mapping
     finishes the router lists nothing for this machine.
   - [ ] **In-app (Linux):** with both ports mapped, stop the server and quit; Compass exits within
@@ -904,7 +910,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** install frpc; it lands under `bin/frpc/<version>/` and runs
     `frpc --version`.
   - [ ] **In-app (Linux):** with frpc installed and the network unplugged, start the server with
-    frp; frpc starts without "Couldn't download".
+    frp; frpc starts without "Unable to download".
   - [ ] **In-app (Linux):** after an frp and a playit run, `<data>/network/` is `drwx------`,
     and `frpc.toml` and `playit.toml` are `-rw-------`, even after `chmod 644` and a restart.
 - [ ] **NET-3** Private networks: the Tailscale and ZeroTier addresses are offered as the
@@ -914,7 +920,7 @@ lists every check nobody has run yet.
     `tailscale` process until the Network tab opens.
   - [ ] **In-app (Windows):** same, with the Tailscale client.
   - [ ] **In-app (Linux):** with Tailscale stopped, picking Tailscale says it isn't installed or
-    connected, and starting the server shows "Not reachable" with that reason.
+    connected, and starting the server shows "Unreachable" with that reason.
   - [ ] **In-app (Linux):** with ZeroTier joined and Compass not root, the page says
     `zerotier-cli` is unavailable; with access to `authtoken.secret`, it shows the address.
   - [ ] **In-app (Windows):** with ZeroTier joined, the page shows its address through
@@ -938,25 +944,27 @@ lists every check nobody has run yet.
     stays on "Reachable" with the same address.
 - [ ] **NET-6** Network page: the methods in the plan's order, the running method's state, the
   public port as the key figure and the address to share with Copy.
+  - [x] **In-app (Linux):** the page ends after the firewall commands (or the agent's log); no
+    line lists tunnels it doesn't offer.
   - [ ] **In-app (Linux):** on a Local server install, Server and Network show in the rail under
     Open Shen; on an Official install they don't, unless another install's server runs.
   - [x] **In-app (Linux):** on Server or Network, picking another server mode in the band returns
     to Home.
   - [ ] **In-app (Linux):** same, picking another install in the band.
   - [ ] **In-app (Linux):** with the server stopped the page says it isn't running; Start on the
-    Server page, and once Ready the state turns to "Only this machine can join" for This machine
-    only, with `127.0.0.1:8080` and Copy putting exactly that on the clipboard.
+    Server page, and once Ready the state turns to "Only This Machine Can Join" for This Machine
+    Only, with `127.0.0.1:8080` and Copy putting exactly that on the clipboard.
   - [ ] **In-app (Linux):** from the press of Start until the server has stopped, the method
-    radios, frp fields and new-accounts switch are disabled with "Stop the server to change how
-    players reach it."
-  - [ ] **In-app (Linux):** pick Same network, turn on "Let New Players Create an Account" and
+    radios, frp fields and new-accounts switch are disabled with "Stop the server to change these
+    settings."
+  - [ ] **In-app (Linux):** pick Same Network, turn on "Allow New Accounts" and
     start; `open-shen.toml` has `auto_create = true`, and a new player can log in. It starts off.
   - [ ] **In-app (Linux):** with `method = "relay"` in `compass.toml`'s `[network]`, the page
     shows the newer-version note, nothing can be changed, and the table is kept after a save.
   - [ ] **In-app (Linux):** with Orca, Copy says "Copied", and moving through the methods reads
     each description.
-  - [x] **In-app (Linux):** Same network lists each private address with its own Copy.
-  - [ ] **In-app (Linux):** switch to Same network and start; `open-shen.toml` binds `0.0.0.0`,
+  - [x] **In-app (Linux):** Same Network lists each private address with its own Copy.
+  - [ ] **In-app (Linux):** switch to Same Network and start; `open-shen.toml` binds `0.0.0.0`,
     the page asks for a restart to hand out the LAN address, and after Restart the note is gone
     and `[gate] advertise_host` is that address.
   - [x] **In-app (Linux):** type `bad host` in the frps address and Tab away; the error shows in
@@ -980,7 +988,7 @@ lists every check nobody has run yet.
     Defender Firewall lists one TCP and one UDP rule named "YS Compass Open Shen", not four,
     each limited to the server's program.
   - [ ] **In-app (Windows):** cancel the UAC prompt; the page says Windows didn't run the command.
-  - [ ] **In-app (Linux):** with Same network picked, both commands show the install's ports and
+  - [ ] **In-app (Linux):** with Same Network picked, both commands show the install's ports and
     Copy copies each; frp and playit show no firewall section.
 
 ### MOD: mods
@@ -1025,14 +1033,14 @@ lists every check nobody has run yet.
   install, the ban-risk notice, Add Mod… and Remove.
   - [ ] **In-app (Linux):** with a scratch data folder and an empty library, the page shows the
     client patch row and "No Mods Yet" with Add Mod….
-  - [x] **In-app (Linux):** on an Official install, turning a mod on opens the ban-risk dialog;
-    Cancel leaves it off, Turn on anyway turns it on and shows the Ban Risk bar, and a second
+  - [ ] **In-app (Linux):** on an Official install, turning a mod on opens the ban-risk dialog;
+    Cancel leaves it off, Enable Anyway turns it on and shows the Ban Risk bar, and a second
     mod on the same install turns on without asking.
   - [x] **In-app (Linux):** with ReShade on, turning on a second `dxgi.dll` proxy leaves it off and
     names ReShade in an Error bar under its row.
   - [ ] **In-app (Linux):** add a chainload DLL with Other on an Official install; a Mod Added bar
     on the page says where it shows, and it's listed on an install in an Open Shen mode.
-  - [ ] **In-app (Linux):** add a mod with "Copy its whole folder" ticked; its library folder holds
+  - [ ] **In-app (Linux):** add a mod with "Copy Entire Folder" ticked; its library folder holds
     the folder's files and the toggle works.
   - [x] **In-app (Linux):** with the ReShade preset picked, the dialog shows the DXVK caveat.
   - [x] **In-app (Linux):** remove a mod enabled on two installs; it leaves the list and no
@@ -1050,7 +1058,7 @@ lists every check nobody has run yet.
     install to Official; the mod stays listed, muted, with the line saying it won't load, and its
     switch turns it off.
   - [ ] **In-app (Linux):** with only a chainload-only mod in the library, an Official install
-    shows "None of your mods load…" and Add Mod…, not "No Mods Yet".
+    shows "No mods are available for this server mode." and Add Mod…, not "No Mods Yet".
   - [ ] **In-app (Linux):** while a folder of a few GB copies in, Add mod and Cancel are disabled,
     "Copying the mod…" shows, and Escape or a press outside leaves the dialog open.
   - [x] **In-app (Linux):** with an install's `server_mode` set to an unknown value, the patch row
@@ -1112,13 +1120,13 @@ lists every check nobody has run yet.
     announced as it changes.
   - [ ] **In-app (Linux):** in 日本語, Home draws every label in the system face without
     clipping.
-  - [ ] **In-app (Linux):** offline, the card shows "Couldn't load news" with Retry, and the last
+  - [ ] **In-app (Linux):** offline, the card shows "Unable to load news." with Retry, and the last
     background still shows.
   - [ ] **In-app (Windows):** same as the first check.
 - [ ] **UI-2** Start button: the accent pill bottom left whose label and action follow the
   install's state, with the progress card and the info bar over the art.
-  - [ ] **In-app (Linux):** a 7.2.0 install with no runner shows "Choose a Runner…" and a "Runner
-    needed" info bar.
+  - [x] **In-app (Linux):** a 7.2.0 install with no runner shows "Select a Runner…" and a "Runner
+    Required" info bar.
   - [ ] **In-app (Linux):** with a runner picked, the same install shows "Start Game", and its
     tooltip names the version.
   - [x] **In-app (Linux):** an empty folder listed for the region shows "Install Game" as one
@@ -1132,8 +1140,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** start an install into a scratch folder; the card turns into the
     progress card with the phase chip, percent, bar, sizes, speed and time left, and Pause/Cancel
     stops it, keeping the partial download.
-  - [ ] **In-app (Linux):** press Start Game on a scratch copy with its own prefix; "Game is
-    running" shows until the game exits and the playtime grows.
+  - [ ] **In-app (Linux):** press Start Game on a scratch copy with its own prefix; "Game
+    Running" shows until the game exits and the playtime grows.
   - [ ] **In-app (Windows):** same as the last two.
 - [ ] **UI-3** Quick Settings and Playtime: the glass pills bottom right.
   - [ ] **In-app (Linux):** Playtime shows the install's time as "1h 22m"; pressing it opens the

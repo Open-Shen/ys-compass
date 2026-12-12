@@ -69,7 +69,7 @@ pub(crate) fn age_text(age: Duration) -> String {
     }
 }
 
-/// The sheet's body: Collapse's informational bars, newest first, over "Clear all".
+/// The sheet's body: Collapse's informational bars, newest first, over "Clear All".
 pub(crate) fn panel(
     inbox: &Entity<Inbox>,
     sheet: &FocusHandle,
