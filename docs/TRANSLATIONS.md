@@ -409,9 +409,11 @@ Every locale needs native review.
 ## Every locale: following links in the game folder
 
 - job.error_link: back to the wording before this change ("Unable to continue: {path} is a link. Replace it with a real file or folder."). It now shows for a link where a job writes a whole file, like a game dll linked to the user's own build, which jobs still refuse.
-- job.error_link_into_game: new key, with the text job.error_link had on this branch. The link at `{path}` points into another game installation, a listed one included, which a job would overwrite.
+- job.error_link_into_game: new key, with the text job.error_link had on this branch. The link at `{path}` points into another game installation that Compass doesn't list, which a job would overwrite.
+- job.error_links_changed: new. The Uninstall dialog listed the linked folders, and by the time Uninstall was clicked they had changed, so nothing was deleted and the dialog shows the new list.
 - job.error_link_overlaps: new. The link at `{path}` points back into the game folder, or into the same folder another link already leads to.
 - job.error_link_unreachable: new. The link at `{path}` is broken or loops, so its target can't be found.
+- job.error_shared: new. The link or folder at `{path}` leads into another installation Compass lists, or onto its data folder, so both games would share those files. "Shared" is in the sense of two installations using one folder, not sharing with another person.
 - launch.patch_linked: new. An Open Shen launch refuses when the data folder or its `Plugins` folder is linked out of the game folder, naming the link; worded like launch.patch_failed plus job.error_linked_folder's "it is a link".
 - remove.delete_linked: new checkbox label in the Uninstall dialog, Title Case in English, each locale's own casing like remove.delete_folder. Ticked, the game files behind the folder's links are deleted too.
 - Every locale needs native review. "Follow" is the file-system sense (going through a link to what it points at); check each verb reads that way and not as following a person (de "folgen", es/it/pt "seguir", fr "suivre", ja たどる, ko 따라가다, ru «перейти по ссылке», tr "takip etmek", and zh-cn 访问 or zh-tw 存取, "access", since 跟随 read as following a person). pt-pt uses "Não foi possível", as the rest of the file does.
