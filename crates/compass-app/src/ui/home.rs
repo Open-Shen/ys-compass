@@ -1964,12 +1964,25 @@ fn social_name(media: &SocialMedia) -> String {
     }
 }
 
+/// The entry's links; most entries leave `links` empty and put their one link on the icon.
+fn social_links(media: &SocialMedia) -> Vec<SocialLink> {
+    if !media.links.is_empty() || media.icon.link.is_empty() {
+        return media.links.clone();
+    }
+
+    vec![SocialLink {
+        title: String::new(),
+        link: media.icon.link.clone(),
+    }]
+}
+
 /// One rail tile: a link opens on click, a QR code or several links open a flyout instead.
 fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement {
     let dark = cx.theme().is_dark();
     let palette = tokens::palette(cx);
     let clear = transparent_black();
     let media = social.media.clone();
+    let links = social_links(&media);
     let name = social_name(&media);
     let group = SharedString::from(format!("social-tile-{}", media.id));
     let icon = if dark {
@@ -2016,8 +2029,8 @@ fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement
     );
 
     let qr = social.qr.clone();
-    if qr.is_none() && media.links.len() < 2 {
-        let link = media.links.first().map(|link| link.link.clone());
+    if qr.is_none() && links.len() < 2 {
+        let link = links.first().map(|link| link.link.clone());
         return tile
             .when_some(link, |el, link| {
                 el.on_click(move |_, _, cx| cx.open_url(&link))
@@ -2047,8 +2060,7 @@ fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement
                     )
                 })
                 .children(
-                    media
-                        .links
+                    links
                         .iter()
                         .enumerate()
                         .map(|(index, link)| social_link(index, link, window, cx))
@@ -2192,6 +2204,31 @@ mod tests {
             qr_desc: qr_desc.to_owned(),
             links,
         }
+    }
+
+    #[test]
+    fn a_social_entry_without_links_opens_its_icon_link() {
+        let mut entry = media("", "", "");
+        entry.links.clear();
+        assert!(social_links(&entry).is_empty(), "no link anywhere");
+
+        entry.icon.link = "https://hoyo.link/56v1BCAd".to_owned();
+        let links: Vec<String> = social_links(&entry)
+            .into_iter()
+            .map(|link| link.link)
+            .collect();
+        assert_eq!(links, ["https://hoyo.link/56v1BCAd"]);
+
+        let titled = media("HoYoLAB", "", "https://www.hoyolab.com");
+        let links: Vec<String> = social_links(&SocialMedia { icon: entry.icon, ..titled })
+            .into_iter()
+            .map(|link| link.link)
+            .collect();
+        assert_eq!(
+            links,
+            ["https://www.hoyolab.com"],
+            "`links` wins over the icon's"
+        );
     }
 
     #[test]
