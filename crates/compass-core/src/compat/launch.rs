@@ -70,10 +70,18 @@ pub struct LinuxOptions {
 }
 
 impl LinuxOptions {
+    /// The Proton prefix folder, the one holding `pfx`.
+    ///
+    /// Another launcher's `.../pfx` is taken as the folder above it.
     pub fn prefix_dir(&self, prefixes_root: &Path, install_id: &str) -> PathBuf {
-        self.prefix
-            .clone()
-            .unwrap_or_else(|| prefixes_root.join(install_id))
+        let Some(prefix) = &self.prefix else {
+            return prefixes_root.join(install_id);
+        };
+
+        match prefix.parent() {
+            Some(parent) if prefix.file_name() == Some("pfx".as_ref()) => parent.to_owned(),
+            _ => prefix.clone(),
+        }
     }
 }
 
@@ -403,6 +411,29 @@ fn shell_quote(word: &str) -> String {
 mod tests {
     use super::*;
     use crate::compat::SteamRuntime;
+
+    #[test]
+    fn a_prefix_named_pfx_resolves_to_the_folder_above_it() {
+        let options = |prefix: &str| LinuxOptions {
+            prefix: Some(PathBuf::from(prefix)),
+            ..LinuxOptions::default()
+        };
+        let root = Path::new("/data/prefixes");
+
+        let twintail = options("/ttl/prefixes/hk4e_global/abc/pfx");
+        assert_eq!(
+            twintail.prefix_dir(root, "1"),
+            Path::new("/ttl/prefixes/hk4e_global/abc")
+        );
+        let trailing = options("/ttl/abc/pfx/");
+        assert_eq!(trailing.prefix_dir(root, "1"), Path::new("/ttl/abc"));
+        let own = options("/games/prefix");
+        assert_eq!(own.prefix_dir(root, "1"), Path::new("/games/prefix"));
+        assert_eq!(
+            LinuxOptions::default().prefix_dir(root, "1"),
+            root.join("1")
+        );
+    }
 
     struct Fixture {
         runner: Runner,
