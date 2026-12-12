@@ -556,6 +556,8 @@
   "server_mode.offline": "Çevrimdışı",
   "server_mode.unknown": "Bilinmeyen mod",
   "settings.about": "Hakkında",
+  "settings.about_credit": "Tasarım Collapse Launcher'a dayanır.",
+  "settings.about_credit_link": "Collapse Launcher'ı görüntüle",
   "settings.about_license": "GNU Affero Genel Kamu Lisansı, sürüm 3 ile lisanslanmıştır.",
   "settings.about_license_link": "Lisansı oku",
   "settings.additional_settings": "Ek Ayarlar",

@@ -155,6 +155,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Linux Runners lists the runners Game Settings offers; Open Folder
     opens the runners folder, creating it first. The section is absent on Windows.
   - [ ] **In-app (Linux):** Read the License opens the AGPL v3 page in the browser.
+  - [x] **In-app (Linux):** About reads "Design based on Collapse Launcher." under the licence
+    line, and View Collapse Launcher, under Read the License, opens Collapse Launcher's GitHub page.
 - [x] **APP-4** Data folder: `ys-compass-data` beside the binary with a `portable` file, otherwise
   the platform folder.
   - [ ] **In-app (Windows):** with `portable` beside the exe, the data folder is created beside it;

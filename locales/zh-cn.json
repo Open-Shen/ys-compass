@@ -556,6 +556,8 @@
   "server_mode.offline": "离线",
   "server_mode.unknown": "未知模式",
   "settings.about": "关于",
+  "settings.about_credit": "设计基于 Collapse Launcher。",
+  "settings.about_credit_link": "查看 Collapse Launcher",
   "settings.about_license": "依据 GNU Affero 通用公共许可证第 3 版授权。",
   "settings.about_license_link": "阅读许可证",
   "settings.additional_settings": "附加设置",
