@@ -34,7 +34,7 @@ pub struct LaunchPlan {
     pub args: Vec<String>,
     pub edition: Option<Edition>,
     pub mods: Plan,
-    /// Should the launch place the GM panel? Only a Global install in an Open Shen mode can.
+    /// Should a Global Open Shen launch place the GM panel, once it finds a 7.2 client?
     pub gm_overlay: bool,
 }
 
