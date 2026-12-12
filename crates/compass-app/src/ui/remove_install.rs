@@ -27,6 +27,8 @@ struct Scan {
     refusal: Option<String>,
     /// Is the listed folder itself a link?
     folder_linked: bool,
+    /// Why keeping the linked files is refused: a folder above this one is a link.
+    parent_linked: Option<String>,
     /// The links a delete of the linked files goes through, or why it's refused.
     linked: Result<Vec<FollowedLink>, String>,
     /// The install's Wine prefix, when it exists inside Compass's data folder.
@@ -79,7 +81,9 @@ impl RemoveInstall {
         let refusal = match (&self.removal, &self.scan) {
             (Removal::ListOnly, _) => None,
             (Removal::DeleteFolder(_), None) => Some(t("remove.checking")),
-            (Removal::DeleteFolder(LinkedFiles::Keep), Some(scan)) => scan.refusal.clone(),
+            (Removal::DeleteFolder(LinkedFiles::Keep), Some(scan)) => {
+                scan.refusal.clone().or_else(|| scan.parent_linked.clone())
+            }
             (Removal::DeleteFolder(LinkedFiles::Delete), Some(scan)) => {
                 scan.refusal.clone().or_else(|| scan.linked.clone().err())
             }
@@ -187,6 +191,14 @@ impl RemoveInstall {
             return warning.child(text!(refusal.clone())).into_any_element();
         }
 
+        if let Some(reason) = scan
+            .parent_linked
+            .as_ref()
+            .filter(|_| linked == LinkedFiles::Keep)
+        {
+            warning = warning.child(text!(reason.clone()));
+        }
+
         match &scan.linked {
             Err(reason) if linked == LinkedFiles::Delete => {
                 warning = warning.child(text!(reason.clone()));
@@ -214,6 +226,7 @@ impl RemoveInstall {
             && self.scan.as_ref().is_some_and(|scan| {
                 scan.refusal.is_none()
                     && (scan.folder_linked
+                        || scan.parent_linked.is_some()
                         || !matches!(&scan.linked, Ok(links) if links.is_empty()))
             })
     }
@@ -257,6 +270,13 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
     let folder_linked = game::is_linked(folder);
+    let parent_linked = if folder_linked {
+        None
+    } else {
+        game::refuse_linked_folder(folder)
+            .err()
+            .map(|error| game_error_text(&error))
+    };
     let refuse = |error: GameError| {
         tracing::debug!("won't delete {}: {error}", canonical.display());
         Scan {
@@ -264,6 +284,7 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
             kept: Vec::new(),
             refusal: Some(game_error_text(&error)),
             folder_linked,
+            parent_linked: parent_linked.clone(),
             linked: Ok(Vec::new()),
             prefix: None,
         }
@@ -299,6 +320,7 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
         kept,
         refusal: None,
         folder_linked,
+        parent_linked,
         linked,
         prefix: None,
     }

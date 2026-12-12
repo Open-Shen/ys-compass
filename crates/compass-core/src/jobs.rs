@@ -16,7 +16,8 @@ use tokio::sync::watch;
 
 use crate::game::{
     DriveShare, FollowedLink, GameError, Hold, Install, LinkedFiles, PatchRecord, UpdatePlan,
-    Version, VoicePack, check_space, is_linked, remove_entry, select_manifests, update_plan,
+    Version, VoicePack, check_space, is_linked, refuse_linked_folder, remove_entry,
+    select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -207,7 +208,10 @@ impl Jobs {
                     remove_entry(&folder)?;
                     return Ok(Vec::new());
                 }
-                LinkedFiles::Keep => Vec::new(),
+                LinkedFiles::Keep => {
+                    refuse_linked_folder(&folder)?;
+                    Vec::new()
+                }
                 LinkedFiles::Delete => slot.install.delete_links(&others)?,
             };
 
@@ -989,6 +993,31 @@ mod tests {
             "{refused:?}"
         );
         assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_under_a_linked_parent_folder_needs_the_linked_files_box() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(&dir.path().join("real"));
+        let parent = dir.path().join("parent");
+        std::os::unix::fs::symlink(dir.path().join("real"), &parent).expect("parent link");
+        let listed = parent.join("game");
+
+        let refused = Jobs::default()
+            .delete(listed.clone(), LinkedFiles::Keep, Vec::new(), Vec::new())
+            .await;
+        assert!(
+            matches!(refused, Err(JobError::Game(GameError::LinkedFolder(_)))),
+            "kept: {refused:?}"
+        );
+        assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
+
+        let deleted = Jobs::default()
+            .delete(listed, LinkedFiles::Delete, Vec::new(), Vec::new())
+            .await;
+        assert!(deleted.is_ok(), "{deleted:?}");
+        assert!(!folder.exists(), "deleted");
     }
 
     #[tokio::test]
