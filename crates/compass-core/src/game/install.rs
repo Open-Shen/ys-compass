@@ -660,9 +660,9 @@ pub(crate) fn remove_entry(path: &Path) -> io::Result<()> {
 /// Returns whether it's gone: a mount point stays, and so do the folders above it.
 #[cfg(unix)]
 fn remove_tree(path: &Path) -> io::Result<bool> {
-    let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_dir() {
-        remove_entry(path)?;
+    // Checked again right before reading, so a folder swapped for a link isn't followed.
+    if !fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_file(path)?;
         return Ok(true);
     }
 
@@ -672,7 +672,12 @@ fn remove_tree(path: &Path) -> io::Result<bool> {
 
     let mut emptied = true;
     for entry in fs::read_dir(path)? {
-        emptied &= remove_tree(&entry?.path())?;
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            emptied &= remove_tree(&entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
     }
 
     if emptied {
