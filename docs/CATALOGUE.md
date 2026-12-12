@@ -474,6 +474,9 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** tick the box on an install added through a symlinked folder; the
     dialog says the real folder's game files won't be deleted, and Uninstall removes only the link.
     With Delete Linked Game Files ticked too, it deletes the real folder, then the link.
+  - [x] **In-app (Linux):** tick the box on an install whose parent folder is a symlink; Uninstall
+    refuses with "is a link", naming the folder, until Delete Linked Game Files is ticked too, then
+    deletes the game's files through the link.
   - [ ] **In-app (Linux):** while the delete runs, the Start button shows the install as being
     removed and no job or Start Game can start on it.
   - [ ] **In-app (Linux):** tick "Delete Wine Prefix" on an install whose prefix is under
@@ -556,28 +559,38 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** cancel an Update while it verifies, then press Update again; the new
     job fetches the manifest and verifies again instead of failing within seconds.
 - [ ] **GAME-15** Links in the game folder: jobs follow a folder link on a path they write and
-  ignore every other link; they refuse a file link there, a link into another game or listed
-  install, back into the game, broken or looping, and Uninstall removes links unless asked to
-  delete the files behind them.
+  ignore every other link; they refuse a file link there, a link into another game, shared with
+  another listed install, back into the game, broken or looping, and Uninstall removes links
+  unless asked to delete the game's files behind them.
   - [x] **In-app (Linux):** on a scratch install whose `GenshinImpact_Data` is a link to another
     folder, with a tool folder linked beside the game, tick Delete Game Folder; the dialog says the
     linked folder's files won't be deleted and offers Delete Linked Game Files, unticked. Uninstall
     removes the game's files and the data link, and both targets keep every file.
-  - [x] **In-app (Linux):** same, with Delete Linked Game Files ticked; the dialog says the linked
-    folder's files will be deleted, and Uninstall deletes the data link's target, keeping the file
-    beside it and the tool folder.
+  - [x] **In-app (Linux):** same, with Delete Linked Game Files ticked and a `notes.txt` the lists
+    don't name in the data link's target; Uninstall deletes only the listed files there and the
+    folders that empties, keeping `notes.txt`, the file beside the target and the tool folder.
+  - [x] **In-app (Linux):** on a scratch install whose `GenshinImpact_Data` is a tmpfs mounted in a
+    user namespace, Uninstall with Delete Game Folder leaves the mount and its files, and the
+    folder above it; with Delete Linked Game Files ticked too, only the listed files there go.
+  - [x] **In-app (Linux):** open the uninstall dialog with Delete Linked Game Files ticked, then
+    add a folder link on a written path; Uninstall deletes nothing, shows "The linked folders have
+    changed." and the dialog lists the new link.
+  - [x] **In-app (Linux):** on a scratch install one version behind whose `GenshinImpact_Data`
+    links to another listed scratch install's data folder, press Update Game; it refuses with "is
+    shared with another installation", naming the link. Uninstall with Delete Game Folder offers
+    no Delete Linked Game Files box and removes only the link.
   - [ ] **In-app (Windows):** same two, with `GenshinImpact_Data` a junction onto another drive.
   - [x] **In-app (Linux):** on a scratch install with `GenshinImpact_Data/Plugins` linked into a
-    second scratch game folder, press Update Game; it refuses with "points into another game
-    installation", naming the link, and neither folder changes.
+    second scratch game folder Compass doesn't list, press Update Game; it refuses with "points
+    into another game installation", naming the link, and neither folder changes.
   - [x] **In-app (Linux):** on a scratch install whose `pkg_version` lists `UnityPlayer.dll`, linked
     to a file outside the game, press Update Game; it refuses with "is a link. Replace it with a
     real file or folder", and the linked file is unchanged.
   - [ ] **In-app (Linux):** on a scratch install with a broken link at
     `GenshinImpact_Data/webCaches`, press Repair; the repair runs, the link is ignored.
   - [ ] **In-app (Linux):** on a scratch install with its data folder linked onto another drive,
-    press Repair; it repairs through the link, the space check counts only fischl's chunks on the
-    game folder's drive, and the files land on the other drive.
+    press Repair; it repairs through the link, the space check counts only the files off the link
+    and fischl's chunks on the game folder's drive, and the files land on the other drive.
   - [ ] **In-app (Windows):** same, with the data folder a junction onto another drive.
   - [ ] **In-app (Windows):** with the elevated helper running, Repair an install added through a
     junctioned game folder; the repair writes the files with no sharing violation.
