@@ -8,6 +8,7 @@ use tracing::{debug, warn};
 
 use super::ModsError;
 use super::library::{CompanionStart, Mod, ModId, ModManifest, ProxyDll};
+use crate::openshen::patch_config::GM_OVERLAY;
 
 /// The client patch already is this proxy, so in Open Shen modes other proxies of it chainload.
 const ASTROLABE: &str = "Astrolabe.dll";
@@ -225,6 +226,13 @@ impl Plan {
             to: PathBuf::from(&entry),
         });
         self.chainload.push(entry);
+    }
+
+    /// Adds the GM panel at the patch's own entry for it, outside every mod's folder.
+    pub fn add_gm_overlay(&mut self, dll: PathBuf) {
+        self.copies
+            .push(FileCopy { from: dll, to: PathBuf::from(GM_OVERLAY) });
+        self.chainload.push(GM_OVERLAY.to_owned());
     }
 
     /// Refuses any target that already exists, so cleanup never deletes a game file.

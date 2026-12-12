@@ -9,6 +9,7 @@ use open_shen_install::astrolabe::{self, Note};
 use tracing::{debug, warn};
 
 use super::{GameError, Install};
+use crate::hyp::Region;
 use crate::mods::{self, InstallMods, Mod, ModsError, Placement, Plan, Target};
 use crate::openshen::patch_config::{self, Change, PatchConfigError};
 use crate::openshen::swap::PatchSwap;
@@ -33,6 +34,8 @@ pub struct LaunchPlan {
     pub args: Vec<String>,
     pub edition: Option<Edition>,
     pub mods: Plan,
+    /// Set only for a Global install in an Open Shen mode with the GM panel on.
+    pub gm_overlay: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -145,10 +148,15 @@ pub fn launch_plan(
         _ => Target::OpenShen,
     };
 
+    let gm_overlay = install.gm_overlay
+        && target == Target::OpenShen
+        && install.region.known() == Some(&Region::Global);
+
     Ok(LaunchPlan {
         args,
         edition: mode.patch_edition(),
         mods: mods::plan(&enabled, target)?,
+        gm_overlay,
     })
 }
 
@@ -1498,5 +1506,60 @@ mod tests {
             fs::read_to_string(bench.path(PATCH_CONFIG)).expect("config"),
             theirs
         );
+    }
+
+    #[test]
+    fn the_gm_panel_is_planned_only_for_a_global_install_in_an_open_shen_mode() {
+        use ServerMode::{Hosted, LocalServer, Official, Offline};
+
+        let cases = [
+            (Official, Some(Region::Global), false, "official"),
+            (Offline, Some(Region::Global), true, "offline"),
+            (Hosted, Some(Region::Global), true, "hosted"),
+            (LocalServer, Some(Region::Global), true, "local"),
+            (LocalServer, Some(Region::Cn), false, "cn"),
+            (LocalServer, None, false, "an unread region"),
+        ];
+        for (mode, region, planned, case) in cases {
+            let mut gm = settings::Install {
+                gm_overlay: true,
+                hosted_address: Some("play.example.org".to_owned()),
+                ..install(mode)
+            };
+            gm.region = region.map_or_else(|| Lenient::Unknown("mars".into()), Lenient::Known);
+
+            let plan = launch_plan(&gm, &[], LOCAL).expect("plans");
+            assert_eq!(plan.gm_overlay, planned, "{case}");
+
+            gm.gm_overlay = false;
+            let plan = launch_plan(&gm, &[], LOCAL).expect("plans");
+            assert!(!plan.gm_overlay, "{case}, switched off");
+        }
+    }
+
+    #[test]
+    fn a_gm_launch_places_the_panel_and_its_entry_then_takes_both_out() {
+        let bench = Bench::new();
+        let panel = bench.client.with_file_name("gm_overlay.dll");
+        fs::write(&panel, b"the GM panel").expect("panel");
+        let mut plan = bench.open_shen_plan();
+        plan.mods.add_gm_overlay(panel);
+        let mut files = LaunchFiles::default();
+
+        bench.stage(&plan, &mut files);
+
+        assert_eq!(
+            fs::read(bench.path(patch_config::GM_OVERLAY)).expect("placed"),
+            b"the GM panel"
+        );
+        let config = fs::read_to_string(bench.path(PATCH_CONFIG)).expect("config");
+        assert!(config.contains(patch_config::GM_OVERLAY), "{config}");
+
+        bench.settle(&mut files);
+
+        bench.assert_vanilla();
+        let config = fs::read_to_string(bench.path(PATCH_CONFIG)).unwrap_or_default();
+        assert!(!config.contains("gm_overlay"), "{config}");
+        assert!(files.is_clean(), "record cleared: {files:?}");
     }
 }
