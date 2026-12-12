@@ -480,7 +480,7 @@ impl Install {
             let relative = relative_name(&self.folder, &link.link);
             let emptied = remove_listed(&link.target, &relative, &written)?;
             if emptied && link.link != link.target {
-                fs::remove_dir(&link.target)?;
+                remove_emptied(&link.target)?;
             }
         }
 
@@ -730,6 +730,22 @@ fn remove_tree(path: &Path) -> io::Result<bool> {
     remove_entry(path)?;
 
     Ok(true)
+}
+
+/// Removes a link target the delete emptied, leaving one its drive or parent won't let go.
+fn remove_emptied(target: &Path) -> io::Result<()> {
+    match fs::remove_dir(target) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::ResourceBusy | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            debug!("kept the emptied {}: {error}", target.display());
+            Ok(())
+        }
+        result => result,
+    }
 }
 
 /// Removes the files the lists name under `dir`, at `relative`, and the folders that empties.
@@ -1680,6 +1696,23 @@ mod tests {
             .delete(&[], &others);
         assert!(matches!(refused, Err(GameError::Shared(_))), "{refused:?}");
         assert!(plugins.exists(), "what they link to kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_through_a_link_goes_on_when_the_emptied_target_cant_go() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (root, folder, data) = linked_data_folder();
+        let drive = root.path().join("drive");
+        fs::set_permissions(&drive, fs::Permissions::from_mode(0o555)).expect("read-only");
+        let kept = delete_linked(&folder, &[]);
+        fs::set_permissions(&drive, fs::Permissions::from_mode(0o755)).expect("writable");
+
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(!folder.exists(), "folder gone");
+        assert!(!data.join("Managed").exists(), "listed files gone");
+        assert!(data.exists(), "target stayed");
     }
 
     /// Runs the test named `name` again inside a user namespace, where it can mount.
