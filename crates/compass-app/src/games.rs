@@ -707,7 +707,7 @@ impl Games {
         let (store, id) = (self.store.clone(), install.id.clone());
         let resolve = runtime::spawn(cx, hosted::resolve(address.clone()));
         let ready = cx.spawn(async move |_, cx| {
-            let Some(origin) = resolve.await.ok().flatten() else {
+            let Some(origin) = resolve.await.ok().flatten().map(|found| found.origin) else {
                 return Err(LaunchError::HostedUnreachable(address));
             };
 
@@ -1684,7 +1684,7 @@ fn plan_launch(install: &Install, data_dir: &Path) -> Result<LaunchPlan, LaunchE
     };
 
     let local = if install.server_mode == Lenient::Known(ServerMode::LocalServer) {
-        local_http_address(install, data_dir)
+        local_http_address(install.server.http_port, data_dir)
     } else {
         SocketAddr::from((Ipv4Addr::LOCALHOST, install.server.http_port))
     };
@@ -1698,8 +1698,8 @@ fn plan_launch(install: &Install, data_dir: &Path) -> Result<LaunchPlan, LaunchE
 }
 
 /// Where the Local server's config file binds its HTTP listener, else loopback on the set port.
-pub(crate) fn local_http_address(install: &Install, data_dir: &Path) -> SocketAddr {
-    let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, install.server.http_port));
+pub(crate) fn local_http_address(port: u16, data_dir: &Path) -> SocketAddr {
+    let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
 
     local_address(data_dir).unwrap_or(loopback)
 }

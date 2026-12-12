@@ -8,9 +8,9 @@ use compass_core::game::{self, GameError, Hold};
 use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLink, SocialMedia};
 use compass_core::jobs::JobProgress;
 use compass_core::network::Method;
+use compass_core::openshen::ServerMode;
 use compass_core::openshen::local::{DownloadProgress, ServerFile};
 use compass_core::openshen::socials::{Network, ServerSocial};
-use compass_core::openshen::{ServerAddress, ServerMode};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
@@ -49,7 +49,8 @@ use crate::art;
 use crate::games::{Games, JobKind, LaunchStep, local_http_address, region_code, selected_region};
 use crate::i18n::{self, t, tf};
 use crate::news::{
-    BackgroundArt, News, Social, fetch_backgrounds, fetch_news, fetch_server_socials, fetch_videos,
+    BackgroundArt, News, Social, cached_server_socials, fetch_backgrounds, fetch_news,
+    fetch_videos, read_server_socials,
 };
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
@@ -67,8 +68,26 @@ enum Remote<T> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SocialSource {
     HoYoverse,
-    /// The `server.json` to read, none while Hosted has no usable address.
-    Server(Option<String>),
+    /// The saved Hosted address, none while unset.
+    Hosted(Option<String>),
+    /// The Local server, whose config file holds its address.
+    Local {
+        data_dir: PathBuf,
+        port: u16,
+    },
+}
+
+impl SocialSource {
+    /// The server to read, which for Local server means reading its config file.
+    fn server_address(self) -> Option<String> {
+        match self {
+            Self::Hosted(address) => address,
+            Self::Local { data_dir, port } => {
+                Some(format!("http://{}", local_http_address(port, &data_dir)))
+            }
+            Self::HoYoverse => None,
+        }
+    }
 }
 
 /// Pages Home sends the shell to.
@@ -388,45 +407,62 @@ impl Home {
         ));
     }
 
-    /// Points the social rail at the mode's links, reading a server's when its address changed.
-    fn sync_socials(&mut self, cx: &mut Context<'_, Self>) {
+    /// Points the social rail at the mode's links; true when they changed and a read began.
+    fn sync_socials(&mut self, cx: &mut Context<'_, Self>) -> bool {
         let data_dir = self.store.read(cx).data_dir().to_path_buf();
         let source = self.install(cx).map_or(SocialSource::HoYoverse, |install| {
-            social_source(&install, &data_dir)
+            social_source(&install, data_dir)
         });
-        if source != self.social_source {
-            self.social_source = source;
-            self.fetch_server_socials(cx);
+        if source == self.social_source {
+            return false;
         }
-    }
 
-    /// Reads the server's socials again after a failed read, as its server may be up now.
-    pub(crate) fn retry_socials(&mut self, cx: &mut Context<'_, Self>) {
-        if matches!(self.server_socials, Remote::Failed) {
-            self.fetch_server_socials(cx);
-        }
-    }
-
-    fn fetch_server_socials(&mut self, cx: &mut Context<'_, Self>) {
+        self.social_source = source;
         self.server_socials = Remote::Loading;
-        let SocialSource::Server(Some(url)) = self.social_source.clone() else {
-            self.socials_fetch = None;
-            return;
-        };
+        self.load_socials(cx);
+        true
+    }
 
-        self.socials_fetch = Some(Self::fetch_on_runtime(
-            cx,
-            fetch_server_socials(url),
-            |home, fetched, _| {
-                home.server_socials = match fetched {
-                    Ok(socials) => Remote::Ready(socials),
-                    Err(error) => {
-                        tracing::debug!("no server socials: {error}");
-                        Remote::Failed
-                    }
-                };
-            },
-        ));
+    /// Reads the server's socials again after a miss, and the Local config in case it was edited.
+    pub(crate) fn retry_socials(&mut self, cx: &mut Context<'_, Self>) {
+        if self.sync_socials(cx) {
+            return;
+        }
+
+        let local = matches!(self.social_source, SocialSource::Local { .. });
+        if local || matches!(self.server_socials, Remote::Failed) {
+            self.load_socials(cx);
+        }
+    }
+
+    /// Reads the source's socials, keeping what the rail shows until they're in.
+    fn load_socials(&mut self, cx: &mut Context<'_, Self>) {
+        self.socials_fetch = None;
+        let source = self.social_source.clone();
+        if let SocialSource::Hosted(Some(address)) = &source
+            && let Some(cached) = cached_server_socials(address)
+        {
+            self.server_socials = Remote::Ready(cached);
+            return;
+        }
+        if !matches!(
+            source,
+            SocialSource::Hosted(Some(_)) | SocialSource::Local { .. }
+        ) {
+            self.server_socials = Remote::Failed;
+            return;
+        }
+
+        let read = async move { read_server_socials(source.server_address()?).await };
+        self.socials_fetch = Some(Self::fetch_on_runtime(cx, read, |home, found, _| {
+            home.server_socials = found.map_or_else(
+                || {
+                    tracing::debug!("no server socials, the rail stays hidden");
+                    Remote::Failed
+                },
+                Remote::Ready,
+            );
+        }));
     }
 
     /// Downloads the backgrounds' videos, once; the shell calls it only while one could play.
@@ -1162,10 +1198,12 @@ impl Home {
                 .iter()
                 .map(|social| social_tile(social, window, cx))
                 .collect(),
-            (SocialSource::Server(_), _, Remote::Ready(socials)) => socials
-                .iter()
-                .map(|social| server_social_tile(social, window, cx))
-                .collect(),
+            (SocialSource::Hosted(_) | SocialSource::Local { .. }, _, Remote::Ready(socials)) => {
+                socials
+                    .iter()
+                    .map(|social| server_social_tile(social, window, cx))
+                    .collect()
+            }
             _ => return None,
         };
         if tiles.is_empty() {
@@ -2222,21 +2260,14 @@ fn server_social_tile(social: &ServerSocial, window: &mut Window, cx: &mut App) 
 }
 
 /// Where the rail's links come from: Hosted and Local server read the server's `server.json`.
-fn social_source(install: &Install, data_dir: &Path) -> SocialSource {
-    let address = match install.server_mode.known() {
-        Some(ServerMode::Hosted) => install.hosted_address.clone().unwrap_or_default(),
+fn social_source(install: &Install, data_dir: PathBuf) -> SocialSource {
+    match install.server_mode.known() {
+        Some(ServerMode::Hosted) => SocialSource::Hosted(install.hosted_address.clone()),
         Some(ServerMode::LocalServer) => {
-            format!("http://{}", local_http_address(install, data_dir))
+            SocialSource::Local { data_dir, port: install.server.http_port }
         }
-        Some(ServerMode::Official | ServerMode::Offline) | None => {
-            return SocialSource::HoYoverse;
-        }
-    };
-    let url = ServerAddress::parse(&address)
-        .ok()
-        .map(|address| address.server_json_url());
-
-    SocialSource::Server(url)
+        Some(ServerMode::Official | ServerMode::Offline) | None => SocialSource::HoYoverse,
+    }
 }
 
 /// The social rail's height for as many whole tiles as fit in `room`, so none shows cut off.
