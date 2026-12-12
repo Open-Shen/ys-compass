@@ -31,7 +31,7 @@ pub(crate) struct AddressBox {
     /// The saved address this box last saw, so a save from the other box refills it.
     saved: Option<String>,
     error: Option<String>,
-    /// Probes each saved address when given.
+    /// When set, each saved address is probed.
     http: Option<reqwest::Client>,
     reachability: Option<Reachability>,
     /// Dropping it aborts the probe, so an older answer never lands after a newer save.
@@ -146,16 +146,15 @@ impl AddressBox {
             .saved
             .as_deref()
             .and_then(|saved| ServerAddress::parse(saved).ok());
-        let (Some(http), Some(address)) = (self.http.clone(), address) else {
+        let (Some(_), Some(address)) = (&self.http, address) else {
             return;
         };
 
         self.reachability = Some(Reachability::Checking);
-        let probe = runtime::spawn(cx, hosted::is_online(http, address));
+        let probe = runtime::spawn(cx, hosted::is_online(address));
         self.probe = Some(cx.spawn(async move |this, cx| {
-            let Ok(online) = probe.await else {
-                return;
-            };
+            // A probe that panicked reads as offline.
+            let online = probe.await.unwrap_or_default();
 
             this.update(cx, |this, cx| {
                 this.reachability = Some(if online {

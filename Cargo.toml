@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 alacritty_terminal = "0.26"
 anyhow = "1"
+base64 = "0.22"
 compass-core = { path = "crates/compass-core" }
 dirs = "6"
 fischl = { path = "vendor/fischl" }
