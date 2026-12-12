@@ -561,7 +561,7 @@ impl Install {
 /// Writes and removes a probe file: Windows ACLs don't show in permission bits.
 fn probe_writable(dir: &Path) -> Result<(), GameError> {
     let probe = dir.join(format!(".compass-probe-{}", std::process::id()));
-    match fs::write(&probe, b"").and_then(|()| fs::remove_file(&probe)) {
+    match write_unlinked(&probe, b"").and_then(|()| fs::remove_file(&probe)) {
         Err(error)
             if matches!(
                 error.kind(),
@@ -2126,6 +2126,28 @@ mod tests {
             "{refused:?}"
         );
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_write_probe_never_writes_through_a_link() {
+        let dir = game_folder(Region::Global);
+        let outside = tempfile::tempdir().expect("temp dir");
+        let mine = outside.path().join("mine");
+        fs::write(&mine, b"mine").expect("file");
+        let probe = dir
+            .path()
+            .join(format!(".compass-probe-{}", std::process::id()));
+        std::os::unix::fs::symlink(&mine, probe).expect("link");
+
+        let probed = probe_writable(dir.path());
+        assert!(probed.is_ok(), "{probed:?}");
+        assert_eq!(
+            fs::read(&mine).ok(),
+            Some(b"mine".to_vec()),
+            "target untouched"
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_linked_data_folder_is_followed_with_the_written_links_inside_it() {
