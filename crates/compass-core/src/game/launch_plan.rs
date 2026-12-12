@@ -72,7 +72,7 @@ pub enum LaunchFilesError {
     Io(#[from] io::Error),
     #[error("the launch record couldn't be saved, so no file was moved")]
     NotSaved,
-    #[error("AstrolabeOrig.dll is beside the game, so the client patch may still be in place")]
+    #[error("a known client patch or its original is still in the game folder")]
     LeftoverPatch,
     #[error("the game was updated while patched, so the AstrolabeOrig.dll beside it is stale")]
     StaleBackup,

@@ -258,7 +258,7 @@ pub(crate) enum GamesEvent {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Leftover {
-    /// `AstrolabeOrig.dll` sits beside the game on an Official launch.
+    /// A known client patch or its original is in the game folder on an Official launch.
     Patch,
     StaleBackup,
     /// Someone else's `Astrolabe.dll`, with or without an `original` beside the game.
