@@ -1273,11 +1273,10 @@ pub fn is_linked(folder: &Path) -> bool {
     folder.components().collect::<PathBuf>().is_symlink()
 }
 
-/// Refuses deleting `folder` when it holds or sits inside what another listed install uses.
+/// Refuses deleting `folder` when it holds what another listed install uses.
 pub fn refuse_listed(folder: &Path, others: &OtherInstalls) -> Result<(), GameError> {
     let real = fs::canonicalize(folder)?;
-    let shared = |other: &PathBuf| other.starts_with(&real) || real.starts_with(other);
-    if others.reach().iter().any(shared) {
+    if others.reach().iter().any(|used| used.starts_with(&real)) {
         return Err(GameError::Shared(folder.to_path_buf()));
     }
 
@@ -1761,7 +1760,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn deleting_a_folder_another_listed_install_reaches_is_refused() {
+    fn deleting_a_folder_holding_what_another_listed_install_uses_is_refused() {
         let root = tempfile::tempdir().expect("temp dir");
         let root = fs::canonicalize(root.path()).expect("canonical");
         let folder = root.join("game");
@@ -1794,6 +1793,9 @@ mod tests {
         let elsewhere = root.join("elsewhere");
         fs::create_dir(&elsewhere).expect("elsewhere");
         assert!(shared(&[elsewhere]).is_ok(), "unrelated");
+
+        let outer = shared(std::slice::from_ref(&root));
+        assert!(outer.is_ok(), "inside another: {outer:?}");
     }
 
     #[cfg(windows)]
