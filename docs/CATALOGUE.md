@@ -493,6 +493,8 @@ lists every check nobody has run yet.
     the game shows.
   - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"
     instead of its controls, and `user.reg` doesn't change.
+  - [ ] **In-app (Linux):** while the game runs, switching between Game Settings and Game Repair
+    leaves the ring and "Game is Currently Running!" in the same place.
   - [x] **In-app (Linux):** with no install in the region on show, Game Settings shows "You cannot
     use this feature as the selected region is not installed!" under a full accent ring, with the
     subtitle in SemiBold.
