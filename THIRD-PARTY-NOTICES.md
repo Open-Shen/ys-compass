@@ -1,9 +1,9 @@
 # Third-party notices
 
 YS Compass bundles the fonts and icons below, adapts code from `gpui_xterm`, follows Collapse
-Launcher's design and UI strings, and builds its console on `alacritty_terminal`; their notices
-follow. It links against many more crates, and releases don't yet ship a dependency list generated
-from `Cargo.lock`.
+Launcher's design and UI strings, builds its console on `alacritty_terminal`, and on Linux runs a
+modified copy of `gpui-pre-linux`; their notices follow. It links against many more crates, and
+releases don't yet ship a dependency list generated from `Cargo.lock`.
 
 ## gpui_xterm
 
@@ -274,6 +274,14 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 ```
+
+## gpui-pre-linux
+
+The Linux windowing backend is a vendored copy of `gpui-pre-linux` 0.3.15, the gpui-pre snapshot of
+Zed Industries' `gpui_linux`, under the Apache License 2.0, whose text is above under
+`alacritty_terminal`. YS Compass modified it; the changes are listed in
+`vendor/gpui-pre-linux/VENDORED.md`, and the licence sits beside it in
+`vendor/gpui-pre-linux/LICENSE-APACHE`.
 
 ## Selawik
 
