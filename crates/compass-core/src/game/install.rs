@@ -471,19 +471,17 @@ impl Install {
         // Deepest first, while the links leading to each target still stand.
         for link in followed.iter().rev() {
             let relative = relative_name(&self.folder, &link.link);
-            let device = device_of(&fs::metadata(&link.target)?);
-            let emptied = remove_listed(&link.target, &relative, &written, device)?;
+            let emptied = remove_listed(&link.target, &relative, &written)?;
             if emptied && link.link != link.target {
                 fs::remove_dir(&link.target)?;
             }
         }
 
-        let device = device_of(&fs::metadata(&self.folder)?);
         let entries = split_entries(&self.folder, self.region)?;
         let marker = self.folder.join(PATCHING_MARKER);
         let mut kept = entries.other;
         for path in entries.game.iter().filter(|path| **path != marker) {
-            if !remove_tree(path, device)? {
+            if !remove_tree(path)? {
                 kept.push(path.clone());
             }
         }
@@ -657,24 +655,24 @@ pub(crate) fn remove_entry(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes `path` and everything under it on `device`, never what a link points at.
+/// Removes `path` and everything under it, never what a link points at.
 ///
 /// Returns whether it's gone: a mount point stays, and so do the folders above it.
 #[cfg(unix)]
-fn remove_tree(path: &Path, device: u64) -> io::Result<bool> {
+fn remove_tree(path: &Path) -> io::Result<bool> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.is_dir() {
         remove_entry(path)?;
         return Ok(true);
     }
 
-    if device_of(&metadata) != device {
+    if is_mount_root(path)? {
         return Ok(false);
     }
 
     let mut emptied = true;
     for entry in fs::read_dir(path)? {
-        emptied &= remove_tree(&entry?.path(), device)?;
+        emptied &= remove_tree(&entry?.path())?;
     }
 
     if emptied {
@@ -686,7 +684,7 @@ fn remove_tree(path: &Path, device: u64) -> io::Result<bool> {
 
 /// Windows mounts a volume on a folder as a reparse point, which `remove_entry` only unlinks.
 #[cfg(not(unix))]
-fn remove_tree(path: &Path, _: u64) -> io::Result<bool> {
+fn remove_tree(path: &Path) -> io::Result<bool> {
     remove_entry(path)?;
 
     Ok(true)
@@ -696,7 +694,7 @@ fn remove_tree(path: &Path, _: u64) -> io::Result<bool> {
 ///
 /// A link on a written path is only unlinked, and a mount point under `dir` is left.
 /// Returns whether `dir` is empty now.
-fn remove_listed(dir: &Path, relative: &str, written: &Written, device: u64) -> io::Result<bool> {
+fn remove_listed(dir: &Path, relative: &str, written: &Written) -> io::Result<bool> {
     let mut emptied = true;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -709,8 +707,8 @@ fn remove_listed(dir: &Path, relative: &str, written: &Written, device: u64) -> 
             place.is_some()
         } else if kind.is_dir() {
             place == Some(Place::Folder)
-                && device_of(&entry.metadata()?) == device
-                && remove_listed(&path, &relative, written, device)?
+                && !is_mount_root(&path)?
+                && remove_listed(&path, &relative, written)?
         } else {
             place == Some(Place::Whole)
         };
@@ -724,15 +722,51 @@ fn remove_listed(dir: &Path, relative: &str, written: &Written, device: u64) -> 
     Ok(emptied)
 }
 
-/// The device a folder is on, to tell a mount point. Windows mounts are links instead.
-#[cfg(unix)]
-fn device_of(metadata: &fs::Metadata) -> u64 {
-    std::os::unix::fs::MetadataExt::dev(metadata)
+/// Is something mounted on the folder at `path`? Only `statx` sees a bind mount on one drive.
+#[cfg(target_os = "linux")]
+fn is_mount_root(path: &Path) -> io::Result<bool> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    let mut found = std::mem::MaybeUninit::<libc::statx>::zeroed();
+    let flags = libc::AT_SYMLINK_NOFOLLOW;
+    // SAFETY: `name` is NUL-terminated and `found` has room for one `statx`.
+    let failed =
+        unsafe { libc::statx(libc::AT_FDCWD, name.as_ptr(), flags, 0, found.as_mut_ptr()) };
+    if failed != 0 {
+        return on_another_device(path);
+    }
+
+    // SAFETY: all zeroes is a valid `statx`, and the call above filled it in.
+    let found = unsafe { found.assume_init() };
+    let root = u64::from(libc::STATX_ATTR_MOUNT_ROOT.unsigned_abs());
+    if found.stx_attributes_mask & root == 0 {
+        return on_another_device(path);
+    }
+
+    Ok(found.stx_attributes & root != 0)
 }
 
+#[cfg(all(unix, not(target_os = "linux")))]
+fn is_mount_root(path: &Path) -> io::Result<bool> {
+    on_another_device(path)
+}
+
+/// Windows mounts a volume as a reparse point, which the walks treat as a link.
 #[cfg(not(unix))]
-fn device_of(_: &fs::Metadata) -> u64 {
-    0
+#[expect(clippy::unnecessary_wraps, reason = "Unix can fail to read the folder")]
+fn is_mount_root(_: &Path) -> io::Result<bool> {
+    Ok(false)
+}
+
+/// Is `path` on another device than its parent? Kernels before 5.8 can't say more.
+#[cfg(unix)]
+fn on_another_device(path: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    let parent = path.parent().unwrap_or(path);
+
+    Ok(fs::symlink_metadata(path)?.dev() != fs::metadata(parent)?.dev())
 }
 
 /// Writes `path` in place of a link at its name, never through it.
@@ -1135,7 +1169,6 @@ struct LinkWalk<'a> {
 impl LinkWalk<'_> {
     /// Visits the written entries of `dir`, which sits at `relative` in the game folder.
     fn visit(&mut self, dir: &Path, relative: &str) -> Result<(), GameError> {
-        let device = device_of(&fs::metadata(dir)?);
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
@@ -1157,7 +1190,7 @@ impl LinkWalk<'_> {
                 }
             } else if !kind.is_dir() || place == Place::Whole {
                 continue;
-            } else if self.purpose == Purpose::Delete && device_of(&entry.metadata()?) != device {
+            } else if self.purpose == Purpose::Delete && is_mount_root(&path)? {
                 let mounted = FollowedLink { link: path.clone(), target: path.clone() };
                 self.followed.push(mounted);
             }
@@ -1639,26 +1672,35 @@ mod tests {
             .is_ok_and(|status| status.success())
     }
 
-    /// A tmpfs mounted on a folder until it drops, so the temp dir can go.
+    /// Something mounted on a folder until it drops, so the temp dir can go.
     #[cfg(target_os = "linux")]
-    struct Tmpfs(PathBuf);
+    struct Mounted(PathBuf);
 
     #[cfg(target_os = "linux")]
-    impl Tmpfs {
-        fn mount(dir: &Path) -> Self {
+    impl Mounted {
+        fn tmpfs(dir: &Path) -> Self {
+            Self::run(&["-t", "tmpfs", "compass-test"], dir)
+        }
+
+        /// Binds `from` on `dir`, which keeps the device `from` is on.
+        fn bind(from: &Path, dir: &Path) -> Self {
+            Self::run(&["--bind", &from.to_string_lossy()], dir)
+        }
+
+        fn run(args: &[&str], dir: &Path) -> Self {
             let mounted = std::process::Command::new("mount")
-                .args(["-t", "tmpfs", "compass-test"])
+                .args(args)
                 .arg(dir)
                 .status()
                 .expect("mount runs");
-            assert!(mounted.success(), "tmpfs mounted");
+            assert!(mounted.success(), "mounted");
 
             Self(dir.to_path_buf())
         }
     }
 
     #[cfg(target_os = "linux")]
-    impl Drop for Tmpfs {
+    impl Drop for Mounted {
         fn drop(&mut self) {
             let _ = std::process::Command::new("umount").arg(&self.0).status();
         }
@@ -1674,7 +1716,7 @@ mod tests {
         let dir = crowded_game_folder();
         let mounted = dir.path().join("GenshinImpact_Data/Managed");
         fs::create_dir_all(&mounted).expect("mount point");
-        let _tmpfs = Tmpfs::mount(&mounted);
+        let _tmpfs = Mounted::tmpfs(&mounted);
         fs::write(mounted.join("a.dat"), b"").expect("listed file");
         fs::write(mounted.join("mine"), b"").expect("unlisted file");
 
@@ -1692,6 +1734,29 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn deleting_with_linked_files_kept_leaves_a_bind_mount_untouched() {
+        if !in_namespace("deleting_with_linked_files_kept_leaves_a_bind_mount_untouched") {
+            return;
+        }
+
+        let source = tempfile::tempdir().expect("temp dir");
+        fs::write(source.path().join("a.dat"), b"").expect("listed file");
+        fs::write(source.path().join("mine"), b"").expect("unlisted file");
+        let dir = crowded_game_folder();
+        let mounted = dir.path().join("GenshinImpact_Data/Managed");
+        fs::create_dir_all(&mounted).expect("mount point");
+        let _bind = Mounted::bind(source.path(), &mounted);
+
+        let kept = Install::open(dir.path())
+            .expect("opens")
+            .delete(&[], &OtherInstalls::default());
+        assert!(kept.is_ok(), "{kept:?}");
+        assert!(source.path().join("a.dat").exists(), "listed file kept");
+        assert!(source.path().join("mine").exists(), "unlisted file kept");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn deleting_linked_files_takes_only_the_listed_files_on_a_mounted_folder() {
         if !in_namespace("deleting_linked_files_takes_only_the_listed_files_on_a_mounted_folder") {
             return;
@@ -1700,7 +1765,7 @@ mod tests {
         let dir = crowded_game_folder();
         let mounted = dir.path().join("GenshinImpact_Data/Managed");
         fs::create_dir_all(&mounted).expect("mount point");
-        let _tmpfs = Tmpfs::mount(&mounted);
+        let _tmpfs = Mounted::tmpfs(&mounted);
         fs::write(mounted.join("a.dat"), b"").expect("listed file");
         fs::write(mounted.join("mine"), b"").expect("unlisted file");
 
