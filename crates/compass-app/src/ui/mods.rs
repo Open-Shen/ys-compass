@@ -747,7 +747,7 @@ fn note(id: impl Into<SharedString>, body: String, cx: &App) -> impl IntoElement
 fn builtin_row(
     id: &'static str,
     name: String,
-    detail: String,
+    detail: Option<String>,
     control: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
@@ -766,7 +766,10 @@ fn builtin_row(
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(Text::new_inaccessible(name.into())),
                 )
-                .child(note(SharedString::from(format!("{id}-state")), detail, cx)),
+                .children(
+                    detail
+                        .map(|detail| note(SharedString::from(format!("{id}-state")), detail, cx)),
+                ),
         )
         .children(control)
         .into_any_element()
@@ -791,12 +794,20 @@ fn open_shen_section(
     let gm_panel = target == Target::OpenShen && gm::fits(install.region.known(), version);
 
     section("mods-open-shen", t("nav.open_shen"))
-        .child(builtin_row("mods-patch", t("mods.patch"), patch, None, cx))
+        .child(builtin_row(
+            "mods-patch",
+            t("mods.patch"),
+            Some(patch),
+            None,
+            cx,
+        ))
         .when(gm_panel, |el| el.child(gm_row(install, games, cx)))
 }
 
 fn gm_row(install: &Install, games: &Entity<Games>, cx: &App) -> AnyElement {
-    let detail = gm_caption(games.read(cx).gm_download()).unwrap_or_else(|| t("mods.gm_detail"));
+    let download = games.read(cx).gm_download();
+    let detail = gm_caption(download)
+        .or_else(|| (download == GmDownload::Missing).then(|| t("settings.ffmpeg_not_installed")));
 
     builtin_row(
         "mods-gm",
@@ -812,7 +823,6 @@ fn gm_row(install: &Install, games: &Entity<Games>, cx: &App) -> AnyElement {
     )
 }
 
-/// Turning it on also fetches the panel, so the next launch finds it.
 pub(super) fn gm_switch(
     id: &'static str,
     label: String,
@@ -842,7 +852,7 @@ pub(super) fn gm_switch(
 /// What the GM panel download is doing, when there's anything to say.
 pub(super) fn gm_caption(download: GmDownload) -> Option<String> {
     match download {
-        GmDownload::Idle => None,
+        GmDownload::Missing | GmDownload::Kept => None,
         GmDownload::Running(current, total) => Some(tf(
             "mods.gm_downloading",
             &[("percent", &i18n::percent(percent(current, total)))],

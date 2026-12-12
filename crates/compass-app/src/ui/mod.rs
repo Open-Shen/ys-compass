@@ -60,7 +60,7 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
             });
             let games = cx.new(|cx| {
                 cx.on_app_quit(Games::save_sessions).detach();
-                let mut games = Games::new(store.clone());
+                let mut games = Games::new(store.clone(), cx);
                 games.settle_leftovers(cx);
                 games
             });

@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} được trình khởi chạy dành riêng.",
   "mods.error_symlink": "Mod không được chứa liên kết: {path}",
   "mods.error_title": "Lỗi",
-  "mods.gm_detail": "Tải xuống khi bật.",
   "mods.gm_downloading": "Đang tải bảng GM, {percent}",
   "mods.gm_failed": "Không thể tải bảng GM.",
   "mods.gm_panel": "Bảng GM của Open Shen",

@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} é reservado pelo launcher.",
   "mods.error_symlink": "Mods não podem conter links: {path}",
   "mods.error_title": "Erro",
-  "mods.gm_detail": "É baixado ao ativar.",
   "mods.gm_downloading": "Baixando o painel de GM, {percent}",
   "mods.gm_failed": "Não foi possível baixar o painel de GM.",
   "mods.gm_panel": "Painel de GM do Open Shen",

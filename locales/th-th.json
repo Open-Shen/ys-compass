@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} ถูกสงวนไว้โดยตัวเปิดเกม",
   "mods.error_symlink": "ม็อดต้องไม่มีลิงก์: {path}",
   "mods.error_title": "ข้อผิดพลาด",
-  "mods.gm_detail": "ดาวน์โหลดเมื่อเปิดใช้",
   "mods.gm_downloading": "กำลังดาวน์โหลดแผง GM, {percent}",
   "mods.gm_failed": "ไม่สามารถดาวน์โหลดแผง GM ได้",
   "mods.gm_panel": "แผง GM ของ Open Shen",

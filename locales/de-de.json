@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} ist vom Launcher reserviert.",
   "mods.error_symlink": "Mods dürfen keine Links enthalten: {path}",
   "mods.error_title": "Fehler",
-  "mods.gm_detail": "Wird beim Aktivieren heruntergeladen.",
   "mods.gm_downloading": "GM-Panel wird heruntergeladen, {percent}",
   "mods.gm_failed": "GM-Panel konnte nicht heruntergeladen werden.",
   "mods.gm_panel": "Open Shen-GM-Panel",

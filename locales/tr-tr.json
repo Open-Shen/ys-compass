@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} başlatıcı için ayrılmış.",
   "mods.error_symlink": "Modlar bağlantı içeremez: {path}",
   "mods.error_title": "Hata",
-  "mods.gm_detail": "Açıldığında indirilir.",
   "mods.gm_downloading": "GM paneli indiriliyor, {percent}",
   "mods.gm_failed": "GM paneli indirilemedi.",
   "mods.gm_panel": "Open Shen GM paneli",

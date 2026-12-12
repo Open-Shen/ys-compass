@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} はランチャーで予約されています。",
   "mods.error_symlink": "Mod にリンクを含めることはできません：{path}",
   "mods.error_title": "エラー",
-  "mods.gm_detail": "オンにするとダウンロードされます。",
   "mods.gm_downloading": "GM パネルをダウンロード中、{percent}",
   "mods.gm_failed": "GM パネルをダウンロードできませんでした。",
   "mods.gm_panel": "Open Shen GM パネル",

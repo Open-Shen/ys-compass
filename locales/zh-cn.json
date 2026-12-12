@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} 由启动器保留。",
   "mods.error_symlink": "模组不能包含链接：{path}",
   "mods.error_title": "错误",
-  "mods.gm_detail": "开启后下载。",
   "mods.gm_downloading": "正在下载 GM 面板，{percent}",
   "mods.gm_failed": "无法下载 GM 面板。",
   "mods.gm_panel": "Open Shen GM 面板",

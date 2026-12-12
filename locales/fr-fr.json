@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} est réservé par le lanceur.",
   "mods.error_symlink": "Les mods ne peuvent pas contenir de liens : {path}",
   "mods.error_title": "Erreur",
-  "mods.gm_detail": "Téléchargé à l'activation.",
   "mods.gm_downloading": "Téléchargement du panneau GM, {percent}",
   "mods.gm_failed": "Impossible de télécharger le panneau GM.",
   "mods.gm_panel": "Panneau GM Open Shen",

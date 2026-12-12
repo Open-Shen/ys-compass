@@ -296,7 +296,6 @@
   "mods.error_reserved": "Имя {name} зарезервировано лаунчером.",
   "mods.error_symlink": "Моды не могут содержать ссылки: {path}",
   "mods.error_title": "Ошибка",
-  "mods.gm_detail": "Скачивается при включении.",
   "mods.gm_downloading": "Скачивание GM-панели, {percent}",
   "mods.gm_failed": "Не удалось скачать GM-панель.",
   "mods.gm_panel": "GM-панель Open Shen",

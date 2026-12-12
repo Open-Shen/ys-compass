@@ -296,7 +296,6 @@
   "mods.error_reserved": "{name} dicadangkan oleh peluncur.",
   "mods.error_symlink": "Mod tidak boleh berisi tautan: {path}",
   "mods.error_title": "Kesalahan",
-  "mods.gm_detail": "Diunduh saat diaktifkan.",
   "mods.gm_downloading": "Mengunduh Panel GM, {percent}",
   "mods.gm_failed": "Tidak dapat mengunduh panel GM.",
   "mods.gm_panel": "Panel GM Open Shen",

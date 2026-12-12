@@ -107,12 +107,14 @@ pub(crate) enum RunnerDownload {
     Failed,
 }
 
-/// The GM panel download either switch starts, one at a time.
+/// The GM panel download either switch or a launch starts, one at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GmDownload {
-    Idle,
+    Missing,
+    Kept,
     /// Bytes done and total, 0 while the total is unknown.
     Running(u64, u64),
+    /// Only with no panel kept, since a kept one stands in for a failed update.
     Failed,
 }
 
@@ -333,7 +335,7 @@ pub(crate) struct Games {
 impl EventEmitter<GamesEvent> for Games {}
 
 impl Games {
-    pub(crate) fn new(store: Entity<SettingsStore>) -> Self {
+    pub(crate) fn new(store: Entity<SettingsStore>, cx: &App) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(HTTP_CONNECT_TIMEOUT)
             .read_timeout(HTTP_READ_TIMEOUT)
@@ -342,6 +344,12 @@ impl Games {
                 warn!("can't set up the HTTP client, using one without timeouts: {error}");
                 reqwest::Client::new()
             });
+
+        let gm_download = if gm::gm_file(store.read(cx).data_dir()).is_file() {
+            GmDownload::Kept
+        } else {
+            GmDownload::Missing
+        };
 
         Self {
             client: HypClient::new(http.clone()),
@@ -357,7 +365,7 @@ impl Games {
             steamrt_lock: Arc::default(),
             runner_download: RunnerDownload::Idle,
             runner_tasks: None,
-            gm_download: GmDownload::Idle,
+            gm_download,
             gm_tasks: None,
         }
     }
@@ -515,7 +523,7 @@ impl Games {
         });
     }
 
-    /// Reads as running once bytes flow, so finding the kept panel current stays quiet.
+    /// Reads as running once the download starts, so finding the kept panel current stays quiet.
     fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
         // Turned back on before the stopped download noticed, so it carries on.
         if let Some((_, _, stop)) = &self.gm_tasks {
@@ -560,18 +568,22 @@ impl Games {
                     .take()
                     .is_some_and(|(_, _, stop)| stop.load(Ordering::Relaxed));
                 games.gm_download = match done {
+                    Ok(Ok(_)) => GmDownload::Kept,
                     Ok(Err(error)) if !stopped => {
                         warn!("GM panel download failed: {error}");
                         GmDownload::Failed
                     }
-                    Ok(_) | Err(_) => GmDownload::Idle,
+                    Ok(Err(_)) | Err(_) => GmDownload::Missing,
                 };
                 cx.notify();
             })
             .ok();
         });
 
-        self.gm_download = GmDownload::Idle;
+        if self.gm_download == GmDownload::Failed {
+            self.gm_download = GmDownload::Missing;
+        }
+
         self.gm_tasks = Some((run, follow, stop));
         cx.notify();
     }
