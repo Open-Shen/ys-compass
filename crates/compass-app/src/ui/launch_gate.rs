@@ -6,6 +6,7 @@ use compass_core::game::needs_ban_risk_notice;
 use compass_core::openshen::offline::OfflineError;
 use compass_core::openshen::{ServerAddress, ServerMode};
 use compass_core::settings::{Install, InstallId, Lenient};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, AsyncApp, Entity, Window, div, text};
@@ -278,6 +279,10 @@ fn save_as_mod(
     window
         .spawn(cx, async move |cx| {
             let Some(file) = copied.await else {
+                let failed = Notification::error(t("mods.error_other"));
+                cx.update(|window, cx| window.push_notification(failed, cx))
+                    .ok();
+
                 return;
             };
 
