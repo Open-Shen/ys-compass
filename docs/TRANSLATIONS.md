@@ -400,3 +400,8 @@ Every locale needs native review.
 - mods.others_off_title: "Other Mods Disabled", since only the other mods are off; mods.others_off now names Quick Settings as home.quick_settings reads in de-de, es-es, fr-fr, it-it, ru-ru and th-th.
 - pt-pt: every Collapse string retaken from Collapse's pt_BR.json (overlay.running_title back to "O Jogo Está em Execução!", repair.full_check "Verificação Completa"), the rest of the file moved to pt-BR (arquivo, configurações, salvar, log, gerund forms), and the page names quoted in other strings follow nav.*.
 - it-it job.cancelled is "Annullato"; es-es, fr-fr and pt-pt keep Collapse's masculine "Cancelado"/"Annulé" as a standalone status (see each locale).
+
+## Every locale: Hosted server status
+
+- game_settings.hosted_checking, game_settings.hosted_online, game_settings.hosted_offline: new. The line under Game Settings' Hosted Server Address box while Compass asks the server for its `server.json`, then whether it answered. Collapse has no match; hosted_checking reuses each locale's network.detecting. ru-ru "в сети"/"не в сети", zh-tw 在線上 and the id-id, it-it, pt-pt and de-de loanwords online/offline need native review.
+- game_settings.hosted_unreachable: new, with {first}, {second} and {third} the three origins a bare host was tried at (https://host, http://host, http://host:8080). The same sentence shows under the box and in the notification when a launch is refused. Modelled on home.update_check_failed_detail in each locale; every locale needs native review, pt-pt included, since it's worded in pt-BR like the rest of that file.

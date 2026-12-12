@@ -54,11 +54,18 @@ URL without a scheme as `http://`; everything else comes from that file.
 
 Default ports: a URL with no port takes its scheme's, 80 or 443, as the patch does, and is passed
 with its scheme lowercased and a default port dropped (`HTTPS://x:443/` goes as `https://x/`). A
-bare `host` keeps Open Shen's HTTP port, 8080, and is saved and passed with the port written out
-(`play.example.org:8080`), so the patch's own default of 80 never applies to it and settings saved
+bare `host[:port]` with a port is passed as typed (`play.example.org:8080`), so settings saved
 before URLs load unchanged. A bare `host:443` is refused with the `https://host` to type instead,
 since the patch would send it as plain http to an https port; settings that already hold one still
 load and show that error in the address box and on launch.
+
+A bare host with no port (`openshen.net`) is saved as typed and never passed to the game. Compass
+resolves it first, on commit in Game Settings and again at launch while it's still saved bare: it
+tries `https://host`, `http://host`, then `http://host:8080`, and the first whose `server.json`
+answers as below is saved and passed as `--server <origin>`, so the patch fetches the same place.
+When none answers, the status line and the launch both name the three origins tried. https then
+http is a downgrade path, taken for a bare host only: a scheme or port the user typed is used as
+typed, with no fallback.
 
 ## Local server
 
@@ -223,7 +230,7 @@ serve it yet (`008`, item 7).
   or IP, and a bare port 443 (`AddressError::BareHttpsPort`, holding the `https://` form).
   Settings keep the string the box saved (`Install::hosted_address`) and parse it again at launch,
   so settings saved before URLs load unchanged. Shown as the patch reads it: the scheme
-  lowercased, a URL's default port dropped, a bare address's port written out. `launch_args`
+  lowercased, a URL's default port dropped, a bare address's port as typed. `launch_args`
   builds `--server <address>` from it, `--server http://<http listener>` for Local server, and
   nothing for Official and Offline.
 - `ServerAddress` keeps its fields crate-private behind `host()` and `port()`; the frp, playit and
@@ -1038,3 +1045,41 @@ provider alone passes, as does 0x40000; WOF with another provider or bit, or any
 doesn't); the journal stamp (the same journal id and USN only, never with either unread). Everything
 Win32 (the signature, the held handle and the lock, the parent check, the foreground, the startup
 check) is an in-app (Windows) check under APP-8, unticked.
+
+## Hosted server status
+
+[12-11-2026] (21:28:00) Design for `feat/app-hosted-status`, revised after review the same day.
+The human's request of 12-11-2026: when the Hosted Server Address box commits (Enter or leaving
+it), check the address and show "Server is online" or "Server is offline" in colour under the box,
+above the help text.
+
+What the patch fetches first from a Hosted address is its `server.json` (see "Hosted"), so that's
+the probe: one GET of the same URL, as the patch's WinHTTP fetch makes it. No proxy, 3 s per
+attempt, at most 64 KiB of body, redirects followed except https to http, and a
+`ys-compass/<version>` User-Agent. Online is a 200 whose body `parse_server_json` would take:
+`sdkServer` and `dispatchServer` bare http(s) origins (nothing past `/`), `dispatchKey` an SPKI
+PEM of an RSA-2048 key with e = 65537, `sdkKey` absent, null or an `<RSAKeyValue>` with base64
+Modulus and Exponent. Anything else (refused, timed out, TLS, another status or body) is offline,
+its cause logged at debug without the query, which may carry a token. The PEM's line wrapping
+isn't checked. Online means `server.json` answers, not that the SDK and dispatch origins it names
+do.
+
+- `ServerAddress::is_bare_host`: no scheme and no port typed.
+- `compass_core::openshen::hosted`: `candidates(&ServerAddress) -> Vec<ServerAddress>` (the three
+  origins for a bare host, else the address itself), private `server_json_url` and
+  `answers_like_open_shen(status, body) -> bool`, and `async resolve(ServerAddress) ->
+  Option<ServerAddress>`, the first candidate online, on its own client.
+- `AddressBox` probes where it shows the status (Game Settings; Quick Settings' compact box
+  doesn't), only while the install's mode is Hosted. It probes on commit of a valid, non-blank
+  address and when the shell shows Game Settings, each only when the saved address has no answer
+  shown or on its way, so Enter then blur is one probe; Enter alone always asks again, which is
+  how a server that came up gets rechecked. Another box's save or a mode change only
+  forgets the answer; a newer probe replaces the older task, whose drop aborts it. A probe that
+  panics reads as offline. A bare host that resolves takes the winning origin in the box and the
+  settings; one that doesn't stays saved, and the line names the three origins. Blank: no line.
+  Parse error: the error, no probe. No polling. The line is a polite live region, muted while
+  checking, success or critical colour after, the words carrying the state.
+- Launch: Hosted with a bare host saved waits on `resolve` like a Local launch waits on its
+  server, saves the origin and plays, or refuses with the status line's error.
+- Unit tests: `candidates`, `server_json_url`, `answers_like_open_shen` (each body rule, the
+  status, the size cap). The probe, the fallback and the line are in-app checks under OS-9.

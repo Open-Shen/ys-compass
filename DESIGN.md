@@ -194,6 +194,8 @@ Each one matches Collapse Launcher, the user's direction.
   settings wait on core support; the page has what the core reads and writes today. Not copied:
   the sticky Apply bar (each change saves at once) and the custom arguments' on/off toggle (the
   arguments apply whenever the field holds any).
+- Game Settings' Hosted status line: Collapse has no server to ask, so it's a caption in the
+  success and critical colours. Quick Settings' Server Address box shows none.
 - The playtime flyout's today, week, month and last session rows: Compass keeps only the total.
 - The preload's downloaded state: the info bar offers Preload until the job has run.
 - The carousel's "1 / n" counter pill, top left; the pips carry the position.
@@ -301,7 +303,10 @@ follows dark, light and both high contrast palettes.
 
 One scrolling page of Collapse sections: Game Resolution (Fullscreen switch, resolution combo),
 Language Settings (text and voice combos), Server (the Hosted address, checked and saved on Enter
-or blur, a red line under it when it isn't a URL or `host[:port]`), Custom Start-up Arguments
+or blur, a red line under it when it isn't a URL or `host[:port]`; in Hosted mode a caption line
+between the box and its help says whether the server answers: muted "Checking…", green "Server is
+online", red "Server is offline", or the three origins a bare host was tried at, and a bare host
+that answers takes the origin that did), Custom Start-up Arguments
 (Advanced) (a field that saves on Enter or blur, straight double quotes group a value with spaces)
 and, on Linux, Launch Options
 (runner combo, Download Latest GE-Proton, the gamescope, MangoHud and gamemode switches, Wine
@@ -369,7 +374,7 @@ the 4px radius, filled under the pointer with WinUI's subtle hover and pressed f
 | Server mode combo | the region combo while no install is on show | n/a | n/a | n/a |
 | Bell | no badge, "No new notifications" in the drawer | n/a | n/a | n/a |
 | Art host on a region switch | n/a | the old art and accent until the new art loads | keeps the old art | n/a |
-| Game Settings | not-installed overlay | "Reading game settings" | the reason, with Retry | each control while a save runs |
+| Game Settings | not-installed overlay | "Reading game settings"; "Checking…" under the Hosted address | the reason, with Retry; "Server is offline" or the origins tried under the Hosted address | each control while a save runs |
 | Game Repair | not-installed overlay | n/a | the files it couldn't fetch, in a table | Full Check while another job runs |
 | Mods | "No Mods Yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
 | Quick Settings | Open Game Folder disabled, Repair, Uninstall, Start-up and Custom Server hidden until the game is on disk | n/a | the Server Address error line under its box | Enable GM UI always, with the Mods page's caption; Enable Other Mods off on a newer version's mods table, with its note; Open to LAN while the server runs, with the lock note, or on a newer `[network]`, with the newer-version note |

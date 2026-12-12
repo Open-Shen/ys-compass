@@ -717,8 +717,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same, with the startup prompt accepted; Start Game asks for nothing
     more.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, Hosted
-    with `play.example.org` in Game Settings starts the game with `--server play.example.org:8080`
-    on its command line.
+    with `play.example.org:8080` in Game Settings starts the game with
+    `--server play.example.org:8080` on its command line.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, Hosted
     with `https://<server>` in Game Settings, a server behind an https proxy, starts the game with
     `--server https://<server>`; the patch log names the fetched `server.json` and the game logs in.
@@ -737,8 +737,8 @@ lists every check nobody has run yet.
     the kept patch; with no kept patch it refuses with the download error.
   - [ ] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no
     `config.toml`, no `AstrolabeOrig.dll`, nothing saved to `compass.toml` but the play time.
-  - [x] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
-    red and isn't saved; `play.example.org` saves as `play.example.org:8080`.
+  - [ ] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
+    red and isn't saved; ` play.example.org:8080 ` saves as `play.example.org:8080`.
   - [x] **In-app (Linux):** Game Settings, Server: the empty box's placeholder reads
     `https://play.example.org`; `ftp://play.example.org` and Enter shows the invalid-address line
     in red and isn't saved; `HTTPS://play.example.org:443/` saves as `https://play.example.org/`.
@@ -901,6 +901,39 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** after downloading the server on the Server page, each Offline
     install's `pfx/system.reg`, and the installer's prefix when it named this binary, hold the new
     `ServerSha256`.
+- [x] **OS-9** Hosted server status: in Hosted mode, Game Settings' Hosted Server Address box
+  fetches the saved address's `server.json` as the patch would and shows whether the server is
+  online under the box; a bare host is tried over https, http, then http on 8080.
+  - [x] **In-app (Linux):** with a local HTTP server on a free high port serving a `server.json`
+    with origin `sdkServer` and `dispatchServer` and an RSA-2048 `dispatchKey`, and `HTTP_PROXY`
+    set to a dead port, type `127.0.0.1:<port>` and press Enter; a green "Server is online" sits
+    between the box and the help text, and the server logs one GET with a `ys-compass/` User-Agent.
+  - [x] **In-app (Linux):** the same address with the port closed, the server answering a web page,
+    or a `server.json` whose `dispatchKey` isn't a real key shows a red "Server is offline".
+  - [x] **In-app (Linux):** against a port that accepts and never answers, "Checking…" shows, then
+    "Server is offline" 3 s later.
+  - [x] **In-app (Linux):** typing an address and clicking outside the box probes it as Enter does;
+    Enter then clicking outside sends one request.
+  - [x] **In-app (Linux):** with a silent port saved and checking, Enter on a live address shows
+    "Server is online", and it stays after the silent probe's 3 s pass.
+  - [x] **In-app (Linux):** opening Game Settings with a saved address probes it once; the
+    launcher's start, leaving and reopening the page, and Back send nothing more. In Official mode
+    the page shows no status line and neither opening it nor Enter sends a request.
+  - [x] **In-app (Linux):** a bare host saved from Quick Settings isn't probed until Game Settings
+    opens, which probes it once.
+  - [x] **In-app (Linux):** a bare `127.0.0.1` with a server only on 8080 turns into
+    `http://127.0.0.1:8080`, online, in the box and the settings; with one on 80 a bare
+    `localhost` turns into `http://localhost`; with a trusted https server on 443 `https://...`.
+  - [x] **In-app (Linux):** a bare host nothing answers stays saved as typed, and the line reads
+    "Unable to reach the server at https://host, http://host or http://host:8080." A typed port
+    (`127.0.0.1:8081`) is tried once, with no fallback, and reads "Server is offline".
+  - [x] **In-app (Linux):** Start Game in Hosted with a bare host nothing answers is refused with
+    the same sentence in a notification, and nothing starts.
+  - [ ] **In-app (Linux):** Start Game in Hosted with a bare host that answers saves the winning
+    origin and the game gets `--server <origin>`.
+  - [ ] **In-app (Linux):** an https `server.json` that redirects to http reads offline.
+  - [x] **In-app (Linux):** every state reads well in both the dark and the light theme.
+  - [ ] **In-app (Windows):** the first two, then a bare host that answers over https.
 
 ### NET: network
 

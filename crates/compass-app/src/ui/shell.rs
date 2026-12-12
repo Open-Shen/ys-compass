@@ -384,6 +384,9 @@ impl Shell {
         self.game_settings = install.as_ref().map(|install| {
             cx.new(|cx| GameSettingsPage::new(install, &store, games.clone(), window, cx))
         });
+        if self.page == Page::GameSettings {
+            self.game_settings_shown(cx);
+        }
         self.repair = install
             .as_ref()
             .map(|install| cx.new(|cx| RepairPage::new(install, store.clone(), games.clone(), cx)));
@@ -552,9 +555,16 @@ impl Shell {
                 .server
                 .update(cx, |server, cx| server.focus(window, cx)),
             Page::Network => self.open_shen.network.update(cx, NetworkPage::shown),
+            Page::GameSettings => self.game_settings_shown(cx),
             _ => {}
         }
         cx.notify();
+    }
+
+    fn game_settings_shown(&self, cx: &mut Context<'_, Self>) {
+        if let Some(page) = &self.game_settings {
+            page.update(cx, GameSettingsPage::shown);
+        }
     }
 
     /// Returns to the last page left that the rail still shows.
@@ -562,6 +572,9 @@ impl Shell {
         while let Some(page) = self.history.pop() {
             if self.shows(page, cx) {
                 self.page = page;
+                if page == Page::GameSettings {
+                    self.game_settings_shown(cx);
+                }
                 cx.notify();
                 return;
             }

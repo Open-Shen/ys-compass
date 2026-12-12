@@ -17,7 +17,7 @@ use tracing::warn;
 use super::add_install::voice_pack_name;
 use super::components::{ComboBox, PillButton, TextBox, labelled, section};
 use super::errors::game_error_text;
-use super::hosted_address::AddressBox;
+use super::hosted_address::{AddressBox, AddressLayout};
 use super::launch_options::LaunchOptions;
 use super::repair::game_running;
 use super::tokens;
@@ -83,12 +83,12 @@ impl GameSettingsPage {
                 .default_value(typed_args)
         });
         let hosted_address = cx.new(|cx| {
-            let help = Some(t("game_settings.hosted_help"));
+            let help = t("game_settings.hosted_help");
             AddressBox::new(
                 install,
                 store,
                 t("game_settings.hosted_address"),
-                help,
+                AddressLayout::Page { help },
                 window,
                 cx,
             )
@@ -163,6 +163,10 @@ impl GameSettingsPage {
                 .get_or_default()
                 .prefix_dir(&prefixes, &install.id.0),
         )
+    }
+
+    pub(crate) fn shown(&mut self, cx: &mut Context<'_, Self>) {
+        self.hosted_address.update(cx, AddressBox::check);
     }
 
     fn read(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {

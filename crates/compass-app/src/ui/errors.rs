@@ -5,10 +5,10 @@ use compass_core::game::{GameError, LaunchFilesError, LaunchRefusal};
 use compass_core::hyp::HypError;
 use compass_core::jobs::JobError;
 use compass_core::mods::ModsError;
-use compass_core::openshen::AddressError;
 use compass_core::openshen::config::ConfigError;
 use compass_core::openshen::local::KeysError;
 use compass_core::openshen::offline::OfflineError;
+use compass_core::openshen::{AddressError, ServerAddress, hosted};
 
 use super::play::gigabytes;
 use super::server::{describe_download_failure, listener_name};
@@ -29,6 +29,7 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Cancelled => t("job.cancelled"),
         LaunchError::ServerNotReady => t("launch.server_not_ready"),
         LaunchError::ServerInUse(other) => tf("launch.server_in_use", &[("name", other)]),
+        LaunchError::HostedUnreachable(address) => hosted_unreachable_text(address),
         LaunchError::NeverStarted => t("launch.never_started"),
         LaunchError::NoRunner => t("launch.no_runner"),
         LaunchError::RunnerGone => t("launch.runner_gone"),
@@ -81,6 +82,22 @@ pub(crate) fn restore_error_text(error: &LaunchError) -> String {
         }
         _ => t("launch.restore_failed"),
     }
+}
+
+/// Names the three origins a bare host was tried at, or says a typed one is offline.
+pub(crate) fn hosted_unreachable_text(address: &ServerAddress) -> String {
+    let tried: Vec<String> = hosted::candidates(address)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let [first, second, third] = tried.as_slice() else {
+        return t("game_settings.hosted_offline");
+    };
+
+    tf(
+        "game_settings.hosted_unreachable",
+        &[("first", first), ("second", second), ("third", third)],
+    )
 }
 
 pub(crate) fn leftover_text(leftover: Leftover) -> String {

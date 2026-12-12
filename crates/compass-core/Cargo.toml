@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = { workspace = true }
 fischl = { workspace = true }
 getrandom = { workspace = true }
 if-addrs = { workspace = true }
