@@ -2099,6 +2099,7 @@ async fn put_back_fetched(
     version: Version,
 ) -> Result<(), LaunchError> {
     let game = open_or_prepare(folder, None).await?;
+    let kept_game = game.clone();
     let fetched = jobs::fetch_astrolabe(client, &game, version, scratch).await;
     let placed = match fetched {
         Ok(fetched) => {
@@ -2108,6 +2109,12 @@ async fn put_back_fetched(
         }
         Err(error) => Err(LaunchError::OfficialDownload(error)),
     };
+    if placed.is_err() {
+        let kept = tokio::task::spawn_blocking(move || game::copy_foreign_aside(&kept_game));
+        if let Ok(Err(error)) = kept.await {
+            warn!("can't copy the foreign Astrolabe.dll aside: {error}");
+        }
+    }
 
     match tokio::fs::remove_dir_all(scratch).await {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {

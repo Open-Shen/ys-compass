@@ -562,6 +562,32 @@ pub fn put_back_official(game: &Install, official: &Path) -> Result<(), LaunchFi
     Ok(())
 }
 
+/// Copies the live `Astrolabe.dll` aside, so a Repair can't overwrite the only copy.
+///
+/// A copy already set aside isn't made again.
+pub fn copy_foreign_aside(game: &Install) -> Result<(), LaunchFilesError> {
+    refuse_linked_plugins(game)?;
+
+    let astro = astrolabe_file(game);
+    if !astro.is_file() {
+        return Ok(());
+    }
+
+    let md5 = md5_file(&astro)?;
+    let plugins = game.data_dir().join("Plugins");
+    for kept in named_like(&plugins, "Astrolabe.dll.aside") {
+        if kept.is_file() && md5_file(&kept)? == md5 {
+            return Ok(());
+        }
+    }
+
+    let aside = free_aside(&astro);
+    fs::copy(&astro, &aside)?;
+    warn!("{} copied to {}", astro.display(), aside.display());
+
+    Ok(())
+}
+
 /// A copy of the game's own `Astrolabe.dll` at hand: an original, one set aside, or a backup.
 fn local_official(game: &Install, backup_root: &Path, md5: &str) -> io::Result<Option<PathBuf>> {
     let plugins = game.data_dir().join("Plugins");
@@ -662,6 +688,13 @@ fn leftover_originals(game: &Install) -> Vec<PathBuf> {
 
 /// Renames `path` to the first free `<name>.aside`, `<name>.aside-2` and so on.
 fn move_aside(path: &Path) -> io::Result<PathBuf> {
+    let aside = free_aside(path);
+    fs::rename(path, &aside)?;
+
+    Ok(aside)
+}
+
+fn free_aside(path: &Path) -> PathBuf {
     let named = |suffix: &str| {
         let mut name = OsString::from(path.as_os_str());
         name.push(suffix);
@@ -674,8 +707,7 @@ fn move_aside(path: &Path) -> io::Result<PathBuf> {
         aside = named(&format!(".aside-{taken}"));
     }
 
-    fs::rename(path, &aside)?;
-    Ok(aside)
+    aside
 }
 
 /// Takes the swap's chainload entries out and drops it from the record.
@@ -1950,6 +1982,20 @@ mod tests {
         assert_eq!(fs::read(&aside).expect("aside"), CLIENT, "never deleted");
         let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
         assert!(staged.is_ok(), "no longer refused: {staged:?}");
+    }
+
+    #[test]
+    fn a_foreign_dll_is_copied_aside_once_and_stays_live() {
+        let bench = Bench::new();
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+
+        copy_foreign_aside(&bench.game).expect("copies");
+        copy_foreign_aside(&bench.game).expect("copies again");
+
+        assert_eq!(bench.astrolabe(), FOREIGN, "still live");
+        assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "kept aside");
+        let second = bench.path(&format!("{PLUGINS_ASTROLABE}.aside-2"));
+        assert!(!second.exists(), "copied once");
     }
 
     #[test]
