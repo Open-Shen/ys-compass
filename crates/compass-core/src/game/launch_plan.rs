@@ -424,7 +424,7 @@ pub fn discard_stale_backup(
 /// Puts back the game's own `Astrolabe.dll`, from an original only over a client Compass knows.
 ///
 /// Anything else live goes aside with every original, then a copy with the listed md5 goes in.
-/// With none at hand it's `NeedsOfficial`; with no md5 or version to go by, `MovedAside`.
+/// With none at hand it's `NeedsOfficial` and nothing moves; with no md5 or version, `MovedAside`.
 /// The swap record goes either way, so it can't block the Repair that follows.
 pub fn restore_leftover_patch(
     game: &Install,
@@ -500,10 +500,10 @@ fn put_back_listed(
         return put_back_official(game, &local);
     }
 
-    let aside = set_aside(game)?;
+    // Left live until the official file is in hand, so a failed download can't leave none.
     match game.finished_version()? {
         Some(version) => Err(LaunchFilesError::NeedsOfficial { version }),
-        None => Err(LaunchFilesError::MovedAside(aside)),
+        None => Err(LaunchFilesError::MovedAside(set_aside(game)?)),
     }
 }
 
@@ -1863,21 +1863,40 @@ mod tests {
     }
 
     #[test]
-    fn restoring_a_foreign_dll_with_no_copy_at_hand_needs_the_official_one() {
+    fn restoring_a_foreign_dll_with_no_copy_at_hand_moves_nothing_until_the_official_one_is_in() {
         let bench = Bench::new();
         bench.list_astrolabe(ORIGINAL);
         fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
         fs::write(bench.path("AstrolabeOrig.dll"), b"an older original").expect("orig");
+        let plan = official_plan(&bench, &[]);
 
-        let restored = restore(&bench, &[], &mut LaunchFiles::default());
+        for attempt in ["first", "after a failed download"] {
+            let restored = restore(&bench, &[], &mut LaunchFiles::default());
 
-        let Err(LaunchFilesError::NeedsOfficial { version }) = restored else {
-            panic!("{restored:?}");
-        };
-        assert_eq!(version.to_string(), "7.2.0");
-        assert!(!bench.path(PLUGINS_ASTROLABE).exists(), "not left live");
+            let Err(LaunchFilesError::NeedsOfficial { version }) = restored else {
+                panic!("{attempt}: {restored:?}");
+            };
+            assert_eq!(version.to_string(), "7.2.0", "{attempt}");
+            assert_eq!(bench.astrolabe(), FOREIGN, "{attempt}: nothing moved");
+            let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+            assert!(
+                matches!(
+                    staged,
+                    Err(LaunchFilesError::ForeignPatch { original: true })
+                ),
+                "{attempt}: still refused: {staged:?}"
+            );
+        }
+
+        let fetched = bench.game.folder().with_file_name("fetched.dll");
+        fs::write(&fetched, ORIGINAL).expect("fetched");
+        put_back_official(&bench.game, &fetched).expect("places");
+
+        assert_eq!(bench.astrolabe(), ORIGINAL, "placed");
         assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "never deleted");
         assert_eq!(bench.aside("AstrolabeOrig.dll"), b"an older original");
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(staged.is_ok(), "plays: {staged:?}");
     }
 
     #[test]
