@@ -542,7 +542,8 @@ fn check_folder(
             }
 
             let install = game::Install::prepare(folder, region).map_err(Refusal::Game)?;
-            install.check_fresh(listed).map_err(Refusal::Game)?;
+            let others = game::OtherInstalls::new(listed.to_vec());
+            install.check_fresh(&others).map_err(Refusal::Game)?;
             install
         }
         Mode::Existing => game::Install::open(folder).map_err(Refusal::Game)?,

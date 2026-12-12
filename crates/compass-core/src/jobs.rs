@@ -15,8 +15,8 @@ use fischl::games::{FailedChunk, GameDownloadOptions, GameDownloader, Operation}
 use tokio::sync::watch;
 
 use crate::game::{
-    DriveShare, FollowedLink, GameError, Hold, Install, LinkedFiles, PatchRecord, UpdatePlan,
-    Version, VoicePack, check_space, is_linked, refuse_linked_folder, remove_entry,
+    DriveShare, FollowedLink, GameError, Hold, Install, LinkedFiles, OtherInstalls, PatchRecord,
+    UpdatePlan, Version, VoicePack, check_space, is_linked, refuse_linked_folder, remove_entry,
     select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
@@ -201,6 +201,7 @@ impl Jobs {
         refuse_running(&install).await?;
 
         let deleted = tokio::task::spawn_blocking(move || {
+            let others = OtherInstalls::new(others);
             let folder: PathBuf = folder.components().collect();
             let linked_folder = is_linked(&folder);
             let followed = match linked {
@@ -284,6 +285,7 @@ impl JobSlot {
         let fresh = matches!(job, Job::Install { .. });
         let checked = install.clone();
         let links = tokio::task::spawn_blocking(move || {
+            let others = OtherInstalls::new(others);
             if fresh {
                 checked.check_fresh(&others)
             } else {

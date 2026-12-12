@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use compass_core::game::{self, FollowedLink, GameError, LinkedFiles};
+use compass_core::game::{self, FollowedLink, GameError, LinkedFiles, OtherInstalls};
 use compass_core::settings::Install;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
@@ -267,6 +267,7 @@ fn own_prefix(install: &Install, data_dir: &Path) -> Option<PathBuf> {
 }
 
 fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
+    let others = OtherInstalls::new(others.to_vec());
     let canonical = folder
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
@@ -296,7 +297,7 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
 
         // Removing only the link leaves the other install's files alone.
         if !folder_linked {
-            game::refuse_listed(install.folder(), others)?;
+            game::refuse_listed(install.folder(), &others)?;
         }
 
         let entries = game::split_entries(install.folder(), install.region())?;
@@ -315,7 +316,7 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
         .collect();
     kept.sort();
 
-    let linked = linked_targets(&install, folder_linked.then_some(folder), others);
+    let linked = linked_targets(&install, folder_linked.then_some(folder), &others);
 
     Scan {
         canonical,
@@ -334,7 +335,7 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
 fn linked_targets(
     install: &game::Install,
     linked_folder: Option<&Path>,
-    others: &[PathBuf],
+    others: &OtherInstalls,
 ) -> Result<Vec<FollowedLink>, String> {
     let checked = linked_folder.map_or(Ok(()), |folder| game::refuse_listed(folder, others));
 

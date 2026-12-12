@@ -16,8 +16,8 @@ use std::path::PathBuf;
 
 pub(crate) use install::{DriveShare, remove_entry};
 pub use install::{
-    Entries, FollowedLink, Install, LinkedFiles, PatchRecord, is_linked, refuse_linked_folder,
-    refuse_listed, split_entries,
+    Entries, FollowedLink, Install, LinkedFiles, OtherInstalls, PatchRecord, is_linked,
+    refuse_linked_folder, refuse_listed, split_entries,
 };
 #[cfg(windows)]
 pub use launch::launch_elevated;

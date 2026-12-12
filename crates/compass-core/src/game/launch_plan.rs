@@ -8,7 +8,7 @@ use std::{fs, io};
 use open_shen_install::astrolabe::{self, Note};
 use tracing::{debug, warn};
 
-use super::{GameError, Install};
+use super::{GameError, Install, OtherInstalls};
 use crate::mods::{self, InstallMods, Mod, ModsError, Placement, Plan, Target};
 use crate::openshen::patch_config::{self, Change, PatchConfigError};
 use crate::openshen::swap::PatchSwap;
@@ -197,7 +197,7 @@ fn place(
     persist: &mut dyn FnMut(&LaunchFiles) -> bool,
 ) -> Result<(), LaunchFilesError> {
     let targets: Vec<_> = mods.copies.iter().map(|copy| copy.to.clone()).collect();
-    game.launch_links(&targets, others)?;
+    game.launch_links(&targets, &OtherInstalls::new(others.to_vec()))?;
     if client.is_some() {
         refuse_linked_plugins(game)?;
     }
