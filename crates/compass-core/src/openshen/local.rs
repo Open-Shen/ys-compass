@@ -350,6 +350,10 @@ mod tests {
         let refused = install(status(Some("No release yet.")));
         assert_eq!(refused.server_reason(), Some("No release yet."), "reason");
         assert_eq!(install(status(None)).server_reason(), None, "empty body");
+        let page = status(Some("<?xml version=\"1.0\"?><Error><Code>NoSuchKey</Code></Error>"));
+        assert_eq!(install(page).server_reason(), None, "error page");
+        let lines = status(Some("Forbidden\nby the proxy"));
+        assert_eq!(install(lines).server_reason(), None, "several lines");
         assert_eq!(
             install(open_shen_install::Error::Cancelled).server_reason(),
             None,

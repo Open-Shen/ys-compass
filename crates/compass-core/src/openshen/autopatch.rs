@@ -18,10 +18,13 @@ pub enum AutopatchError {
 }
 
 impl AutopatchError {
-    /// The text autopatch sent with a refusal, such as "No release yet.".
+    /// The short plain-text reason a server sent with a refusal, such as "No release yet.".
     pub fn server_reason(&self) -> Option<&str> {
         match self {
-            Self::Install(open_shen_install::Error::Status { reason, .. }) => reason.as_deref(),
+            // GitHub, its blob store and proxies answer with whole HTML or XML pages.
+            Self::Install(open_shen_install::Error::Status { reason, .. }) => reason
+                .as_deref()
+                .filter(|r| r.len() <= 200 && !r.contains(['\n', '\r']) && !r.starts_with('<')),
             _ => None,
         }
     }
