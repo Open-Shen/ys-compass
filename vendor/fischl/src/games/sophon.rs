@@ -53,17 +53,28 @@ async fn release(ctx: &JobContext, file: &ManifestFile, uses: &Mutex<HashMap<Str
     }
 }
 
+/// The manifest's files by safe name, then the ones to fetch: those `only` names, or all.
+///
+/// A repair keeps the first set, so a filtered one prunes nothing the manifest lists.
+fn select(manifest: SophonManifest, only: Option<&HashSet<String>>) -> Result<(HashSet<String>, Vec<ManifestFile>)> {
+    let mut files: Vec<ManifestFile> = manifest.files.into_iter().filter(|file| file.r#type != 64).collect();
+    for file in &mut files {
+        file.name = safe_relative_path(&file.name)?;
+    }
+    let keep = files.iter().map(|file| file.name.clone()).collect();
+    if let Some(only) = only {
+        files.retain(|file| only.contains(&file.name));
+    }
+    Ok((keep, files))
+}
+
 impl Sophon {
     async fn assemble_all(&self, ctx: &JobContext, root: &Path) -> Result<HashSet<String>> {
         ctx.prepare_dirs().await?;
         let manifest: SophonManifest = decode(ctx, &self.manifest_url).await?;
-        let mut files: Vec<ManifestFile> = manifest.files.into_iter().filter(|file| file.r#type != 64).collect();
-        for file in &mut files {
-            file.name = safe_relative_path(&file.name)?;
-        }
+        let (keep, files) = select(manifest, ctx.options.only_files.as_ref())?;
         let download_total = files.iter().flat_map(|file| &file.chunks).map(|chunk| chunk.chunk_size).sum();
         ctx.progress.set_totals(download_total, files.iter().map(|file| file.size).sum());
-        let keep = files.iter().map(|file| file.name.clone()).collect();
         let mut uses: HashMap<String, usize> = HashMap::new();
         for chunk in files.iter().flat_map(|file| &file.chunks) {
             *uses.entry(chunk.chunk_name.clone()).or_default() += 1;
@@ -393,5 +404,40 @@ impl GameModule for Sophon {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::sophon_proto::FileChunk;
+
+    const ASTROLABE: &str = "GenshinImpact_Data/Plugins/Astrolabe.dll";
+
+    fn file(name: &str, size: u64, chunk_size: u64) -> ManifestFile {
+        let chunk = FileChunk { chunk_name: format!("{name}.chunk"), chunk_size, ..FileChunk::default() };
+        ManifestFile { name: name.to_owned(), chunks: vec![chunk], r#type: 0, size, md5: String::new() }
+    }
+
+    fn manifest() -> SophonManifest { SophonManifest { files: vec![file("GenshinImpact.exe", 100, 40), file("GenshinImpact_Data\\Plugins\\Astrolabe.dll", 26, 12)] } }
+
+    #[test]
+    fn only_files_keeps_just_the_named_file_and_its_totals() {
+        let only = HashSet::from([ASTROLABE.to_owned()]);
+        let (keep, files) = select(manifest(), Some(&only)).expect("safe names");
+
+        let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+        assert_eq!(names, [ASTROLABE]);
+        assert_eq!(files.iter().flat_map(|file| &file.chunks).map(|chunk| chunk.chunk_size).sum::<u64>(), 12, "download total");
+        assert_eq!(files.iter().map(|file| file.size).sum::<u64>(), 26, "install total");
+        assert_eq!(keep.len(), 2, "a repair keeps every listed file");
+    }
+
+    #[test]
+    fn no_filter_fetches_every_file() {
+        let (keep, files) = select(manifest(), None).expect("safe names");
+
+        assert_eq!(files.len(), 2);
+        assert!(keep.contains(ASTROLABE), "names are normalised: {keep:?}");
     }
 }
