@@ -1716,9 +1716,12 @@ mod tests {
     }
 
     /// Runs the test named `name` again inside a user namespace, where it can mount.
+    ///
+    /// Returns true inside it, after leaving the mark that shows the body ran.
     #[cfg(target_os = "linux")]
     fn in_namespace(name: &str) -> bool {
-        if std::env::var_os("COMPASS_TEST_NAMESPACE").is_some() {
+        if let Some(mark) = std::env::var_os("COMPASS_TEST_NAMESPACE") {
+            fs::write(mark, b"").expect("mark");
             return true;
         }
 
@@ -1731,24 +1734,39 @@ mod tests {
             return false;
         }
 
+        let marks = tempfile::tempdir().expect("temp dir");
+        let mark = marks.path().join("ran");
         let rerun = std::process::Command::new("unshare")
             .args(["--user", "--map-root-user", "--mount"])
             .arg(std::env::current_exe().expect("test binary"))
             .args(["--exact", &test, "--test-threads=1"])
-            .env("COMPASS_TEST_NAMESPACE", "1")
+            .env("COMPASS_TEST_NAMESPACE", &mark)
             .status()
             .expect("unshare runs");
         assert!(rerun.success(), "{test} failed in its namespace");
+        assert!(mark.exists(), "{test} never ran in its namespace");
 
         false
     }
 
+    /// Can this user make a namespace? Only a refusal skips; any other failure fails.
     #[cfg(target_os = "linux")]
     fn namespaces_work() -> bool {
-        std::process::Command::new("unshare")
+        let tried = std::process::Command::new("unshare")
             .args(["--user", "--map-root-user", "--mount", "true"])
-            .status()
-            .is_ok_and(|status| status.success())
+            .output()
+            .expect("unshare runs");
+        if tried.status.success() {
+            return true;
+        }
+
+        let error = String::from_utf8_lossy(&tried.stderr);
+        assert!(
+            error.contains("Operation not permitted"),
+            "unshare failed: {error}"
+        );
+
+        false
     }
 
     /// Something mounted on a folder until it drops, so the temp dir can go.
