@@ -373,12 +373,14 @@ under the pointer with WinUI's subtle hover and pressed fills.
 
 | Object or command | Term | Never |
 | --- | --- | --- |
-| A game folder Compass manages | install | game, profile, instance |
+| A game folder Compass manages | installation in sentences; Install on labels | game, profile, instance |
 | Official servers | Official | vanilla, retail, live |
 | Downloading the next version early | Preload | pre-download, predownload |
 | Checking and fixing game files | Repair | verify, scan |
 | The Wine or Proton build | runner | compat tool, wine version |
 | The launcher's own settings | App Settings | launcher settings, preferences |
+| Closing the launcher | Exit | Quit |
+| Killing the server at once | Terminate | Force Stop, force stop |
 
 ## Platform notes
 
