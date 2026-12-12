@@ -44,7 +44,7 @@
   "game_settings.hosted_help": "輸入伺服器的 URL，也可以直接輸入 IP。例如：https://openshen.net",
   "game_settings.hosted_https_port": "連接埠 443 需要 https。請改用 {url}。",
   "game_settings.hosted_invalid": "伺服器位址無效。例如：https://openshen.net",
-  "game_settings.hosted_placeholder": "https://play.example.org",
+  "game_settings.hosted_placeholder": "https://openshen.net",
   "game_settings.no_settings": "找不到遊戲設定。請先啟動一次遊戲以建立設定。",
   "game_settings.reading": "正在讀取遊戲設定",
   "game_settings.resolution": "解析度",

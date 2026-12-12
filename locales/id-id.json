@@ -44,7 +44,7 @@
   "game_settings.hosted_help": "Ketik URL server. IP langsung juga diperbolehkan. Contoh: https://openshen.net",
   "game_settings.hosted_https_port": "Port 443 memerlukan https. Gunakan {url} sebagai gantinya.",
   "game_settings.hosted_invalid": "Alamat server tidak valid. Contoh: https://openshen.net",
-  "game_settings.hosted_placeholder": "https://play.example.org",
+  "game_settings.hosted_placeholder": "https://openshen.net",
   "game_settings.no_settings": "Pengaturan game tidak ditemukan. Jalankan game sekali untuk membuatnya.",
   "game_settings.reading": "Membaca pengaturan game",
   "game_settings.resolution": "Resolusi",
