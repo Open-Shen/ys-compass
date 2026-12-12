@@ -441,6 +441,7 @@
   "remove.cancel": "取消",
   "remove.checking": "正在检查文件夹…",
   "remove.delete_folder": "删除游戏文件夹",
+  "remove.delete_linked": "删除链接的游戏文件",
   "remove.delete_prefix": "删除 Wine 前缀",
   "remove.delete_warning": "{folder} 中的游戏文件将被永久删除。",
   "remove.description": "{folder} 中的游戏文件不会被删除。",

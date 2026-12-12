@@ -25,6 +25,10 @@ struct Scan {
     canonical: PathBuf,
     kept: Vec<String>,
     refusal: Option<String>,
+    /// Is the listed folder itself a link?
+    folder_linked: bool,
+    /// Where the followed links lead, or why the files there can't be deleted.
+    linked: Result<Vec<PathBuf>, String>,
     /// The install's Wine prefix, when it exists inside Compass's data folder.
     prefix: Option<PathBuf>,
 }
@@ -42,9 +46,10 @@ impl RemoveInstall {
     fn new(install: Install, games: Entity<Games>, cx: &mut Context<'_, Self>) -> Self {
         let folder = install.folder.clone();
         let prefix = own_prefix(&install, games.read(cx).data_dir(cx));
+        let others = games.read(cx).other_folders(&install.id, cx);
         let scanned = cx.background_spawn(async move {
             let prefix = prefix.filter(|prefix| prefix.is_dir());
-            Scan { prefix, ..scan(&folder) }
+            Scan { prefix, ..scan(&folder, &others) }
         });
         cx.spawn(async move |this, cx| {
             let scanned = scanned.await;
@@ -71,7 +76,10 @@ impl RemoveInstall {
         let refusal = match (&self.removal, &self.scan) {
             (Removal::ListOnly, _) => None,
             (Removal::DeleteFolder(_), None) => Some(t("remove.checking")),
-            (Removal::DeleteFolder(_), Some(scan)) => scan.refusal.clone(),
+            (Removal::DeleteFolder(linked), Some(scan)) => scan.refusal.clone().or_else(|| {
+                let deleting_linked = *linked == LinkedFiles::Delete;
+                scan.linked.clone().err().filter(|_| deleting_linked)
+            }),
         };
         let reason = refusal.or_else(|| self.games.read(cx).busy_reason(&self.install.id));
         if let Some(reason) = reason {
@@ -100,22 +108,69 @@ impl RemoveInstall {
                 .into_any_element();
         };
 
+        let linked = match self.removal {
+            Removal::DeleteFolder(linked) => linked,
+            Removal::ListOnly => LinkedFiles::Keep,
+        };
+        // A linked folder is a link like any other, so its files follow the second box.
+        let folder_fate = if scan.folder_linked {
+            linked
+        } else {
+            LinkedFiles::Delete
+        };
+
         let folder = scan.canonical.display().to_string();
         let mut warning = v_flex()
             .id("remove-warning")
             .role(Role::Alert)
             .gap(tokens::BUTTON_GAP)
             .text_color(palette.critical)
-            .child(text!(tf("remove.delete_warning", &[("folder", &folder)])));
+            .child(text!(fate_text(&folder, folder_fate)));
 
         if let Some(refusal) = &scan.refusal {
-            warning = warning.child(text!(refusal.clone()));
-        } else if !scan.kept.is_empty() {
+            return warning.child(text!(refusal.clone())).into_any_element();
+        }
+
+        match &scan.linked {
+            Err(reason) if linked == LinkedFiles::Delete => {
+                warning = warning.child(text!(reason.clone()));
+            }
+            Ok(targets) if !targets.is_empty() => {
+                let targets: Vec<_> = targets
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect();
+                warning = warning.child(text!(fate_text(&targets.join(", "), linked)));
+            }
+            _ => {}
+        }
+
+        if !scan.kept.is_empty() {
             warning = warning.child(text!(kept_text(&scan.kept)));
         }
 
         warning.into_any_element()
     }
+
+    /// Should the dialog offer to delete the files behind the links too?
+    fn offers_linked(&self) -> bool {
+        self.removal != Removal::ListOnly
+            && self.scan.as_ref().is_some_and(|scan| {
+                scan.refusal.is_none()
+                    && (scan.folder_linked
+                        || !matches!(&scan.linked, Ok(targets) if targets.is_empty()))
+            })
+    }
+}
+
+/// Says whether the game files in `folder` go or stay.
+fn fate_text(folder: &str, fate: LinkedFiles) -> String {
+    let key = match fate {
+        LinkedFiles::Delete => "remove.delete_warning",
+        LinkedFiles::Keep => "remove.description",
+    };
+
+    tf(key, &[("folder", &folder)])
 }
 
 /// Names what stays, the first few by name and the rest as a count.
@@ -141,37 +196,74 @@ fn own_prefix(install: &Install, data_dir: &Path) -> Option<PathBuf> {
     prefix.starts_with(&prefixes).then_some(prefix)
 }
 
-fn scan(folder: &Path) -> Scan {
+fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
     let canonical = folder
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
+    let folder_linked = game::is_linked(folder);
     let refuse = |error: GameError| {
         tracing::debug!("won't delete {}: {error}", canonical.display());
         Scan {
             canonical: canonical.clone(),
             kept: Vec::new(),
             refusal: Some(game_error_text(&error)),
+            folder_linked,
+            linked: Ok(Vec::new()),
             prefix: None,
         }
     };
 
-    let entries = game::Install::open(folder).and_then(|install| {
+    let opened = game::Install::open(folder).and_then(|install| {
         install.check_deletable()?;
-        game::split_entries(install.folder(), install.region())
-    });
-    match entries {
-        Ok(entries) => {
-            let mut kept: Vec<_> = entries
-                .other
-                .iter()
-                .filter_map(|path| path.file_name())
-                .map(|name| name.to_string_lossy().into_owned())
-                .collect();
-            kept.sort();
-
-            Scan { canonical, kept, refusal: None, prefix: None }
+        // Removing only the link leaves the other install's files alone.
+        if !folder_linked {
+            game::refuse_listed(install.folder(), others)?;
         }
-        Err(error) => refuse(error),
+
+        let entries = game::split_entries(install.folder(), install.region())?;
+        Ok((install, entries))
+    });
+    let (install, entries) = match opened {
+        Ok(opened) => opened,
+        Err(error) => return refuse(error),
+    };
+
+    let mut kept: Vec<_> = entries
+        .other
+        .iter()
+        .filter_map(|path| path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    kept.sort();
+
+    let linked = linked_targets(&install, folder_linked.then_some(folder), others);
+
+    Scan {
+        canonical,
+        kept,
+        refusal: None,
+        folder_linked,
+        linked,
+        prefix: None,
+    }
+}
+
+/// Where the followed links lead, or why deleting the files there is refused.
+///
+/// `linked_folder` is the listed folder when it's a link itself.
+fn linked_targets(
+    install: &game::Install,
+    linked_folder: Option<&Path>,
+    others: &[PathBuf],
+) -> Result<Vec<PathBuf>, String> {
+    let checked = linked_folder.map_or(Ok(()), |folder| game::refuse_listed(folder, others));
+
+    match checked.and_then(|()| install.job_links(others)) {
+        Ok(links) => Ok(links.into_iter().map(|link| link.target).collect()),
+        Err(error) => {
+            tracing::debug!("won't delete what links lead to: {error}");
+            Err(game_error_text(&error))
+        }
     }
 }
 
@@ -211,6 +303,23 @@ impl Render for RemoveInstall {
                         cx.notify();
                     })),
             )
+            .when(self.offers_linked(), |el| {
+                el.child(
+                    Checkbox::new("remove-delete-linked")
+                        .label(t("remove.delete_linked"))
+                        .checked(self.removal == Removal::DeleteFolder(LinkedFiles::Delete))
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            let linked = if *checked {
+                                LinkedFiles::Delete
+                            } else {
+                                LinkedFiles::Keep
+                            };
+                            this.removal = Removal::DeleteFolder(linked);
+                            this.error = None;
+                            cx.notify();
+                        })),
+                )
+            })
             .when(
                 self.scan.as_ref().is_some_and(|scan| scan.prefix.is_some()),
                 |el| {

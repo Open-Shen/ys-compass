@@ -441,6 +441,7 @@
   "remove.cancel": "Abbrechen",
   "remove.checking": "Ordner wird geprüft…",
   "remove.delete_folder": "Spielordner löschen",
+  "remove.delete_linked": "Verlinkte Spieldateien löschen",
   "remove.delete_prefix": "Wine-Präfix löschen",
   "remove.delete_warning": "Die Spieldateien in {folder} werden endgültig gelöscht.",
   "remove.description": "Die Spieldateien in {folder} werden nicht gelöscht.",

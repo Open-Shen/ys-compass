@@ -441,6 +441,7 @@
   "remove.cancel": "キャンセル",
   "remove.checking": "フォルダーを確認中…",
   "remove.delete_folder": "ゲームフォルダーを削除",
+  "remove.delete_linked": "リンク先のゲームファイルを削除",
   "remove.delete_prefix": "Wine プレフィックスを削除",
   "remove.delete_warning": "{folder} 内のゲームファイルは完全に削除されます。",
   "remove.description": "{folder} 内のゲームファイルは削除されません。",

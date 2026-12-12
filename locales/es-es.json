@@ -441,6 +441,7 @@
   "remove.cancel": "Cancelar",
   "remove.checking": "Comprobando la carpeta…",
   "remove.delete_folder": "Eliminar la carpeta del juego",
+  "remove.delete_linked": "Eliminar los archivos del juego enlazados",
   "remove.delete_prefix": "Eliminar el prefijo de Wine",
   "remove.delete_warning": "Los archivos del juego en {folder} se eliminarán de forma permanente.",
   "remove.description": "Los archivos del juego en {folder} no se eliminarán.",

@@ -441,6 +441,7 @@
   "remove.cancel": "Отменить",
   "remove.checking": "Проверка папки…",
   "remove.delete_folder": "Удалить папку игры",
+  "remove.delete_linked": "Удалить связанные файлы игры",
   "remove.delete_prefix": "Удалить префикс Wine",
   "remove.delete_warning": "Файлы игры в {folder} будут удалены безвозвратно.",
   "remove.description": "Файлы игры в {folder} не будут удалены.",

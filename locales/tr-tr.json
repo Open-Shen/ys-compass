@@ -441,6 +441,7 @@
   "remove.cancel": "İptal",
   "remove.checking": "Klasör kontrol ediliyor…",
   "remove.delete_folder": "Oyun klasörünü sil",
+  "remove.delete_linked": "Bağlantılı oyun dosyalarını sil",
   "remove.delete_prefix": "Wine prefix'ini sil",
   "remove.delete_warning": "{folder} içindeki oyun dosyaları kalıcı olarak silinecek.",
   "remove.description": "{folder} içindeki oyun dosyaları silinmeyecek.",

@@ -441,6 +441,7 @@
   "remove.cancel": "Batal",
   "remove.checking": "Memeriksa folder…",
   "remove.delete_folder": "Hapus folder game",
+  "remove.delete_linked": "Hapus file game yang ditautkan",
   "remove.delete_prefix": "Hapus prefix Wine",
   "remove.delete_warning": "File game di {folder} akan dihapus secara permanen.",
   "remove.description": "File game di {folder} tidak akan dihapus.",

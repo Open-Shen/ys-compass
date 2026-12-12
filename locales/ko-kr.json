@@ -441,6 +441,7 @@
   "remove.cancel": "취소",
   "remove.checking": "폴더 확인 중…",
   "remove.delete_folder": "게임 폴더 삭제",
+  "remove.delete_linked": "링크된 게임 파일 삭제",
   "remove.delete_prefix": "Wine 프리픽스 삭제",
   "remove.delete_warning": "{folder}의 게임 파일이 영구적으로 삭제됩니다.",
   "remove.description": "{folder}의 게임 파일은 삭제되지 않습니다.",

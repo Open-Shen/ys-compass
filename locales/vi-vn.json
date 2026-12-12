@@ -441,6 +441,7 @@
   "remove.cancel": "Hủy",
   "remove.checking": "Đang kiểm tra thư mục…",
   "remove.delete_folder": "Xóa thư mục trò chơi",
+  "remove.delete_linked": "Xóa các tệp trò chơi được liên kết",
   "remove.delete_prefix": "Xóa Wine prefix",
   "remove.delete_warning": "Các tệp trò chơi trong {folder} sẽ bị xóa vĩnh viễn.",
   "remove.description": "Các tệp trò chơi trong {folder} sẽ không bị xóa.",

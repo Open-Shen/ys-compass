@@ -441,6 +441,7 @@
   "remove.cancel": "Cancel",
   "remove.checking": "Checking the folder…",
   "remove.delete_folder": "Delete Game Folder",
+  "remove.delete_linked": "Delete Linked Game Files",
   "remove.delete_prefix": "Delete Wine Prefix",
   "remove.delete_warning": "Game files in {folder} will be permanently deleted.",
   "remove.description": "Game files in {folder} will not be deleted.",

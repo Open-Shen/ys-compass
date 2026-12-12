@@ -441,6 +441,7 @@
   "remove.cancel": "ยกเลิก",
   "remove.checking": "กำลังตรวจสอบโฟลเดอร์…",
   "remove.delete_folder": "ลบโฟลเดอร์เกม",
+  "remove.delete_linked": "ลบไฟล์เกมที่ลิงก์ไว้",
   "remove.delete_prefix": "ลบ Wine prefix",
   "remove.delete_warning": "ไฟล์เกมใน {folder} จะถูกลบอย่างถาวร",
   "remove.description": "ไฟล์เกมใน {folder} จะไม่ถูกลบ",
