@@ -267,7 +267,10 @@ Each one matches Collapse Launcher, the user's direction.
 - Social rail: 64 wide, radius 16, 8 from the window edge, 28 under the band; 48 tiles with 32
   icons. It shows only the whole tiles that fit above the button bar and scrolls the rest. Hover
   grows an icon to 36.8 and lifts it 2; a press darkens the tile. Light mode draws a black copy of
-  HoYoverse's white icons.
+  HoYoverse's white icons. Official, Offline and no install show HoYoverse's links: a tile opens its
+  link (the API's `icon.link` when `links` is empty), a QR code or several links open a flyout.
+  Hosted and Local server show the server's `socials` instead (`004`), as Font Awesome glyphs in
+  the text colour, inset 4 to match the margin in HoYoverse's icons, and no rail without them.
 - Background pager: top centre on hover, or always after keyboard input, when the region has
   several backgrounds.
 - Info bar: centred at the top, 870 at most; one message at a time, most urgent first.

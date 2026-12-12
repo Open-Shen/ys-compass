@@ -60,6 +60,28 @@ before URLs load unchanged. A bare `host:443` is refused with the `https://host`
 since the patch would send it as plain http to an https port; settings that already hold one still
 load and show that error in the address box and on launch.
 
+### Socials
+
+Home's social rail shows the server's own links in Hosted and Local server, never HoYoverse's.
+Compass reads them from the same `server.json` the patch fetches (`ServerAddress::server_json_url`:
+no scheme is http, an empty path or `/` is `/server.json`, the query kept), with one GET when Home
+shows that mode or address, a 5 s timeout, no proxy and the `ys-compass/<version>` user agent. A read is kept per URL for the session; a failed one
+is tried again when Home is shown next, so a Local server started later still gets its links.
+`server.json` carries them under `socials`, each key optional (`008`, item 22):
+
+```json
+{"socials": {"youtube": "https://youtube.com/@x", "discord": "https://discord.gg/x",
+  "homepage": "https://play.example.org"}}
+```
+
+`openshen::socials::parse` keeps, in this order, `youtube`, `twitter`, `discord`, `reddit`,
+`messenger`, `whatsapp` and `homepage` whose value is an `http://` or `https://` URL with a host,
+and drops unknown keys and every other value. No `socials`, an unreachable server or a Hosted
+install without a usable address show no rail. Each tile draws Font Awesome's glyph for its
+network (a solid house for `homepage`), names the link's site and opens it in the browser.
+Unit tests: the parser (valid, missing, junk types, non-web schemes, unknown keys, order) and the
+URL. In-app: the fetch against a scratch server (`CATALOGUE`, UI-1).
+
 ## Local server
 
 Compass downloads and runs the all-in-one `open-shen` binary itself and hosts its console.
