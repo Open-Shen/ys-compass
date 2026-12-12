@@ -20,6 +20,7 @@ keys_dir = "resources/keys"
 regions = ["local"]
 auto_create = true
 gate_address = "127.0.0.1:22102"
+default_permissions = ["*"]
 
 [sdk.http]
 listen = "127.0.0.1:8080"
