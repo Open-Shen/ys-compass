@@ -60,9 +60,10 @@ impl LocalError {
         match self {
             Self::Executable { .. } => DownloadFailure::NotExecutable,
             Self::Autopatch(AutopatchError::Install(error)) => match error {
-                Error::Request { .. } | Error::Parse { .. } | Error::Schema { .. } => {
-                    DownloadFailure::Network
-                }
+                Error::Request { .. }
+                | Error::Status { .. }
+                | Error::Parse { .. }
+                | Error::Schema { .. } => DownloadFailure::Network,
                 Error::Size { .. } | Error::Checksum { .. } | Error::Empty { .. } => {
                     DownloadFailure::Damaged
                 }
