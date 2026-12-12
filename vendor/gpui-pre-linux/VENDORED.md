@@ -18,7 +18,6 @@ honours `is_resizable` (`docs/agents/008_UPSTREAM.md` item 26).
   last asked for when a configure suggests another, leaving fullscreen included, and `resize`
   records that size at once. Its first commit's hint is the outer size: the client-decoration
   inset isn't known until the first draw, and the first configure corrects it.
-
 - Changed (12-12-2026): both changed files open with a one-line "Modified for YS Compass" notice,
   as the Apache License 2.0 asks of modified files.
 
