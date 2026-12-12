@@ -270,6 +270,23 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** list a scratch copy of an install inside a OneDrive folder, with
     its exe online-only (then always kept on this device); the log says the helper refused it at
     startup as a cloud file, and Start Game shows the helper couldn't do it, with no game started.
+  - [ ] **In-app (Windows):** list a scratch copy of an install on an NTFS volume with no change
+    journal (a test VHD, after `fsutil usn deletejournal /d <drive>:`); the log says the helper
+    won't lock it, as it isn't in its drive's change journal, and each Start Game starts the game
+    after a signature pause.
+  - [ ] **In-app (Windows):** with the lock held on a scratch copy of an install, register a sync
+    root over its folder and, through a `WRITE_DAC` handle, run `CfConvertToPlaceholder` (mark in
+    sync, dehydrate) then `CfRevertPlaceholder` on its exe, the provider serving an unsigned
+    payload; Start Game then pauses for a signature check and refuses, and no payload runs.
+  - [ ] **In-app (Windows):** with the lock held on a scratch copy of an install, run woftool's
+    stream-rename route on its exe (a named stream renamed to `:WofCompressedData`, then the WOF
+    reparse point set); whether or not it gets through, Start Game never starts unsigned bytes.
+  - [ ] **In-app (Windows):** on a scratch copy of an install whose exe an elevated tool backed
+    with a WIM (`WofSetFileDataLocation`, `WOF_PROVIDER_WIM`), start Compass; the log says the
+    helper refused it at startup as a reparse point.
+  - [ ] **In-app (Windows):** on a machine with Smart App Control (or an ISG policy) on, run the
+    game once, check `fsutil file queryEA <exe>` lists a `$KERNEL.` attribute, then restart
+    Compass; the log says the helper checked and locked the exe, and Start Game starts the game.
   - [ ] **In-app (Windows):** in Developer Mode, make `C:\pipetest` a directory symlink to
     `\\localhost\pipe\`, serve a pipe named `GenshinImpact.exe` from an unelevated PowerShell
     (`NamedPipeServerStream`, then `RunAsClient` reading `WindowsIdentity.GetCurrent()`), and
