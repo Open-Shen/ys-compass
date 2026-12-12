@@ -124,17 +124,21 @@ impl Install {
     /// Runs before every job but install.
     /// `others` are the other listed installs' folders.
     pub fn check(&self, others: &[PathBuf]) -> Result<Vec<FollowedLink>, GameError> {
-        let links = self.check_target(others)?;
+        let written = Written::job(&self.folder, self.region);
+        let links = self.check_target(&written, others)?;
         self.check_game()?;
 
         Ok(links)
     }
 
     /// Checks the folder is safe to write into, game or not, returning the links it follows.
-    pub fn check_target(&self, others: &[PathBuf]) -> Result<Vec<FollowedLink>, GameError> {
+    fn check_target(
+        &self,
+        written: &Written,
+        others: &[PathBuf],
+    ) -> Result<Vec<FollowedLink>, GameError> {
         refuse_reserved(&self.folder, std::env::home_dir().as_deref())?;
-        let written = Written::job(&self.folder, self.region);
-        let links = self.links(&written, others, Purpose::Write)?;
+        let links = self.links(written, others, Purpose::Write)?;
         self.check_writable()?;
 
         Ok(links)
@@ -142,7 +146,8 @@ impl Install {
 
     /// Checks the folder is safe for a fresh install: writable, and holding only the game's files.
     pub fn check_fresh(&self, others: &[PathBuf]) -> Result<Vec<FollowedLink>, GameError> {
-        let links = self.check_target(others)?;
+        let written = Written::fresh(&self.folder, self.region);
+        let links = self.check_target(&written, others)?;
         if !split_entries(&self.folder, self.region)?.other.is_empty() {
             return Err(GameError::NotEmpty(self.folder.clone()));
         }
@@ -381,7 +386,7 @@ impl Install {
             fs::create_dir_all(parent)?;
         }
 
-        fs::write(path, record_text(staged))
+        write_unlinked(&path, record_text(staged).as_bytes())
     }
 
     /// The patch an update left unfinished, when it can pick up where it stopped.
@@ -399,14 +404,8 @@ impl Install {
         self.write_marker(b"")
     }
 
-    /// Writes the marker in place of a link at its name, never through it.
     fn write_marker(&self, contents: &[u8]) -> io::Result<()> {
-        let marker = self.folder.join(PATCHING_MARKER);
-        if marker.is_symlink() {
-            remove_entry(&marker)?;
-        }
-
-        fs::write(marker, contents)
+        write_unlinked(&self.folder.join(PATCHING_MARKER), contents)
     }
 
     pub(crate) fn clear_patching_mark(&self) -> io::Result<()> {
@@ -714,6 +713,15 @@ fn device_of(_: &fs::Metadata) -> u64 {
     0
 }
 
+/// Writes `path` in place of a link at its name, never through it.
+fn write_unlinked(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if path.is_symlink() {
+        remove_entry(path)?;
+    }
+
+    fs::write(path, contents)
+}
+
 /// `path` under `folder` as the lists name it, lowercased and `/`-joined.
 fn relative_name(folder: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(folder).unwrap_or(path);
@@ -852,7 +860,7 @@ fn read_optional(path: &Path) -> Result<Option<String>, GameError> {
 /// Writes through a temporary file, so a crash never leaves `path` half written.
 pub(super) fn write_replacing(path: &Path, text: &str) -> Result<(), GameError> {
     let temporary = path.with_extension("compass-tmp");
-    fs::write(&temporary, text)?;
+    write_unlinked(&temporary, text.as_bytes())?;
     fs::rename(&temporary, path)?;
 
     Ok(())
@@ -947,6 +955,15 @@ impl Written {
         written
             .whole
             .extend(STAGING_FOLDERS.iter().map(|name| (*name).to_owned()));
+
+        written
+    }
+
+    /// What a fresh install writes: a job's paths, and `audio_lang_14`.
+    fn fresh(folder: &Path, region: Region) -> Self {
+        let mut written = Self::job(folder, region);
+        let audio_lang = format!("{}/{PERSISTENT}/{AUDIO_LANG}", region.data_folder());
+        written.add(&audio_lang.to_ascii_lowercase());
 
         written
     }
@@ -1929,6 +1946,52 @@ mod tests {
         symlink(outside.path(), voice.join("Banks")).expect("folder link");
         let links = followed(dir.path()).expect("followed");
         assert_eq!(links.len(), 1, "folder: {links:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_install_checks_a_linked_persistent_folder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let other = game_folder(Region::Global);
+        let persistent = other.path().join("GenshinImpact_Data/Persistent");
+        fs::create_dir(&persistent).expect("their persistent");
+        let data = dir.path().join("game/GenshinImpact_Data");
+        fs::create_dir_all(&data).expect("data");
+        std::os::unix::fs::symlink(&persistent, data.join(PERSISTENT)).expect("link");
+
+        let install = Install::prepare(&dir.path().join("game"), Region::Global).expect("ok");
+        let refused = install.check_fresh(&[]);
+        assert!(
+            matches!(refused, Err(GameError::LinkIntoGame(_))),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_staged_preload_or_temporary_file_is_replaced_not_written_through() {
+        use std::os::unix::fs::symlink;
+
+        let dir = game_folder(Region::Global);
+        let outside = tempfile::tempdir().expect("temp dir");
+        let mine = outside.path().join("mine");
+        fs::write(&mine, b"mine").expect("file");
+        fs::create_dir(dir.path().join(".patching")).expect("staging");
+        symlink(&mine, dir.path().join(STAGED_PRELOAD)).expect("record link");
+        symlink(&mine, dir.path().join(CONFIG_INI_TEMPORARY)).expect("temporary link");
+
+        let install = Install::open(dir.path()).expect("opens");
+        install.write_staged_preload(&record()).expect("staged");
+        install.write_version(&version("7.2.0")).expect("written");
+        assert_eq!(
+            fs::read(&mine).ok(),
+            Some(b"mine".to_vec()),
+            "target untouched"
+        );
+        assert!(
+            !dir.path().join(STAGED_PRELOAD).is_symlink(),
+            "a plain record"
+        );
     }
 
     #[cfg(unix)]
