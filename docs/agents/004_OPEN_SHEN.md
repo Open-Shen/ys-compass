@@ -1122,7 +1122,7 @@ do.
 ## GM panel download
 
 [12-11-2026] (23:30:00) Design for `feat/mods-gm-overlay`: the Mods page's GM panel toggle and
-Quick Settings' Enable GM UI switch, wired end to end. Reworked 12-11-2026 after review.
+Quick Settings' Enable GM UI switch, wired end to end. Reworked twice on 12-11-2026 after review.
 
 Autopatch's `gm` stream: `GET /manifest/gm` answers the usual schema 1 manifest, with no platform
 or edition key, like `resources`; `GET /gm/<version>` (or `latest`) redirects to the release
@@ -1135,47 +1135,67 @@ is never kept or placed.
 - `settings::Install::gm_overlay: bool`, off by default. Both switches set it.
 - `gm::fits(region, version)`: Global and a 7.2.x game version, the client the panel is built for.
   The Mods page row, Quick Settings' row and the launch all ask it; other versions hide the row as
-  Official does. The Mods page reads the version when it opens and when the install changes.
+  Official does. The Mods page reads the version when it opens and when the install changes, not
+  after an in-app update while it stays open; the launch reads it again, so a stale row can't
+  place the panel. That read can write `game_version` back to `config.ini`, as Home's does. Off
+  7.2 the row is hidden, so a switch left on there can't be turned off until the game is on 7.2
+  again; the launch ignores it meanwhile.
 - `LaunchPlan::gm_overlay` is set by `launch_plan` when the install has it on, is Global and its
   mode is an Open Shen one; the launch then reads the game version and asks `fits`. Official, CN,
   an unread region or another version plan, fetch and place nothing new.
 - `openshen::gm`: `gm_file(data_dir)` (`<data>/gm/gm_overlay.dll`, the kept panel), `fits`,
-  `fetch(data_dir, progress)` and `for_launch(data_dir, install, cancelled)`. `fetch`, shaped like
-  `fetch_client`, runs one at a time and downloads the latest release unless the kept file is it.
+  `fetch(data_dir, progress)`, `for_launch(data_dir, install, cancelled)` and
+  `remove_launch_copy`. `fetch`, shaped like `fetch_client`, downloads the latest release unless
+  the kept file is it. It runs one at a time: manifest, hash and download are one blocking job
+  that holds the lock until it ends, so a caller that stops waiting (a launch's 15 s, a Cancel)
+  can't let a second fetch write the same `.part` file the first is still writing.
   Any failure (manifest, download, cancel) falls back on the kept file when there is one, in one
   place, `or_kept`; with none kept it's an error. URL building, `parse_manifest(&[u8])` and
   `needs_download` are private.
 - `for_launch` copies the kept panel to `<data>/gm/launch/<install>.dll` and hands the launch that
   copy, so an update renamed over the kept file mid-launch can't change what `record_placement`
-  fingerprinted. With none kept it runs `fetch` once, capped at 15 s and stopped by the launch's
-  Cancel; failing either, the game starts without the panel and the log says why.
+  fingerprinted. With none kept it runs `fetch` once and waits up to 15 s; the download stops at
+  its next chunk once the 15 s or the launch's Cancel pass. A panel another launch finished
+  during the wait is used. Failing that, the game starts without the panel and the log says why.
+  The copy is deleted once the launch has settled the game folder.
 - `Plan::add_gm_overlay(dll)` adds a copy to `mods/gm_overlay.dll` and the `chainload` entry
   `patch_config::GM_OVERLAY`, so `stage` places it, records it and lists it, and `settle` takes
   both back out of the game folder when the game exits. A `mods/gm_overlay.dll` still there after
-  `stage`'s own `settle` isn't Compass's (the GM tools' manual install, a lost record): `stage`
-  leaves it and its entry as they are, places neither ours nor our entry, logs it and launches.
+  `stage`'s own `settle` has no record. When its sha256 is the kept panel's
+  (`Plan::kept_gm_overlay`, set on every launch), it's ours from a lost record: `stage` deletes it
+  and its `chainload` entry, switch on or off, then places as usual. Any other file is the user's
+  (the GM tools' manual install): `stage` leaves it and its entry as they are, places neither ours
+  nor our entry, logs it and launches. The manifest's older releases aren't kept offline, so a
+  lost record's panel from before an update reads as the user's.
   A library mod whose id is `gm_overlay.dll` would clash with it; imported ids are slugs of letters,
   digits and `-`, so only a hand-made library folder can, and that launch is refused as occupied.
 - Turning a switch off leaves nothing to remove in the game folder; the next launch just doesn't
   place it. The kept copy in the data folder stays for the next time it's on, and nothing in the
   UI deletes it.
 - `compass-app`: turning either switch on saves it and starts `Games::fetch_gm`, one at a time;
-  turning it off stops a running download at its next chunk. Its state is `GmDownload`: `Missing`
-  or `Kept` while idle (read from the disk at start), `Running` once `net::download` reports its
-  first progress (0% as soon as the response arrives, before any byte), and `Failed`, which only
-  happens with none kept and clears on the next attempt. Both switches show "Downloading GM Panel,
-  40%" or "Unable to download the GM Panel." under them; the Mods row also reads "Not Installed"
-  while none is kept. A check that finds the kept panel current shows nothing.
+  turning it off stops a running download at its next chunk once no install has the panel on.
+  A read stalled on the network delays that stop by up to 15 s, and quitting Compass mid-download
+  leaves a `.part` file the next download overwrites. A download stopped and then turned back on
+  before it ended runs again (`gm_finished`). Its state is `GmDownload`: `Missing` or `Kept` while
+  idle (read from the disk at start), `Running` once `net::download` reports its first progress
+  (0% as soon as the response arrives, before any byte), and `Failed`, which only happens with
+  none kept and clears on the next attempt. Both switches always have a caption: "Installed",
+  "Not Installed", "Downloading GM Panel, 40%", or "Unable to download the GM Panel." under a
+  switch that's on (off, it reads "Not Installed"). A check that finds the kept panel current
+  stays on "Installed".
 - A launch that plans the panel never waits on its download when one is kept: it places the kept
   copy and starts `fetch_gm` for the next launch. Cancel ends the launch at once; under it, a
   download stops at its next chunk, while the manifest request (10 s timeout) and hashing the kept
-  file run to their end in the background.
+  file run to their end in the background. Turning the switch off mid-launch doesn't stop that
+  launch's own wait for a panel; it places one if it gets it.
 
 Unit tests: the captured manifest parsed, a bad version or schema refused, both URLs,
 `needs_download` (kept equal in any case, different, none), `fits` (Global 7.2.x only),
-`or_kept`, `for_launch` handing out a copy an update doesn't touch, `launch_plan`'s flag per mode
-and region, a stage and settle cycle placing then removing the file and the entry, a hand-placed
-panel left alone with the launch going on, and Quick Settings' rows per mode, region and version.
+`or_kept`, `for_launch` handing out a copy an update doesn't touch, a fetch given up on holding
+the lock until its job ends, `launch_plan`'s flag per mode and region, a stage and settle cycle
+placing then removing the file and the entry, a hand-placed panel and its entry left alone with
+the launch going on, a lost record's panel and entry taken out with the switch on or off,
+`gm_finished` per outcome, and Quick Settings' rows per mode, region and version.
 In-app: the switch's download into a scratch data folder, its captions and the row's gating
 (OS-4, MOD-3); the staged folder and the panel in game need a launch, so they stay with the
 existing OS-4 checks.
