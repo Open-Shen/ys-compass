@@ -301,7 +301,7 @@
   "mods.library": "Mod-Bibliothek",
   "mods.list_failed": "Die Mod-Bibliothek konnte nicht gelesen werden.",
   "mods.newer_version": "Die Mods stammen von einer neueren Launcher-Version. Aktualisiere, um sie zu ändern.",
-  "mods.others_off": "Andere Mods sind derzeit in den Schnelleinstellungen deaktiviert.",
+  "mods.others_off": "Andere Mods sind derzeit unter „Schnelle Einstellungen“ deaktiviert.",
   "mods.others_off_title": "Andere Mods deaktiviert",
   "mods.patch": "Open Shen-Client-Patch",
   "mods.patch_off": "Im Modus „Offiziell“ nicht geladen.",
