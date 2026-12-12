@@ -2,6 +2,7 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
@@ -9,6 +10,7 @@ use open_shen_install::astrolabe::sha256_file;
 use open_shen_install::config::{DEFAULT_AUTOPATCH, LATEST};
 use open_shen_install::net::{self, Download, Manifest, Release};
 use tokio::sync::{Mutex, watch};
+use tokio::task::JoinError;
 use tracing::{info, warn};
 
 use super::autopatch::{self, AutopatchError};
@@ -24,7 +26,7 @@ const MANIFEST_LIMIT: u64 = 64 * 1024;
 const LAUNCH_WAIT: Duration = Duration::from_secs(15);
 
 /// Two fetches at once would write one `.part` file between them.
-static FETCHING: Mutex<()> = Mutex::const_new(());
+static FETCHING: LazyLock<Arc<Mutex<()>>> = LazyLock::new(Arc::default);
 
 #[derive(Debug, thiserror::Error)]
 pub enum GmError {
@@ -75,16 +77,31 @@ fn needs_download(kept_sha256: Option<&str>, latest: &Release) -> bool {
     kept_sha256.is_none_or(|kept| !kept.eq_ignore_ascii_case(&latest.sha256))
 }
 
-/// Downloads the latest panel unless the kept one is it, else falls back on the kept one.
+/// Downloads the latest panel when the kept one isn't it, falling back on a kept one on failure.
 pub async fn fetch(
     data_dir: &Path,
     progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<PathBuf, GmError> {
-    let _one_at_a_time = FETCHING.lock().await;
     let path = gm_file(data_dir);
-    let fetched = download_latest(&path, progress).await;
+    let kept = path.clone();
+    let fetched = one_at_a_time(&FETCHING, move || download_latest(&kept, progress))
+        .await
+        .unwrap_or_else(|error| Err(AutopatchError::from(error).into()));
 
     or_kept(fetched, path)
+}
+
+/// Runs `job` off the async threads, holding `lock` until it ends even if the caller gives up.
+async fn one_at_a_time<T: Send + 'static>(
+    lock: &Arc<Mutex<()>>,
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, JoinError> {
+    let held = Arc::clone(lock).lock_owned().await;
+    autopatch::blocking(move || {
+        let _held = held;
+        job()
+    })
+    .await
 }
 
 /// A launch's own copy of the panel, so an update landing mid-launch can't change what it places.
@@ -154,38 +171,26 @@ fn or_kept(fetched: Result<(), GmError>, kept: PathBuf) -> Result<PathBuf, GmErr
     }
 }
 
-async fn download_latest(
+fn download_latest(
     path: &Path,
-    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
+    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()>,
 ) -> Result<(), GmError> {
-    let manifest = autopatch::blocking(fetch_manifest)
-        .await
-        .map_err(AutopatchError::from)??;
+    let manifest = fetch_manifest()?;
     let latest = manifest
         .release(LATEST)
-        .cloned()
         .ok_or_else(|| GmError::NoRelease(manifest.latest.clone()))?;
 
-    let kept = path.to_owned();
-    let kept_sha = autopatch::blocking(move || sha256_file(&kept).ok())
-        .await
-        .map_err(AutopatchError::from)?;
-    if !needs_download(kept_sha.as_deref(), &latest) {
+    let kept_sha = sha256_file(path).ok();
+    if !needs_download(kept_sha.as_deref(), latest) {
         return Ok(());
     }
 
     info!("downloading the GM panel {}", latest.version);
-    let dest = path.to_owned();
-    autopatch::blocking(move || {
-        let planned = Download {
-            url: download_url(DEFAULT_AUTOPATCH, &latest.version),
-            expect: Some(&latest),
-        };
-        net::download(&planned, &dest, progress)
-    })
-    .await
-    .map_err(AutopatchError::from)?
-    .map_err(AutopatchError::from)?;
+    let planned = Download {
+        url: download_url(DEFAULT_AUTOPATCH, &latest.version),
+        expect: Some(latest),
+    };
+    net::download(&planned, path, progress).map_err(AutopatchError::from)?;
 
     Ok(())
 }
@@ -342,5 +347,29 @@ mod tests {
             b"0.1.0",
             "unchanged by the update"
         );
+    }
+    #[tokio::test]
+    async fn a_fetch_given_up_on_holds_the_lock_until_its_job_ends() {
+        let lock = Arc::new(Mutex::new(()));
+        let (started, running) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let waiting = tokio::spawn({
+            let lock = Arc::clone(&lock);
+            async move {
+                let job = move || {
+                    started.send(()).ok();
+                    released.recv().ok()
+                };
+                one_at_a_time(&lock, job).await
+            }
+        });
+
+        running.await.expect("the job starts");
+        waiting.abort();
+
+        assert!(waiting.await.is_err(), "given up on");
+        assert!(lock.try_lock().is_err(), "the job still holds the lock");
+        release.send(()).expect("the job waits");
+        drop(lock.lock().await);
     }
 }
