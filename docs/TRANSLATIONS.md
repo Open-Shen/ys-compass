@@ -257,7 +257,7 @@ Source issues:
 ## Every locale: launch safety
 
 - home.restoring, job.error_settling, launch.discard_backup, launch.leftover_patch, launch.leftover_title, launch.restore_files, launch.server_not_ready, launch.stale_backup, notify.relocate_failed, notify.remove_kept: ours in every locale. `AstrolabeOrig.dll` stays as written. "Restore" puts the game's own file back; "Discard" renames an out-of-date copy aside, which Compass still keeps a backup of, so it must not read as losing data.
-- English only: home.restoring and launch.leftover_title are Title Case as Collapse's buttons and headers are; the translations keep their own casing. launch.discard_backup and launch.restore_files are dialog buttons, sentence case in every locale (DESIGN.md).
+- English only: home.restoring and launch.leftover_title are Title Case as Collapse's buttons and headers are; the translations keep their own casing. launch.discard_backup and launch.restore_files are dialog buttons: Title Case in English since 12-11-2026 (DESIGN.md), each translation in its own casing.
 
 ## Every locale: Open Shen fixes
 
@@ -340,3 +340,21 @@ Source issues:
 ## Every locale: Wine prefix picker
 
 - launch_options.prefix_browse: new. The button beside the Wine Prefix box that opens the system folder picker.
+
+## Every locale: the shorter voice (12-11-2026)
+
+The English was rewritten in the user's voice: one short sentence, "Unable to …" for failures, a statement plus a direct question for confirmations, no narration of what the launcher does next, and Title Case for every English button, header, title, label, tab, menu item and setting name. 246 keys changed meaning and were retranslated in all 14 locales, which all need native review; 36 more changed only English casing and kept their translations. network.not_offered is gone.
+
+- Keys retranslated: add.existing_message, add.no_space, add.other_region, game_settings.* (help, errors, status lines), home.* (banners, errors, the preload question, voice pack, update check), job.error_*, launch.* (every error and the two patch dialogs), launch_options.* (errors, descriptions, newer_version), mods.* (ban dialog, errors, hints, newer-version notes), network.* (errors, method descriptions, states, token buttons), notify.*, overlay.*, quit.*, remove.*, repair.files_failed.*, repair.idle, repair.results, server.* (errors, exit reasons, Terminate, the exit dialog), settings.* (errors, Exit, save logs), terminal.paste_description.
+- Terms, every locale: Exit replaces Quit (quit.*, settings.quit, settings.close_quit, server.quit_*), Terminate replaces Force Stop (server.force_stop, server.force_stop_ellipsis, server.force_title, server.exit_forced, server.data_loss), and "on Official" names the server mode as server_mode.official reads. Check each locale's Terminate reads as a hard kill and stays apart from its Exit and Stop: de "Sofort beenden", fr "Arrêter immédiatement" and es/pt "Finalizar" are coined; ja/ko 強制終了/강제 종료, zh 终止/終止, ru "Завершить", tr "Sonlandır", id "Akhiri", it "Termina", th "ยุติ", vi "Chấm dứt".
+- server.exit_killed: ja, ko, tr, zh-cn and zh-tw reworded it so "killed from outside" doesn't use the Terminate word.
+- launch.leftover_title, launch.leftover_patch: "Custom Server Patch" is coined in every locale, built on home.custom_server where the locale has it.
+- launch.stale_backup, launch.stale_title: "backed up required module" is the backed-up `AstrolabeOrig.dll`; every locale's "required module" is literal, and zh-tw 模組 collides with its word for mod.
+- mods.ban_description: "Terms of Service" is new in every locale except tr-tr, which keeps "kullanım koşulları".
+- network.error_upnp_not_public: carrier-grade NAT is spelled out (de/es/id/it/ko); "CGNAT" may read better to the people who hit it.
+- repair.idle, launch.offline_other_server: the quoted button and option names take each locale's own quotes (de „“, es/ru «», fr « », ja/zh-tw 「」, zh-cn “”, straight " elsewhere).
+- network.error_frps_address: `host` and `host:port` now stay as written in de-de, es-es, fr-fr and pt-pt, which used to translate them.
+- pt-pt: the new strings are pt-BR; the untouched ones still mix in pt-PT (ficheiro, registo, guardar, Definições rápidas) and need one consistency pass.
+- vi-vn: "game" became "trò chơi" in the reworded add.*, game_settings.*, overlay.* and repair.idle strings, matching the rest of the file.
+- th-th: failures now read "ไม่สามารถ … ได้" throughout; older strings that still say "… ไม่สำเร็จ" should follow.
+- English only, casing: add.keep_installing, add.locate, add.use_default, add.voice_packs, home.folder_missing_title, home.job_failed_title, home.preload_title, home.social*, home.voice_pack_title, job.progress, launch.discard_backup, launch.restore_files, launch_gate.accept, launch_options.env_name, launch_options.env_*_unnamed, mods.add_choose_file, mods.add_confirm, mods.add_start_*, mods.kind_companion, nav.server_running, network.method_lan, network.method_local_only, network.method_upnp, network.port_label, notifications.clear_all, notifications.dismiss, quit.keep, server.views, settings.appearance_system, settings.ffmpeg_locate_prompt, terminal.label.
