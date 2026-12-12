@@ -557,6 +557,19 @@ impl Install {
     fn check_writable(&self) -> Result<(), GameError> {
         probe_writable(&self.folder)
     }
+
+    /// The lowercased md5 the folder's `*pkg_version` lists for a `/`-joined path, any case.
+    pub(crate) fn listed_md5(&self, relative: &str) -> Option<String> {
+        let wanted = relative.to_ascii_lowercase();
+        let file_name = wanted.rsplit('/').next().unwrap_or(&wanted);
+        let names_it = |line: &str| line.to_ascii_lowercase().contains(file_name);
+
+        pkg_version_files(&self.folder)
+            .iter()
+            .flat_map(|list| listed_lines(list, names_it))
+            .find(|file| file.name == wanted)
+            .and_then(|file| file.md5)
+    }
 }
 
 /// Writes and removes a probe file: Windows ACLs don't show in permission bits.
@@ -642,25 +655,38 @@ struct ListedFile {
     /// Lowercased and `/`-joined.
     name: String,
     size: Option<u64>,
+    /// Lowercased.
+    md5: Option<String>,
 }
 
 /// One JSON object per line: `{"remoteName": "GenshinImpact_Data/a.dat", "fileSize": 1, ...}`.
 fn listed_files(path: &Path) -> Vec<ListedFile> {
+    listed_lines(path, |_| true)
+}
+
+/// `listed_files`, parsing only the lines `keep` passes.
+fn listed_lines(path: &Path, keep: impl Fn(&str) -> bool) -> Vec<ListedFile> {
     #[derive(serde::Deserialize)]
     struct Listed {
         #[serde(rename = "remoteName")]
         remote_name: String,
         #[serde(rename = "fileSize")]
         file_size: Option<u64>,
+        md5: Option<String>,
     }
 
     let text = fs::read_to_string(path).unwrap_or_default();
     text.lines()
+        .filter(|line| keep(line))
         .filter_map(|line| serde_json::from_str::<Listed>(line).ok())
         .filter_map(|listed| {
             let name = listed.remote_name.replace('\\', "/").to_ascii_lowercase();
             let safe = name.split('/').all(|part| !part.is_empty() && part != "..");
-            safe.then_some(ListedFile { name, size: listed.file_size })
+            let md5 = listed
+                .md5
+                .filter(|md5| !md5.is_empty())
+                .map(|md5| md5.to_ascii_lowercase());
+            safe.then_some(ListedFile { name, size: listed.file_size, md5 })
         })
         .collect()
 }
@@ -1452,6 +1478,35 @@ mod tests {
         fs::write(dir.path().join("notes.txt"), b"mine").expect("note");
         fs::create_dir(dir.path().join("OtherGame")).expect("other game");
         dir
+    }
+
+    #[test]
+    fn listed_md5_finds_a_backslashed_line_in_either_data_folder_in_any_case() {
+        for region in [Region::Global, Region::Cn] {
+            let dir = game_folder(region);
+            let data = region.data_folder();
+            let line = format!(
+                r#"{{"remoteName": "{data}\\Plugins\\ASTROLABE.dll", "md5": "ABCDEF01", "fileSize": 2}}"#
+            );
+            fs::write(dir.path().join("pkg_version"), line).expect("list");
+            let install = Install::open(dir.path()).expect("a game");
+
+            let md5 = install.listed_md5(&format!("{data}/Plugins/Astrolabe.dll"));
+
+            assert_eq!(md5.as_deref(), Some("abcdef01"), "{region:?}");
+        }
+    }
+
+    #[test]
+    fn listed_md5_is_none_without_a_line_or_a_list() {
+        let dir = game_folder(Region::Global);
+        let install = Install::open(dir.path()).expect("a game");
+        let astrolabe = "GenshinImpact_Data/Plugins/Astrolabe.dll";
+        assert_eq!(install.listed_md5(astrolabe), None, "no list");
+
+        let other = r#"{"remoteName": "UnityPlayer.dll", "md5": "aa", "fileSize": 1}"#;
+        fs::write(dir.path().join("pkg_version"), other).expect("list");
+        assert_eq!(install.listed_md5(astrolabe), None, "no line");
     }
 
     #[test]

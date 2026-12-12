@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::io;
 use std::iter;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -16,8 +16,8 @@ use tokio::sync::watch;
 
 use crate::game::{
     DriveShare, FollowedLink, GameError, Hold, Install, LinkedFiles, OtherInstalls, PatchRecord,
-    Shown, UpdatePlan, Version, VoicePack, check_space, is_linked, refuse_linked_folder,
-    remove_entry, select_manifests, update_plan,
+    Shown, UpdatePlan, Version, VoicePack, astrolabe_relative, check_space, is_linked,
+    refuse_linked_folder, remove_entry, select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -774,6 +774,52 @@ fn preload_source(
     Ok(live.tag)
 }
 
+/// Downloads the game's own `Plugins/Astrolabe.dll` of `version` into `scratch`.
+///
+/// fischl checks it against the Sophon manifest's md5.
+pub async fn fetch_astrolabe(
+    client: &HypClient,
+    install: &Install,
+    version: Version,
+    scratch: &Path,
+) -> Result<PathBuf, JobError> {
+    let region = install.region();
+    let live = client.branches(region).await?.main;
+    let build = client
+        .build(region, &live, build_tag(&version, &live.tag).as_ref())
+        .await?;
+    let game = select_manifests(&build.manifests, &[])?[0];
+
+    let relative = astrolabe_relative(region);
+    let options = GameDownloadOptions {
+        game_path: scratch.to_path_buf(),
+        only_files: Some(HashSet::from([relative.clone()])),
+        ..GameDownloadOptions::default()
+    };
+    let failed = GameDownloader::new(options)
+        .download(&build_sophon(game, build.tag))
+        .await?;
+    if !failed.is_empty() {
+        let first = failed
+            .first()
+            .map(|chunk| format!("{}: {}", chunk.file_name, chunk.error));
+        return Err(JobError::ChunksFailed { first, failed });
+    }
+
+    let fetched = scratch.join(&relative);
+    if !fetched.is_file() {
+        let missing = format!("the {} build has no {relative}", build.tag);
+        return Err(io::Error::new(io::ErrorKind::NotFound, missing).into());
+    }
+
+    Ok(fetched)
+}
+
+/// No tag asks for the live build, so only an older install names its own.
+fn build_tag(installed: &Version, live: &Version) -> Option<Version> {
+    (installed != live).then_some(*installed)
+}
+
 fn build_sophon(manifest: &BuildManifest, tag: Version) -> Sophon {
     Sophon {
         manifest_url: manifest.manifest_url(),
@@ -1110,6 +1156,20 @@ mod tests {
             .await;
         assert!(matches!(refused, Err(JobError::Busy)), "{refused:?}");
         assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
+    }
+
+    #[test]
+    fn only_an_install_behind_live_names_its_build_tag() {
+        assert_eq!(
+            build_tag(&version("7.2.0"), &version("7.2.0")),
+            None,
+            "live"
+        );
+        assert_eq!(
+            build_tag(&version("7.1.0"), &version("7.2.0")),
+            Some(version("7.1.0")),
+            "older"
+        );
     }
 
     #[test]

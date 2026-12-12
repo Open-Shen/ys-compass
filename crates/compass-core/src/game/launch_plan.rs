@@ -5,10 +5,11 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use md5::{Digest, Md5};
 use open_shen_install::astrolabe::{self, Note};
 use tracing::{debug, warn};
 
-use super::{GameError, Install, OtherInstalls};
+use super::{GameError, Install, OtherInstalls, Version};
 use crate::hyp::Region;
 use crate::mods::{self, InstallMods, Mod, ModsError, Placement, Plan, Target};
 use crate::openshen::patch_config::{self, Change, PatchConfigError};
@@ -71,14 +72,54 @@ pub enum LaunchFilesError {
     Io(#[from] io::Error),
     #[error("the launch record couldn't be saved, so no file was moved")]
     NotSaved,
-    #[error("AstrolabeOrig.dll is beside the game, so the client patch may still be in place")]
+    #[error("a known client patch or its original is still in the game folder")]
     LeftoverPatch,
     #[error("the game was updated while patched, so the AstrolabeOrig.dll beside it is stale")]
     StaleBackup,
     #[error("{0} is a link, so the client patch can't be swapped in")]
     PatchThroughLink(PathBuf),
-    #[error("Astrolabe.dll isn't a client Compass knows, so the original went to {}", .0.display())]
+    #[error("nothing at hand could replace Astrolabe.dll, so it went to {}", .0.display())]
     MovedAside(PathBuf),
+    /// `original`: an original sits beside the game too.
+    #[error("Astrolabe.dll is neither the game's own nor a client Compass knows")]
+    ForeignPatch { original: bool },
+    #[error("no copy of the game's own Astrolabe.dll for {version} is at hand")]
+    NeedsOfficial { version: Version },
+    #[error("{} isn't the Astrolabe.dll the game's pkg_version lists", .0.display())]
+    OfficialMismatch(PathBuf),
+}
+
+/// What a launch wants at `Plugins/Astrolabe.dll`.
+#[derive(Clone, Copy, Debug)]
+pub enum Astrolabe<'a> {
+    /// An Open Shen client patch, swapped in for the launch.
+    Client(&'a Path),
+    /// The game's own; `known` holds the sha256 of every client Compass fetched.
+    Official { known: &'a [String] },
+    /// Whatever is there, for one Launch Anyway.
+    AsFound,
+}
+
+impl<'a> Astrolabe<'a> {
+    fn client(self) -> Option<&'a Path> {
+        match self {
+            Self::Client(client) => Some(client),
+            Self::Official { .. } | Self::AsFound => None,
+        }
+    }
+}
+
+/// What sits at `Plugins/Astrolabe.dll`, judged by the md5 the game's `pkg_version` lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Found {
+    Missing,
+    Official,
+    /// A client patch Compass fetched.
+    Client,
+    /// Not the listed md5, and not a client Compass knows.
+    Foreign,
+    /// No md5 is listed to judge it by, and it isn't a client Compass knows.
+    Unlisted,
 }
 
 impl LaunchFilesError {
@@ -165,24 +206,26 @@ pub fn launch_plan(
 /// Puts the mods and the patch in place, calling `persist` before each file moves.
 ///
 /// Whatever a crash left is settled first. A failure undoes what was done.
-/// An Official launch is refused while an original sits beside the game, in either layout.
+/// An Official launch is refused while an original sits beside the game, in either layout,
+/// and over an `Astrolabe.dll` that isn't the game's own, unless it's launched as found.
 pub fn stage(
     game: &Install,
     others: &[PathBuf],
     mods: &Plan,
-    client: Option<&Path>,
+    astrolabe: Astrolabe<'_>,
     backup_root: &Path,
     files: &mut LaunchFiles,
     persist: &mut dyn FnMut(&LaunchFiles) -> bool,
 ) -> Result<(), LaunchFilesError> {
+    let client = astrolabe.client();
     if mods.copies.is_empty() && client.is_none() && files.is_clean() {
-        return refuse_leftover_patch(game);
+        return refuse_leftover_patch(game, astrolabe);
     }
 
     refuse_while_running(game)?;
     settle(game, backup_root, files, persist)?;
     if client.is_none() {
-        refuse_leftover_patch(game)?;
+        refuse_leftover_patch(game, astrolabe)?;
     }
 
     let without_theirs = unrecorded_gm_overlay(game, mods);
@@ -378,9 +421,10 @@ pub fn discard_stale_backup(
     settle(game, backup_root, files, persist)
 }
 
-/// Puts back an original no record explains, but only over a client patch Compass knows.
+/// Puts back the game's own `Astrolabe.dll`, from an original only over a client Compass knows.
 ///
-/// Over anything else they're renamed aside as `MovedAside`, so the game isn't downgraded.
+/// Anything else live goes aside with every original, then a copy with the listed md5 goes in.
+/// With none at hand it's `NeedsOfficial` and nothing moves; with no md5 or version, `MovedAside`.
 /// The swap record goes either way, so it can't block the Repair that follows.
 pub fn restore_leftover_patch(
     game: &Install,
@@ -391,47 +435,255 @@ pub fn restore_leftover_patch(
 ) -> Result<(), LaunchFilesError> {
     refuse_while_running(game)?;
     let swap = files.swap.clone();
-    let astro = game.data_dir().join("Plugins").join("Astrolabe.dll");
-    let current = astro
-        .is_file()
-        .then(|| astrolabe::sha256_file(&astro))
-        .transpose()?;
-    let ours = |sha: &str| {
-        known.iter().any(|known| known.eq_ignore_ascii_case(sha))
-            || swap
-                .as_ref()
-                .is_some_and(|swap| swap.client_sha256.eq_ignore_ascii_case(sha))
-    };
+    let mut known = known.to_vec();
+    known.extend(swap.iter().map(|swap| swap.client_sha256.clone()));
 
-    let mut aside = None;
-    if current.as_deref().is_none_or(ours) {
-        let version = swap
-            .as_ref()
-            .map_or_else(|| version_folder(game), |swap| swap.game_version.clone());
-        astrolabe::restore_game(
-            game.folder(),
-            &backup_root.join(version),
-            current.as_deref(),
-            &log_note,
-        )?;
-    } else {
-        for original in leftover_originals(game) {
-            let moved = move_aside(&original)?;
-            warn!(
-                "{} isn't a client Compass knows, so {} went to {}",
-                astro.display(),
-                original.display(),
-                moved.display()
-            );
-            aside.get_or_insert(moved);
+    let restored = match judge(game, &known)? {
+        found @ (Found::Missing | Found::Client) => {
+            let version = swap
+                .as_ref()
+                .map_or_else(|| version_folder(game), |swap| swap.game_version.clone());
+            let current = (found == Found::Client)
+                .then(|| astrolabe::sha256_file(&astrolabe_file(game)))
+                .transpose()?;
+            astrolabe::restore_game(
+                game.folder(),
+                &backup_root.join(version),
+                current.as_deref(),
+                &log_note,
+            )?;
+
+            put_back_listed(game, backup_root, &known)
         }
-    }
+        Found::Official | Found::Foreign => put_back_listed(game, backup_root, &known),
+        Found::Unlisted if leftover_originals(game).is_empty() => Ok(()),
+        Found::Unlisted => {
+            refuse_linked_plugins(game)?;
+            Err(LaunchFilesError::MovedAside(set_aside(game)?))
+        }
+    };
 
     if let Some(swap) = swap {
         forget_swap(game, &swap, files, persist)?;
     }
+
     clean_placement(game, files, persist)?;
-    aside.map_or(Ok(()), |aside| Err(LaunchFilesError::MovedAside(aside)))
+
+    restored
+}
+
+/// Leaves the md5 `pkg_version` lists live, from a copy at hand, with every original aside.
+fn put_back_listed(
+    game: &Install,
+    backup_root: &Path,
+    known: &[String],
+) -> Result<(), LaunchFilesError> {
+    let found = judge(game, known)?;
+    if matches!(found, Found::Missing | Found::Unlisted) {
+        return Ok(());
+    }
+
+    let relative = astrolabe_relative(game.region());
+    let Some(md5) = game.listed_md5(&relative) else {
+        // Only a known client gets here, one no original went back over.
+        refuse_linked_plugins(game)?;
+        return Err(LaunchFilesError::MovedAside(set_aside(game)?));
+    };
+
+    refuse_linked_plugins(game)?;
+    if found == Found::Official {
+        for original in leftover_originals(game) {
+            move_aside(&original)?;
+        }
+        return Ok(());
+    }
+
+    if let Some(local) = local_official(game, backup_root, &md5)? {
+        return put_back_official(game, &local);
+    }
+
+    // Left live until the official file is in hand, so a failed download can't leave none.
+    match game.finished_version()? {
+        Some(version) => Err(LaunchFilesError::NeedsOfficial { version }),
+        None => Err(LaunchFilesError::MovedAside(set_aside(game)?)),
+    }
+}
+
+/// Copies `official` in as `Plugins/Astrolabe.dll`, setting aside what's there and every original.
+///
+/// Refuses a file whose md5 isn't the one the game's `pkg_version` lists, unless the live file
+/// already is `official`: then the list is stale and only the originals move.
+pub fn put_back_official(game: &Install, official: &Path) -> Result<(), LaunchFilesError> {
+    refuse_while_running(game)?;
+    refuse_linked_plugins(game)?;
+
+    let astro = astrolabe_file(game);
+    let md5 = md5_file(official)?;
+    if astro.is_file() && md5_file(&astro)? == md5 {
+        warn!(
+            "{} is the official file, so pkg_version is stale",
+            astro.display()
+        );
+        for original in leftover_originals(game) {
+            move_aside(&original)?;
+        }
+
+        return Ok(());
+    }
+
+    let listed = game.listed_md5(&astrolabe_relative(game.region()));
+    if listed.as_deref() != Some(md5.as_str()) {
+        warn!(
+            "{} has md5 {md5}, pkg_version lists {listed:?}",
+            official.display()
+        );
+        return Err(LaunchFilesError::OfficialMismatch(official.to_path_buf()));
+    }
+
+    let mut part = astro.clone().into_os_string();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    if let Err(error) = fs::copy(official, &part) {
+        fs::remove_file(&part).ok();
+        return Err(error.into());
+    }
+
+    let aside = if astro.symlink_metadata().is_ok() {
+        let aside = move_aside(&astro)?;
+        warn!("{} went to {}", astro.display(), aside.display());
+        Some(aside)
+    } else {
+        None
+    };
+
+    if let Err(error) = fs::rename(&part, &astro) {
+        if let Some(aside) = aside {
+            fs::rename(&aside, &astro).ok();
+        }
+        fs::remove_file(&part).ok();
+        return Err(error.into());
+    }
+
+    for original in leftover_originals(game) {
+        move_aside(&original)?;
+    }
+
+    Ok(())
+}
+
+/// Copies the live `Astrolabe.dll` aside, so a Repair can't overwrite the only copy.
+///
+/// A copy already set aside isn't made again.
+pub fn copy_foreign_aside(game: &Install) -> Result<(), LaunchFilesError> {
+    refuse_linked_plugins(game)?;
+
+    let astro = astrolabe_file(game);
+    if !astro.is_file() {
+        return Ok(());
+    }
+
+    let md5 = md5_file(&astro)?;
+    let plugins = game.data_dir().join("Plugins");
+    for kept in named_like(&plugins, "Astrolabe.dll.aside") {
+        if kept.is_file() && md5_file(&kept)? == md5 {
+            return Ok(());
+        }
+    }
+
+    let aside = free_aside(&astro);
+    fs::copy(&astro, &aside)?;
+    warn!("{} copied to {}", astro.display(), aside.display());
+
+    Ok(())
+}
+
+/// A copy of the game's own `Astrolabe.dll` at hand: an original, one set aside, or a backup.
+fn local_official(game: &Install, backup_root: &Path, md5: &str) -> io::Result<Option<PathBuf>> {
+    let plugins = game.data_dir().join("Plugins");
+    let mut candidates = named_like(game.folder(), ORIGINAL);
+    candidates.extend(named_like(&plugins, LEGACY_ORIGINAL));
+    for backup in fs::read_dir(backup_root).into_iter().flatten().flatten() {
+        candidates.extend([ORIGINAL, LEGACY_ORIGINAL].map(|name| backup.path().join(name)));
+    }
+
+    for candidate in candidates {
+        if candidate.is_file() && md5_file(&candidate)? == md5 {
+            return Ok(Some(candidate));
+        }
+    }
+
+    Ok(None)
+}
+
+/// The files in `folder` named `name`, or `name` plus a suffix such as `.aside-2`.
+fn named_like(folder: &Path, name: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(name))
+        .map(|entry| entry.path())
+        .collect();
+    found.sort();
+
+    found
+}
+
+/// Moves the live `Astrolabe.dll` and every original aside, giving where the live one went.
+fn set_aside(game: &Install) -> io::Result<PathBuf> {
+    let astro = astrolabe_file(game);
+    let aside = move_aside(&astro)?;
+    warn!("{} went to {}", astro.display(), aside.display());
+    for original in leftover_originals(game) {
+        let moved = move_aside(&original)?;
+        warn!("{} went to {}", original.display(), moved.display());
+    }
+
+    Ok(aside)
+}
+
+fn judge(game: &Install, known: &[String]) -> io::Result<Found> {
+    let astro = astrolabe_file(game);
+    if !astro.is_file() {
+        return Ok(Found::Missing);
+    }
+
+    let listed = game.listed_md5(&astrolabe_relative(game.region()));
+    if let Some(listed) = &listed
+        && md5_file(&astro)? == *listed
+    {
+        return Ok(Found::Official);
+    }
+
+    let sha256 = astrolabe::sha256_file(&astro)?;
+    if known
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(&sha256))
+    {
+        return Ok(Found::Client);
+    }
+
+    Ok(if listed.is_some() {
+        Found::Foreign
+    } else {
+        Found::Unlisted
+    })
+}
+
+/// Where the game keeps the file a client patch replaces, spelled as `pkg_version` spells it.
+pub(crate) fn astrolabe_relative(region: Region) -> String {
+    format!("{}/Plugins/Astrolabe.dll", region.data_folder())
+}
+
+fn astrolabe_file(game: &Install) -> PathBuf {
+    game.folder().join(astrolabe_relative(game.region()))
+}
+
+fn md5_file(path: &Path) -> io::Result<String> {
+    let mut hasher = Md5::new();
+    io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 /// The originals an install or a launch left beside the game, in either installer's layout.
@@ -445,6 +697,13 @@ fn leftover_originals(game: &Install) -> Vec<PathBuf> {
 
 /// Renames `path` to the first free `<name>.aside`, `<name>.aside-2` and so on.
 fn move_aside(path: &Path) -> io::Result<PathBuf> {
+    let aside = free_aside(path);
+    fs::rename(path, &aside)?;
+
+    Ok(aside)
+}
+
+fn free_aside(path: &Path) -> PathBuf {
     let named = |suffix: &str| {
         let mut name = OsString::from(path.as_os_str());
         name.push(suffix);
@@ -457,8 +716,7 @@ fn move_aside(path: &Path) -> io::Result<PathBuf> {
         aside = named(&format!(".aside-{taken}"));
     }
 
-    fs::rename(path, &aside)?;
-    Ok(aside)
+    aside
 }
 
 /// Takes the swap's chainload entries out and drops it from the record.
@@ -499,12 +757,20 @@ fn clean_placement(
     Ok(())
 }
 
-fn refuse_leftover_patch(game: &Install) -> Result<(), LaunchFilesError> {
-    if !leftover_originals(game).is_empty() {
-        return Err(LaunchFilesError::LeftoverPatch);
-    }
+fn refuse_leftover_patch(game: &Install, astrolabe: Astrolabe<'_>) -> Result<(), LaunchFilesError> {
+    let original = !leftover_originals(game).is_empty();
+    let found = match astrolabe {
+        Astrolabe::Official { known } => judge(game, known)?,
+        Astrolabe::Client(_) | Astrolabe::AsFound => Found::Missing,
+    };
 
-    Ok(())
+    match found {
+        Found::Client => Err(LaunchFilesError::LeftoverPatch),
+        Found::Foreign => Err(LaunchFilesError::ForeignPatch { original }),
+        Found::Unlisted if original => Err(LaunchFilesError::ForeignPatch { original }),
+        _ if original => Err(LaunchFilesError::LeftoverPatch),
+        _ => Ok(()),
+    }
 }
 
 fn refuse_while_running(game: &Install) -> Result<(), GameError> {
@@ -937,6 +1203,8 @@ mod tests {
         _root: tempfile::TempDir,
         game: Install,
         client: PathBuf,
+        /// The client's sha256, as `known_clients` would give it.
+        known: Vec<String>,
         backup_root: PathBuf,
         library: Vec<Mod>,
     }
@@ -971,6 +1239,7 @@ mod tests {
 
             Self {
                 game: Install::open(&folder).expect("a game folder"),
+                known: vec![astrolabe::sha256_file(&client).expect("hash")],
                 client,
                 backup_root: root.path().join("astrolabe").join("global-1"),
                 library,
@@ -980,6 +1249,13 @@ mod tests {
 
         fn path(&self, relative: &str) -> PathBuf {
             self.game.folder().join(relative)
+        }
+
+        fn astrolabe_for(&self, plan: &LaunchPlan) -> Astrolabe<'_> {
+            match plan.edition {
+                Some(_) => Astrolabe::Client(&self.client),
+                None => Astrolabe::Official { known: &self.known },
+            }
         }
 
         fn astrolabe(&self) -> Vec<u8> {
@@ -1001,12 +1277,11 @@ mod tests {
                 saved.push(files.clone());
                 true
             };
-            let client = plan.edition.map(|_| self.client.as_path());
             stage(
                 &self.game,
                 &[],
                 &plan.mods,
-                client,
+                self.astrolabe_for(plan),
                 &self.backup_root,
                 files,
                 &mut persist,
@@ -1108,7 +1383,7 @@ mod tests {
             &bench.game,
             &[],
             &plan.mods,
-            Some(&bench.client),
+            Astrolabe::Client(&bench.client),
             &bench.backup_root,
             &mut files,
             &mut persist,
@@ -1134,7 +1409,7 @@ mod tests {
             &bench.game,
             &[],
             &plan.mods,
-            Some(&bench.client),
+            Astrolabe::Client(&bench.client),
             &bench.backup_root,
             &mut files,
             &mut |_| false,
@@ -1158,7 +1433,7 @@ mod tests {
             &bench.game,
             &[],
             &plan.mods,
-            Some(&missing),
+            Astrolabe::Client(&missing),
             &bench.backup_root,
             &mut files,
             &mut |_| true,
@@ -1272,12 +1547,11 @@ mod tests {
         plan: &LaunchPlan,
         files: &mut LaunchFiles,
     ) -> Result<(), LaunchFilesError> {
-        let client = plan.edition.map(|_| bench.client.as_path());
         stage(
             &bench.game,
             &[],
             &plan.mods,
-            client,
+            bench.astrolabe_for(plan),
             &bench.backup_root,
             files,
             &mut |_| true,
@@ -1427,25 +1701,23 @@ mod tests {
     }
 
     #[test]
-    fn restoring_over_an_unknown_dll_moves_every_original_aside() {
+    fn restoring_over_a_listed_update_moves_every_original_aside() {
         let bench = Bench::new();
         fs::write(bench.path(PLUGINS_ASTROLABE), UPDATED).expect("update");
+        bench.list_astrolabe(UPDATED);
         fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
         fs::write(bench.path(LEGACY), ORIGINAL).expect("legacy orig");
         fs::write(bench.path("AstrolabeOrig.dll.aside"), b"an earlier one").expect("taken");
         let mut files = crashed_swap(&bench);
 
-        let restored = restore(&bench, &[CLIENT], &mut files);
+        restore(&bench, &[CLIENT], &mut files).expect("restores");
 
-        let Err(LaunchFilesError::MovedAside(aside)) = restored else {
-            panic!("{restored:?}");
-        };
+        let aside = bench.path("AstrolabeOrig.dll.aside-2");
         assert_eq!(
-            aside,
-            bench.path("AstrolabeOrig.dll.aside-2"),
+            fs::read(&aside).expect("aside"),
+            ORIGINAL,
             "never over a file"
         );
-        assert_eq!(fs::read(&aside).expect("aside"), ORIGINAL, "kept");
         assert_eq!(
             fs::read(bench.path("AstrolabeOrig.dll.aside")).expect("earlier"),
             b"an earlier one"
@@ -1476,6 +1748,346 @@ mod tests {
 
         bench.assert_vanilla();
         assert!(files.is_clean(), "{files:?}");
+    }
+
+    fn md5(bytes: &[u8]) -> String {
+        format!("{:x}", Md5::digest(bytes))
+    }
+
+    impl Bench {
+        /// Lists the md5 of `bytes` for `Plugins/Astrolabe.dll` in the game's `pkg_version`.
+        fn list_astrolabe(&self, bytes: &[u8]) {
+            let line = format!(
+                r#"{{"remoteName": "{PLUGINS_ASTROLABE}", "md5": "{}", "fileSize": {}}}"#,
+                md5(bytes),
+                bytes.len()
+            );
+            fs::write(self.path("pkg_version"), line).expect("list");
+        }
+
+        fn aside(&self, relative: &str) -> Vec<u8> {
+            fs::read(self.path(&format!("{relative}.aside"))).expect("set aside")
+        }
+    }
+
+    const FOREIGN: &[u8] = b"another server's patch";
+
+    fn judged(bench: &Bench, known: &[&[u8]]) -> Found {
+        let known: Vec<String> = known.iter().map(|bytes| sha256(bytes)).collect();
+        judge(&bench.game, &known).expect("reads")
+    }
+
+    #[test]
+    fn judge_tells_the_games_own_dll_from_a_client_and_a_foreign_one() {
+        let bench = Bench::new();
+        assert_eq!(judged(&bench, &[]), Found::Unlisted, "nothing listed");
+
+        bench.list_astrolabe(ORIGINAL);
+        assert_eq!(judged(&bench, &[]), Found::Official, "the listed md5");
+
+        fs::write(bench.path(PLUGINS_ASTROLABE), CLIENT).expect("patch");
+        assert_eq!(judged(&bench, &[CLIENT]), Found::Client, "a known client");
+        assert_eq!(judged(&bench, &[]), Found::Foreign, "someone else's");
+
+        fs::remove_file(bench.path(PLUGINS_ASTROLABE)).expect("gone");
+        assert_eq!(judged(&bench, &[]), Found::Missing, "missing");
+    }
+
+    #[test]
+    fn an_official_launch_refuses_a_foreign_dll_with_or_without_an_original() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        let plan = official_plan(&bench, &[]);
+
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(
+            matches!(
+                staged,
+                Err(LaunchFilesError::ForeignPatch { original: false })
+            ),
+            "{staged:?}"
+        );
+
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(
+            matches!(
+                staged,
+                Err(LaunchFilesError::ForeignPatch { original: true })
+            ),
+            "{staged:?}"
+        );
+        assert_eq!(bench.astrolabe(), FOREIGN, "nothing moved");
+    }
+
+    #[test]
+    fn an_official_launch_passes_the_listed_dll_and_one_nothing_lists() {
+        let bench = Bench::new();
+        let plan = official_plan(&bench, &[]);
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(staged.is_ok(), "no list: {staged:?}");
+
+        bench.list_astrolabe(ORIGINAL);
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(staged.is_ok(), "the listed md5: {staged:?}");
+    }
+
+    #[test]
+    fn an_official_launch_refuses_a_known_client_with_no_original_as_a_leftover() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), CLIENT).expect("patch");
+        let plan = official_plan(&bench, &[]);
+
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+
+        assert!(
+            matches!(staged, Err(LaunchFilesError::LeftoverPatch)),
+            "{staged:?}"
+        );
+    }
+
+    #[test]
+    fn launch_anyway_starts_over_a_foreign_dll_but_not_over_an_original() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        let plan = official_plan(&bench, &[]);
+        let anyway = || {
+            stage(
+                &bench.game,
+                &[],
+                &plan.mods,
+                Astrolabe::AsFound,
+                &bench.backup_root,
+                &mut LaunchFiles::default(),
+                &mut |_| true,
+            )
+        };
+
+        assert!(anyway().is_ok(), "launches as found");
+        assert_eq!(bench.astrolabe(), FOREIGN, "left in place");
+
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+        let staged = anyway();
+        assert!(
+            matches!(staged, Err(LaunchFilesError::LeftoverPatch)),
+            "an original still refuses: {staged:?}"
+        );
+    }
+
+    #[test]
+    fn restoring_a_foreign_dll_puts_back_a_listed_original_and_keeps_the_foreign_one_aside() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+
+        restore(&bench, &[CLIENT], &mut LaunchFiles::default()).expect("restores");
+
+        assert_eq!(bench.astrolabe(), ORIGINAL, "the listed one is back");
+        assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "never deleted");
+        assert_eq!(bench.aside("AstrolabeOrig.dll"), ORIGINAL, "the copy kept");
+        assert!(
+            !bench.path("AstrolabeOrig.dll").exists(),
+            "none beside the game"
+        );
+        assert!(
+            !bench.path(&format!("{PLUGINS_ASTROLABE}.part")).exists(),
+            "no part file"
+        );
+        let plan = official_plan(&bench, &[]);
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(staged.is_ok(), "plays: {staged:?}");
+    }
+
+    #[test]
+    fn restoring_a_foreign_dll_takes_the_installs_backup() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        let backup = bench.backup_root.join("7.1.0").join("AstrolabeOrig.dll");
+        fs::create_dir_all(backup.parent().expect("a folder")).expect("backup folder");
+        fs::write(&backup, ORIGINAL).expect("backup");
+
+        restore(&bench, &[], &mut LaunchFiles::default()).expect("restores");
+
+        assert_eq!(bench.astrolabe(), ORIGINAL, "from the backup");
+        assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "never deleted");
+        assert!(backup.is_file(), "the backup stays");
+    }
+
+    #[test]
+    fn restoring_a_foreign_dll_with_no_copy_at_hand_moves_nothing_until_the_official_one_is_in() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        fs::write(bench.path("AstrolabeOrig.dll"), b"an older original").expect("orig");
+        let plan = official_plan(&bench, &[]);
+
+        for attempt in ["first", "after a failed download"] {
+            let restored = restore(&bench, &[], &mut LaunchFiles::default());
+
+            let Err(LaunchFilesError::NeedsOfficial { version }) = restored else {
+                panic!("{attempt}: {restored:?}");
+            };
+            assert_eq!(version.to_string(), "7.2.0", "{attempt}");
+            assert_eq!(bench.astrolabe(), FOREIGN, "{attempt}: nothing moved");
+            let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+            assert!(
+                matches!(
+                    staged,
+                    Err(LaunchFilesError::ForeignPatch { original: true })
+                ),
+                "{attempt}: still refused: {staged:?}"
+            );
+        }
+
+        let fetched = bench.game.folder().with_file_name("fetched.dll");
+        fs::write(&fetched, ORIGINAL).expect("fetched");
+        put_back_official(&bench.game, &fetched).expect("places");
+
+        assert_eq!(bench.astrolabe(), ORIGINAL, "placed");
+        assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "never deleted");
+        assert_eq!(bench.aside("AstrolabeOrig.dll"), b"an older original");
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(staged.is_ok(), "plays: {staged:?}");
+    }
+
+    #[test]
+    fn restoring_an_unlisted_dll_beside_an_original_moves_both_aside() {
+        let bench = Bench::new();
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("orig");
+
+        let restored = restore(&bench, &[], &mut LaunchFiles::default());
+
+        let Err(LaunchFilesError::MovedAside(aside)) = restored else {
+            panic!("{restored:?}");
+        };
+        assert_eq!(aside, bench.path(&format!("{PLUGINS_ASTROLABE}.aside")));
+        assert_eq!(fs::read(&aside).expect("aside"), FOREIGN, "never deleted");
+        assert!(!bench.path(PLUGINS_ASTROLABE).exists(), "not left live");
+        assert_eq!(bench.aside("AstrolabeOrig.dll"), ORIGINAL);
+    }
+
+    #[test]
+    fn restoring_a_known_client_with_nothing_to_put_back_moves_it_aside() {
+        let bench = Bench::new();
+        fs::write(bench.path(PLUGINS_ASTROLABE), CLIENT).expect("patch");
+        let plan = official_plan(&bench, &[]);
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(
+            matches!(staged, Err(LaunchFilesError::LeftoverPatch)),
+            "{staged:?}"
+        );
+
+        let restored = restore(&bench, &[CLIENT], &mut LaunchFiles::default());
+
+        let Err(LaunchFilesError::MovedAside(aside)) = restored else {
+            panic!("{restored:?}");
+        };
+        assert_eq!(fs::read(&aside).expect("aside"), CLIENT, "never deleted");
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(staged.is_ok(), "no longer refused: {staged:?}");
+    }
+
+    #[test]
+    fn a_foreign_dll_is_copied_aside_once_and_stays_live() {
+        let bench = Bench::new();
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+
+        copy_foreign_aside(&bench.game).expect("copies");
+        copy_foreign_aside(&bench.game).expect("copies again");
+
+        assert_eq!(bench.astrolabe(), FOREIGN, "still live");
+        assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "kept aside");
+        let second = bench.path(&format!("{PLUGINS_ASTROLABE}.aside-2"));
+        assert!(!second.exists(), "copied once");
+    }
+
+    #[test]
+    fn a_dll_goes_aside_under_the_first_free_name() {
+        let bench = Bench::new();
+        let astro = bench.path(PLUGINS_ASTROLABE);
+        fs::write(bench.path(&format!("{PLUGINS_ASTROLABE}.aside")), b"first").expect("taken");
+
+        let aside = move_aside(&astro).expect("moves");
+
+        assert_eq!(aside, bench.path(&format!("{PLUGINS_ASTROLABE}.aside-2")));
+        assert_eq!(fs::read(&aside).expect("aside"), ORIGINAL);
+        assert!(!astro.exists(), "moved");
+    }
+
+    #[test]
+    fn putting_back_refuses_a_file_pkg_version_doesnt_list_and_leaves_no_part() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        let fetched = bench.game.folder().with_file_name("fetched.dll");
+        fs::write(&fetched, b"the wrong tag").expect("fetched");
+        let part = bench.path(&format!("{PLUGINS_ASTROLABE}.part"));
+
+        let placed = put_back_official(&bench.game, &fetched);
+
+        assert!(
+            matches!(placed, Err(LaunchFilesError::OfficialMismatch(_))),
+            "{placed:?}"
+        );
+        assert_eq!(bench.astrolabe(), FOREIGN, "nothing moved");
+        assert!(!part.exists(), "no part file");
+
+        fs::write(&fetched, ORIGINAL).expect("the right tag");
+        put_back_official(&bench.game, &fetched).expect("places");
+
+        assert_eq!(bench.astrolabe(), ORIGINAL, "placed");
+        assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "never deleted");
+        assert!(!part.exists(), "no part file");
+    }
+
+    #[test]
+    fn putting_back_the_live_file_keeps_it_when_pkg_version_is_stale() {
+        let bench = Bench::new();
+        bench.list_astrolabe(b"what an older build shipped");
+        fs::write(bench.path("AstrolabeOrig.dll"), b"an older original").expect("orig");
+        let fetched = bench.game.folder().with_file_name("fetched.dll");
+        fs::write(&fetched, ORIGINAL).expect("fetched");
+
+        put_back_official(&bench.game, &fetched).expect("keeps it");
+
+        assert_eq!(bench.astrolabe(), ORIGINAL, "left live");
+        assert!(
+            !bench.path(&format!("{PLUGINS_ASTROLABE}.aside")).exists(),
+            "not set aside"
+        );
+        assert_eq!(bench.aside("AstrolabeOrig.dll"), b"an older original");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn putting_back_refuses_a_plugins_folder_linked_out_of_the_game() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        let root = bench
+            .game
+            .folder()
+            .parent()
+            .expect("the bench holds the game");
+        let moved = root.join("Plugins");
+        fs::rename(bench.path("GenshinImpact_Data/Plugins"), &moved).expect("move");
+        std::os::unix::fs::symlink(&moved, bench.path("GenshinImpact_Data/Plugins"))
+            .expect("plugins link");
+        let fetched = root.join("fetched.dll");
+        fs::write(&fetched, ORIGINAL).expect("fetched");
+
+        let placed = put_back_official(&bench.game, &fetched);
+
+        assert!(
+            matches!(placed, Err(LaunchFilesError::PatchThroughLink(_))),
+            "{placed:?}"
+        );
+        assert!(!moved.join("Astrolabe.dll.aside").exists(), "nothing moved");
     }
 
     const UPDATED: &[u8] = b"the game's next Astrolabe.dll";

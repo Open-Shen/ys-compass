@@ -1199,3 +1199,76 @@ the launch going on, a lost record's panel and entry taken out with the switch o
 In-app: the switch's download into a scratch data folder, its captions and the row's gating
 (OS-4, MOD-3); the staged folder and the panel in game need a launch, so they stay with the
 existing OS-4 checks.
+
+## Foreign client patch
+
+[12-12-2026] (02:00:00) Design for `feat/game-foreign-patch`. The human's request of 12-12-2026:
+when the game folder holds another server's patch, put back only the file it replaced instead of
+a full Repair, and offer to keep the patch as a mod. Their answers: Save as Mod only adds the file
+to the library (no mode runs it); one file is fetched through a fischl `only_files` filter after a
+verified local copy is tried; the md5 comes from `pkg_version` and the fetch checks the Sophon
+manifest's; only `Plugins/Astrolabe.dll` is checked; an unsaved foreign file is renamed aside,
+never deleted; with no original beside it the dialog adds Launch Anyway.
+
+`vendor/fischl`: `GameDownloadOptions::only_files: Option<HashSet<String>>`. A Sophon download
+or repair keeps only the manifest files named there, spelled as the manifest spells them
+after `safe_relative_path`; totals come from the kept files.
+
+`compass-core`:
+
+- `Install::listed_md5(relative)`: the lowercased md5 the folder's `*pkg_version` lists for one
+  `/`-joined path, matched without case. Only lines naming the file are parsed. `None` with no
+  list or no line.
+- `stage` takes `Astrolabe::Client(path)` (an Open Shen launch), `Astrolabe::Official { known }`
+  or `Astrolabe::AsFound` (Launch Anyway) in place of `client`. On an Official launch, after the
+  settle, `judge` reads `Plugins/Astrolabe.dll` as `Missing`, `Official` (its md5 is the listed
+  one), `Client` (a sha256 in `known`), `Foreign` (listed md5 differs) or `Unlisted` (no md5 to
+  compare). `Client` refuses as `LeftoverPatch`; `Foreign` as `ForeignPatch { original }`, and
+  `Unlisted` with an original beside it too; any original beside the game still refuses.
+  `AsFound` refuses only for an original.
+- `restore_leftover_patch` puts back a known client's original as today. A copy whose md5 is the
+  listed one (an original, its `.aside` copies, the install's backup) then goes in, with what was
+  live and every original set aside as `.aside` (`move_aside`). With none, it's
+  `NeedsOfficial { version }` and nothing moves, so a failed download leaves the foreign file
+  live and the next Official launch refuses it again. With no version, or a known client and no
+  listed md5, what's live goes aside with every original and it's `MovedAside`. An official file
+  with an original beside it just moves the original aside.
+- `put_back_official(game, official)`: refuses while the game runs, a `Plugins` link and a file
+  whose md5 isn't the listed one (`OfficialMismatch`), then copies it in through a `.part` file.
+  When the live file already has `official`'s md5, `pkg_version` is stale: it's kept, only the
+  originals move, and a warning names the stale list.
+- `jobs::fetch_astrolabe(client, install, version, scratch)`: the main branch's build at
+  `version` (`build_tag`: no tag when it's live), its `game` manifest, a fischl Download of that
+  one file into `scratch`. fischl checks the manifest md5; `put_back_official` checks
+  `pkg_version`'s.
+
+`compass-app`:
+
+- `ForeignPatch` opens the leftover dialog with the body "A modified Astrolabe.dll was detected
+  in the game installation. Do you want to save it as a mod?" and Save as Mod, Restore Files,
+  Launch Anyway (only with no original) and Cancel. A known client keeps today's dialog.
+- Save as Mod copies the file to `<data>/foreign/save/Astrolabe.dll` and opens Add Mod with it
+  picked, Other selected and the name "Custom Server Patch". Add runs Restore Files after the mod
+  is saved; Cancel moves nothing.
+- Restore Files on `NeedsOfficial` fetches into `<data>/foreign/fetch/<install>/`, puts the file
+  back and deletes the scratch folder. A failed fetch reads "Unable to download Astrolabe.dll.
+  Repair the game before playing."; the foreign file stays live.
+- Launch Anyway plays once with `Astrolabe::AsFound`; nothing is saved.
+
+Unit tests: fischl's `only_files` filter and totals; `listed_md5` (both data folders, a backslash
+path, mixed case, no line, no list); `judge` per verdict; `stage` refusing a foreign file with and
+without an original, passing a listed match, no line, and Launch Anyway; restoring from a local
+copy, `NeedsOfficial` moving nothing on a retry, `MovedAside` with no md5 and for a known client
+nothing replaces; `put_back_official` refusing a wrong md5, leaving no `.part` and keeping a live
+file a stale list misses; `move_aside` naming; `build_tag`. The fetch, the dialog and Save as Mod
+are in-app (GAME-16, OS-10).
+
+Known limits:
+
+- A stale `pkg_version` still opens the dialog on every Official launch; Restore Files keeps the
+  file and logs it. If GAME-16's check shows Compass's own Update or Repair leaving the list
+  stale, Q3 moves to recording the manifest md5 per install.
+- An Official launch doesn't refuse a missing `Astrolabe.dll`. Only the `MovedAside` cases leave
+  none, and their notice already says to repair.
+- A saved patch is an ordinary mod of the kind picked in Add Mod. Switched on in an Open Shen mode,
+  an `Astrolabe.dll` proxy chainloads under Open Shen's patch.

@@ -633,6 +633,28 @@ lists every check nobody has run yet.
     linked into another game folder, press Start Game; the launch refuses with "points into
     another game installation" and nothing is placed in the other folder.
 
+- [x] **GAME-16** Restore one game file: Restore Files with no copy of the game's own
+  `Astrolabe.dll` at hand downloads just that file of the installed version, checks it against
+  `pkg_version`, puts it in place and deletes the download folder.
+  - [x] **In-app (Linux):** on a scratch 7.2.0 install whose `pkg_version` lists the live
+    `Astrolabe.dll` md5, with another server's `Plugins/Astrolabe.dll` and no original, press
+    Restore Files in the "Custom Server Patch Detected" dialog; within seconds the game's own
+    file is in `Plugins`, the other one is `Astrolabe.dll.aside`, no notice shows and
+    `<data>/foreign/fetch/<install>` is gone.
+  - [ ] **In-app (Linux):** same, with an md5 in `pkg_version` the download doesn't match; the
+    notice reads "Unable to download Astrolabe.dll. Repair the game before playing.", the other
+    server's file is still `Plugins/Astrolabe.dll` with a copy at `Astrolabe.dll.aside`, and the
+    next Start Game opens the dialog again. A second failed Restore Files adds no `.aside-2`.
+  - [x] **In-app (Linux):** same as the first, with the game's own `Astrolabe.dll` in `Plugins`
+    and an older md5 in `pkg_version`; Start Game opens the dialog, Restore Files downloads the
+    file, sets nothing aside and logs that `pkg_version` is stale.
+  - [x] **In-app (Linux):** the first check on a CN install, with `YuanShen_Data`.
+  - [ ] **In-app (Linux):** after Compass's own Update, then its Repair, `pkg_version` lists the
+    md5 of the `Astrolabe.dll` in `Plugins`, and an Official Start Game opens no dialog.
+  - [ ] **In-app (Linux):** same as the first, on an install one version behind live; the file
+    of the installed version comes down, not the live one.
+  - [ ] **In-app (Windows):** the first check.
+
 ### LINUX: runners and launching
 
 - [ ] **LINUX-1** Runners: downloaded GE-Proton, Proton-CachyOS and Proton-EM, Steam's own Protons
@@ -838,9 +860,9 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the client patch from Open Shen client 745096c or later, Hosted
     with `https://<server>` in Game Settings, a server behind an https proxy, starts the game with
     `--server https://<server>`; the patch log names the fetched `server.json` and the game logs in.
-  - [ ] **In-app (Linux):** Hosted with no address refuses with "Set a server address in Game
+  - [x] **In-app (Linux):** Hosted with no address refuses with "Set a server address in Game
     Settings first." and touches no file.
-  - [ ] **In-app (Linux):** Hosted with `play.example.net:443` saved refuses with "Port 443
+  - [x] **In-app (Linux):** Hosted with `play.example.net:443` saved refuses with "Port 443
     requires https. Change the server address in Game Settings to https://play.example.net." and
     touches no file.
   - [ ] **In-app (Linux):** on a fake game folder with a kept patch and a runner that's gone, Hosted
@@ -851,7 +873,7 @@ lists every check nobody has run yet.
     `Plugins` and the original as `AstrolabeOrig.dll`, is put back when Compass starts.
   - [ ] **In-app (Linux):** with autopatch's client manifest unreachable, an Open Shen launch uses
     the kept patch; with no kept patch it refuses with the download error.
-  - [ ] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no
+  - [x] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no
     `config.toml`, no `AstrolabeOrig.dll`, nothing saved to `compass.toml` but the play time.
   - [ ] **In-app (Linux):** Game Settings, Server: `bad host` shows the invalid-address line in
     red and isn't saved; ` play.example.org:8080 ` saves as `play.example.org:8080`.
@@ -865,14 +887,20 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** Start Game on Official with a mod on and the notice not accepted opens
     the Error dialog; Cancel starts nothing, Play with Mods saves the acceptance and goes on to the
     launch, and the dialog doesn't come back.
-  - [ ] **In-app (Linux):** on a scratch folder with the client patch Compass fetched in `Plugins`,
+  - [x] **In-app (Linux):** on a scratch folder with the client patch Compass fetched in `Plugins`,
     `AstrolabeOrig.dll` beside the exe and no record, an Official Start Game opens "Custom Server
     Patch Detected" and starts nothing; Restore Files moves the original back into
     `Plugins`, and the next Start Game launches.
-  - [ ] **In-app (Linux):** same, with an unknown `Plugins/Astrolabe.dll`; Restore Files leaves it,
-    renames `AstrolabeOrig.dll` to `AstrolabeOrig.dll.aside`, and the notice says to repair.
-  - [ ] **In-app (Linux):** with only the old installer's `Plugins/Astrolabe.dll.orig` beside a
-    patched `Astrolabe.dll`, an Official Start Game opens the same dialog and starts nothing.
+  - [x] **In-app (Linux):** with only the old installer's `Plugins/Astrolabe.dll.orig` beside the
+    client patch Compass fetched, an Official Start Game opens the same dialog and starts nothing.
+    Beside another server's `Astrolabe.dll`, it opens OS-10's dialog, with no Launch Anyway.
+  - [x] **In-app (Linux):** with no `pkg_version` line for `Astrolabe.dll`, another server's
+    `Astrolabe.dll` in `Plugins` and `AstrolabeOrig.dll` beside the exe, Restore Files renames
+    both to `.aside` and the notice reads "Unrecognized Astrolabe.dll in the game folder. Repair
+    the game before playing."
+  - [x] **In-app (Linux):** with no `pkg_version` line, the client patch Compass fetched in
+    `Plugins`, no original and no backup, an Official Start Game opens "Custom Server Patch
+    Detected"; Restore Files renames the patch to `Astrolabe.dll.aside` and shows the same notice.
   - [ ] **In-app (Linux):** on a scratch folder swapped by an Open Shen launch, replace
     `Plugins/Astrolabe.dll` and raise `game_version` in `config.ini` (an official update); Start
     Game opens "Outdated Module Backup", and Discard Backup renames `AstrolabeOrig.dll` aside,
@@ -1051,6 +1079,25 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** every state reads well in both the dark and the light theme.
   - [ ] **In-app (Windows):** the first two, then a bare host that answers over https.
 
+- [x] **OS-10** Foreign client patch: an Official launch with a `Plugins/Astrolabe.dll` that is
+  neither the game's own nor a client Compass fetched opens "Custom Server Patch Detected" with
+  Save as Mod, Restore Files, Launch Anyway (only with no original at hand) and Cancel.
+  - [x] **In-app (Linux):** on a scratch install with another server's `Astrolabe.dll` and no
+    original, Start Game opens the dialog with all four buttons and starts nothing.
+  - [x] **In-app (Linux):** Save as Mod opens Add a Mod with Other, the name "Custom Server Patch"
+    and the file picked; Add Mod saves it, closes, then restores the files. Cancel there moves
+    nothing.
+  - [x] **In-app (Linux):** with `AstrolabeOrig.dll` beside the exe matching `pkg_version`, the
+    dialog has no Launch Anyway; Restore Files with the network cut puts the original in
+    `Plugins` and renames the other file and `AstrolabeOrig.dll` to `.aside`.
+  - [x] **In-app (Linux):** Launch Anyway starts the launch with the other server's file left in
+    place, and the next Start Game opens the dialog again.
+  - [x] **In-app (Linux):** on an install whose `Astrolabe.dll` matches `pkg_version`, Start Game
+    opens no dialog and launches.
+  - [x] **In-app (Linux):** with `Plugins/Astrolabe.dll` deleted after the dialog opened, Save
+    as Mod shows "Unable to add the mod." and opens nothing.
+  - [ ] **In-app (Windows):** the first four.
+
 ### NET: network
 
 - [ ] **NET-1** Router port mapping over UPnP: UDP game and TCP HTTP mapped, renewed, and removed
@@ -1155,6 +1202,8 @@ lists every check nobody has run yet.
 - [ ] **MOD-1** Mod library: add a file or folder, or pick a preset, kept in `<data>/mods/<id>/`.
   - [ ] **In-app (Linux):** add ReShade's DLL with the ReShade preset; it appears with a toggle
     and its folder holds the DLL and `mod.toml`.
+  - [x] **In-app (Linux):** a patch saved from "Custom Server Patch Detected" appears as Custom
+    Server Patch, Proxy DLL: Astrolabe.dll, off, and its folder holds the file and `mod.toml`.
 - [ ] **MOD-2** Placement per launch: proxies, chainloads and companions, removed after the game
   exits and after a crash.
   - [ ] **In-app (Windows):** ReShade on official servers shows its overlay; `dxgi.dll` is gone
