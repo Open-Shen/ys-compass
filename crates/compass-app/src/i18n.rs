@@ -444,13 +444,10 @@ mod tests {
         assert_eq!(plural_key("notify.detected", 1), "notify.detected.one");
         assert_eq!(plural_key("notify.detected", 0), "notify.detected.other");
         assert_eq!(plural_key("notify.detected", 2), "notify.detected.other");
-        assert_eq!(
-            tp("notify.detected", 1, &[]),
-            "Added 1 detected installation."
-        );
+        assert_eq!(tp("notify.detected", 1, &[]), t("notify.detected.one"));
         assert_eq!(
             tp("notify.detected", 3, &[]),
-            "Added 3 detected installations."
+            tf("notify.detected.other", &[("count", &3)])
         );
     }
 
