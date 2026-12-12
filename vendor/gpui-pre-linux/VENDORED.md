@@ -14,5 +14,9 @@ honours `is_resizable` (`docs/agents/008_UPSTREAM.md` item 26).
   texture size, and both follow the window geometry each time it's set (configure and `resize`).
 - Changed (12-12-2026): on X11, a window opened with `is_resizable: false` sets `WM_NORMAL_HINTS`
   min and max to its size, and `resize` moves both before asking for the new size.
+- Changed (12-12-2026): on Wayland, a floating `is_resizable: false` toplevel keeps the size it
+  last asked for when a configure suggests another, leaving fullscreen included, and `resize`
+  records that size at once. Its first commit's hint is the outer size: the client-decoration
+  inset isn't known until the first draw, and the first configure corrects it.
 
 Nothing else differs from the published crate.

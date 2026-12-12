@@ -440,6 +440,16 @@ impl WaylandSurfaceState {
         }
     }
 
+    fn is_fixed_size(&self) -> bool {
+        matches!(
+            self,
+            WaylandSurfaceState::Xdg(WaylandXdgSurfaceState {
+                fixed_size: true,
+                ..
+            })
+        )
+    }
+
     fn set_geometry(&self, x: i32, y: i32, width: i32, height: i32) {
         match self {
             WaylandSurfaceState::Xdg(WaylandXdgSurfaceState {
@@ -1154,12 +1164,15 @@ impl WaylandWindowStatePtr {
                             state.resize_throttle = true;
                         }
                         if !configure.fullscreen && !configure.maximized {
-                            configure.size = if got_unmaximized {
-                                Some(state.window_bounds.size)
-                            } else {
-                                compute_outer_size(state.inset(), configure.size, state.tiling)
-                            };
-                            if let Some(size) = configure.size {
+                            let fixed_size = state.surface_state.is_fixed_size();
+                            // A floating fixed-size window ignores the suggested size.
+                            configure.size =
+                                if got_unmaximized || (fixed_size && !state.tiling.is_tiled()) {
+                                    Some(state.window_bounds.size)
+                                } else {
+                                    compute_outer_size(state.inset(), configure.size, state.tiling)
+                                };
+                            if !fixed_size && let Some(size) = configure.size {
                                 state.window_bounds = Bounds {
                                     origin: Point::default(),
                                     size,
@@ -1807,7 +1820,7 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn resize(&mut self, size: Size<Pixels>) {
-        let state = self.borrow();
+        let mut state = self.borrow_mut();
         let state_ptr = self.0.clone();
 
         // A popup's placement is the compositor's, so a resize re-runs the positioner and the
@@ -1825,6 +1838,11 @@ impl PlatformWindow for WaylandWindow {
                     .reposition_popup(&state.globals, size, parent_geometry);
             }
             return;
+        }
+
+        // Configure handling restores a fixed-size window to this, so set it before any configure.
+        if state.surface_state.is_fixed_size() {
+            state.window_bounds.size = size;
         }
 
         // Keep window geometry consistent with configure handling. On Wayland, window geometry is
