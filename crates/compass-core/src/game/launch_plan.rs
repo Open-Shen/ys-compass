@@ -8,7 +8,7 @@ use std::{fs, io};
 use open_shen_install::astrolabe::{self, Note};
 use tracing::{debug, warn};
 
-use super::{GameError, Install};
+use super::{GameError, Install, OtherInstalls};
 use crate::hyp::Region;
 use crate::mods::{self, InstallMods, Mod, ModsError, Placement, Plan, Target};
 use crate::openshen::patch_config::{self, Change, PatchConfigError};
@@ -75,6 +75,8 @@ pub enum LaunchFilesError {
     LeftoverPatch,
     #[error("the game was updated while patched, so the AstrolabeOrig.dll beside it is stale")]
     StaleBackup,
+    #[error("{0} is a link, so the client patch can't be swapped in")]
+    PatchThroughLink(PathBuf),
     #[error("Astrolabe.dll isn't a client Compass knows, so the original went to {}", .0.display())]
     MovedAside(PathBuf),
 }
@@ -166,6 +168,7 @@ pub fn launch_plan(
 /// An Official launch is refused while an original sits beside the game, in either layout.
 pub fn stage(
     game: &Install,
+    others: &[PathBuf],
     mods: &Plan,
     client: Option<&Path>,
     backup_root: &Path,
@@ -184,7 +187,7 @@ pub fn stage(
 
     let without_theirs = unrecorded_gm_overlay(game, mods);
     let mods = without_theirs.as_ref().unwrap_or(mods);
-    let staged = place(game, mods, client, backup_root, files, persist);
+    let staged = place(game, others, mods, client, backup_root, files, persist);
     if staged.is_err()
         && let Err(error) = settle(game, backup_root, files, persist)
     {
@@ -250,12 +253,19 @@ fn remove_gm_overlay(game: &Install, found: &Path) -> Result<(), LaunchFilesErro
 
 fn place(
     game: &Install,
+    others: &[PathBuf],
     mods: &Plan,
     client: Option<&Path>,
     backup_root: &Path,
     files: &mut LaunchFiles,
     persist: &mut dyn FnMut(&LaunchFiles) -> bool,
 ) -> Result<(), LaunchFilesError> {
+    let targets: Vec<_> = mods.copies.iter().map(|copy| copy.to.clone()).collect();
+    game.launch_links(&targets, &OtherInstalls::new(others.to_vec()))?;
+    if client.is_some() {
+        refuse_linked_plugins(game)?;
+    }
+
     if !mods.copies.is_empty() {
         let mut record = InstallMods::default();
         record.record_placement(mods, game.folder())?;
@@ -288,6 +298,18 @@ fn place(
     astrolabe::back_up(game.folder(), &backup)?;
     for entry in &chainload {
         patch_config::set_chainload_in_file(&config, entry, Change::Add)?;
+    }
+
+    Ok(())
+}
+
+/// Refuses a `Plugins` folder that resolves outside the game: the installer's swap refuses it.
+fn refuse_linked_plugins(game: &Install) -> Result<(), LaunchFilesError> {
+    let data = game.data_dir();
+    let plugins = data.join("Plugins");
+    if fs::canonicalize(&plugins).is_ok_and(|real| !real.starts_with(game.folder())) {
+        let link = if data.is_symlink() { data } else { plugins };
+        return Err(LaunchFilesError::PatchThroughLink(link));
     }
 
     Ok(())
@@ -982,6 +1004,7 @@ mod tests {
             let client = plan.edition.map(|_| self.client.as_path());
             stage(
                 &self.game,
+                &[],
                 &plan.mods,
                 client,
                 &self.backup_root,
@@ -1083,6 +1106,7 @@ mod tests {
 
         stage(
             &bench.game,
+            &[],
             &plan.mods,
             Some(&bench.client),
             &bench.backup_root,
@@ -1108,6 +1132,7 @@ mod tests {
 
         let staged = stage(
             &bench.game,
+            &[],
             &plan.mods,
             Some(&bench.client),
             &bench.backup_root,
@@ -1131,6 +1156,7 @@ mod tests {
 
         let staged = stage(
             &bench.game,
+            &[],
             &plan.mods,
             Some(&missing),
             &bench.backup_root,
@@ -1249,12 +1275,66 @@ mod tests {
         let client = plan.edition.map(|_| bench.client.as_path());
         stage(
             &bench.game,
+            &[],
             &plan.mods,
             client,
             &bench.backup_root,
             files,
             &mut |_| true,
         )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_refuses_a_mods_link_into_another_game() {
+        let bench = Bench::new();
+        let root = bench
+            .game
+            .folder()
+            .parent()
+            .expect("the bench holds the game");
+        let other = root.join("other");
+        fs::create_dir_all(other.join("GenshinImpact_Data")).expect("other data");
+        fs::write(other.join("GenshinImpact.exe"), b"").expect("other exe");
+        std::os::unix::fs::symlink(&other, bench.path("mods")).expect("mods link");
+
+        let staged = try_stage(&bench, &bench.open_shen_plan(), &mut LaunchFiles::default());
+        assert!(
+            matches!(
+                staged,
+                Err(LaunchFilesError::Game(GameError::LinkIntoGame(_)))
+            ),
+            "{staged:?}"
+        );
+        assert!(
+            !other.join("gi-dlss").exists(),
+            "nothing placed in the other game"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_patch_launch_refuses_a_plugins_folder_linked_out_of_the_game() {
+        let bench = Bench::new();
+        let root = bench
+            .game
+            .folder()
+            .parent()
+            .expect("the bench holds the game");
+        let moved = root.join("Plugins");
+        fs::rename(bench.path("GenshinImpact_Data/Plugins"), &moved).expect("move");
+        let plugins = bench.path("GenshinImpact_Data/Plugins");
+        std::os::unix::fs::symlink(&moved, &plugins).expect("plugins link");
+
+        let staged = try_stage(&bench, &bench.open_shen_plan(), &mut LaunchFiles::default());
+        assert!(
+            matches!(&staged, Err(LaunchFilesError::PatchThroughLink(path)) if *path == plugins),
+            "{staged:?}"
+        );
+        assert_eq!(
+            fs::read(moved.join("Astrolabe.dll")).ok(),
+            Some(ORIGINAL.to_vec())
+        );
     }
 
     #[test]

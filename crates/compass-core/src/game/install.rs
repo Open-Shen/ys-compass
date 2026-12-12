@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, HashSet};
-use std::fs;
+use std::fs::{self, FileType};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
+use std::time::{Duration, Instant, SystemTime};
+use std::{iter, thread};
 
-use open_shen_install::detect;
+use open_shen_install::{detect, paths};
+use tracing::debug;
 
 use super::voice::{audio_lang_text, parse_audio_lang};
 use super::{GameError, Version, VoicePack, config_ini};
@@ -39,6 +41,9 @@ const PKG_VERSION: &str = "pkg_version";
 
 const SCAN_CHUNK_BYTES: u64 = 1 << 20;
 
+/// How long the link checks wait on the other listed installs, a network drive among them.
+const REACH_WAIT: Duration = Duration::from_secs(2);
+
 /// Longer than any release tag, so a tag one read cuts in two is whole in the next.
 const TAG_OVERLAP_BYTES: usize = 64;
 
@@ -58,6 +63,56 @@ struct ExecutableStamp {
 pub struct Entries {
     pub game: Vec<PathBuf>,
     pub other: Vec<PathBuf>,
+}
+
+/// Should a delete also remove the game files behind the folder's links?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkedFiles {
+    Keep,
+    Delete,
+}
+
+/// A folder link a job writes through, and the folder it resolves to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FollowedLink {
+    pub link: PathBuf,
+    pub target: PathBuf,
+}
+
+/// What the uninstall dialog showed: the folder's real path and the links it goes through.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    pub folder: PathBuf,
+    pub links: Vec<FollowedLink>,
+}
+
+/// The other listed installs' folders, and what they use once a check first needs it.
+#[derive(Debug, Default)]
+pub struct OtherInstalls {
+    folders: Vec<PathBuf>,
+    reach: OnceLock<Vec<PathBuf>>,
+}
+
+impl OtherInstalls {
+    pub fn new(folders: Vec<PathBuf>) -> Self {
+        Self { folders, reach: OnceLock::new() }
+    }
+
+    /// The real paths no link of this install may share: each install, its data and its links.
+    fn reach(&self) -> &[PathBuf] {
+        self.reach.get_or_init(|| listed_reach(&self.folders))
+    }
+}
+
+/// Bytes of the game's files, by the folder's file lists and on its own drive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DriveShare {
+    /// Every file the lists name.
+    pub listed: u64,
+    /// The listed files not behind a followed link.
+    pub on_drive: u64,
+    /// What those take now.
+    pub present: u64,
 }
 
 /// A patch from `from` to `tag`, and the manifests a preload or an update finished for it.
@@ -94,11 +149,52 @@ impl Install {
         Ok(Self { folder: canonical_folder(folder)?, region })
     }
 
-    /// Checks the folder is still a safe game folder.
+    /// Checks the folder is still a safe game folder, returning the links a job writes through.
     ///
     /// Runs before every job but install.
-    pub fn check(&self) -> Result<(), GameError> {
-        self.check_target()?;
+    pub fn check(&self, others: &OtherInstalls) -> Result<Vec<FollowedLink>, GameError> {
+        let written = Written::job(&self.folder, self.region);
+        let links = self.check_target(&written, others)?;
+        self.check_game()?;
+
+        Ok(links)
+    }
+
+    /// Checks the folder is safe to write into, game or not, returning the links it follows.
+    fn check_target(
+        &self,
+        written: &Written,
+        others: &OtherInstalls,
+    ) -> Result<Vec<FollowedLink>, GameError> {
+        refuse_reserved(&self.folder, std::env::home_dir().as_deref())?;
+        let links = self.links(written, others, Purpose::Write)?;
+        self.check_writable()?;
+
+        Ok(links)
+    }
+
+    /// Checks the folder is safe for a fresh install: writable, and holding only the game's files.
+    pub fn check_fresh(&self, others: &OtherInstalls) -> Result<Vec<FollowedLink>, GameError> {
+        let written = Written::fresh(&self.folder, self.region);
+        let links = self.check_target(&written, others)?;
+        if !split_entries(&self.folder, self.region)?.other.is_empty() {
+            return Err(GameError::NotEmpty(self.folder.clone()));
+        }
+
+        Ok(links)
+    }
+
+    /// Checks the folder is a game folder delete may empty.
+    ///
+    /// Skips the links, which only a delete of the linked files checks.
+    pub fn check_deletable(&self) -> Result<(), GameError> {
+        refuse_reserved(&self.folder, std::env::home_dir().as_deref())?;
+        self.check_writable()?;
+
+        self.check_game()
+    }
+
+    fn check_game(&self) -> Result<(), GameError> {
         if !self.executable().is_file() || !self.data_dir().is_dir() {
             return Err(GameError::NotAGameFolder(self.folder.clone()));
         }
@@ -106,21 +202,31 @@ impl Install {
         Ok(())
     }
 
-    /// Checks the folder is safe to write into, game or not.
-    pub fn check_target(&self) -> Result<(), GameError> {
-        refuse_reserved(&self.folder, std::env::home_dir().as_deref())?;
-        self.check_links()?;
-        self.check_writable()
+    /// Lists the folder links a launch writes `targets` through, refusing any that isn't safe.
+    pub(crate) fn launch_links(
+        &self,
+        targets: &[PathBuf],
+        others: &OtherInstalls,
+    ) -> Result<Vec<FollowedLink>, GameError> {
+        self.links(&Written::launch(targets), others, Purpose::Write)
     }
 
-    /// Checks the folder is safe for a fresh install: writable, and holding only the game's files.
-    pub fn check_fresh(&self) -> Result<(), GameError> {
-        self.check_target()?;
-        if !split_entries(&self.folder, self.region)?.other.is_empty() {
-            return Err(GameError::NotEmpty(self.folder.clone()));
-        }
+    /// Lists the folder links and mount points a delete of the linked files goes through.
+    ///
+    /// Leaves out the links it only removes: file links and links shared with another install.
+    pub fn delete_links(&self, others: &OtherInstalls) -> Result<Vec<FollowedLink>, GameError> {
+        let written = Written::job(&self.folder, self.region);
+        self.links(&written, others, Purpose::Delete)
+    }
 
-        Ok(())
+    fn links(
+        &self,
+        written: &Written,
+        others: &OtherInstalls,
+        purpose: Purpose,
+    ) -> Result<Vec<FollowedLink>, GameError> {
+        let home = std::env::home_dir();
+        check_links(&self.folder, written, home.as_deref(), others, purpose)
     }
 
     pub fn folder(&self) -> &Path {
@@ -309,7 +415,7 @@ impl Install {
             fs::create_dir_all(parent)?;
         }
 
-        fs::write(path, record_text(staged))
+        write_unlinked(&path, record_text(staged).as_bytes())
     }
 
     /// The patch an update left unfinished, when it can pick up where it stopped.
@@ -319,12 +425,16 @@ impl Install {
 
     /// Marks a patch under way that the next update can pick up.
     pub(crate) fn record_patch(&self, record: &PatchRecord) -> io::Result<()> {
-        fs::write(self.folder.join(PATCHING_MARKER), record_text(record))
+        self.write_marker(record_text(record).as_bytes())
     }
 
     /// Marks a job under way that only a repair can settle.
     pub(crate) fn mark_patching(&self) -> io::Result<()> {
-        fs::write(self.folder.join(PATCHING_MARKER), b"")
+        self.write_marker(b"")
+    }
+
+    fn write_marker(&self, contents: &[u8]) -> io::Result<()> {
+        write_unlinked(&self.folder.join(PATCHING_MARKER), contents)
     }
 
     pub(crate) fn clear_patching_mark(&self) -> io::Result<()> {
@@ -334,15 +444,16 @@ impl Install {
         }
     }
 
-    /// Bytes the game's files take, links not followed.
+    /// Bytes the game's files take, through the `followed` links only.
     ///
     /// Skips fischl's staging and the folders no manifest holds.
-    pub(crate) fn size_on_disk(&self) -> Result<u64, GameError> {
+    pub(crate) fn size_on_disk(&self, followed: &[FollowedLink]) -> Result<u64, GameError> {
+        let links: Vec<_> = followed.iter().map(|link| link.link.as_path()).collect();
         let mut total: u64 = 0;
-        walk_files(&self.folder, &self.folder, &mut |relative, size| {
+        walk_files(&self.folder, &self.folder, &links, &mut |relative, file| {
             let top = relative.split('/').next().unwrap_or_default();
             if !STAGING_FOLDERS.contains(&top) && !UNLISTED_FOLDERS.contains(&top) {
-                total = total.saturating_add(size);
+                total = total.saturating_add(file.len());
             }
         })?;
 
@@ -351,50 +462,127 @@ impl Install {
 
     /// Deletes the game's own top-level entries, then the folder once nothing else is left.
     ///
+    /// Behind each of `followed`, only the files the lists name go, deepest first.
     /// Returns the entries that stayed.
-    pub fn delete(&self) -> Result<Vec<PathBuf>, GameError> {
-        self.check()?;
+    pub fn delete(
+        &self,
+        followed: &[FollowedLink],
+        others: &OtherInstalls,
+    ) -> Result<Vec<PathBuf>, GameError> {
+        self.check_deletable()?;
+        refuse_listed(&self.folder, others)?;
+        let written = Written::job(&self.folder, self.region);
+
         self.mark_patching()?;
+
+        // Deepest first, while the links leading to each target still stand.
+        for link in followed.iter().rev() {
+            let relative = relative_name(&self.folder, &link.link);
+            let emptied = remove_listed(&link.target, &relative, &written)?;
+            if emptied && link.link != link.target {
+                remove_emptied(&link.target)?;
+            }
+        }
 
         let entries = split_entries(&self.folder, self.region)?;
         let marker = self.folder.join(PATCHING_MARKER);
+        let mut kept = entries.other;
         for path in entries.game.iter().filter(|path| **path != marker) {
-            remove_entry(path)?;
+            if !remove_tree(path)? {
+                kept.push(path.clone());
+            }
         }
 
         self.clear_patching_mark()?;
-        if entries.other.is_empty() {
+        if kept.is_empty() {
             fs::remove_dir(&self.folder)?;
         }
 
-        Ok(entries.other)
+        Ok(kept)
     }
 
-    /// Writes and removes a probe file: Windows ACLs don't show in permission bits.
-    fn check_writable(&self) -> Result<(), GameError> {
-        let probe = self
-            .folder
-            .join(format!(".compass-probe-{}", std::process::id()));
-        match fs::write(&probe, b"").and_then(|()| fs::remove_file(&probe)) {
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
-                ) =>
-            {
-                Err(GameError::NotWritable(self.folder.clone()))
+    /// What the game's files take on the folder's own drive, when every list gives sizes.
+    pub(crate) fn drive_share(
+        &self,
+        followed: &[FollowedLink],
+    ) -> Result<Option<DriveShare>, GameError> {
+        let linked: Vec<_> = followed
+            .iter()
+            .map(|link| relative_name(&self.folder, &link.link))
+            .collect();
+        let (mut listed, mut on_drive, mut files) = (0_u64, 0_u64, 0_usize);
+        for list in pkg_version_files(&self.folder) {
+            for file in listed_files(&list) {
+                let Some(size) = file.size else {
+                    return Ok(None);
+                };
+                listed = listed.saturating_add(size);
+                if !linked.iter().any(|link| is_under(&file.name, link)) {
+                    on_drive = on_drive.saturating_add(size);
+                }
+
+                files += 1;
             }
-            result => Ok(result?),
         }
+
+        if files == 0 {
+            return Ok(None);
+        }
+
+        let present = self.size_on_disk(&[])?;
+
+        Ok(Some(DriveShare { listed, on_drive, present }))
     }
 
-    /// Refuses any link under the folder, since fischl writes through them.
-    fn check_links(&self) -> Result<(), GameError> {
-        match first_link(&self.folder)? {
-            Some(link) => Err(GameError::Link(link)),
+    /// Refuses a hard-linked game file, which an in-place job rewrites under every name it has.
+    ///
+    /// Windows passes everything: std can't count a file's links there yet.
+    pub(crate) fn refuse_hard_links(&self, followed: &[FollowedLink]) -> Result<(), GameError> {
+        let written = Written::job(&self.folder, self.region);
+        let links: Vec<_> = followed.iter().map(|link| link.link.as_path()).collect();
+        let mut shared = None;
+        walk_files(&self.folder, &self.folder, &links, &mut |relative, file| {
+            let written = written.place(&relative.to_ascii_lowercase()).is_some();
+            if shared.is_none() && written && hard_links(file) > 1 {
+                shared = Some(relative);
+            }
+        })?;
+
+        match shared {
+            Some(relative) => Err(GameError::HardLinked(self.folder.join(relative))),
             None => Ok(()),
         }
     }
+
+    fn check_writable(&self) -> Result<(), GameError> {
+        probe_writable(&self.folder)
+    }
+}
+
+/// Writes and removes a probe file: Windows ACLs don't show in permission bits.
+fn probe_writable(dir: &Path) -> Result<(), GameError> {
+    let probe = dir.join(format!(".compass-probe-{}", std::process::id()));
+    match write_unlinked(&probe, b"").and_then(|()| fs::remove_file(&probe)) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            Err(GameError::NotWritable(dir.to_path_buf()))
+        }
+        result => Ok(result?),
+    }
+}
+
+#[cfg(unix)]
+fn hard_links(file: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::nlink(file)
+}
+
+#[cfg(not(unix))]
+fn hard_links(_: &fs::Metadata) -> u64 {
+    1
 }
 
 /// Sorts the folder's top-level entries into the region's game files and everything else.
@@ -442,35 +630,237 @@ pub fn split_entries(folder: &Path, region: Region) -> Result<Entries, GameError
 }
 
 /// The lowercased first path part of each `remoteName` in a `pkg_version` file.
-///
-/// One JSON object per line: `{"remoteName": "GenshinImpact_Data/a.dat", "md5": ...}`.
 fn listed_top_names(path: &Path) -> HashSet<String> {
+    listed_files(path)
+        .into_iter()
+        .filter_map(|file| file.name.split('/').next().map(str::to_owned))
+        .collect()
+}
+
+/// A file a `pkg_version` file lists.
+struct ListedFile {
+    /// Lowercased and `/`-joined.
+    name: String,
+    size: Option<u64>,
+}
+
+/// One JSON object per line: `{"remoteName": "GenshinImpact_Data/a.dat", "fileSize": 1, ...}`.
+fn listed_files(path: &Path) -> Vec<ListedFile> {
     #[derive(serde::Deserialize)]
     struct Listed {
         #[serde(rename = "remoteName")]
         remote_name: String,
+        #[serde(rename = "fileSize")]
+        file_size: Option<u64>,
     }
 
     let text = fs::read_to_string(path).unwrap_or_default();
     text.lines()
         .filter_map(|line| serde_json::from_str::<Listed>(line).ok())
         .filter_map(|listed| {
-            let top = listed
-                .remote_name
-                .split(['/', '\\'])
-                .next()?
-                .to_ascii_lowercase();
-            (!top.is_empty() && top != "..").then_some(top)
+            let name = listed.remote_name.replace('\\', "/").to_ascii_lowercase();
+            let safe = name.split('/').all(|part| !part.is_empty() && part != "..");
+            safe.then_some(ListedFile { name, size: listed.file_size })
         })
         .collect()
 }
 
-fn remove_entry(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path)?.is_dir() {
+/// The folder's `*pkg_version` files, plain files only.
+fn pkg_version_files(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            name.ends_with(PKG_VERSION) && entry.file_type().is_ok_and(|kind| kind.is_file())
+        })
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// Removes a file, a folder or a link, never what a link points at.
+pub(crate) fn remove_entry(path: &Path) -> io::Result<()> {
+    let kind = fs::symlink_metadata(path)?.file_type();
+    if kind.is_dir() {
         fs::remove_dir_all(path)
+    } else if is_folder_link(kind) {
+        fs::remove_dir(path)
     } else {
         fs::remove_file(path)
     }
+}
+
+/// Removes `path` and everything under it, never what a link points at.
+///
+/// Returns whether it's gone: a mount point stays, and so do the folders above it.
+#[cfg(unix)]
+fn remove_tree(path: &Path) -> io::Result<bool> {
+    // Checked again right before reading, so a folder swapped for a link isn't followed.
+    if !fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_file(path)?;
+        return Ok(true);
+    }
+
+    if is_mount_root(path)? {
+        return Ok(false);
+    }
+
+    let mut emptied = true;
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            emptied &= remove_tree(&entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+
+    if emptied {
+        fs::remove_dir(path)?;
+    }
+
+    Ok(emptied)
+}
+
+/// Windows mounts a volume on a folder as a reparse point, which `remove_entry` only unlinks.
+#[cfg(not(unix))]
+fn remove_tree(path: &Path) -> io::Result<bool> {
+    remove_entry(path)?;
+
+    Ok(true)
+}
+
+/// Removes a link target the delete emptied, leaving one its drive or parent won't let go.
+fn remove_emptied(target: &Path) -> io::Result<()> {
+    match fs::remove_dir(target) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::ResourceBusy | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            debug!("kept the emptied {}: {error}", target.display());
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// Removes the files the lists name under `dir`, at `relative`, and the folders that empties.
+///
+/// A link on a written path is only unlinked, and a mount point under `dir` is left.
+/// Returns whether `dir` is empty now.
+fn remove_listed(dir: &Path, relative: &str, written: &Written) -> io::Result<bool> {
+    let mut emptied = true;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        let relative = format!("{relative}/{name}");
+        let (path, place) = (entry.path(), written.place(&relative));
+        let kind = entry.file_type()?;
+
+        let removed = if kind.is_symlink() {
+            place.is_some()
+        } else if kind.is_dir() {
+            place == Some(Place::Folder)
+                && !is_mount_root(&path)?
+                && remove_listed(&path, &relative, written)?
+        } else {
+            place == Some(Place::Whole)
+        };
+
+        if removed {
+            remove_entry(&path)?;
+        }
+
+        emptied &= removed;
+    }
+
+    Ok(emptied)
+}
+
+/// Is something mounted on the folder at `path`? Only `statx` sees a bind mount on one drive.
+#[cfg(target_os = "linux")]
+fn is_mount_root(path: &Path) -> io::Result<bool> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    let mut found = std::mem::MaybeUninit::<libc::statx>::zeroed();
+    let flags = libc::AT_SYMLINK_NOFOLLOW;
+    // SAFETY: `name` is NUL-terminated and `found` has room for one `statx`.
+    let failed =
+        unsafe { libc::statx(libc::AT_FDCWD, name.as_ptr(), flags, 0, found.as_mut_ptr()) };
+    if failed != 0 {
+        return on_another_device(path);
+    }
+
+    // SAFETY: all zeroes is a valid `statx`, and the call above filled it in.
+    let found = unsafe { found.assume_init() };
+    let root = u64::from(libc::STATX_ATTR_MOUNT_ROOT.unsigned_abs());
+    if found.stx_attributes_mask & root == 0 {
+        return on_another_device(path);
+    }
+
+    Ok(found.stx_attributes & root != 0)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn is_mount_root(path: &Path) -> io::Result<bool> {
+    on_another_device(path)
+}
+
+/// Windows mounts a volume as a reparse point, which the walks treat as a link.
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "Unix can fail to read the folder")]
+fn is_mount_root(_: &Path) -> io::Result<bool> {
+    Ok(false)
+}
+
+/// Is `path` on another device than its parent? Kernels before 5.8 can't say more.
+#[cfg(unix)]
+fn on_another_device(path: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    let parent = path.parent().unwrap_or(path);
+
+    Ok(fs::symlink_metadata(path)?.dev() != fs::metadata(parent)?.dev())
+}
+
+/// Writes `path` in place of a link at its name, never through it.
+fn write_unlinked(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if path.is_symlink() {
+        remove_entry(path)?;
+    }
+
+    fs::write(path, contents)
+}
+
+/// `path` under `folder` as the lists name it, lowercased and `/`-joined.
+fn relative_name(folder: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(folder).unwrap_or(path);
+    let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
+
+    parts.join("/").to_ascii_lowercase()
+}
+
+/// Is `path` the `/`-joined `folder` or under it?
+fn is_under(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Windows removes a folder link or a junction as a folder; `remove_file` fails on one.
+#[cfg(windows)]
+fn is_folder_link(kind: FileType) -> bool {
+    std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind)
+}
+
+#[cfg(not(windows))]
+fn is_folder_link(_: FileType) -> bool {
+    false
 }
 
 /// Refuses a folder whose path, or any folder above it, is a link.
@@ -586,7 +976,7 @@ fn read_optional(path: &Path) -> Result<Option<String>, GameError> {
 /// Writes through a temporary file, so a crash never leaves `path` half written.
 pub(super) fn write_replacing(path: &Path, text: &str) -> Result<(), GameError> {
     let temporary = path.with_extension("compass-tmp");
-    fs::write(&temporary, text)?;
+    write_unlinked(&temporary, text.as_bytes())?;
     fs::rename(&temporary, path)?;
 
     Ok(())
@@ -620,38 +1010,385 @@ fn holds_entries(dir: &Path) -> bool {
     fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
 }
 
-/// The first link under `dir`, links not followed.
-///
-/// A missing `dir` holds none.
-fn first_link(dir: &Path) -> Result<Option<PathBuf>, GameError> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
+/// Paths a job or a launch writes, relative to the game folder, `/`-joined and lowercased.
+#[derive(Debug, Default)]
+struct Written {
+    /// Written whole, so never through a link.
+    whole: HashSet<String>,
+    /// Written under, so a folder link here is followed.
+    folders: HashSet<String>,
+    /// Folders no file list covers, where every link counts but those under `Persistent`.
+    unlisted: Vec<String>,
+}
 
-    for entry in entries {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        if kind.is_symlink() {
-            return Ok(Some(entry.path()));
+/// Where a path sits among the written ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Whole,
+    Folder,
+}
+
+impl Written {
+    /// What a job writes: every listed file, the lists and fischl's staging.
+    ///
+    /// Without the game's list every top-level file and the data folder count,
+    /// and a voice folder without its own.
+    fn job(folder: &Path, region: Region) -> Self {
+        let mut written = Self::default();
+        let mut read = HashSet::new();
+        let mut files = Vec::new();
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !fs::metadata(entry.path()).is_ok_and(|found| found.is_dir()) {
+                files.push(name.clone());
+            }
+
+            if !name.ends_with(PKG_VERSION) {
+                continue;
+            }
+
+            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                for file in listed_files(&entry.path()) {
+                    written.add(&file.name);
+                    read.insert(name.clone());
+                }
+            }
+
+            written.whole.insert(name);
         }
 
-        if kind.is_dir()
-            && let Some(link) = first_link(&entry.path())?
-        {
-            return Ok(Some(link));
+        let data = region.data_folder().to_ascii_lowercase();
+        if !read.contains(PKG_VERSION) {
+            written.whole.extend(files);
+            written.unlisted.push(data.clone());
+        }
+
+        for pack in VoicePack::ALL {
+            let list = format!("audio_{}_{PKG_VERSION}", pack.folder_name());
+            if !read.contains(&list.to_ascii_lowercase()) {
+                let voice = format!("{data}/{AUDIO_ASSETS}/{}", pack.folder_name());
+                let voice = voice.to_ascii_lowercase();
+                written.add_parents(&voice);
+                written.unlisted.push(voice);
+            }
+        }
+
+        written
+            .whole
+            .extend(STAGING_FOLDERS.iter().map(|name| (*name).to_owned()));
+
+        written
+    }
+
+    /// What a fresh install writes: a job's paths, and `audio_lang_14`.
+    fn fresh(folder: &Path, region: Region) -> Self {
+        let mut written = Self::job(folder, region);
+        let audio_lang = format!("{}/{PERSISTENT}/{AUDIO_LANG}", region.data_folder());
+        written.add(&audio_lang.to_ascii_lowercase());
+
+        written
+    }
+
+    /// What a launch writes: each of `targets`.
+    fn launch(targets: &[PathBuf]) -> Self {
+        let mut written = Self::default();
+        for target in targets {
+            let parts: Vec<_> = target.iter().map(|part| part.to_string_lossy()).collect();
+            written.add(&parts.join("/").to_ascii_lowercase());
+        }
+
+        written
+    }
+
+    fn add(&mut self, name: &str) {
+        self.add_parents(name);
+        self.whole.insert(name.to_owned());
+    }
+
+    fn add_parents(&mut self, name: &str) {
+        let mut folder = name;
+        while let Some((parent, _)) = folder.rsplit_once('/') {
+            self.folders.insert(parent.to_owned());
+            folder = parent;
         }
     }
 
-    Ok(None)
+    fn place(&self, relative: &str) -> Option<Place> {
+        if self.whole.contains(relative) {
+            return Some(Place::Whole);
+        }
+
+        if self.folders.contains(relative) {
+            return Some(Place::Folder);
+        }
+
+        let unlisted = self
+            .unlisted
+            .iter()
+            .find(|folder| is_under(relative, folder))?;
+        let persistent = format!("{unlisted}/{}", PERSISTENT.to_ascii_lowercase());
+
+        (!is_under(relative, &persistent)).then_some(Place::Folder)
+    }
 }
 
-/// Calls `found` with each file's `/`-joined path relative to `root` and its size.
+/// Why the links are walked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Purpose {
+    /// A job or a launch writes through them.
+    Write,
+    /// A delete takes the game's files behind them, and behind mount points too.
+    Delete,
+    /// Another install's walk, noting where every link leads and checking none.
+    Reach,
+}
+
+/// What each of `folders` uses, each read on its own thread so a dead drive can't stall a launch.
+fn listed_reach(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let deadline = Instant::now() + REACH_WAIT;
+    let reads: Vec<_> = folders
+        .iter()
+        .map(|folder| {
+            let (sender, read) = mpsc::channel();
+            let owned = folder.clone();
+            thread::spawn(move || sender.send(used_by(&owned)).ok());
+            (folder, read)
+        })
+        .collect();
+
+    let mut reach = Vec::new();
+    for (folder, read) in reads {
+        if let Ok(used) = read.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            reach.extend(used);
+        } else {
+            debug!(
+                "skipped {} in the link checks: it didn't answer",
+                folder.display()
+            );
+        }
+    }
+
+    reach
+}
+
+/// The real paths of `folder`, its data folder and every link on its written paths.
+fn used_by(folder: &Path) -> Vec<PathBuf> {
+    let Ok(real) = fs::canonicalize(folder) else {
+        return Vec::new();
+    };
+
+    let region = detect_region(&real).unwrap_or(Region::Global);
+    let written = Written::job(&real, region);
+    let none = OtherInstalls::default();
+    let mut walk = LinkWalk {
+        written: &written,
+        home: None,
+        purpose: Purpose::Reach,
+        others: &none,
+        claimed: vec![real.clone()],
+        followed: Vec::new(),
+    };
+
+    // A walk cut short by an unreadable folder still counts what it found.
+    let _ = walk.visit(&real, "");
+    let data = [Region::Global, Region::Cn].map(|region| real.join(region.data_folder()));
+    let data = data.iter().filter_map(|path| fs::canonicalize(path).ok());
+    let targets = walk.followed.into_iter().map(|link| link.target);
+
+    iter::once(real).chain(data).chain(targets).collect()
+}
+
+/// Walks the written paths under `folder`, checking each link on them.
+fn check_links(
+    folder: &Path,
+    written: &Written,
+    home: Option<&Path>,
+    others: &OtherInstalls,
+    purpose: Purpose,
+) -> Result<Vec<FollowedLink>, GameError> {
+    let mut walk = LinkWalk {
+        written,
+        home,
+        purpose,
+        others,
+        claimed: vec![folder.to_path_buf()],
+        followed: Vec::new(),
+    };
+
+    walk.visit(folder, "")?;
+
+    Ok(walk.followed)
+}
+
+/// A walk down the written paths that checks each link before going through it.
+struct LinkWalk<'a> {
+    written: &'a Written,
+    home: Option<&'a Path>,
+    purpose: Purpose,
+    others: &'a OtherInstalls,
+    /// The game folder, then each followed link's target. No two may overlap.
+    claimed: Vec<PathBuf>,
+    followed: Vec<FollowedLink>,
+}
+
+impl LinkWalk<'_> {
+    /// Visits the written entries of `dir`, which sits at `relative` in the game folder.
+    fn visit(&mut self, dir: &Path, relative: &str) -> Result<(), GameError> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let relative = if relative.is_empty() {
+                name
+            } else {
+                format!("{relative}/{name}")
+            };
+
+            let Some(place) = self.written.place(&relative) else {
+                continue;
+            };
+
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                if !self.follow(&path, place)? {
+                    continue;
+                }
+            } else if !kind.is_dir() || place == Place::Whole {
+                continue;
+            } else if self.purpose == Purpose::Delete && is_mount_root(&path)? {
+                let mounted = FollowedLink { link: path.clone(), target: path.clone() };
+                self.followed.push(mounted);
+            }
+
+            self.visit(&path, &relative)?;
+        }
+
+        Ok(())
+    }
+
+    /// Checks a link on a written path leads to a folder that's safe to go through.
+    ///
+    /// A delete skips the links it only removes, returning false.
+    fn follow(&mut self, link: &Path, place: Place) -> Result<bool, GameError> {
+        if self.purpose == Purpose::Reach {
+            return Ok(self.note(link));
+        }
+
+        let purpose = self.purpose;
+        let skip = |error: GameError| match (purpose, error) {
+            (Purpose::Delete, GameError::Link(_) | GameError::Shared(_)) => Ok(false),
+            (_, error) => Err(error),
+        };
+
+        if place == Place::Whole {
+            return skip(GameError::Link(link.to_path_buf()));
+        }
+
+        let target = match fs::canonicalize(link) {
+            Ok(target) => target,
+            Err(error) if is_unreachable(&error) => {
+                return Err(GameError::LinkUnreachable(link.to_path_buf()));
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        if !target.is_dir() {
+            return skip(GameError::Link(link.to_path_buf()));
+        }
+
+        let overlaps =
+            |claimed: &PathBuf| claimed.starts_with(&target) || target.starts_with(claimed);
+        if self.others.reach().iter().any(overlaps) {
+            return skip(GameError::Shared(link.to_path_buf()));
+        }
+
+        if self.claimed.iter().any(overlaps) {
+            return Err(GameError::LinkOverlaps(link.to_path_buf()));
+        }
+
+        let in_game = target
+            .ancestors()
+            .any(|dir| paths::game_data_dir(dir).is_some());
+        if in_game {
+            return Err(GameError::LinkIntoGame(link.to_path_buf()));
+        }
+
+        refuse_reserved(&target, self.home)?;
+
+        // Permission bits only: a probe file would land in the user's own folder.
+        // Windows' read-only bit on a folder is Explorer's customization flag, not a lock.
+        #[cfg(unix)]
+        if fs::metadata(&target)?.permissions().readonly() {
+            return Err(GameError::NotWritable(target));
+        }
+
+        self.claimed.push(target.clone());
+        self.followed
+            .push(FollowedLink { link: link.to_path_buf(), target });
+
+        Ok(true)
+    }
+
+    /// Notes where a link leads, returning whether to go on inside it.
+    fn note(&mut self, link: &Path) -> bool {
+        let Ok(target) = fs::canonicalize(link) else {
+            return false;
+        };
+
+        let inside = target.is_dir()
+            && !self
+                .claimed
+                .iter()
+                .any(|claimed| claimed.starts_with(&target) || target.starts_with(claimed));
+        if inside {
+            self.claimed.push(target.clone());
+        }
+
+        self.followed
+            .push(FollowedLink { link: link.to_path_buf(), target });
+
+        inside
+    }
+}
+
+/// ELOOP, or Windows' `ERROR_CANT_RESOLVE_FILENAME`: `ErrorKind::FilesystemLoop` is unstable.
+#[cfg(not(windows))]
+const LINK_LOOP: i32 = 40;
+#[cfg(windows)]
+const LINK_LOOP: i32 = 1921;
+
+/// Is the link's target missing, or a loop of links?
+///
+/// Anything else, like a Windows ACL, keeps its own cause.
+fn is_unreachable(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(LINK_LOOP)
+}
+
+/// Is `folder` itself a link?
+///
+/// The trailing separator is dropped first, since it would resolve the link.
+pub fn is_linked(folder: &Path) -> bool {
+    folder.components().collect::<PathBuf>().is_symlink()
+}
+
+/// Refuses deleting `folder` when it holds what another listed install uses.
+pub fn refuse_listed(folder: &Path, others: &OtherInstalls) -> Result<(), GameError> {
+    let real = fs::canonicalize(folder)?;
+    if others.reach().iter().any(|used| used.starts_with(&real)) {
+        return Err(GameError::Shared(folder.to_path_buf()));
+    }
+
+    Ok(())
+}
+
+/// Calls `found` with each file's `/`-joined path relative to `root` and its metadata.
+///
+/// Goes through a link only when it's one of `links`.
 fn walk_files(
     root: &Path,
     dir: &Path,
-    found: &mut dyn FnMut(String, u64),
+    links: &[&Path],
+    found: &mut dyn FnMut(String, &fs::Metadata),
 ) -> Result<(), GameError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -662,13 +1399,13 @@ fn walk_files(
     for entry in entries {
         let entry = entry?;
         let kind = entry.file_type()?;
-        if kind.is_dir() {
-            walk_files(root, &entry.path(), found)?;
+        if kind.is_dir() || links.contains(&entry.path().as_path()) {
+            walk_files(root, &entry.path(), links, found)?;
         } else if kind.is_file()
             && let Ok(relative) = entry.path().strip_prefix(root)
         {
             let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
-            found(parts.join("/"), entry.metadata()?.len());
+            found(parts.join("/"), &entry.metadata()?);
         }
     }
 
@@ -739,14 +1476,20 @@ mod tests {
     fn a_fresh_install_takes_an_empty_or_half_downloaded_folder_only() {
         let dir = tempfile::tempdir().expect("temp dir");
         let install = Install::prepare(&dir.path().join("game"), Region::Global).expect("ok");
-        assert!(install.check_fresh().is_ok(), "empty");
+        assert!(
+            install.check_fresh(&OtherInstalls::default()).is_ok(),
+            "empty"
+        );
 
         fs::create_dir(install.folder().join(".downloading")).expect("staging");
         fs::write(install.folder().join("GenshinImpact.exe"), b"").expect("exe");
-        assert!(install.check_fresh().is_ok(), "half downloaded");
+        assert!(
+            install.check_fresh(&OtherInstalls::default()).is_ok(),
+            "half downloaded"
+        );
 
         fs::write(install.folder().join("thesis.docx"), b"").expect("file");
-        let refused = install.check_fresh();
+        let refused = install.check_fresh(&OtherInstalls::default());
         assert!(
             matches!(refused, Err(GameError::NotEmpty(_))),
             "{refused:?}"
@@ -764,7 +1507,9 @@ mod tests {
     fn deleting_removes_the_game_and_keeps_everything_else() {
         let dir = crowded_game_folder();
         let install = Install::open(dir.path()).expect("opens");
-        let kept = install.delete().expect("deletes");
+        let kept = install
+            .delete(&[], &OtherInstalls::default())
+            .expect("deletes");
         assert_eq!(names(&kept), ["OtherGame", "notes.txt"], "reported");
 
         let mut left: Vec<_> = fs::read_dir(dir.path())
@@ -786,28 +1531,459 @@ mod tests {
 
         let kept = Install::open(&folder)
             .expect("opens")
-            .delete()
+            .delete(&[], &OtherInstalls::default())
             .expect("deletes");
         assert!(kept.is_empty(), "{kept:?}");
         assert!(!folder.exists(), "folder gone");
     }
 
+    /// A game folder with its data folder linked to `<drive>/GenshinImpact_Data`, beside a note.
+    #[cfg(unix)]
+    fn linked_data_folder() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let root = tempfile::tempdir().expect("temp dir");
+        let root_path = fs::canonicalize(root.path()).expect("canonical");
+        let data = root_path.join("drive/GenshinImpact_Data");
+        fs::create_dir_all(data.join("Managed")).expect("data");
+        fs::write(data.join("Managed/a.dat"), b"").expect("file");
+        fs::write(root_path.join("drive/note.txt"), b"mine").expect("note");
+        let folder = root_path.join("game");
+        fs::create_dir(&folder).expect("folder");
+        fs::write(folder.join("GenshinImpact.exe"), b"").expect("exe");
+        let list =
+            r#"{"remoteName": "GenshinImpact_Data/Managed/a.dat", "md5": "", "fileSize": 1}"#;
+        fs::write(folder.join("pkg_version"), list).expect("list");
+        std::os::unix::fs::symlink(&data, folder.join("GenshinImpact_Data")).expect("link");
+        (root, folder, data)
+    }
+
     #[cfg(unix)]
     #[test]
-    fn delete_refuses_a_folder_holding_a_link() {
+    fn deleting_with_linked_files_kept_removes_each_link_and_leaves_the_targets() {
         use std::os::unix::fs::symlink;
 
-        let outside = tempfile::tempdir().expect("temp dir");
-        fs::write(outside.path().join("precious"), b"").expect("file");
-        let dir = game_folder(Region::Global);
-        symlink(outside.path(), dir.path().join("GenshinImpact_Data/link")).expect("link");
-        let refused = Install::open(dir.path()).expect("opens").delete();
-        assert!(matches!(refused, Err(GameError::Link(_))), "{refused:?}");
-        assert!(outside.path().join("precious").exists(), "target untouched");
+        let (_root, folder, data) = linked_data_folder();
+        let other = game_folder(Region::Global);
+        let precious = other.path().join("GenshinImpact_Data/Plugins/precious");
+        fs::write(&precious, b"").expect("file");
+        symlink(other.path(), folder.join("BeyondAssets")).expect("link into a game");
+
+        let kept = Install::open(&folder)
+            .expect("opens")
+            .delete(&[], &OtherInstalls::default());
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(!folder.exists(), "folder and links gone");
+        assert!(data.join("Managed/a.dat").exists(), "data target untouched");
+        assert!(precious.exists(), "other game untouched");
+    }
+
+    /// Deletes the folder at `folder` with the files behind its links.
+    #[cfg(unix)]
+    fn delete_linked(folder: &Path, others: &[PathBuf]) -> Result<Vec<PathBuf>, GameError> {
+        let others = OtherInstalls::new(others.to_vec());
+        let install = Install::open(folder).expect("opens");
+        let followed = install.delete_links(&others)?;
+        install.delete(&followed, &others)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_through_a_link_removes_only_the_listed_files_and_the_folders_they_emptied() {
+        let (root, folder, data) = linked_data_folder();
+        let outside = root.path().join("cache");
+        fs::create_dir(&outside).expect("cache");
+        fs::write(outside.join("mine"), b"").expect("cache file");
+        std::os::unix::fs::symlink(&outside, data.join("webCaches")).expect("unlisted link");
+        let unlisted = data.join("Genshin Impact Game");
+        fs::create_dir(&unlisted).expect("unlisted install");
+        fs::write(unlisted.join("GenshinImpact.exe"), b"").expect("its exe");
+        fs::write(data.join("notes.txt"), b"mine").expect("note");
+
+        let kept = delete_linked(&folder, &[]);
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(!folder.exists(), "folder gone");
         assert!(
-            dir.path().join("GenshinImpact.exe").exists(),
-            "game untouched"
+            !data.join("Managed").exists(),
+            "listed file and its folder gone"
         );
+        assert!(data.join("notes.txt").exists(), "note in the target kept");
+        assert!(
+            unlisted.join("GenshinImpact.exe").exists(),
+            "unlisted install kept"
+        );
+        assert!(
+            data.join("webCaches").is_symlink(),
+            "link off the lists kept"
+        );
+        assert!(outside.join("mine").exists(), "nothing behind it touched");
+        assert!(
+            root.path().join("drive/note.txt").exists(),
+            "beside the target kept"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_through_a_link_removes_a_target_the_listed_files_emptied() {
+        let (_root, folder, data) = linked_data_folder();
+        let kept = delete_linked(&folder, &[]);
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(!data.exists(), "target gone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_shared_with_another_listed_install_is_only_unlinked_on_delete() {
+        let (root, folder, data) = linked_data_folder();
+        let other = root.path().join("other");
+        fs::create_dir(&other).expect("other");
+        fs::write(other.join("GenshinImpact.exe"), b"").expect("other exe");
+        std::os::unix::fs::symlink(&data, other.join("GenshinImpact_Data")).expect("shared");
+
+        let kept = delete_linked(&folder, std::slice::from_ref(&other));
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(!folder.exists(), "folder and link gone");
+        assert!(
+            data.join("Managed/a.dat").exists(),
+            "shared target untouched"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_another_listed_install_shares_deeper_down_is_refused_and_only_unlinked() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let root = fs::canonicalize(root.path()).expect("canonical");
+        let shared = root.join("drive/StreamingAssets");
+        fs::create_dir_all(&shared).expect("shared");
+        fs::write(shared.join("a.blk"), b"").expect("file");
+        let list = r#"{"remoteName": "GenshinImpact_Data/StreamingAssets/a.blk", "md5": "", "fileSize": 1}"#;
+        let [mine, theirs] = ["mine", "theirs"].map(|name| {
+            let folder = root.join(name);
+            fs::create_dir_all(folder.join("GenshinImpact_Data")).expect("data");
+            fs::write(folder.join("GenshinImpact.exe"), b"").expect("exe");
+            fs::write(folder.join("pkg_version"), list).expect("list");
+            let link = folder.join("GenshinImpact_Data/StreamingAssets");
+            std::os::unix::fs::symlink(&shared, link).expect("link");
+            folder
+        });
+
+        let others = OtherInstalls::new(vec![theirs]);
+        let install = Install::open(&mine).expect("opens");
+        let refused = install.check(&others);
+        assert!(
+            matches!(refused, Err(GameError::Shared(_))),
+            "job: {refused:?}"
+        );
+
+        let followed = install.delete_links(&others);
+        assert!(followed.as_ref().is_ok_and(Vec::is_empty), "{followed:?}");
+        let kept = install.delete(&[], &others);
+        assert!(kept.is_ok(), "{kept:?}");
+        assert!(!mine.exists(), "mine gone");
+        assert!(shared.join("a.blk").exists(), "their file kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_an_install_another_listed_one_links_into_is_refused() {
+        let folder = game_folder(Region::Global);
+        let plugins = folder.path().join("GenshinImpact_Data/Plugins");
+        let theirs = game_folder(Region::Global);
+        let link = theirs.path().join("GenshinImpact_Data/Plugins");
+        fs::remove_dir(&link).expect("their plugins");
+        std::os::unix::fs::symlink(&plugins, &link).expect("link");
+
+        let others = OtherInstalls::new(vec![theirs.path().to_path_buf()]);
+        let refused = Install::open(folder.path())
+            .expect("opens")
+            .delete(&[], &others);
+        assert!(matches!(refused, Err(GameError::Shared(_))), "{refused:?}");
+        assert!(plugins.exists(), "what they link to kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_through_a_link_goes_on_when_the_emptied_target_cant_go() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (root, folder, data) = linked_data_folder();
+        let drive = root.path().join("drive");
+        fs::set_permissions(&drive, fs::Permissions::from_mode(0o555)).expect("read-only");
+        let kept = delete_linked(&folder, &[]);
+        fs::set_permissions(&drive, fs::Permissions::from_mode(0o755)).expect("writable");
+
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(!folder.exists(), "folder gone");
+        assert!(!data.join("Managed").exists(), "listed files gone");
+        assert!(data.exists(), "target stayed");
+    }
+
+    /// Runs the test named `name` again inside a user namespace, where it can mount.
+    ///
+    /// Returns true inside it, after leaving the mark that shows the body ran.
+    #[cfg(target_os = "linux")]
+    fn in_namespace(name: &str) -> bool {
+        if let Some(mark) = std::env::var_os("COMPASS_TEST_NAMESPACE") {
+            fs::write(mark, b"").expect("mark");
+            return true;
+        }
+
+        let test = format!(
+            "{}::{name}",
+            module_path!().trim_start_matches("compass_core::")
+        );
+        if !namespaces_work() {
+            eprintln!("skipping {test}: no user namespaces here");
+            return false;
+        }
+
+        let marks = tempfile::tempdir().expect("temp dir");
+        let mark = marks.path().join("ran");
+        let rerun = std::process::Command::new("unshare")
+            .args(["--user", "--map-root-user", "--mount"])
+            .arg(std::env::current_exe().expect("test binary"))
+            .args(["--exact", &test, "--test-threads=1"])
+            .env("COMPASS_TEST_NAMESPACE", &mark)
+            .status()
+            .expect("unshare runs");
+        assert!(rerun.success(), "{test} failed in its namespace");
+        assert!(mark.exists(), "{test} never ran in its namespace");
+
+        false
+    }
+
+    /// Can this user make a namespace? Only a refusal skips; any other failure fails.
+    #[cfg(target_os = "linux")]
+    fn namespaces_work() -> bool {
+        let tried = std::process::Command::new("unshare")
+            .args(["--user", "--map-root-user", "--mount", "true"])
+            .output()
+            .expect("unshare runs");
+        if tried.status.success() {
+            return true;
+        }
+
+        let error = String::from_utf8_lossy(&tried.stderr);
+        assert!(
+            error.contains("Operation not permitted"),
+            "unshare failed: {error}"
+        );
+
+        false
+    }
+
+    /// Something mounted on a folder until it drops, so the temp dir can go.
+    #[cfg(target_os = "linux")]
+    struct Mounted(PathBuf);
+
+    #[cfg(target_os = "linux")]
+    impl Mounted {
+        fn tmpfs(dir: &Path) -> Self {
+            Self::run(&["-t", "tmpfs", "compass-test"], dir)
+        }
+
+        /// Binds `from` on `dir`, which keeps the device `from` is on.
+        fn bind(from: &Path, dir: &Path) -> Self {
+            Self::run(&["--bind", &from.to_string_lossy()], dir)
+        }
+
+        fn run(args: &[&str], dir: &Path) -> Self {
+            let mounted = std::process::Command::new("mount")
+                .args(args)
+                .arg(dir)
+                .status()
+                .expect("mount runs");
+            assert!(mounted.success(), "mounted");
+
+            Self(dir.to_path_buf())
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Mounted {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("umount").arg(&self.0).status();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn deleting_with_linked_files_kept_leaves_a_mounted_folder_untouched() {
+        if !in_namespace("deleting_with_linked_files_kept_leaves_a_mounted_folder_untouched") {
+            return;
+        }
+
+        let dir = crowded_game_folder();
+        let mounted = dir.path().join("GenshinImpact_Data/Managed");
+        fs::create_dir_all(&mounted).expect("mount point");
+        let _tmpfs = Mounted::tmpfs(&mounted);
+        fs::write(mounted.join("a.dat"), b"").expect("listed file");
+        fs::write(mounted.join("mine"), b"").expect("unlisted file");
+
+        let kept = Install::open(dir.path())
+            .expect("opens")
+            .delete(&[], &OtherInstalls::default());
+        assert!(kept.is_ok(), "{kept:?}");
+        assert!(mounted.join("a.dat").exists(), "listed file kept");
+        assert!(mounted.join("mine").exists(), "unlisted file kept");
+        assert!(
+            !dir.path().join("UnityPlayer.dll").exists(),
+            "the rest deleted"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn deleting_with_linked_files_kept_leaves_a_bind_mount_untouched() {
+        if !in_namespace("deleting_with_linked_files_kept_leaves_a_bind_mount_untouched") {
+            return;
+        }
+
+        let source = tempfile::tempdir().expect("temp dir");
+        fs::write(source.path().join("a.dat"), b"").expect("listed file");
+        fs::write(source.path().join("mine"), b"").expect("unlisted file");
+        let dir = crowded_game_folder();
+        let mounted = dir.path().join("GenshinImpact_Data/Managed");
+        fs::create_dir_all(&mounted).expect("mount point");
+        let _bind = Mounted::bind(source.path(), &mounted);
+
+        let kept = Install::open(dir.path())
+            .expect("opens")
+            .delete(&[], &OtherInstalls::default());
+        assert!(kept.is_ok(), "{kept:?}");
+        assert!(source.path().join("a.dat").exists(), "listed file kept");
+        assert!(source.path().join("mine").exists(), "unlisted file kept");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn deleting_linked_files_takes_only_the_listed_files_on_a_mounted_folder() {
+        if !in_namespace("deleting_linked_files_takes_only_the_listed_files_on_a_mounted_folder") {
+            return;
+        }
+
+        let dir = crowded_game_folder();
+        let mounted = dir.path().join("GenshinImpact_Data/Managed");
+        fs::create_dir_all(&mounted).expect("mount point");
+        let _tmpfs = Mounted::tmpfs(&mounted);
+        fs::write(mounted.join("a.dat"), b"").expect("listed file");
+        fs::write(mounted.join("mine"), b"").expect("unlisted file");
+
+        let install = Install::open(dir.path()).expect("opens");
+        let followed = install
+            .delete_links(&OtherInstalls::default())
+            .expect("listed");
+        assert_eq!(
+            followed,
+            [FollowedLink { link: mounted.clone(), target: mounted.clone() }],
+            "the mount point is listed"
+        );
+
+        let kept = install.delete(&followed, &OtherInstalls::default());
+        assert!(kept.is_ok(), "{kept:?}");
+        assert!(!mounted.join("a.dat").exists(), "listed file deleted");
+        assert!(mounted.join("mine").exists(), "unlisted file kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_patching_marker_is_replaced_not_written_through() {
+        let dir = game_folder(Region::Global);
+        let outside = tempfile::tempdir().expect("temp dir");
+        let mine = outside.path().join("mine");
+        fs::write(&mine, b"mine").expect("file");
+        let marker = dir.path().join(PATCHING_MARKER);
+        std::os::unix::fs::symlink(&mine, &marker).expect("link");
+
+        Install::open(dir.path())
+            .expect("opens")
+            .mark_patching()
+            .expect("marks");
+        assert_eq!(
+            fs::read(&mine).ok(),
+            Some(b"mine".to_vec()),
+            "target untouched"
+        );
+        assert!(!marker.is_symlink(), "a plain marker now");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_folder_reads_as_linked_with_a_trailing_separator_too() {
+        let dir = game_folder(Region::Global);
+        let links = tempfile::tempdir().expect("temp dir");
+        let link = links.path().join("game");
+        std::os::unix::fs::symlink(dir.path(), &link).expect("link");
+
+        assert!(is_linked(&link), "plain");
+        assert!(
+            is_linked(Path::new(&format!("{}/", link.display()))),
+            "trailing"
+        );
+        assert!(!is_linked(dir.path()), "real folder");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_folder_holding_what_another_listed_install_uses_is_refused() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let root = fs::canonicalize(root.path()).expect("canonical");
+        let folder = root.join("game");
+        fs::create_dir_all(folder.join("GenshinImpact_Data")).expect("game");
+        let shared =
+            |others: &[PathBuf]| refuse_listed(&folder, &OtherInstalls::new(others.to_vec()));
+
+        let same = shared(std::slice::from_ref(&folder));
+        assert!(matches!(same, Err(GameError::Shared(_))), "same: {same:?}");
+
+        let inside = shared(&[folder.join("nested")]);
+        fs::create_dir(folder.join("nested")).expect("nested");
+        let inside_now = shared(&[folder.join("nested")]);
+        assert!(inside.is_ok(), "missing folders are skipped");
+        assert!(
+            matches!(inside_now, Err(GameError::Shared(_))),
+            "inside: {inside_now:?}"
+        );
+
+        let other = root.join("other");
+        fs::create_dir(&other).expect("other");
+        std::os::unix::fs::symlink(
+            folder.join("GenshinImpact_Data"),
+            other.join("GenshinImpact_Data"),
+        )
+        .expect("data link");
+        let data = shared(std::slice::from_ref(&other));
+        assert!(matches!(data, Err(GameError::Shared(_))), "data: {data:?}");
+
+        let elsewhere = root.join("elsewhere");
+        fs::create_dir(&elsewhere).expect("elsewhere");
+        assert!(shared(&[elsewhere]).is_ok(), "unrelated");
+
+        let outer = shared(std::slice::from_ref(&root));
+        assert!(outer.is_ok(), "inside another: {outer:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn removing_a_junction_leaves_its_target() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let target = dir.path().join("target");
+        fs::create_dir(&target).expect("target");
+        fs::write(target.join("kept"), b"").expect("file");
+        let junction = dir.path().join("junction");
+        let made = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&junction)
+            .arg(&target)
+            .status()
+            .expect("mklink runs");
+        assert!(made.success(), "junction made");
+
+        remove_entry(&junction).expect("removes");
+        assert!(junction.symlink_metadata().is_err(), "junction gone");
+        assert!(target.join("kept").exists(), "target kept");
     }
 
     #[cfg(unix)]
@@ -914,47 +2090,481 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn an_outside_link_still_opens_but_check_refuses_it() {
-        use std::os::unix::fs::symlink;
-
-        let outside = tempfile::tempdir().expect("temp dir");
-        let dir = game_folder(Region::Global);
-        symlink(outside.path(), dir.path().join("gi-dlss")).expect("link");
-        let install = Install::open(dir.path()).expect("an outside link still opens");
-        let refused = install.check();
-        assert!(matches!(refused, Err(GameError::Link(_))), "{refused:?}");
+    fn followed(dir: &Path) -> Result<Vec<FollowedLink>, GameError> {
+        Install::open(dir)
+            .expect("opens")
+            .check(&OtherInstalls::default())
     }
 
     #[cfg(unix)]
     #[test]
-    fn check_refuses_a_link_nested_deep_or_pointing_inside() {
+    fn a_link_off_the_written_paths_is_ignored_even_when_broken() {
         use std::os::unix::fs::symlink;
 
-        let deep = game_folder(Region::Global);
-        let audio = deep
-            .path()
-            .join("GenshinImpact_Data/StreamingAssets/AudioAssets");
-        fs::create_dir_all(&audio).expect("audio");
-        symlink(deep.path().join("GenshinImpact.exe"), audio.join("x")).expect("link");
-        let refused = Install::open(deep.path()).expect("opens").check();
+        let dir = crowded_game_folder();
+        let tool = tempfile::tempdir().expect("temp dir");
+        let data = dir.path().join("GenshinImpact_Data");
+        symlink(tool.path(), dir.path().join("gi-dlss")).expect("tool link");
+        symlink(dir.path().join("gone"), data.join("webCaches")).expect("broken link");
+        symlink(dir.path(), dir.path().join("ScreenShot")).expect("loop");
+        symlink(dir.path().join("gone"), data.join(PERSISTENT)).expect("broken persistent");
+
+        let links = followed(dir.path());
+        assert!(links.is_ok_and(|links| links.is_empty()), "ignored");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_top_level_file_link_is_refused_without_the_games_file_list() {
+        let dir = game_folder(Region::Global);
+        let build = tempfile::tempdir().expect("temp dir");
+        fs::write(build.path().join("UnityPlayer.dll"), b"mine").expect("dll");
+        let link = dir.path().join("UnityPlayer.dll");
+        std::os::unix::fs::symlink(build.path().join("UnityPlayer.dll"), &link).expect("link");
+
+        let refused = followed(dir.path());
         assert!(
-            matches!(refused, Err(GameError::Link(_))),
-            "deep: {refused:?}"
+            matches!(&refused, Err(GameError::Link(path)) if *path == link),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_linked_game_file_is_refused_where_a_job_writes_in_place() {
+        let (root, folder, data) = linked_data_folder();
+        fs::write(folder.join("notes.txt"), b"mine").expect("note");
+        fs::hard_link(folder.join("notes.txt"), root.path().join("notes")).expect("not listed");
+        let install = Install::open(&folder).expect("opens");
+        let links = install.check(&OtherInstalls::default()).expect("followed");
+        let plain = install.refuse_hard_links(&links);
+        assert!(plain.is_ok(), "{plain:?}");
+
+        fs::hard_link(data.join("Managed/a.dat"), root.path().join("copy")).expect("hard link");
+        let refused = install.refuse_hard_links(&links);
+        assert!(
+            matches!(&refused, Err(GameError::HardLinked(path)) if path.ends_with("Managed/a.dat")),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_write_probe_never_writes_through_a_link() {
+        let dir = game_folder(Region::Global);
+        let outside = tempfile::tempdir().expect("temp dir");
+        let mine = outside.path().join("mine");
+        fs::write(&mine, b"mine").expect("file");
+        let probe = dir
+            .path()
+            .join(format!(".compass-probe-{}", std::process::id()));
+        std::os::unix::fs::symlink(&mine, probe).expect("link");
+
+        let probed = probe_writable(dir.path());
+        assert!(probed.is_ok(), "{probed:?}");
+        assert_eq!(
+            fs::read(&mine).ok(),
+            Some(b"mine".to_vec()),
+            "target untouched"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_data_folder_is_followed_with_the_written_links_inside_it() {
+        use std::os::unix::fs::symlink;
+
+        let (root, folder, data) = linked_data_folder();
+        let managed = data.with_file_name("managed");
+        fs::rename(data.join("Managed"), &managed).expect("move");
+        symlink(&managed, data.join("Managed")).expect("inner link");
+        symlink(root.path().join("gone"), data.join(PERSISTENT)).expect("ignored link");
+
+        let link = folder.join("GenshinImpact_Data");
+        let links = followed(&folder).expect("followed");
+        assert_eq!(
+            links,
+            [
+                FollowedLink { link: link.clone(), target: data },
+                FollowedLink { link: link.join("Managed"), target: managed },
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_link_on_a_listed_path_or_a_linked_staging_folder_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let outside = tempfile::tempdir().expect("temp dir");
+        fs::write(outside.path().join("mine.dll"), b"mine").expect("file");
+        let dll = crowded_game_folder();
+        let link = dll.path().join("UnityPlayer.dll");
+        fs::remove_file(&link).expect("plain dll");
+        symlink(outside.path().join("mine.dll"), &link).expect("link");
+        let refused = followed(dll.path());
+        assert!(
+            matches!(&refused, Err(GameError::Link(path)) if *path == link),
+            "file: {refused:?}"
         );
 
-        let inner = game_folder(Region::Global);
-        fs::write(inner.path().join("real.dll"), b"").expect("target");
-        symlink(
-            inner.path().join("real.dll"),
-            inner.path().join("alias.dll"),
-        )
-        .expect("link");
-        let refused = Install::open(inner.path()).expect("opens").check();
+        let staging = crowded_game_folder();
+        symlink(outside.path(), staging.path().join(".repairing")).expect("link");
+        let refused = followed(staging.path());
         assert!(
             matches!(refused, Err(GameError::Link(_))),
-            "inner: {refused:?}"
+            "staging: {refused:?}"
         );
+
+        let to_file = crowded_game_folder();
+        let managed = to_file.path().join("GenshinImpact_Data/Managed");
+        symlink(outside.path().join("mine.dll"), &managed).expect("link");
+        let refused = followed(to_file.path());
+        assert!(
+            matches!(refused, Err(GameError::Link(_))),
+            "folder to a file: {refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_into_another_game_folder_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let other = game_folder(Region::Global);
+        let dir = game_folder(Region::Global);
+        let link = dir.path().join("GenshinImpact_Data/Managed");
+        symlink(other.path().join("GenshinImpact_Data/Plugins"), &link).expect("link");
+
+        let refused = followed(dir.path());
+        assert!(
+            matches!(&refused, Err(GameError::LinkIntoGame(path)) if *path == link),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_into_or_above_a_listed_install_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().expect("temp dir");
+        let listed = root.path().join("listed");
+        fs::create_dir_all(listed.join("half")).expect("listed, no executable yet");
+        let others = OtherInstalls::new(vec![listed.clone()]);
+
+        let into = game_folder(Region::Global);
+        symlink(
+            listed.join("half"),
+            into.path().join("GenshinImpact_Data/Managed"),
+        )
+        .expect("link");
+        let refused = Install::open(into.path()).expect("opens").check(&others);
+        assert!(
+            matches!(refused, Err(GameError::Shared(_))),
+            "into: {refused:?}"
+        );
+
+        let above = game_folder(Region::Global);
+        symlink(root.path(), above.path().join("GenshinImpact_Data/Managed")).expect("link");
+        let refused = Install::open(above.path()).expect("opens").check(&others);
+        assert!(
+            matches!(refused, Err(GameError::Shared(_))),
+            "above: {refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_onto_another_listed_installs_data_folder_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let (root, folder, data) = linked_data_folder();
+        let other = root.path().join("other");
+        fs::create_dir(&other).expect("other");
+        symlink(&data, other.join("GenshinImpact_Data")).expect("shared");
+
+        let refused = Install::open(&folder)
+            .expect("opens")
+            .check(&OtherInstalls::new(vec![other]));
+        assert!(
+            matches!(&refused, Err(GameError::Shared(path)) if *path == folder.join("GenshinImpact_Data")),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_file_list_is_refused_like_any_written_file() {
+        let outside = tempfile::tempdir().expect("temp dir");
+        let theirs = outside.path().join("pkg_version");
+        fs::write(&theirs, b"").expect("their list");
+        let dir = crowded_game_folder();
+        let list = dir.path().join("Audio_Japanese_pkg_version");
+        std::os::unix::fs::symlink(&theirs, &list).expect("link");
+
+        let refused = followed(dir.path());
+        assert!(
+            matches!(&refused, Err(GameError::Link(path)) if *path == list),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_voice_folder_without_its_list_has_every_link_under_it_checked() {
+        use std::os::unix::fs::symlink;
+
+        let outside = tempfile::tempdir().expect("temp dir");
+        fs::write(outside.path().join("mine.pck"), b"mine").expect("file");
+        let dir = crowded_game_folder();
+        let voice = dir
+            .path()
+            .join("GenshinImpact_Data/StreamingAssets/AudioAssets/Japanese");
+        fs::create_dir_all(&voice).expect("voice folder");
+        let pck = voice.join("1.pck");
+        symlink(outside.path().join("mine.pck"), &pck).expect("file link");
+
+        let refused = followed(dir.path());
+        assert!(
+            matches!(&refused, Err(GameError::Link(path)) if *path == pck),
+            "file: {refused:?}"
+        );
+
+        fs::remove_file(&pck).expect("unlinked");
+        symlink(outside.path(), voice.join("Banks")).expect("folder link");
+        let links = followed(dir.path()).expect("followed");
+        assert_eq!(links.len(), 1, "folder: {links:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_install_checks_a_linked_persistent_folder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let other = game_folder(Region::Global);
+        let persistent = other.path().join("GenshinImpact_Data/Persistent");
+        fs::create_dir(&persistent).expect("their persistent");
+        let data = dir.path().join("game/GenshinImpact_Data");
+        fs::create_dir_all(&data).expect("data");
+        std::os::unix::fs::symlink(&persistent, data.join(PERSISTENT)).expect("link");
+
+        let install = Install::prepare(&dir.path().join("game"), Region::Global).expect("ok");
+        let refused = install.check_fresh(&OtherInstalls::default());
+        assert!(
+            matches!(refused, Err(GameError::LinkIntoGame(_))),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_staged_preload_or_temporary_file_is_replaced_not_written_through() {
+        use std::os::unix::fs::symlink;
+
+        let dir = game_folder(Region::Global);
+        let outside = tempfile::tempdir().expect("temp dir");
+        let mine = outside.path().join("mine");
+        fs::write(&mine, b"mine").expect("file");
+        fs::create_dir(dir.path().join(".patching")).expect("staging");
+        symlink(&mine, dir.path().join(STAGED_PRELOAD)).expect("record link");
+        symlink(&mine, dir.path().join(CONFIG_INI_TEMPORARY)).expect("temporary link");
+
+        let install = Install::open(dir.path()).expect("opens");
+        install.write_staged_preload(&record()).expect("staged");
+        install.write_version(&version("7.2.0")).expect("written");
+        assert_eq!(
+            fs::read(&mine).ok(),
+            Some(b"mine".to_vec()),
+            "target untouched"
+        );
+        assert!(
+            !dir.path().join(STAGED_PRELOAD).is_symlink(),
+            "a plain record"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_back_into_the_game_or_onto_another_links_target_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let inside = game_folder(Region::Global);
+        let data = inside.path().join("GenshinImpact_Data");
+        symlink(data.join("Plugins"), data.join("Managed")).expect("link");
+        let refused = followed(inside.path());
+        assert!(
+            matches!(refused, Err(GameError::LinkOverlaps(_))),
+            "inside: {refused:?}"
+        );
+
+        let above = game_folder(Region::Global);
+        let parent = above.path().parent().expect("temp dirs have a parent");
+        symlink(parent, above.path().join("GenshinImpact_Data/up")).expect("link");
+        let refused = followed(above.path());
+        assert!(
+            matches!(refused, Err(GameError::LinkOverlaps(_))),
+            "above: {refused:?}"
+        );
+
+        let shared = tempfile::tempdir().expect("temp dir");
+        let twice = game_folder(Region::Global);
+        let data = twice.path().join("GenshinImpact_Data");
+        symlink(shared.path(), data.join("a")).expect("link");
+        symlink(shared.path(), data.join("b")).expect("link");
+        let refused = followed(twice.path());
+        assert!(
+            matches!(refused, Err(GameError::LinkOverlaps(_))),
+            "twice: {refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_link_or_a_loop_of_links_on_a_written_path_is_unreachable() {
+        use std::os::unix::fs::symlink;
+
+        let broken = game_folder(Region::Global);
+        let data = broken.path().join("GenshinImpact_Data");
+        symlink(broken.path().join("gone"), data.join("gone")).expect("link");
+        let refused = followed(broken.path());
+        assert!(
+            matches!(refused, Err(GameError::LinkUnreachable(_))),
+            "broken: {refused:?}"
+        );
+
+        let looped = game_folder(Region::Global);
+        let data = looped.path().join("GenshinImpact_Data");
+        symlink(data.join("y"), data.join("x")).expect("link");
+        symlink(data.join("x"), data.join("y")).expect("link");
+        let refused = followed(looped.path());
+        assert!(
+            matches!(refused, Err(GameError::LinkUnreachable(_))),
+            "loop: {refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_holding_the_home_folder_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().expect("temp dir");
+        let root = fs::canonicalize(root.path()).expect("canonical");
+        let home = root.join("users/kobe");
+        fs::create_dir_all(&home).expect("home");
+        let dir = game_folder(Region::Global);
+        symlink(
+            root.join("users"),
+            dir.path().join("GenshinImpact_Data/users"),
+        )
+        .expect("link");
+
+        let written = Written::job(dir.path(), Region::Global);
+        let refused = check_links(
+            dir.path(),
+            &written,
+            Some(&home),
+            &OtherInstalls::default(),
+            Purpose::Write,
+        );
+        assert!(
+            matches!(&refused, Err(GameError::RefusedFolder(path)) if *path == root.join("users")),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_link_target_is_refused_and_nothing_is_written_into_it() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let locked = tempfile::tempdir().expect("temp dir");
+        let dir = game_folder(Region::Global);
+        symlink(locked.path(), dir.path().join("GenshinImpact_Data/locked")).expect("link");
+        fs::set_permissions(locked.path(), fs::Permissions::from_mode(0o555)).expect("read only");
+        let refused = followed(dir.path());
+        fs::set_permissions(locked.path(), fs::Permissions::from_mode(0o755)).expect("writable");
+        assert!(
+            matches!(refused, Err(GameError::NotWritable(_))),
+            "{refused:?}"
+        );
+
+        let open = tempfile::tempdir().expect("temp dir");
+        let free = game_folder(Region::Global);
+        symlink(open.path(), free.path().join("GenshinImpact_Data/open")).expect("link");
+        let links = followed(free.path()).expect("followed");
+        assert_eq!(links.len(), 1, "followed");
+        let written = fs::read_dir(open.path()).expect("list").count();
+        assert_eq!(written, 0, "no probe in the target");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn size_on_disk_counts_through_followed_links_only() {
+        let (_root, folder, data) = linked_data_folder();
+        fs::write(data.join("Managed/a.dat"), b"12345").expect("file");
+        let list = fs::metadata(folder.join("pkg_version"))
+            .expect("list")
+            .len();
+        let install = Install::open(&folder).expect("opens");
+        let links = install.check(&OtherInstalls::default()).expect("followed");
+
+        assert_eq!(
+            install.size_on_disk(&links).ok(),
+            Some(list + 5),
+            "through the link"
+        );
+        assert_eq!(
+            install.size_on_disk(&[]).ok(),
+            Some(list),
+            "only the list beside it"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_drive_share_counts_the_listed_files_off_the_followed_links() {
+        let (_root, folder, data) = linked_data_folder();
+        let list = concat!(
+            r#"{"remoteName": "GenshinImpact_Data/Managed/a.dat", "md5": "", "fileSize": 5}"#,
+            "\n",
+            r#"{"remoteName": "UnityPlayer.dll", "md5": "", "fileSize": 3}"#,
+            "\n",
+        );
+        fs::write(folder.join("pkg_version"), list).expect("list");
+        fs::write(folder.join("UnityPlayer.dll"), b"12").expect("dll");
+        fs::write(data.join("Managed/a.dat"), b"12345").expect("file");
+        let install = Install::open(&folder).expect("opens");
+        let links = install.check(&OtherInstalls::default()).expect("followed");
+        let list = fs::metadata(folder.join("pkg_version"))
+            .expect("list")
+            .len();
+
+        assert_eq!(
+            install.drive_share(&links).ok(),
+            Some(Some(DriveShare {
+                listed: 8,
+                on_drive: 3,
+                present: list + 2
+            })),
+            "linked"
+        );
+        assert_eq!(
+            install
+                .drive_share(&[])
+                .ok()
+                .flatten()
+                .map(|share| share.on_drive),
+            Some(8),
+            "nothing followed"
+        );
+
+        fs::write(
+            folder.join("pkg_version"),
+            r#"{"remoteName": "UnityPlayer.dll"}"#,
+        )
+        .expect("list");
+        assert_eq!(install.drive_share(&links).ok(), Some(None), "no sizes");
     }
 
     #[cfg(unix)]
@@ -965,14 +2575,17 @@ mod tests {
         let dir = game_folder(Region::Global);
         let install = Install::open(dir.path()).expect("opens");
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).expect("read only");
-        let refused = install.check();
+        let refused = install.check(&OtherInstalls::default());
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).expect("writable");
         assert!(
             matches!(refused, Err(GameError::NotWritable(_))),
             "{refused:?}"
         );
 
-        assert!(install.check().is_ok(), "writable again");
+        assert!(
+            install.check(&OtherInstalls::default()).is_ok(),
+            "writable again"
+        );
         let entries = fs::read_dir(dir.path()).expect("list").count();
         assert_eq!(entries, 2, "only the executable and the data folder");
     }
