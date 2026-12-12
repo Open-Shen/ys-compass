@@ -16,8 +16,8 @@ use tokio::sync::watch;
 
 use crate::game::{
     DriveShare, FollowedLink, GameError, Hold, Install, LinkedFiles, OtherInstalls, PatchRecord,
-    UpdatePlan, Version, VoicePack, check_space, is_linked, refuse_linked_folder, remove_entry,
-    select_manifests, update_plan,
+    Shown, UpdatePlan, Version, VoicePack, check_space, is_linked, refuse_linked_folder,
+    remove_entry, select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -185,14 +185,14 @@ impl Jobs {
     ///
     /// Refuses a folder that isn't a game and a running game.
     /// `others` are the other listed installs' folders, which a delete never reaches.
-    /// `shown` are the links the user was shown; a delete through links that changed stops.
+    /// A delete through links stops when they or the folder changed since they were `shown`.
     /// Returns the entries that weren't the game's and stayed.
     pub async fn delete(
         &self,
         folder: PathBuf,
         linked: LinkedFiles,
         others: Vec<PathBuf>,
-        shown: Vec<FollowedLink>,
+        shown: Shown,
     ) -> Result<Vec<PathBuf>, JobError> {
         let opened = folder.clone();
         let install = tokio::task::spawn_blocking(move || Install::open(&opened)).await??;
@@ -216,7 +216,8 @@ impl Jobs {
                 LinkedFiles::Delete => slot.install.delete_links(&others)?,
             };
 
-            if linked == LinkedFiles::Delete && followed != shown {
+            let moved = slot.install.folder() != shown.folder;
+            if linked == LinkedFiles::Delete && (moved || followed != shown.links) {
                 return Err(GameError::LinksChanged);
             }
 
@@ -874,7 +875,12 @@ mod tests {
         std::fs::write(folder.join("save.txt"), b"mine").expect("note");
 
         let kept = Jobs::default()
-            .delete(folder.clone(), LinkedFiles::Keep, Vec::new(), Vec::new())
+            .delete(
+                folder.clone(),
+                LinkedFiles::Keep,
+                Vec::new(),
+                Shown::default(),
+            )
             .await
             .expect("deletes");
         assert_eq!(kept.len(), 1, "{kept:?}");
@@ -892,7 +898,7 @@ mod tests {
                 dir.path().to_owned(),
                 LinkedFiles::Keep,
                 Vec::new(),
-                Vec::new(),
+                Shown::default(),
             )
             .await;
         assert!(
@@ -910,6 +916,13 @@ mod tests {
         (folder, link)
     }
 
+    /// What the dialog shows for `folder` with no links in it.
+    #[cfg(unix)]
+    fn shown(folder: &std::path::Path) -> Shown {
+        let folder = std::fs::canonicalize(folder).expect("canonical");
+        Shown { folder, links: Vec::new() }
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn delete_of_a_linked_game_folder_keeping_linked_files_removes_only_the_link() {
@@ -918,7 +931,7 @@ mod tests {
         let trailing = PathBuf::from(format!("{}/", link.display()));
 
         let kept = Jobs::default()
-            .delete(trailing, LinkedFiles::Keep, Vec::new(), Vec::new())
+            .delete(trailing, LinkedFiles::Keep, Vec::new(), Shown::default())
             .await;
         assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
         assert!(link.symlink_metadata().is_err(), "link gone");
@@ -935,7 +948,12 @@ mod tests {
         let (folder, link) = linked_game_folder(dir.path());
 
         let kept = Jobs::default()
-            .delete(link.clone(), LinkedFiles::Delete, Vec::new(), Vec::new())
+            .delete(
+                link.clone(),
+                LinkedFiles::Delete,
+                Vec::new(),
+                shown(&folder),
+            )
             .await;
         assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
         assert!(!folder.exists(), "real folder gone");
@@ -950,7 +968,12 @@ mod tests {
         std::fs::write(folder.join("save.txt"), b"mine").expect("note");
 
         let kept = Jobs::default()
-            .delete(link.clone(), LinkedFiles::Delete, Vec::new(), Vec::new())
+            .delete(
+                link.clone(),
+                LinkedFiles::Delete,
+                Vec::new(),
+                shown(&folder),
+            )
             .await;
         assert!(kept.is_ok_and(|kept| kept.len() == 1), "kept the note");
         assert!(
@@ -970,7 +993,7 @@ mod tests {
                 link.clone(),
                 LinkedFiles::Delete,
                 vec![folder.clone()],
-                Vec::new(),
+                shown(&folder),
             )
             .await;
         assert!(
@@ -993,10 +1016,29 @@ mod tests {
         std::fs::create_dir(&target).expect("target");
         let link = folder.join("GenshinImpact_Data/Managed");
         std::os::unix::fs::symlink(&target, &link).expect("link");
-        let shown = vec![FollowedLink { link, target: dir.path().join("elsewhere") }];
+        let elsewhere = FollowedLink { link, target: dir.path().join("elsewhere") };
+        let changed = Shown { links: vec![elsewhere], ..shown(&folder) };
 
         let refused = Jobs::default()
-            .delete(folder.clone(), LinkedFiles::Delete, Vec::new(), shown)
+            .delete(folder.clone(), LinkedFiles::Delete, Vec::new(), changed)
+            .await;
+        assert!(
+            matches!(refused, Err(JobError::Game(GameError::LinksChanged))),
+            "{refused:?}"
+        );
+        assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_stops_when_the_linked_folder_leads_elsewhere_since_it_was_shown() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (folder, link) = linked_game_folder(dir.path());
+        let other = game_folder(&dir.path().join("other"));
+        let was = shown(&other);
+
+        let refused = Jobs::default()
+            .delete(link, LinkedFiles::Delete, Vec::new(), was)
             .await;
         assert!(
             matches!(refused, Err(JobError::Game(GameError::LinksChanged))),
@@ -1015,7 +1057,12 @@ mod tests {
         let listed = parent.join("game");
 
         let refused = Jobs::default()
-            .delete(listed.clone(), LinkedFiles::Keep, Vec::new(), Vec::new())
+            .delete(
+                listed.clone(),
+                LinkedFiles::Keep,
+                Vec::new(),
+                Shown::default(),
+            )
             .await;
         assert!(
             matches!(refused, Err(JobError::Game(GameError::LinkedFolder(_)))),
@@ -1024,7 +1071,7 @@ mod tests {
         assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
 
         let deleted = Jobs::default()
-            .delete(listed, LinkedFiles::Delete, Vec::new(), Vec::new())
+            .delete(listed, LinkedFiles::Delete, Vec::new(), shown(&folder))
             .await;
         assert!(deleted.is_ok(), "{deleted:?}");
         assert!(!folder.exists(), "deleted");
@@ -1054,7 +1101,12 @@ mod tests {
         let _slot = jobs.claim(&install).expect("claims");
 
         let refused = jobs
-            .delete(folder.clone(), LinkedFiles::Keep, Vec::new(), Vec::new())
+            .delete(
+                folder.clone(),
+                LinkedFiles::Keep,
+                Vec::new(),
+                Shown::default(),
+            )
             .await;
         assert!(matches!(refused, Err(JobError::Busy)), "{refused:?}");
         assert!(folder.join("GenshinImpact.exe").exists(), "untouched");

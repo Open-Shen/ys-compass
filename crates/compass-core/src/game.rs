@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 pub(crate) use install::{DriveShare, remove_entry};
 pub use install::{
-    Entries, FollowedLink, Install, LinkedFiles, OtherInstalls, PatchRecord, is_linked,
+    Entries, FollowedLink, Install, LinkedFiles, OtherInstalls, PatchRecord, Shown, is_linked,
     refuse_linked_folder, refuse_listed, split_entries,
 };
 #[cfg(windows)]

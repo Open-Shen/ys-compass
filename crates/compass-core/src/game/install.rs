@@ -79,6 +79,13 @@ pub struct FollowedLink {
     pub target: PathBuf,
 }
 
+/// What the uninstall dialog showed: the folder's real path and the links it goes through.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    pub folder: PathBuf,
+    pub links: Vec<FollowedLink>,
+}
+
 /// The other listed installs' folders, and what they use once a check first needs it.
 #[derive(Debug, Default)]
 pub struct OtherInstalls {

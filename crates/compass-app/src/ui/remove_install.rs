@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use compass_core::game::{self, FollowedLink, GameError, LinkedFiles, OtherInstalls};
+use compass_core::game::{self, FollowedLink, GameError, LinkedFiles, OtherInstalls, Shown};
 use compass_core::settings::Install;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
@@ -96,7 +96,7 @@ impl RemoveInstall {
         }
 
         if self.removal != Removal::DeleteFolder(LinkedFiles::Delete) {
-            self.remove(Vec::new(), window, cx);
+            self.remove(Shown::default(), window, cx);
             return;
         }
 
@@ -137,16 +137,12 @@ impl RemoveInstall {
         }
 
         if let Ok(links) = rescanned.linked {
-            self.remove(links, window, cx);
+            let shown = Shown { folder: rescanned.canonical, links };
+            self.remove(shown, window, cx);
         }
     }
 
-    fn remove(
-        &mut self,
-        shown: Vec<FollowedLink>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn remove(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (install, removal) = (self.install.clone(), self.removal);
         let prefix = self
             .scan
