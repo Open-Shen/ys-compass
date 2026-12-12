@@ -1272,3 +1272,24 @@ Known limits:
   none, and their notice already says to repair.
 - A saved patch is an ordinary mod of the kind picked in Add Mod. Switched on in an Open Shen mode,
   an `Astrolabe.dll` proxy chainloads under Open Shen's patch.
+
+## Autopatch refusal reason
+
+[12-12-2026] (15:26:00) Design for `chore/release-prep`, recorded after the code: installer v0.2.0
+gives `open_shen_install::Error::Status { url, status, reason }` the start of a refused response's
+body, and Compass shows it when autopatch says why it refused.
+
+- `AutopatchError::server_reason(&self) -> Option<&str>`: only `Install(Error::Status)` with a
+  reason carries one, and only a short plain-text line (200 bytes at most, no line break, not
+  starting with `<`). GitHub's, its blob store's and a proxy's HTML or XML pages fall back to the
+  generic text.
+- `LocalError::server_reason` passes `Autopatch` through; `Executable` has none.
+- `LocalError::failure` maps `Status` to `DownloadFailure::Network`.
+- `describe_download_failure(&LocalError)` (was `DownloadFailure`) reads
+  `server.download_refused` when there's a reason, otherwise the `failure()` sentence. The Server
+  page's Download and an Offline launch's server download both go through it.
+- `launch_error_text` reads `launch.client_refused` for a `LaunchError::Client` with a reason,
+  otherwise `launch.client_failed`.
+
+Unit test: `only_a_refusal_with_a_body_carries_the_servers_reason` (a reason, no body, an error
+page, several lines, a cancel). The three places the text shows are in-app (OS-2).
