@@ -11,7 +11,7 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use tracing::debug;
 
-use super::{Scheme, ServerAddress};
+use super::{DEFAULT_HTTP_PORT, Scheme, ServerAddress};
 
 /// The patch's `FETCH_DEADLINE`.
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -41,17 +41,45 @@ struct ServerJson {
     dispatch_key: String,
 }
 
-/// Fetches the address's `server.json` and checks the answer as the patch would.
-pub async fn is_online(address: ServerAddress) -> bool {
+/// Lists the origins to try in order: a bare host gets https, http, then http on 8080.
+///
+/// Any other address is tried as typed.
+pub fn candidates(address: &ServerAddress) -> Vec<ServerAddress> {
+    if !address.bare_host {
+        return vec![address.clone()];
+    }
+
+    let origin = |scheme: Scheme, port| ServerAddress {
+        scheme: Some(scheme),
+        port,
+        bare_host: false,
+        ..address.clone()
+    };
+
+    vec![
+        origin(Scheme::Https, Scheme::Https.default_port()),
+        origin(Scheme::Http, Scheme::Http.default_port()),
+        origin(Scheme::Http, DEFAULT_HTTP_PORT),
+    ]
+}
+
+/// Finds the first of `address`'s candidates whose `server.json` answers like Open Shen.
+pub async fn resolve(address: ServerAddress) -> Option<ServerAddress> {
     let http = match client() {
         Ok(http) => http,
         Err(error) => {
             debug!("can't set up the Hosted probe's HTTP client: {error}");
-            return false;
+            return None;
         }
     };
 
-    answers(&http, &address).await
+    for candidate in candidates(&address) {
+        if is_online(&http, &candidate).await {
+            return Some(candidate);
+        }
+    }
+
+    None
 }
 
 /// Builds a client that fetches as the patch's `WinHTTP` session does.
@@ -80,7 +108,7 @@ fn is_downgrade(next: &reqwest::Url, previous: &[reqwest::Url]) -> bool {
     next.scheme() == "http" && previous.last().is_some_and(|url| url.scheme() == "https")
 }
 
-async fn answers(http: &Client, address: &ServerAddress) -> bool {
+async fn is_online(http: &Client, address: &ServerAddress) -> bool {
     let url = server_json_url(address);
     // The query may carry a token, so it stays out of the log.
     let shown = url.split('?').next().unwrap_or_default();
@@ -214,9 +242,39 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_host_is_tried_over_https_then_http_then_8080_and_anything_else_as_typed() {
+        let tried: Vec<String> = candidates(&address("openshen.net"))
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            tried,
+            [
+                "https://openshen.net",
+                "http://openshen.net",
+                "http://openshen.net:8080"
+            ],
+            "bare host"
+        );
+        assert_eq!(
+            candidates(&address("[::1]"))[0].to_string(),
+            "https://[::1]",
+            "bare IPv6"
+        );
+
+        for typed in [
+            "openshen.net:8080",
+            "http://openshen.net",
+            "https://openshen.net:8443/eu?token=abc",
+        ] {
+            assert_eq!(candidates(&address(typed)), [address(typed)], "{typed}");
+        }
+    }
+
+    #[test]
     fn the_probe_fetches_server_json_where_the_patch_does() {
         assert_eq!(
-            url("play.example.org"),
+            url("play.example.org:8080"),
             "http://play.example.org:8080/server.json",
             "bare"
         );

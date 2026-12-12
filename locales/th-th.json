@@ -48,6 +48,7 @@
   "game_settings.hosted_offline": "เซิร์ฟเวอร์ออฟไลน์",
   "game_settings.hosted_online": "เซิร์ฟเวอร์ออนไลน์",
   "game_settings.hosted_placeholder": "https://openshen.net",
+  "game_settings.hosted_unreachable": "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ที่ {first}, {second} หรือ {third} ได้",
   "game_settings.no_settings": "โปรดเปิดเกมก่อนเพื่อสร้างไฟล์ที่จำเป็น จากนั้นกลับมาที่นี่เพื่อใช้คุณสมบัตินี้",
   "game_settings.reading": "กำลังอ่านการตั้งค่าเกม",
   "game_settings.resolution": "ความละเอียด",

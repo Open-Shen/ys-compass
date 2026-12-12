@@ -48,6 +48,7 @@
   "game_settings.hosted_offline": "Sunucu çevrimdışı",
   "game_settings.hosted_online": "Sunucu çevrimiçi",
   "game_settings.hosted_placeholder": "https://openshen.net",
+  "game_settings.hosted_unreachable": "Sunucuya {first}, {second} veya {third} adresinden ulaşılamadı.",
   "game_settings.no_settings": "Lütfen gerekli dosyaları oluşturmak için önce oyunu çalıştırın, ardından bu özelliği kullanmak için buraya geri dönün.",
   "game_settings.reading": "Oyun ayarları okunuyor",
   "game_settings.resolution": "Çözünürlük",

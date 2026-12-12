@@ -48,6 +48,7 @@
   "game_settings.hosted_offline": "Server sedang offline",
   "game_settings.hosted_online": "Server sedang online",
   "game_settings.hosted_placeholder": "https://openshen.net",
+  "game_settings.hosted_unreachable": "Tidak dapat menjangkau server di {first}, {second}, atau {third}.",
   "game_settings.no_settings": "Mohon jalankan game terlebih dahulu untuk generate file yang dibutuhkan, lalu kembali untuk menggunakan fitur ini.",
   "game_settings.reading": "Membaca pengaturan game",
   "game_settings.resolution": "Resolusi",

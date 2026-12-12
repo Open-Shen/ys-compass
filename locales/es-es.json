@@ -48,6 +48,7 @@
   "game_settings.hosted_offline": "El servidor está fuera de línea",
   "game_settings.hosted_online": "El servidor está en línea",
   "game_settings.hosted_placeholder": "https://openshen.net",
+  "game_settings.hosted_unreachable": "No se pudo contactar con el servidor en {first}, {second} o {third}.",
   "game_settings.no_settings": "Por favor, inicia el juego para generar los archivos necesarios, luego vuelve aquí para usar esta función.",
   "game_settings.reading": "Leyendo la configuración del juego",
   "game_settings.resolution": "Resolución",

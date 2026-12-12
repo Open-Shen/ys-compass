@@ -48,6 +48,7 @@
   "game_settings.hosted_offline": "Сервер не в сети",
   "game_settings.hosted_online": "Сервер в сети",
   "game_settings.hosted_placeholder": "https://openshen.net",
+  "game_settings.hosted_unreachable": "Не удалось связаться с сервером по адресам {first}, {second} и {third}.",
   "game_settings.no_settings": "Пожалуйста, сначала запустите игру, чтобы сгенерировать необходимые файлы, а затем вернитесь сюда, чтобы воспользоваться этой функцией.",
   "game_settings.reading": "Чтение настроек игры",
   "game_settings.resolution": "Разрешение",

@@ -9,6 +9,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Entity, Role, Subscription, Task, Window, div, text};
 
 use super::components::TextBox;
+use super::errors::hosted_unreachable_text;
 use super::tokens;
 use crate::i18n::{t, tf};
 use crate::runtime;
@@ -21,11 +22,12 @@ pub(crate) enum AddressLayout {
     Compact,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Reachability {
     Checking,
     Online,
-    Offline,
+    /// The address as saved, so a bare host's line names the origins tried.
+    Offline(ServerAddress),
 }
 
 pub(crate) struct AddressBox {
@@ -155,19 +157,12 @@ impl AddressBox {
 
         self.checked.clone_from(&self.saved);
         self.reachability = Some(Reachability::Checking);
-        let probe = runtime::spawn(cx, hosted::is_online(address));
+        let resolve = runtime::spawn(cx, hosted::resolve(address.clone()));
         self.probe = Some(cx.spawn(async move |this, cx| {
             // A probe that panicked reads as offline.
-            let online = probe.await.unwrap_or_default();
-            this.update(cx, |this, cx| {
-                this.reachability = Some(if online {
-                    Reachability::Online
-                } else {
-                    Reachability::Offline
-                });
-                cx.notify();
-            })
-            .ok();
+            let found = resolve.await.ok().flatten();
+            this.update(cx, |this, cx| this.answered(address, found, cx))
+                .ok();
         }));
 
         cx.notify();
@@ -180,6 +175,28 @@ impl AddressBox {
         }
 
         ServerAddress::parse(self.saved.as_deref()?).ok()
+    }
+
+    /// Shows the probe's answer, saving the origin a bare host resolved to.
+    fn answered(
+        &mut self,
+        saved: ServerAddress,
+        found: Option<ServerAddress>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(origin) = found else {
+            self.reachability = Some(Reachability::Offline(saved));
+            cx.notify();
+            return;
+        };
+
+        self.reachability = Some(Reachability::Online);
+        cx.notify();
+        if saved.is_bare_host() {
+            let origin = origin.to_string();
+            self.checked = Some(origin.clone());
+            self.store_address(Some(origin), cx);
+        }
     }
 
     fn forget(&mut self) {
@@ -223,13 +240,13 @@ impl Render for AddressBox {
             (None, None) => None,
         };
 
-        let status = self.reachability.map(|reachability| {
+        let status = self.reachability.as_ref().map(|reachability| {
             let (status, colour) = match reachability {
                 Reachability::Checking => {
                     (t("game_settings.hosted_checking"), palette.text_secondary)
                 }
                 Reachability::Online => (t("game_settings.hosted_online"), palette.success),
-                Reachability::Offline => (t("game_settings.hosted_offline"), palette.critical),
+                Reachability::Offline(saved) => (hosted_unreachable_text(saved), palette.critical),
             };
 
             LiveRegion::new("game-hosted-status", status)
@@ -255,7 +272,7 @@ fn is_hosted(install: &Install) -> bool {
     install.server_mode == Lenient::Known(ServerMode::Hosted)
 }
 
-/// Formats the typed address as the launch sends it.
+/// Formats the typed address as it's saved.
 ///
 /// An empty field clears it.
 fn hosted_address(typed: &str) -> Result<Option<String>, AddressError> {
@@ -290,11 +307,16 @@ mod tests {
     }
 
     #[test]
-    fn the_hosted_address_is_saved_as_the_launch_sends_it_and_a_blank_one_clears_it() {
+    fn the_hosted_address_is_saved_as_the_patch_reads_it_and_a_blank_one_clears_it() {
         assert_eq!(
             hosted_address(" play.example.org "),
+            Ok(Some("play.example.org".to_owned())),
+            "bare host"
+        );
+        assert_eq!(
+            hosted_address(" play.example.org:8080 "),
             Ok(Some("play.example.org:8080".to_owned())),
-            "port written out"
+            "typed port"
         );
         assert_eq!(
             hosted_address("HTTPS://play.example.org:443/"),

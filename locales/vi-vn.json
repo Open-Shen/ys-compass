@@ -48,6 +48,7 @@
   "game_settings.hosted_offline": "Máy chủ đang ngoại tuyến",
   "game_settings.hosted_online": "Máy chủ đang trực tuyến",
   "game_settings.hosted_placeholder": "https://openshen.net",
+  "game_settings.hosted_unreachable": "Không thể kết nối máy chủ tại {first}, {second} hoặc {third}.",
   "game_settings.no_settings": "Vui lòng chạy game trước để hệ thống tạo các tệp cần thiết cho tính năng này.",
   "game_settings.reading": "Đang đọc cài đặt trò chơi",
   "game_settings.resolution": "Độ phân giải",

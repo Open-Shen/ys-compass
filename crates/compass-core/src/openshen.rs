@@ -105,14 +105,22 @@ pub struct ServerAddress {
     pub(crate) port: u16,
     /// A URL's path and query as typed, empty for a bare address.
     path: String,
+    /// Typed with no scheme and no port, so `hosted::candidates` tries it three ways.
+    bare_host: bool,
 }
 
 impl ServerAddress {
     pub(crate) fn new(host: String, port: u16) -> Self {
-        Self { scheme: None, host, port, path: String::new() }
+        Self {
+            scheme: None,
+            host,
+            port,
+            path: String::new(),
+            bare_host: false,
+        }
     }
 
-    /// Reads `http(s)://host[:port][path]`, or a bare `host[:port]` with the port 8080 by default.
+    /// Reads `http(s)://host[:port][path]`, or a bare `host[:port]`.
     ///
     /// A URL without a port takes its scheme's, as the patch does.
     pub fn parse(text: &str) -> Result<Self, AddressError> {
@@ -135,7 +143,12 @@ impl ServerAddress {
                 return Err(AddressError::BareHttpsPort(url.to_string()));
             }
 
-            return Ok(Self::new(host, port));
+            // A bracketed IPv6 host's last `:` sits inside its brackets.
+            let port_typed = text
+                .rsplit_once(':')
+                .is_some_and(|(_, port)| !port.ends_with(']'));
+
+            return Ok(Self { bare_host: !port_typed, ..Self::new(host, port) });
         };
 
         let scheme = match scheme.to_ascii_lowercase().as_str() {
@@ -157,6 +170,7 @@ impl ServerAddress {
             host,
             port,
             path: path.to_owned(),
+            bare_host: false,
         })
     }
 
@@ -166,6 +180,10 @@ impl ServerAddress {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    pub fn is_bare_host(&self) -> bool {
+        self.bare_host
     }
 }
 
@@ -181,10 +199,11 @@ impl fmt::Display for ServerAddress {
             f.write_str(&self.host)?;
         }
 
-        if self
-            .scheme
-            .is_none_or(|scheme| self.port != scheme.default_port())
-        {
+        let default_port = match self.scheme {
+            Some(scheme) => self.port == scheme.default_port(),
+            None => self.bare_host,
+        };
+        if !default_port {
             write!(f, ":{}", self.port)?;
         }
 
@@ -398,10 +417,13 @@ mod tests {
     fn url(scheme: Scheme, host: &str, port: u16, path: &str) -> ServerAddress {
         ServerAddress {
             scheme: Some(scheme),
-            host: host.to_owned(),
-            port,
             path: path.to_owned(),
+            ..address(host, port)
         }
+    }
+
+    fn shown(text: &str) -> Result<String, AddressError> {
+        ServerAddress::parse(text).map(|address| address.to_string())
     }
 
     #[test]
@@ -420,14 +442,26 @@ mod tests {
     }
 
     #[test]
-    fn an_address_without_a_port_takes_8080() {
+    fn a_bare_host_is_kept_without_a_port_and_a_typed_port_is_kept_as_typed() {
+        let bare = ServerAddress::parse("play.example.org").expect("valid address");
+        assert!(bare.is_bare_host(), "bare host");
+        assert_eq!(bare.to_string(), "play.example.org", "bare host shown");
+        assert_eq!(shown("[fe80::2]"), Ok("[fe80::2]".to_owned()), "bare IPv6");
+
+        let ported = ServerAddress::parse("play.example.org:8080").expect("valid address");
+        assert!(!ported.is_bare_host(), "typed port");
         assert_eq!(
-            ServerAddress::parse("play.example.org"),
-            Ok(address("play.example.org", 8080))
+            ported.to_string(),
+            "play.example.org:8080",
+            "typed port shown"
         );
         assert_eq!(
             ServerAddress::parse("  10.0.0.5:9000 "),
             Ok(address("10.0.0.5", 9000))
+        );
+        assert!(
+            ServerAddress::parse("http://play.example.org").is_ok_and(|url| !url.is_bare_host()),
+            "URL"
         );
     }
 
@@ -436,10 +470,6 @@ mod tests {
         let parsed = ServerAddress::parse("[::1]:8081");
         assert_eq!(parsed, Ok(address("::1", 8081)));
         assert_eq!(parsed.map(|a| a.to_string()), Ok("[::1]:8081".to_owned()));
-        assert_eq!(
-            ServerAddress::parse("[fe80::2]"),
-            Ok(address("fe80::2", 8080))
-        );
         assert_eq!(
             ServerAddress::parse("::1"),
             Err(AddressError::UnbracketedIpv6)
@@ -624,7 +654,7 @@ mod tests {
     fn an_address_round_trips_through_serde_as_its_string() {
         let parsed = ServerAddress::parse("[::1]").expect("valid address");
         let json = serde_json::to_string(&parsed).expect("serializes");
-        assert_eq!(json, "\"[::1]:8080\"");
+        assert_eq!(json, "\"[::1]\"");
         let back: ServerAddress = serde_json::from_str(&json).expect("deserializes");
         assert_eq!(back, parsed);
         assert!(
@@ -635,7 +665,7 @@ mod tests {
 
     #[test]
     fn launch_args_pass_the_server_only_for_hosted_and_local_server() {
-        let hosted = ServerAddress::parse("play.example.org").expect("valid address");
+        let hosted = ServerAddress::parse("play.example.org:8080").expect("valid address");
         let secure = ServerAddress::parse("HTTPS://play.example.org/").expect("valid address");
         let local = SocketAddr::from(([127, 0, 0, 1], 8085));
         let args = |mode, hosted| launch_args(mode, hosted, local);

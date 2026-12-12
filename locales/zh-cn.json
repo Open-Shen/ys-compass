@@ -48,6 +48,7 @@
   "game_settings.hosted_offline": "服务器离线",
   "game_settings.hosted_online": "服务器在线",
   "game_settings.hosted_placeholder": "https://openshen.net",
+  "game_settings.hosted_unreachable": "无法通过 {first}、{second} 或 {third} 连接服务器。",
   "game_settings.no_settings": "请先运行游戏生成必要的文件，然后回到这里使用此功能。",
   "game_settings.reading": "正在读取游戏设置",
   "game_settings.resolution": "分辨率",
