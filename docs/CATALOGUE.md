@@ -62,8 +62,8 @@ lists every check nobody has run yet.
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
     region isn't installed!", and Quick Settings hides Repair Game.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
-    with "Install Game"; Install Game opens the install flow and Quick Settings' Change Game
-    Location opens a folder picker.
+    with "Install/Locate Game"; Install/Locate Game opens the install flow and Quick Settings'
+    Change Game Location opens a folder picker.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's Start Game has focus.
   - [ ] **In-app (Linux):** on Home, Enter runs Start Game's action without a click first.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
@@ -80,9 +80,10 @@ lists every check nobody has run yet.
     button, or the one above for the last row; Enter again dismisses that row.
   - [x] **In-app (Linux):** dismissing the last row shows the empty text.
   - [x] **In-app (Linux):** after a dismiss, Escape still closes the drawer.
-  - [ ] **In-app (Linux):** after Tab to Clear All and Enter, Escape still closes the drawer.
-  - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
-    newest first, each with the bold name, its age and text: finished and cancelled ones behind
+  - [ ] **In-app (Linux):** after Tab to Clear All Notifications and Enter, Escape still closes
+    the drawer.
+  - [ ] **In-app (Linux):** the bell also lists finished and canceled jobs and launch failures,
+    newest first, each with the bold name, its age and text: finished and canceled ones behind
     the accent info glyph, failures behind the red error glyph.
   - [x] **In-app (Linux):** with nothing to show, the drawer centres "No new notifications" in
     large faded type.
@@ -110,7 +111,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** turn High Contrast on; the band, rail, caption pill and smoke turn
     opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
-    dialog asks first, Keep Running leaves the job going, and Exit stops it, then exits.
+    dialog asks first, No, Cancel leaves the job going, and Yes stops it, then exits.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
   - [ ] **In-app (Linux):** with Compass running, start it again; the second process exits and
     the first window is raised or marked urgent.
@@ -125,7 +126,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with "On Window Close" set to Minimize, the close button
     minimizes instead of quitting.
   - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Exit YS Compass" under App
-    Behaviour.
+    Behavior.
   - [ ] **In-app (Windows):** same.
   - [ ] **In-app (Linux):** with the data folder read-only, toggle High Contrast; the theme
     follows and an "Unable to save settings" notification appears.
@@ -145,7 +146,7 @@ lists every check nobody has run yet.
     and Space press them, and the ring shows on keyboard focus only.
   - [ ] **In-app (Linux):** Linux Runners lists the runners Game Settings offers; Open Folder
     opens the runners folder, creating it first. The section is absent on Windows.
-  - [ ] **In-app (Linux):** Read the licence opens the AGPL v3 page in the browser.
+  - [ ] **In-app (Linux):** Read the License opens the AGPL v3 page in the browser.
 - [x] **APP-4** Data folder: `ys-compass-data` beside the binary with a `portable` file, otherwise
   the platform folder.
   - [ ] **In-app (Windows):** with `portable` beside the exe, the data folder is created beside it;
@@ -176,11 +177,11 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** two installs with the same name are told apart by their folder names.
   - [x] **In-app (Linux):** Ctrl+1 and Ctrl+2 show the first and second install; Ctrl+3 with two
     listed does nothing.
-  - [x] **In-app (Linux):** "Add an Install…" shows Install Game with the region combo in the
+  - [x] **In-app (Linux):** "Add an Install…" shows Install/Locate Game with the region combo in the
     second half; pick Mainland China and `compass.toml` reads `region = "cn"`. The install combo
     then picks a listed install again, back on its own region.
-  - [ ] **In-app (Linux):** after "Add an Install…", cancel the install flow; Install Game stays on
-    show.
+  - [ ] **In-app (Linux):** after "Add an Install…", cancel the install flow; Install/Locate Game
+    stays on show.
   - [x] **In-app (Linux):** open the server mode combo; Official, Offline, Hosted and Local server
     are listed, the install's own checked. Picking Local server writes
     `server_mode = "local_server"` for that install only, and Offline `server_mode = "offline"`.
@@ -193,7 +194,7 @@ lists every check nobody has run yet.
     aligned, the picked region filled with an accent pill at its left, in dark and light.
   - [ ] **In-app (Linux):** with Orca, the open region menu reads the picked region as checked.
   - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
-    no `region` under `[launcher]`; Home shows that install, not Install Game.
+    no `region` under `[launcher]`; Home shows that install, not Install/Locate Game.
   - [ ] **In-app (Linux):** with a Global install listed, pick "Add an Install…", then Mainland
     China, and locate a scratch CN game folder; Home shows it and both installs are listed.
   - [ ] **In-app (Linux):** switch to an install of a region whose art differs; the old art and
@@ -334,7 +335,7 @@ lists every check nobody has run yet.
     PowerShell, not Compass's exe.
   - [x] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
 - [x] **APP-9** Logs: Additional Settings' Log Level (Error to Trace, Info by default) applies at
-  once, and App Files' Save Logs copies the newest log to the Downloads folder.
+  once, and App Files Management's Save Logs copies the newest log to the Downloads folder.
   - [x] **In-app (Linux):** at Info, hold a connection to `compass.socket`'s socket past 2 s; no
     line is logged. Pick Debug and do it again; "a second launch stalled for 2s" is logged at DEBUG
     without a restart, and `compass.toml` reads `log_level = "debug"`.
@@ -369,7 +370,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** same into a scratch folder.
   - [ ] **In-app (Linux):** cancel an install part way, rerun it, and it resumes.
   - [ ] **In-app (Linux):** press Cancel straight after Install, before the progress moves; the
-    job reads cancelled and nothing is downloaded.
+    job reads Canceled and nothing is downloaded.
   - [ ] **In-app (Windows):** pick a folder under `C:\Program Files`; the install refuses as not
     writable before it downloads anything.
   - [ ] **In-app (Linux):** install with English, and cancel once the game's manifest (1 of 2)
@@ -419,7 +420,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with another launcher's install of the region on this computer, the
     flow opens on "Existing Installation Detected!" naming its folder; "Use Existing Installation"
     adds it and Home shows its installed version; nothing in the folder changes.
-  - [ ] **In-app (Linux):** "Keep Installing" moves on to "Locating Installation Folder", which
+  - [ ] **In-app (Linux):** "Keep Installing It" moves on to "Locating Installation Folder", which
     names the default directory under the data folder.
   - [x] **In-app (Linux):** the dialog sits centred with no light frame, its buttons centred:
     "Use Default Directory" in the accent, "Locate Directory", then Cancel. Dark and light.
@@ -427,6 +428,9 @@ lists every check nobody has run yet.
     folder shows the reason in red and stays on the step.
   - [ ] **In-app (Linux):** "Locate Directory" on a scratch game folder goes to "Existing
     Installation Detected!" for it, and "Use Existing Installation" adopts it.
+  - [x] **In-app (Linux):** the voice step opens on "Choose Audio Language" with English ticked and
+    "(Default: English)" in its text; in de-de, "Audiosprache wählen" and "(Standard: Englisch)".
+  - [ ] **In-app (Linux):** in every locale, the folder step's three buttons stay inside the dialog.
   - [ ] **In-app (Linux):** with every voice pack unticked, Next is disabled.
   - [ ] **In-app (Linux):** on an empty scratch folder, "Ready to Install" shows the folder, the
     packs, a required size that grows with each pack and the volume's free space; Install starts
@@ -445,11 +449,11 @@ lists every check nobody has run yet.
 - [ ] **GAME-9** Detect installs: the install flow first looks for the installs other launchers
   know about, offers the shown region's and lists the rest in empty regions.
   - [ ] **In-app (Linux):** with no installs and another launcher's Global install on disk, Home's
-    Install Game offers it in "Existing Installation Detected!"; "Use Existing Installation" lists
-    it as "Genshin Impact (Global)" and Home shows Start Game.
+    Install/Locate Game offers it in "Existing Installation Detected!"; "Use Existing Installation"
+    lists it as "Genshin Impact (Global)" and Home shows Start Game.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
-  - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Install Game lists the
-    CN install, says "Added 1 detected installation." and Global stays on show.
+  - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Install/Locate Game lists
+    the CN install, says "Added 1 detected installation." and Global stays on show.
   - [ ] **In-app (Linux):** with Global listed in an empty folder, Quick Settings' Change Game
     Location on a game folder re-points the Global install with no detection, and Home shows
     Start Game; on a folder another install lists, or a CN game folder, it shows an error
@@ -473,6 +477,9 @@ lists every check nobody has run yet.
     removed and no job or Start Game can start on it.
   - [ ] **In-app (Linux):** tick "Delete Wine Prefix" on an install whose prefix is under
     `<data>/prefixes`; the prefix folder is gone after Uninstall. A prefix elsewhere offers no box.
+  - [x] **In-app (Linux):** same, with that prefix a symlink; the install leaves the list, the
+    link's target stays, and the toast reads "Unable to finish uninstalling <name>. Unable to
+    delete the Wine prefix."
   - [ ] **In-app (Linux):** on a scratch install with a `patch_swap` record and the patch in
     `Plugins`, Uninstall with the box unticked puts the original `Astrolabe.dll` back first, then
     drops the install; with the game running from it, "was not removed" shows and nothing changes.
@@ -496,8 +503,9 @@ lists every check nobody has run yet.
     `compass.toml` saves `launch_args = ["-popupwindow"]`.
   - [x] **In-app (Linux):** type more Start-up Arguments and, with the box still focused, press
     Retry; `compass.toml` saves them without a Tab.
-  - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "No game settings
-    found" with Retry; after one launch, Retry shows the four values.
+  - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "Please run the
+    game first to generate the necessary files…" with Retry; after one launch, Retry shows the
+    four values.
   - [ ] **In-app (Linux):** change a setting in the game, close it; the page shows the new value
     without a restart (pressing Retry is fine if `wineserver` hadn't saved yet).
   - [ ] **In-app (Linux):** with `WINEPREFIX=<prefix>/pfx wineserver -p` running, a pick shows
@@ -830,7 +838,7 @@ lists every check nobody has run yet.
     `ServerSha256` matches the new file before any launch, and the next Offline launch starts
     without the patch's hash error.
   - [ ] **In-app (Windows):** a portable YS Compass, with HKLM naming the installer's server,
-    refuses Offline with "is configured for offline use" and leaves HKLM alone.
+    refuses Offline with "is already registered as the Offline server" and leaves HKLM alone.
   - [ ] **In-app (Linux):** on a scratch game folder's prefix, an Offline launch writes
     `[Software\\Open Shen]` into `pfx/system.reg` with `Z:\` paths; the native server starts
     through the patch's sh wrapper and stops when the game exits.
@@ -963,8 +971,8 @@ lists every check nobody has run yet.
     start; `open-shen.toml` has `auto_create = true`, and a new player can log in. It starts off.
   - [ ] **In-app (Linux):** with `method = "relay"` in `compass.toml`'s `[network]`, the page
     shows the newer-version note, nothing can be changed, and the table is kept after a save.
-  - [ ] **In-app (Linux):** with Orca, Copy says "Copied", and moving through the methods reads
-    each description.
+  - [ ] **In-app (Linux):** with Orca, Copy says "Copied to Clipboard!", and moving through the
+    methods reads each description.
   - [x] **In-app (Linux):** Same Network lists each private address with its own Copy.
   - [ ] **In-app (Linux):** switch to Same Network and start; `open-shen.toml` binds `0.0.0.0`,
     the page asks for a restart to hand out the LAN address, and after Restart the note is gone
@@ -1067,7 +1075,7 @@ lists every check nobody has run yet.
     says a newer version set the mode.
   - [ ] **In-app (Windows):** same as the ban-risk check.
   - [x] **In-app (Linux):** with Enable Other Mods off in Quick Settings, the page shows the Mods
-    Off bar, saying the client patch isn't affected.
+    Off bar: "Other mods are currently disabled in Quick Settings."
   - [ ] **In-app (Linux):** with Enable Other Mods off on an Official install with a mod on, the Ban
     Risk bar is gone and the mod switches still toggle.
   - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page shows the Mods title,
@@ -1131,7 +1139,7 @@ lists every check nobody has run yet.
     Required" info bar.
   - [ ] **In-app (Linux):** with a runner picked, the same install shows "Start Game", and its
     tooltip names the version.
-  - [x] **In-app (Linux):** an empty folder listed for the region shows "Install Game" as one
+  - [x] **In-app (Linux):** an empty folder listed for the region shows "Install/Locate Game" as one
     full-width pill, with no chevron.
   - [ ] **In-app (Linux):** after a failed install, a red-tinted error info bar with the error
     glyph names the failure with Retry, and Retry runs the install again.

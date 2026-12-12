@@ -648,11 +648,6 @@ impl Shell {
         }
 
         let (games, server) = (self.games.clone(), self.open_shen.server.clone());
-        let description = if self.server_runs(cx) {
-            t("quit.description_server")
-        } else {
-            t("quit.description")
-        };
         window.open_dialog(cx, move |dialog, _, cx| {
             let (games, server) = (games.clone(), server.clone());
             let quit = PillButton::accent("quit-confirm", t("quit.confirm"))
@@ -674,7 +669,7 @@ impl Shell {
                 dialog,
                 DialogTheme::Informational,
                 t("quit.title"),
-                text!(description.clone()),
+                text!(t("quit.description")),
                 h_flex().gap(tokens::BUTTON_GAP).child(quit).child(keep),
                 cx,
             )
