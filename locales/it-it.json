@@ -129,7 +129,7 @@
   "installs.add": "Aggiungi un'installazione…",
   "installs.default_name": "Genshin Impact ({region})",
   "installs.picker": "Installazioni",
-  "job.cancelled": "Cancellato",
+  "job.cancelled": "Annullato",
   "job.error_busy": "Un'altra operazione è già in corso su questa installazione.",
   "job.error_chunks": "Impossibile scaricare alcuni file.",
   "job.error_download": "Download non riuscito.",
