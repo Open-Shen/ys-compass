@@ -426,7 +426,7 @@ impl Shell {
 
         // Only a Home on screen takes focus, or a rebuild behind a sub-page loses the user's place.
         if self.page == Page::Launcher && !self.inbox_open {
-            home.update(cx, |home, cx| home.focus_start(window, cx));
+            home.update(cx, Home::focus_start);
         }
 
         self.home = Some(home);

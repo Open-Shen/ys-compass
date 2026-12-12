@@ -227,6 +227,23 @@ pub(crate) fn phase_text(phase: JobPhase) -> String {
     }
 }
 
+/// What Home's opening focus does with Start in this state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OpeningFocus {
+    Take,
+    Wait,
+    Drop,
+}
+
+/// Only a game start takes it, so a stray Enter can't begin a download.
+pub(crate) fn opening_focus(state: PlayState) -> OpeningFocus {
+    match state {
+        PlayState::Play { .. } => OpeningFocus::Take,
+        PlayState::Checking | PlayState::Settling => OpeningFocus::Wait,
+        _ => OpeningFocus::Drop,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use compass_core::hyp::{Branch, GameRef};
@@ -554,5 +571,26 @@ mod tests {
             "Under a minute left",
             "seconds"
         );
+    }
+
+    #[test]
+    fn opening_focus_lands_only_on_a_game_start() {
+        let play = PlayState::Play { preload: None };
+        assert_eq!(opening_focus(play), OpeningFocus::Take);
+        for state in [PlayState::Checking, PlayState::Settling] {
+            assert_eq!(opening_focus(state), OpeningFocus::Wait, "{state:?}");
+        }
+        for state in [
+            PlayState::Update,
+            PlayState::Resume,
+            PlayState::Install { available: true },
+            PlayState::Missing,
+            PlayState::NeedsRunner,
+            PlayState::Running,
+            PlayState::Job,
+            PlayState::Removing,
+        ] {
+            assert_eq!(opening_focus(state), OpeningFocus::Drop, "{state:?}");
+        }
     }
 }
