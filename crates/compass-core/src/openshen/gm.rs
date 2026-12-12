@@ -47,7 +47,8 @@ impl GmError {
     pub fn is_cancelled(&self) -> bool {
         matches!(
             self,
-            Self::Autopatch(AutopatchError::Install(open_shen_install::Error::Cancelled))
+            Self::Autopatch(AutopatchError::Install(error))
+                if matches!(**error, open_shen_install::Error::Cancelled)
         )
     }
 }

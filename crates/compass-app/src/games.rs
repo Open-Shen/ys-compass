@@ -3216,9 +3216,9 @@ mod tests {
         use GmWanted::{NoLonger, Still};
 
         let cancelled = || {
-            Some(Err(GmError::Autopatch(AutopatchError::Install(
-                open_shen_install::Error::Cancelled,
-            ))))
+            Some(Err(GmError::Autopatch(
+                open_shen_install::Error::Cancelled.into(),
+            )))
         };
         let failed = || Some(Err(GmError::Schema(2)));
         let kept = || Some(Ok(PathBuf::from("gm/gm_overlay.dll")));

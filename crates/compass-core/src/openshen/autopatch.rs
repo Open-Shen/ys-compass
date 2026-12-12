@@ -10,28 +10,41 @@ use tokio::task::JoinError;
 #[derive(Debug, thiserror::Error)]
 pub enum AutopatchError {
     #[error("{0}")]
-    Install(#[from] open_shen_install::Error),
+    Install(#[source] Box<open_shen_install::Error>),
     #[error("manifest version `{0}` isn't safe to put in a URL")]
     BadVersion(String),
     #[error("download task: {0}")]
     Task(#[from] JoinError),
 }
 
+impl From<open_shen_install::Error> for AutopatchError {
+    fn from(error: open_shen_install::Error) -> Self {
+        Self::Install(Box::new(error))
+    }
+}
+
 impl AutopatchError {
     /// The short plain-text reason a server sent with a refusal, such as "No release yet.".
     pub fn server_reason(&self) -> Option<&str> {
-        match self {
-            // GitHub, its blob store and proxies answer with whole HTML or XML pages.
-            Self::Install(open_shen_install::Error::Status { reason, .. }) => reason
-                .as_deref()
-                .filter(|r| r.len() <= 200 && !r.contains(['\n', '\r']) && !r.starts_with('<')),
-            _ => None,
-        }
+        let Self::Install(error) = self else {
+            return None;
+        };
+        let open_shen_install::Error::Status { reason, .. } = &**error else {
+            return None;
+        };
+
+        // GitHub, its blob store and proxies answer with whole HTML or XML pages.
+        reason
+            .as_deref()
+            .filter(|r| r.len() <= 200 && !r.contains(['\n', '\r']) && !r.starts_with('<'))
     }
 }
 
 pub async fn fetch_manifest(stream: Stream) -> Result<Manifest, AutopatchError> {
-    let manifest = blocking(move || net::fetch_manifest(DEFAULT_AUTOPATCH, stream)).await??;
+    let manifest = blocking(move || {
+        net::fetch_manifest(DEFAULT_AUTOPATCH, stream).map_err(AutopatchError::from)
+    })
+    .await??;
     check_versions(&manifest)?;
 
     Ok(manifest)

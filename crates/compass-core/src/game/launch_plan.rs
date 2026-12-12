@@ -65,7 +65,7 @@ pub enum LaunchFilesError {
     #[error(transparent)]
     Mods(#[from] ModsError),
     #[error("client patch: {0}")]
-    Patch(#[from] open_shen_install::Error),
+    Patch(#[source] Box<open_shen_install::Error>),
     #[error(transparent)]
     PatchConfig(#[from] PatchConfigError),
     #[error("file access: {0}")]
@@ -122,17 +122,23 @@ enum Found {
     Unlisted,
 }
 
+impl From<open_shen_install::Error> for LaunchFilesError {
+    fn from(error: open_shen_install::Error) -> Self {
+        Self::Patch(Box::new(error))
+    }
+}
+
 impl LaunchFilesError {
     /// Is a file held by another process for a moment, as Windows does right after the game exits?
     pub fn is_transient(&self) -> bool {
-        let (Self::Io(io)
-        | Self::Game(GameError::Io(io))
-        | Self::Mods(ModsError::Io(io))
-        | Self::Patch(
-            open_shen_install::Error::Io(io) | open_shen_install::Error::File { source: io, .. },
-        )) = self
-        else {
-            return false;
+        let io = match self {
+            Self::Io(io) | Self::Game(GameError::Io(io)) | Self::Mods(ModsError::Io(io)) => io,
+            Self::Patch(patch) => match &**patch {
+                open_shen_install::Error::Io(io)
+                | open_shen_install::Error::File { source: io, .. } => io,
+                _ => return false,
+            },
+            _ => return false,
         };
 
         io.kind() == io::ErrorKind::ResourceBusy
@@ -2239,7 +2245,7 @@ mod tests {
             source: held,
         };
         assert!(
-            LaunchFilesError::Patch(moved).is_transient(),
+            LaunchFilesError::from(moved).is_transient(),
             "inside the patch's error"
         );
         let missing = io::Error::from(io::ErrorKind::NotFound);
