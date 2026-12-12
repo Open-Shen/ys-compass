@@ -113,7 +113,7 @@ and the plan files build on them without reopening them.
 - Mods may load on official servers, behind a ban-risk notice.
 - Tunnels: UPnP first (PCP and NAT-PMP are added if UPnP proves short), then frp and playit for
   public UDP, then Tailscale and ZeroTier for private networks. ngrok and cloudflared can't carry
-  the game's UDP traffic and aren't offered; the page lists them with that reason.
+  the game's UDP traffic and aren't offered.
 - UI: GPUI Kit 0.12 (`gpui-pre` 0.3.15), Tasteful system, deal recorded in `DESIGN.md`.
 - Conventions: Open Shen's, adapted (`.claude/rules/`, `docs/agents/`, `INDEX.md`, the in-app
   catalogue), with `rust-skills` and BeautifulRust as the Rust fallback.
