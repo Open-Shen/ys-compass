@@ -558,22 +558,6 @@ fn listed_names(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The folder's `*pkg_version` files, plain files only.
-fn pkg_version_files(folder: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-
-    entries
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            name.ends_with(PKG_VERSION) && entry.file_type().is_ok_and(|kind| kind.is_file())
-        })
-        .map(|entry| entry.path())
-        .collect()
-}
-
 /// Removes a file, a folder or a link, never what a link points at.
 pub(crate) fn remove_entry(path: &Path) -> io::Result<()> {
     let kind = fs::symlink_metadata(path)?.file_type();
@@ -670,6 +654,12 @@ fn relative_name(folder: &Path, path: &Path) -> String {
     let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
 
     parts.join("/").to_ascii_lowercase()
+}
+
+/// Is `path` the `/`-joined `folder` or under it?
+fn is_under(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// Windows removes a folder link or a junction as a folder; `remove_file` fails on one.
@@ -837,8 +827,8 @@ struct Written {
     whole: HashSet<String>,
     /// Written under, so a folder link here is followed.
     folders: HashSet<String>,
-    /// The data folder when no file list names what's under it yet.
-    unlisted_data: Option<String>,
+    /// Folders no file list covers, where every link counts but those under `Persistent`.
+    unlisted: Vec<String>,
 }
 
 /// Where a path sits among the written ones.
@@ -849,20 +839,43 @@ enum Place {
 }
 
 impl Written {
-    /// What a job writes: every file the `*pkg_version` lists name, and fischl's staging.
+    /// What a job writes: every file the `*pkg_version` lists name, the lists, and fischl's staging.
+    ///
+    /// Without the game's list the whole data folder counts, and a voice folder without its own.
     fn job(folder: &Path, region: Region) -> Self {
         let mut written = Self::default();
-        for list in pkg_version_files(folder) {
-            for name in listed_names(&list) {
-                written.add(&name);
+        let mut read = HashSet::new();
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !name.ends_with(PKG_VERSION) {
+                continue;
             }
+
+            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                for listed in listed_names(&entry.path()) {
+                    written.add(&listed);
+                    read.insert(name.clone());
+                }
+            }
+            written.whole.insert(name);
         }
 
-        if written.whole.is_empty() {
+        let data = region.data_folder().to_ascii_lowercase();
+        if !read.contains(PKG_VERSION) {
             written
                 .whole
                 .insert(region.executable().to_ascii_lowercase());
-            written.unlisted_data = Some(region.data_folder().to_ascii_lowercase());
+            written.unlisted.push(data.clone());
+        }
+
+        for pack in VoicePack::ALL {
+            let list = format!("audio_{}_{PKG_VERSION}", pack.folder_name());
+            if !read.contains(&list.to_ascii_lowercase()) {
+                let voice = format!("{data}/{AUDIO_ASSETS}/{}", pack.folder_name());
+                let voice = voice.to_ascii_lowercase();
+                written.add_parents(&voice);
+                written.unlisted.push(voice);
+            }
         }
 
         written
@@ -884,13 +897,16 @@ impl Written {
     }
 
     fn add(&mut self, name: &str) {
+        self.add_parents(name);
+        self.whole.insert(name.to_owned());
+    }
+
+    fn add_parents(&mut self, name: &str) {
         let mut folder = name;
         while let Some((parent, _)) = folder.rsplit_once('/') {
             self.folders.insert(parent.to_owned());
             folder = parent;
         }
-
-        self.whole.insert(name.to_owned());
     }
 
     fn place(&self, relative: &str) -> Option<Place> {
@@ -902,14 +918,13 @@ impl Written {
             return Some(Place::Folder);
         }
 
-        let rest = relative.strip_prefix(self.unlisted_data.as_deref()?)?;
-        if rest.is_empty() {
-            return Some(Place::Folder);
-        }
+        let unlisted = self
+            .unlisted
+            .iter()
+            .find(|folder| is_under(relative, folder))?;
+        let persistent = format!("{unlisted}/{}", PERSISTENT.to_ascii_lowercase());
 
-        let top = rest.strip_prefix('/')?.split('/').next()?;
-
-        (!top.eq_ignore_ascii_case(PERSISTENT)).then_some(Place::Folder)
+        (!is_under(relative, &persistent)).then_some(Place::Folder)
     }
 }
 
@@ -1804,6 +1819,50 @@ mod tests {
             matches!(&refused, Err(GameError::Shared(path)) if *path == folder.join("GenshinImpact_Data")),
             "{refused:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_file_list_is_refused_like_any_written_file() {
+        let outside = tempfile::tempdir().expect("temp dir");
+        let theirs = outside.path().join("pkg_version");
+        fs::write(&theirs, b"").expect("their list");
+        let dir = crowded_game_folder();
+        let list = dir.path().join("Audio_Japanese_pkg_version");
+        std::os::unix::fs::symlink(&theirs, &list).expect("link");
+
+        let refused = followed(dir.path());
+        assert!(
+            matches!(&refused, Err(GameError::Link(path)) if *path == list),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_voice_folder_without_its_list_has_every_link_under_it_checked() {
+        use std::os::unix::fs::symlink;
+
+        let outside = tempfile::tempdir().expect("temp dir");
+        fs::write(outside.path().join("mine.pck"), b"mine").expect("file");
+        let dir = crowded_game_folder();
+        let voice = dir
+            .path()
+            .join("GenshinImpact_Data/StreamingAssets/AudioAssets/Japanese");
+        fs::create_dir_all(&voice).expect("voice folder");
+        let pck = voice.join("1.pck");
+        symlink(outside.path().join("mine.pck"), &pck).expect("file link");
+
+        let refused = followed(dir.path());
+        assert!(
+            matches!(&refused, Err(GameError::Link(path)) if *path == pck),
+            "file: {refused:?}"
+        );
+
+        fs::remove_file(&pck).expect("unlinked");
+        symlink(outside.path(), voice.join("Banks")).expect("folder link");
+        let links = followed(dir.path()).expect("followed");
+        assert_eq!(links.len(), 1, "folder: {links:?}");
     }
 
     #[cfg(unix)]
