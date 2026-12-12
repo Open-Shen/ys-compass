@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use compass_core::game::{self, GameError};
+use compass_core::game::{self, GameError, LinkedFiles};
 use compass_core::settings::Install;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
@@ -70,8 +70,8 @@ impl RemoveInstall {
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let refusal = match (&self.removal, &self.scan) {
             (Removal::ListOnly, _) => None,
-            (Removal::DeleteFolder, None) => Some(t("remove.checking")),
-            (Removal::DeleteFolder, Some(scan)) => scan.refusal.clone(),
+            (Removal::DeleteFolder(_), None) => Some(t("remove.checking")),
+            (Removal::DeleteFolder(_), Some(scan)) => scan.refusal.clone(),
         };
         let reason = refusal.or_else(|| self.games.read(cx).busy_reason(&self.install.id));
         if let Some(reason) = reason {
@@ -178,7 +178,7 @@ fn scan(folder: &Path) -> Scan {
 impl Render for RemoveInstall {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let palette = tokens::palette(cx);
-        let deleting = self.removal == Removal::DeleteFolder;
+        let deleting = self.removal != Removal::ListOnly;
         let folder = self.install.folder.display().to_string();
         let body = if deleting {
             self.delete_warning(cx)
@@ -203,7 +203,7 @@ impl Render for RemoveInstall {
                     .checked(deleting)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.removal = if *checked {
-                            Removal::DeleteFolder
+                            Removal::DeleteFolder(LinkedFiles::Keep)
                         } else {
                             Removal::ListOnly
                         };

@@ -15,8 +15,8 @@ use fischl::games::{FailedChunk, GameDownloadOptions, GameDownloader, Operation}
 use tokio::sync::watch;
 
 use crate::game::{
-    GameError, Hold, Install, PatchRecord, UpdatePlan, Version, VoicePack, check_space,
-    remove_entry, select_manifests, update_plan,
+    FollowedLink, GameError, Hold, Install, LinkedFiles, PatchRecord, UpdatePlan, Version,
+    VoicePack, check_space, is_linked, refuse_listed, remove_entry, select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -143,6 +143,23 @@ pub struct JobSlot {
     busy: Busy,
 }
 
+/// Where a job's files go on their way in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Writes {
+    /// Into fischl's staging, then renamed over the game's.
+    Staged,
+    /// Straight into the game's files, since a followed link sits on their path.
+    InPlace,
+}
+
+/// What an update runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum UpdateStep {
+    Nothing,
+    Patch(PatchRecord),
+    Repair,
+}
+
 /// How a repair's space check treats the files already in the folder.
 #[derive(Clone, Copy, Debug)]
 enum OnDisk {
@@ -166,9 +183,14 @@ impl Jobs {
     /// Deletes an install's game files, holding its slot while it does.
     ///
     /// Refuses a folder that isn't a game and a running game.
-    /// A linked folder is deleted where it really is, and the link goes once that's gone.
+    /// `others` are the other listed installs' folders, which a delete never reaches.
     /// Returns the entries that weren't the game's and stayed.
-    pub async fn delete(&self, folder: PathBuf) -> Result<Vec<PathBuf>, JobError> {
+    pub async fn delete(
+        &self,
+        folder: PathBuf,
+        linked: LinkedFiles,
+        others: Vec<PathBuf>,
+    ) -> Result<Vec<PathBuf>, JobError> {
         let opened = folder.clone();
         let install = tokio::task::spawn_blocking(move || Install::open(&opened)).await??;
 
@@ -176,8 +198,19 @@ impl Jobs {
         refuse_running(&install).await?;
 
         let deleted = tokio::task::spawn_blocking(move || {
-            let kept = slot.install.delete()?;
-            if folder.is_symlink() && !folder.exists() {
+            let folder: PathBuf = folder.components().collect();
+            if !is_linked(&folder) {
+                return slot.install.delete(linked, &others);
+            }
+
+            if linked == LinkedFiles::Keep {
+                remove_entry(&folder)?;
+                return Ok(Vec::new());
+            }
+
+            refuse_listed(&folder, &others)?;
+            let kept = slot.install.delete(linked, &others)?;
+            if !folder.exists() {
                 remove_entry(&folder)?;
             }
 
@@ -231,24 +264,30 @@ impl JobSlot {
         job: Job,
         progress: &watch::Sender<JobProgress>,
         cancel: Arc<AtomicBool>,
+        others: Vec<PathBuf>,
     ) -> Result<(), JobError> {
         let install = &self.install;
         refuse_running(install).await?;
         stop_if_cancelled(&cancel)?;
 
         progress.send_replace(JobProgress::default());
-        let run = Run { install, client, progress, cancel, in_place: false };
         let fresh = matches!(job, Job::Install { .. });
-        let links = run
-            .blocking(move |install| {
-                if fresh {
-                    install.check_fresh()
-                } else {
-                    install.check()
-                }
-            })
-            .await?;
-        let run = Run { in_place: !links.is_empty(), ..run };
+        let checked = install.clone();
+        let links = tokio::task::spawn_blocking(move || {
+            if fresh {
+                checked.check_fresh(&others)
+            } else {
+                checked.check(&others)
+            }
+        })
+        .await??;
+
+        let writes = if links.is_empty() {
+            Writes::Staged
+        } else {
+            Writes::InPlace
+        };
+        let run = Run { install, client, progress, cancel, links, writes };
 
         let branches = client.branches(install.region()).await?;
         stop_if_cancelled(&run.cancel)?;
@@ -270,8 +309,8 @@ struct Run<'a> {
     client: &'a HypClient,
     progress: &'a watch::Sender<JobProgress>,
     cancel: Arc<AtomicBool>,
-    /// Writes through a followed link: fischl's moves and deletes don't cross one.
-    in_place: bool,
+    links: Vec<FollowedLink>,
+    writes: Writes,
 }
 
 impl Run<'_> {
@@ -279,15 +318,15 @@ impl Run<'_> {
         let build = self.client.build(self.install.region(), live, None).await?;
         stop_if_cancelled(&self.cancel)?;
         let manifests = select_manifests(&build.manifests, packs)?;
-        let (options, operation) = if self.in_place {
-            (self.repair_options(), Operation::Repair)
-        } else {
-            let needed = manifests
-                .iter()
-                .map(|manifest| manifest.stats.uncompressed_size)
-                .fold(0, u64::saturating_add);
-            check_space(self.install.folder(), needed)?;
-            (self.options(), Operation::Download)
+        let (uncompressed, compressed) = build_sizes(&manifests);
+        check_space(
+            self.install.folder(),
+            build_space(self.writes, uncompressed, compressed, None),
+        )?;
+
+        let (options, operation) = match self.writes {
+            Writes::Staged => (self.options(), Operation::Download),
+            Writes::InPlace => (self.repair_options(), Operation::Repair),
         };
 
         let runs = manifests
@@ -322,21 +361,12 @@ impl Run<'_> {
             })
             .await?;
 
-        if !self.in_place
-            && let Some(record) = resumable(unfinished, written, live)
-        {
-            return self.patch(live, record).await;
-        }
-
-        match update_plan(installed.as_ref(), live, Hold::Off) {
-            UpdatePlan::UpToDate | UpdatePlan::Held => Ok(()),
-            UpdatePlan::Patch { from } if !self.in_place => {
-                let record = PatchRecord { tag: live.tag, from, manifests: Vec::new() };
-                self.patch(live, record).await
-            }
-            UpdatePlan::Patch { .. } | UpdatePlan::Repair => {
-                self.repair(live, OnDisk::Ignored).await
-            }
+        let plan = update_plan(installed.as_ref(), live, Hold::Off);
+        let resumable = resumable(unfinished, written, live);
+        match update_step(plan, resumable, live.tag, self.writes) {
+            UpdateStep::Nothing => Ok(()),
+            UpdateStep::Patch(record) => self.patch(live, record).await,
+            UpdateStep::Repair => self.repair(live, OnDisk::Ignored).await,
         }
     }
 
@@ -456,19 +486,22 @@ impl Run<'_> {
         let packs = self.blocking(Install::voice_packs).await?;
         let manifests = select_manifests(&build.manifests, &packs)?;
 
-        // Through a link, files land on drives the folder's free space doesn't tell about.
-        if !self.in_place {
-            let present = match on_disk {
-                OnDisk::Reused => Some(self.blocking(Install::size_on_disk).await?),
-                OnDisk::Ignored => None,
-            };
+        let present = match on_disk {
+            OnDisk::Reused => {
+                let links = self.links.clone();
+                Some(
+                    self.blocking(move |install| install.size_on_disk(&links))
+                        .await?,
+                )
+            }
+            OnDisk::Ignored => None,
+        };
 
-            let total = manifests
-                .iter()
-                .map(|manifest| manifest.stats.uncompressed_size)
-                .fold(0, u64::saturating_add);
-            check_space(self.install.folder(), repair_space(total, present))?;
-        }
+        let (uncompressed, compressed) = build_sizes(&manifests);
+        check_space(
+            self.install.folder(),
+            build_space(self.writes, uncompressed, compressed, present),
+        )?;
 
         let options = self.repair_options();
         let runs = manifests
@@ -508,7 +541,7 @@ impl Run<'_> {
         }
     }
 
-    /// fischl prunes every file outside its manifest unless we hand it a keep set.
+    /// Options with an empty keep set, so fischl prunes nothing outside its manifest.
     fn repair_options(&self) -> GameDownloadOptions {
         GameDownloadOptions { keep_files: Some(Arc::default()), ..self.options() }
     }
@@ -622,6 +655,58 @@ fn full_size(build: Option<&SophonBuild>, manifest: &PatchManifest) -> u64 {
 /// Bytes a repair needs free: the build, less what's on disk when it's reusable.
 fn repair_space(total: u64, present: Option<u64>) -> u64 {
     present.map_or(total, |present| total.saturating_sub(present))
+}
+
+/// The uncompressed and compressed size of `manifests` together.
+fn build_sizes(manifests: &[&BuildManifest]) -> (u64, u64) {
+    manifests
+        .iter()
+        .fold((0, 0), |(uncompressed, compressed), manifest| {
+            (
+                uncompressed.saturating_add(manifest.stats.uncompressed_size),
+                compressed.saturating_add(manifest.stats.compressed_size),
+            )
+        })
+}
+
+/// Bytes the game folder's own drive needs free for a build, `present` of it reusable.
+///
+/// In place only fischl's chunks land there, never more than the compressed download.
+fn build_space(writes: Writes, uncompressed: u64, compressed: u64, present: Option<u64>) -> u64 {
+    let missing = repair_space(uncompressed, present);
+    match writes {
+        Writes::Staged => missing,
+        Writes::InPlace => missing.min(compressed),
+    }
+}
+
+/// Picks what an update runs, picking up an unfinished patch first.
+///
+/// In place it repairs, since fischl's patch can't move or delete through a link.
+fn update_step(
+    plan: UpdatePlan,
+    resumable: Option<PatchRecord>,
+    live: Version,
+    writes: Writes,
+) -> UpdateStep {
+    if writes == Writes::InPlace {
+        return match plan {
+            UpdatePlan::UpToDate | UpdatePlan::Held => UpdateStep::Nothing,
+            UpdatePlan::Patch { .. } | UpdatePlan::Repair => UpdateStep::Repair,
+        };
+    }
+
+    if let Some(record) = resumable {
+        return UpdateStep::Patch(record);
+    }
+
+    match plan {
+        UpdatePlan::UpToDate | UpdatePlan::Held => UpdateStep::Nothing,
+        UpdatePlan::Patch { from } => {
+            UpdateStep::Patch(PatchRecord { tag: live, from, manifests: Vec::new() })
+        }
+        UpdatePlan::Repair => UpdateStep::Repair,
+    }
 }
 
 /// The version a preload starts from, which has to be the live one.
@@ -742,7 +827,7 @@ mod tests {
         std::fs::write(folder.join("save.txt"), b"mine").expect("note");
 
         let kept = Jobs::default()
-            .delete(folder.clone())
+            .delete(folder.clone(), LinkedFiles::Keep, Vec::new())
             .await
             .expect("deletes");
         assert_eq!(kept.len(), 1, "{kept:?}");
@@ -755,7 +840,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("photo.png"), b"").expect("file");
 
-        let refused = Jobs::default().delete(dir.path().to_owned()).await;
+        let refused = Jobs::default()
+            .delete(dir.path().to_owned(), LinkedFiles::Keep, Vec::new())
+            .await;
         assert!(
             matches!(refused, Err(JobError::Game(GameError::NotAGameFolder(_)))),
             "{refused:?}"
@@ -764,14 +851,40 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn delete_through_a_linked_game_folder_removes_the_real_folder_and_the_link() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let folder = game_folder(dir.path());
-        let link = dir.path().join("link");
+    fn linked_game_folder(parent: &std::path::Path) -> (PathBuf, PathBuf) {
+        let folder = game_folder(parent);
+        let link = parent.join("link");
         std::os::unix::fs::symlink(&folder, &link).expect("link");
+        (folder, link)
+    }
 
-        let kept = Jobs::default().delete(link.clone()).await;
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_of_a_linked_game_folder_keeping_linked_files_removes_only_the_link() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (folder, link) = linked_game_folder(dir.path());
+        let trailing = PathBuf::from(format!("{}/", link.display()));
+
+        let kept = Jobs::default()
+            .delete(trailing, LinkedFiles::Keep, Vec::new())
+            .await;
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(link.symlink_metadata().is_err(), "link gone");
+        assert!(
+            folder.join("GenshinImpact.exe").exists(),
+            "real folder kept"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_of_a_linked_game_folder_deleting_linked_files_removes_both() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (folder, link) = linked_game_folder(dir.path());
+
+        let kept = Jobs::default()
+            .delete(link.clone(), LinkedFiles::Delete, Vec::new())
+            .await;
         assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
         assert!(!folder.exists(), "real folder gone");
         assert!(link.symlink_metadata().is_err(), "link gone");
@@ -779,19 +892,39 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn delete_through_a_linked_game_folder_keeps_the_link_while_files_stay() {
+    async fn delete_through_a_link_keeps_the_link_while_files_stay() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let folder = game_folder(dir.path());
+        let (folder, link) = linked_game_folder(dir.path());
         std::fs::write(folder.join("save.txt"), b"mine").expect("note");
-        let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&folder, &link).expect("link");
 
-        let kept = Jobs::default().delete(link.clone()).await;
+        let kept = Jobs::default()
+            .delete(link.clone(), LinkedFiles::Delete, Vec::new())
+            .await;
         assert!(kept.is_ok_and(|kept| kept.len() == 1), "kept the note");
         assert!(
             link.join("save.txt").exists(),
             "link still leads to the note"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_through_a_link_refuses_another_listed_installs_folder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (folder, link) = linked_game_folder(dir.path());
+
+        let refused = Jobs::default()
+            .delete(link.clone(), LinkedFiles::Delete, vec![folder.clone()])
+            .await;
+        assert!(
+            matches!(refused, Err(JobError::Game(GameError::LinkIntoGame(_)))),
+            "{refused:?}"
+        );
+        assert!(
+            folder.join("GenshinImpact.exe").exists(),
+            "other install kept"
+        );
+        assert!(link.symlink_metadata().is_ok(), "link kept");
     }
 
     #[tokio::test]
@@ -803,7 +936,9 @@ mod tests {
         let (progress, _) = watch::channel(JobProgress::default());
 
         let cancel = Arc::new(AtomicBool::new(true));
-        let result = slot.run(&client, Job::Repair, &progress, cancel).await;
+        let result = slot
+            .run(&client, Job::Repair, &progress, cancel, Vec::new())
+            .await;
         assert!(matches!(result, Err(JobError::Cancelled)), "{result:?}");
     }
 
@@ -815,7 +950,9 @@ mod tests {
         let install = Install::open(&folder).expect("opens");
         let _slot = jobs.claim(&install).expect("claims");
 
-        let refused = jobs.delete(folder.clone()).await;
+        let refused = jobs
+            .delete(folder.clone(), LinkedFiles::Keep, Vec::new())
+            .await;
         assert!(matches!(refused, Err(JobError::Busy)), "{refused:?}");
         assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
     }
@@ -903,6 +1040,75 @@ mod tests {
         assert_eq!(repair_space(100, Some(30)), 70, "reused");
         assert_eq!(repair_space(100, Some(300)), 0, "more on disk");
         assert_eq!(repair_space(100, None), 100, "ignored");
+    }
+
+    #[test]
+    fn an_update_in_place_repairs_where_it_would_patch() {
+        let unfinished = record("7.3.0", "7.2.0", &["game"]);
+        let patch = UpdatePlan::Patch { from: version("7.2.0") };
+        let live = version("7.3.0");
+
+        let fresh = PatchRecord {
+            tag: live,
+            from: version("7.2.0"),
+            manifests: Vec::new(),
+        };
+        assert_eq!(
+            update_step(patch, None, live, Writes::Staged),
+            UpdateStep::Patch(fresh),
+            "staged patch"
+        );
+        assert_eq!(
+            update_step(
+                UpdatePlan::Repair,
+                Some(unfinished.clone()),
+                live,
+                Writes::Staged
+            ),
+            UpdateStep::Patch(unfinished.clone()),
+            "resumed"
+        );
+        assert_eq!(
+            update_step(patch, Some(unfinished), live, Writes::InPlace),
+            UpdateStep::Repair,
+            "in place"
+        );
+        assert_eq!(
+            update_step(UpdatePlan::UpToDate, None, live, Writes::InPlace),
+            UpdateStep::Nothing,
+            "up to date"
+        );
+        assert_eq!(
+            update_step(UpdatePlan::Held, None, live, Writes::Staged),
+            UpdateStep::Nothing,
+            "held"
+        );
+        assert_eq!(
+            update_step(UpdatePlan::Repair, None, live, Writes::Staged),
+            UpdateStep::Repair,
+            "repair"
+        );
+    }
+
+    #[test]
+    fn in_place_the_folders_drive_needs_room_for_the_chunks_only() {
+        assert_eq!(build_space(Writes::Staged, 100, 40, None), 100, "staged");
+        assert_eq!(
+            build_space(Writes::Staged, 100, 40, Some(70)),
+            30,
+            "staged, reused"
+        );
+        assert_eq!(build_space(Writes::InPlace, 100, 40, None), 40, "in place");
+        assert_eq!(
+            build_space(Writes::InPlace, 100, 40, Some(70)),
+            30,
+            "in place, reused"
+        );
+        assert_eq!(
+            build_space(Writes::InPlace, 100, 40, Some(100)),
+            0,
+            "all there"
+        );
     }
 
     #[test]

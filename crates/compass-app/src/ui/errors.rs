@@ -181,6 +181,9 @@ fn files_error_text(error: &LaunchFilesError) -> String {
         LaunchFilesError::LeftoverPatch => leftover_text(Leftover::Patch),
         LaunchFilesError::StaleBackup => leftover_text(Leftover::StaleBackup),
         LaunchFilesError::MovedAside(_) => t("launch.moved_aside"),
+        LaunchFilesError::PatchThroughLink(path) => {
+            tf("launch.patch_linked", &[("path", &path.display())])
+        }
         LaunchFilesError::Patch(_) => t("launch.patch_failed"),
         LaunchFilesError::Mods(_) | LaunchFilesError::PatchConfig(_) | LaunchFilesError::Io(_) => {
             t("launch.files_failed")
@@ -244,7 +247,10 @@ pub(crate) fn game_error_text(error: &GameError) -> String {
         GameError::LinkOverlaps(path) => {
             tf("job.error_link_overlaps", &[("path", &path.display())])
         }
-        GameError::LinkIntoGame(path) => tf("job.error_link", &[("path", &path.display())]),
+        GameError::Link(path) => tf("job.error_link", &[("path", &path.display())]),
+        GameError::LinkIntoGame(path) => {
+            tf("job.error_link_into_game", &[("path", &path.display())])
+        }
         GameError::LinkedFolder(path) => {
             tf("job.error_linked_folder", &[("path", &path.display())])
         }

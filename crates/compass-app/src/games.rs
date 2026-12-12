@@ -15,7 +15,7 @@ use compass_core::compat::{
 };
 use compass_core::game::{
     self, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal,
-    VoicePack, launch_plan, watch_game,
+    LinkedFiles, VoicePack, launch_plan, watch_game,
 };
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
@@ -74,7 +74,7 @@ impl JobKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Removal {
     ListOnly,
-    DeleteFolder,
+    DeleteFolder(LinkedFiles),
 }
 
 /// Should removing an install also delete its Wine prefix?
@@ -568,6 +568,7 @@ impl Games {
                 (self.client.clone(), self.jobs.clone(), Arc::clone(&cancel));
             let (files, persist) = (launch_files(install), self.persister(&install.id, cx));
             let backup_root = swap::backup_root(self.data_dir(cx), &install.id.0);
+            let others = self.other_folders(&install.id, cx);
             let folder = install.folder.clone();
             #[cfg(windows)]
             let unlocked = install.folder.clone();
@@ -598,7 +599,8 @@ impl Games {
                         JobKind::Preload => Job::Preload,
                         JobKind::Repair => Job::Repair,
                     };
-                    slot.run(&client, job, &progress_sender, cancel).await
+                    slot.run(&client, job, &progress_sender, cancel, others)
+                        .await
                 }
                 .await;
                 done_sender.send(result).ok();
@@ -753,6 +755,18 @@ impl Games {
         cx.emit(GamesEvent::LaunchFailed { name, error });
     }
 
+    /// The folders of every listed install but `id`, which no job or launch may reach.
+    pub(crate) fn other_folders(&self, id: &InstallId, cx: &App) -> Vec<PathBuf> {
+        self.store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .filter(|install| install.id != *id)
+            .map(|install| install.folder.clone())
+            .collect()
+    }
+
     fn listed(&self, id: &InstallId, cx: &App) -> Option<Install> {
         self.store
             .read(cx)
@@ -780,10 +794,12 @@ impl Games {
         let (cancel, cancelled) = watch::channel(false);
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
+        let others = self.other_folders(&install.id, cx);
         let run = runtime::spawn(cx, async move {
             let ended = run_launch(
                 launched,
                 data_dir,
+                others,
                 persist,
                 download,
                 cancelled,
@@ -1165,22 +1181,23 @@ impl Games {
             install.name.clone(),
             install.folder.clone(),
         );
-        if removal == Removal::ListOnly {
+        let Removal::DeleteFolder(linked) = removal else {
             #[cfg(windows)]
             on_broker(crate::broker::leave(folder), cx);
             self.forget(&id, cx);
             Self::delete_prefix(prefix, name, cx);
             return;
-        }
+        };
 
         let (done_sender, done) = oneshot::channel();
-        let jobs = self.jobs.clone();
+        let (jobs, others) = (self.jobs.clone(), self.other_folders(&id, cx));
         #[cfg(windows)]
         let unlocked = folder.clone();
         let run = runtime::spawn(cx, async move {
             #[cfg(windows)]
             let _unlocked = crate::broker::unlock(unlocked).await;
-            done_sender.send(jobs.delete(folder).await).ok();
+            let deleted = jobs.delete(folder, linked, others).await;
+            done_sender.send(deleted).ok();
         });
 
         self.removing.insert(id.clone());
@@ -1382,6 +1399,7 @@ fn write_launch_files(install: &mut Install, files: &LaunchFiles) {
 async fn run_launch(
     launched: Install,
     data_dir: PathBuf,
+    others: Vec<PathBuf>,
     persist: Persister,
     download: RuntimeDownload,
     mut cancelled: watch::Receiver<bool>,
@@ -1416,7 +1434,13 @@ async fn run_launch(
         };
 
         stage_files(
-            &launched, &game, &data_dir, &plan, client, &mut files, &persist,
+            &game,
+            &backup_root,
+            &plan,
+            client,
+            &mut files,
+            &persist,
+            &others,
         )
         .await?;
         let stop = launch(
@@ -1643,20 +1667,21 @@ fn installer_target(install: &Install, data_dir: &Path) -> Option<offline::Targe
 
 /// Puts the plan's patch and mods in the game folder.
 async fn stage_files(
-    install: &Install,
     game: &game::Install,
-    data_dir: &Path,
+    backup_root: &Path,
     plan: &LaunchPlan,
     client: Option<PathBuf>,
     files: &mut LaunchFiles,
     persist: &Persister,
+    others: &[PathBuf],
 ) -> Result<(), LaunchError> {
     let (game, mods) = (game.clone(), plan.mods.clone());
-    let backup_root = swap::backup_root(data_dir, &install.id.0);
+    let (backup_root, others) = (backup_root.to_owned(), others.to_vec());
     let (mut staged, persist) = (files.clone(), persist.clone());
     let (staged, result) = tokio::task::spawn_blocking(move || {
         let result = game::stage(
             &game,
+            &others,
             &mods,
             client.as_deref(),
             &backup_root,
