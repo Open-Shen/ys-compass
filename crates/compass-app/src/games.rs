@@ -868,6 +868,7 @@ impl Games {
             progress: runtime_sender,
         };
         let (cancel, cancelled) = watch::channel(false);
+        let (gm_sender, gm_wanted) = oneshot::channel();
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
         let run = runtime::spawn(cx, async move {
@@ -878,6 +879,7 @@ impl Games {
                 download,
                 cancelled,
                 state_sender,
+                gm_sender,
             );
             done_sender.send(ended.await).ok();
         });
@@ -885,6 +887,14 @@ impl Games {
         let session = Session { started: None, step: None, cancel, _run: run };
         self.sessions.insert(install.id.clone(), session);
         cx.notify();
+
+        // The launch places the kept panel, so an update it finds lands for the next one.
+        cx.spawn(async move |this, cx| {
+            if gm_wanted.await.is_ok() {
+                this.update(cx, Self::fetch_gm).ok();
+            }
+        })
+        .detach();
 
         let id = install.id.clone();
         cx.spawn(async move |this, cx| {
@@ -1476,6 +1486,7 @@ async fn run_launch(
     download: RuntimeDownload,
     mut cancelled: watch::Receiver<bool>,
     state: watch::Sender<GameState>,
+    gm_wanted: oneshot::Sender<()>,
 ) -> (Result<GameState, LaunchError>, Option<LaunchFilesError>) {
     let game = match open_or_prepare(launched.folder.clone(), None).await {
         Ok(game) => game,
@@ -1489,7 +1500,7 @@ async fn run_launch(
         let fetch_cancelled = cancelled.clone();
         let ready = async {
             let (plan, client) =
-                plan_and_fetch(&launched, &game, &data_dir, &fetch_cancelled).await?;
+                plan_and_fetch(&launched, &game, &data_dir, fetch_cancelled, gm_wanted).await?;
             let prepared = prepare(&launched, &data_dir, download).await?;
             Ok::<_, LaunchError>((plan, client, prepared))
         };
@@ -1543,11 +1554,14 @@ async fn run_launch(
 }
 
 /// Plans the launch and fetches the client patch and GM panel it needs.
+///
+/// A GM panel it can't have leaves it out; the game starts without it.
 async fn plan_and_fetch(
     install: &Install,
     game: &game::Install,
     data_dir: &Path,
-    cancelled: &watch::Receiver<bool>,
+    cancelled: watch::Receiver<bool>,
+    gm_wanted: oneshot::Sender<()>,
 ) -> Result<(LaunchPlan, Option<PathBuf>), LaunchError> {
     let mut plan = {
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
@@ -1565,28 +1579,14 @@ async fn plan_and_fetch(
         let version = tokio::task::spawn_blocking(move || game.installed_version()).await?;
         gm::fits(install.region.known(), version.ok().flatten())
     };
-    if gm_fits && let Some(panel) = gm_for_launch(data_dir, cancelled).await {
-        plan.mods.add_gm_overlay(panel);
+    if gm_fits {
+        gm_wanted.send(()).ok();
+        if let Some(panel) = gm::for_launch(data_dir, &install.id.0, cancelled).await {
+            plan.mods.add_gm_overlay(panel);
+        }
     }
 
     Ok((plan, client))
-}
-
-/// The GM panel, or none when it can't be had; the game starts without it then.
-async fn gm_for_launch(data_dir: &Path, cancelled: &watch::Receiver<bool>) -> Option<PathBuf> {
-    let cancelled = cancelled.clone();
-    let stop = move |_, _| {
-        if *cancelled.borrow() {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    };
-
-    gm::fetch(data_dir, stop)
-        .await
-        .inspect_err(|error| warn!("starting without the GM panel: {error}"))
-        .ok()
 }
 
 /// Readies the server the offline patch starts: its files, its config and, on Windows, HKLM.

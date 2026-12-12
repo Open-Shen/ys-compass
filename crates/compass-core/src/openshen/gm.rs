@@ -2,12 +2,13 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use open_shen_install::astrolabe::sha256_file;
 use open_shen_install::config::{DEFAULT_AUTOPATCH, LATEST};
 use open_shen_install::net::{self, Download, Manifest, Release};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use tracing::{info, warn};
 
 use super::autopatch::{self, AutopatchError};
@@ -16,8 +17,11 @@ use crate::hyp::Region;
 
 const GM_DIR: &str = "gm";
 const GM_FILE: &str = "gm_overlay.dll";
+const LAUNCH_DIR: &str = "launch";
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MANIFEST_LIMIT: u64 = 64 * 1024;
+/// How long a launch with no kept panel waits for one before starting without it.
+const LAUNCH_WAIT: Duration = Duration::from_secs(15);
 
 /// Two fetches at once would write one `.part` file between them.
 static FETCHING: Mutex<()> = Mutex::const_new(());
@@ -81,6 +85,62 @@ pub async fn fetch(
     let fetched = download_latest(&path, progress).await;
 
     or_kept(fetched, path)
+}
+
+/// A launch's own copy of the panel, so an update landing mid-launch can't change what it places.
+///
+/// With none kept, it waits up to `LAUNCH_WAIT` for one, then gives up.
+pub async fn for_launch(
+    data_dir: &Path,
+    install: &str,
+    cancelled: watch::Receiver<bool>,
+) -> Option<PathBuf> {
+    if !gm_file(data_dir).is_file() {
+        let deadline = Instant::now() + LAUNCH_WAIT;
+        let stop = move |_, _| {
+            if *cancelled.borrow() || Instant::now() >= deadline {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
+
+        match tokio::time::timeout(LAUNCH_WAIT, fetch(data_dir, stop)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                warn!("starting without the GM panel: {error}");
+                return None;
+            }
+            Err(_) => {
+                warn!("starting without the GM panel, it took over {LAUNCH_WAIT:?}");
+                return None;
+            }
+        }
+    }
+
+    let (kept, copy) = (gm_file(data_dir), launch_file(data_dir, install));
+    tokio::task::spawn_blocking(move || copy_for_launch(&kept, &copy))
+        .await
+        .unwrap_or_else(|error| Err(io::Error::other(error)))
+        .inspect_err(|error| warn!("starting without the GM panel, it wasn't copied: {error}"))
+        .ok()
+}
+
+fn launch_file(data_dir: &Path, install: &str) -> PathBuf {
+    data_dir
+        .join(GM_DIR)
+        .join(LAUNCH_DIR)
+        .join(format!("{install}.dll"))
+}
+
+fn copy_for_launch(kept: &Path, copy: &Path) -> io::Result<PathBuf> {
+    if let Some(dir) = copy.parent() {
+        fs::create_dir_all(dir)?;
+    }
+
+    fs::copy(kept, copy)?;
+
+    Ok(copy.to_owned())
 }
 
 fn or_kept(fetched: Result<(), GmError>, kept: PathBuf) -> Result<PathBuf, GmError> {
@@ -151,8 +211,6 @@ fn fetch_manifest() -> Result<Manifest, GmError> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
 
     /// Captured from autopatch on 12-11-2026.
@@ -262,6 +320,27 @@ mod tests {
             or_kept(Ok(()), kept.clone()).expect("fetched"),
             kept,
             "fetched"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_launch_places_its_own_copy_of_the_kept_panel() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let kept = gm_file(dir.path());
+        fs::create_dir_all(kept.parent().expect("gm dir")).expect("gm dir");
+        fs::write(&kept, b"0.1.0").expect("kept");
+        let (_cancel, cancelled) = watch::channel(false);
+
+        let copy = for_launch(dir.path(), "global-1", cancelled)
+            .await
+            .expect("a copy");
+        fs::write(&kept, b"0.2.0").expect("updated");
+
+        assert_ne!(copy, kept, "a copy, not the kept file");
+        assert_eq!(
+            fs::read(&copy).expect("copy"),
+            b"0.1.0",
+            "unchanged by the update"
         );
     }
 }
