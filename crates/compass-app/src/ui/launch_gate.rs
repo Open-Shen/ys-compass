@@ -216,6 +216,7 @@ pub(crate) fn offer_fix(
                 },
             )
         });
+
         let anyway = matches!(leftover, Leftover::Foreign { original: false }).then(|| {
             let (games, id) = (games.clone(), id.clone());
             PillButton::standard("leftover-anyway", t("launch.launch_anyway")).on_click(
@@ -276,6 +277,7 @@ fn save_as_mod(
             let then = Box::new(move |cx: &mut App| {
                 games.update(cx, |games, cx| games.fix_leftover(&id, leftover, cx));
             });
+
             cx.update(|window, cx| {
                 mods.update(cx, |page, cx| {
                     page.save_file(Saving { file, then }, window, cx);

@@ -452,6 +452,7 @@ pub fn restore_leftover_patch(
                 current.as_deref(),
                 &log_note,
             )?;
+
             put_back_listed(game, backup_root, &known)
         }
         Found::Official | Found::Foreign => put_back_listed(game, backup_root, &known),
@@ -465,7 +466,9 @@ pub fn restore_leftover_patch(
     if let Some(swap) = swap {
         forget_swap(game, &swap, files, persist)?;
     }
+
     clean_placement(game, files, persist)?;
+
     restored
 }
 
@@ -572,6 +575,7 @@ fn named_like(folder: &Path, name: &str) -> Vec<PathBuf> {
         .map(|entry| entry.path())
         .collect();
     found.sort();
+
     found
 }
 
@@ -628,6 +632,7 @@ fn astrolabe_file(game: &Install) -> PathBuf {
 fn md5_file(path: &Path) -> io::Result<String> {
     let mut hasher = Md5::new();
     io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+
     Ok(format!("{:x}", hasher.finalize()))
 }
 

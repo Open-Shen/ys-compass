@@ -1173,6 +1173,7 @@ impl Games {
         let copy = foreign_dir(self.data_dir(cx))
             .join("save")
             .join(FOREIGN_FILE);
+
         cx.background_spawn(async move {
             let copied = folder
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
