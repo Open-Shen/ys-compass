@@ -67,6 +67,8 @@ enum Remote<T> {
 /// Whose links the social rail shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SocialSource {
+    /// Offline shows no rail.
+    Hidden,
     HoYoverse,
     /// The saved Hosted address, none while unset.
     Hosted(Option<String>),
@@ -85,7 +87,7 @@ impl SocialSource {
             Self::Local { data_dir, port } => {
                 Some(format!("http://{}", local_http_address(port, &data_dir)))
             }
-            Self::HoYoverse => None,
+            Self::Hidden | Self::HoYoverse => None,
         }
     }
 }
@@ -2266,7 +2268,8 @@ fn social_source(install: &Install, data_dir: PathBuf) -> SocialSource {
         Some(ServerMode::LocalServer) => {
             SocialSource::Local { data_dir, port: install.server.http_port }
         }
-        Some(ServerMode::Official | ServerMode::Offline) | None => SocialSource::HoYoverse,
+        Some(ServerMode::Offline) => SocialSource::Hidden,
+        Some(ServerMode::Official) | None => SocialSource::HoYoverse,
     }
 }
 
