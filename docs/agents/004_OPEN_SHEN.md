@@ -1210,8 +1210,8 @@ verified local copy is tried; the md5 comes from `pkg_version` and the fetch che
 manifest's; only `Plugins/Astrolabe.dll` is checked; an unsaved foreign file is renamed aside,
 never deleted; with no original beside it the dialog adds Launch Anyway.
 
-`vendor/fischl`: `GameDownloadOptions::only_files: Option<HashSet<String>>`. A Sophon download,
-repair or install keeps only the manifest files named there, spelled as the manifest spells them
+`vendor/fischl`: `GameDownloadOptions::only_files: Option<HashSet<String>>`. A Sophon download
+or repair keeps only the manifest files named there, spelled as the manifest spells them
 after `safe_relative_path`; totals come from the kept files.
 
 `compass-core`:

@@ -19,8 +19,8 @@ this folder with a git dependency once it does.
 - Changed (12-11-2026): `FischlError::Other` forwards its error's `source()`.
 - Changed (12-11-2026): `setup_client`'s HTTP/2 client drops `http2_adaptive_window`, which made
   HoYoverse's CDN close a Sophon manifest's stream after about 1 MB ("broken pipe").
-- Changed (12-12-2026): `GameDownloadOptions::only_files` cuts a Sophon download, install or
-  repair to the manifest files it names; a repair still keeps every listed file from pruning.
+- Changed (12-12-2026): `GameDownloadOptions::only_files` cuts a Sophon download or repair to
+  the manifest files it names; a repair still keeps every listed file from pruning.
 
 Nothing else differs from the zip. Until fischl v2's repository is released, fixes are patched
 here by the human's call, each listed above and in `docs/agents/008_UPSTREAM.md` item 20, and sent
