@@ -74,7 +74,13 @@ fn run() -> Result<()> {
         .context("start the tokio runtime")?;
 
     #[cfg(windows)]
-    runtime.spawn(broker::start_for_session());
+    runtime.spawn(broker::start_for_session(
+        settings
+            .installs
+            .iter()
+            .map(|install| install.folder.clone())
+            .collect(),
+    ));
 
     ui::run(
         SettingsStore::new(data_dir, settings_path, settings),

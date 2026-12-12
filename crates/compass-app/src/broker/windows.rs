@@ -1,18 +1,20 @@
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString, c_void};
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
-use std::{env, io, process, ptr, slice};
+use std::{env, io, mem, process, ptr, slice};
 
-use compass_core::game::{LaunchSpec, without_verbatim_prefix};
+use compass_core::game::{self, LaunchSpec, without_verbatim_prefix};
 use compass_core::openshen;
 use compass_core::openshen::local::ServerPaths;
 use compass_core::openshen::offline::{self, Layout, Target};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
+use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 use tokio::time;
 use tracing::{debug, info, warn};
@@ -33,16 +35,27 @@ use windows_sys::Win32::Security::{
     GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_NAME_NORMALIZED, FILE_SHARE_READ, GetFinalPathNameByHandleW, VOLUME_NAME_DOS,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_NAME_NORMALIZED,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileAttributeTagInfo, FileIdInfo,
+    GetDriveTypeW, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
+    GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, SECURITY_IDENTIFICATION,
+    VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::Ioctl::{
+    FSCTL_GET_EXTERNAL_BACKING, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_FILE_USN_DATA,
+    FSCTL_WRITE_USN_CLOSE_RECORD, USN_JOURNAL_DATA_V0, USN_RECORD_V2, WOF_EXTERNAL_INFO,
+};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
 };
@@ -50,34 +63,185 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_H
 use windows_sys::core::BOOL;
 
 use super::{
-    BrokerError, LaunchRequest, PIPE_PREFIX, RegisterRequest, Reply, Request, arguments,
-    check_launch, check_register, encode_frame, is_publisher, parse_arguments, read_frame, send,
-    write_frame,
+    BrokerError, GameRequest, Holds, LaunchRequest, PIPE_PREFIX, RegisterRequest, ReleaseRequest,
+    Reply, Request, Stamp, WOF_REPARSE_TAG, arguments, check_game, check_launch, check_register,
+    encode_frame, is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame,
+    send, unsettled, untouched, write_frame,
 };
+
+/// `PHCM_EXPOSE_PLACEHOLDERS`, from ntifs.h.
+const EXPOSE_PLACEHOLDERS: i8 = 2;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Long enough for Defender to scan a freshly updated game before it starts.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Compass's one connection to the broker, `None` until it starts or after it's lost.
-static BROKER: Mutex<Option<NamedPipeServer>> = Mutex::const_new(None);
+/// The broker's game exes that passed a full check, by canonical path, held deny-write as a lock.
+type Locks = HashMap<PathBuf, Held>;
 
-/// Starts the broker for the session behind one UAC prompt.
+/// A game exe's deny-write handle, and its journal stamp from before the checks ran.
+struct Held {
+    file: File,
+    stamp: Stamp,
+}
+
+static BROKER: Mutex<Broker> = Mutex::const_new(Broker { pipe: None, holds: Holds::new() });
+
+struct Broker {
+    /// Compass's one connection to the broker, `None` until it starts or after it's lost.
+    pipe: Option<NamedPipeServer>,
+    holds: Holds,
+}
+
+/// May a request start a broker, and with it a UAC prompt?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Prompt {
+    Allowed,
+    Never,
+}
+
+/// A game the broker let go of for a job, checked and locked again once this drops.
+pub(crate) struct Unlocked(PathBuf);
+
+impl Drop for Unlocked {
+    fn drop(&mut self) {
+        let folder = mem::take(&mut self.0);
+        match Handle::try_current() {
+            // Detached, since `relock` logs its own failure.
+            Ok(runtime) => drop(runtime.spawn(relock(folder))),
+            Err(error) => warn!(
+                "the game in {} stays unlocked, no runtime to lock it on: {error}",
+                folder.display()
+            ),
+        }
+    }
+}
+
+/// Starts the broker for the session behind one UAC prompt, then has it lock each listed game.
 ///
-/// A decline only logs.
-pub(crate) async fn start_for_session() {
+/// A decline or a refusal only logs.
+pub(crate) async fn start_for_session(folders: Vec<PathBuf>) {
     let mut broker = BROKER.lock().await;
     match start().await {
-        Ok(pipe) => *broker = Some(pipe),
-        Err(error) => warn!("no elevated helper for now, the next launch asks again: {error}"),
+        Ok(pipe) => broker.pipe = Some(pipe),
+        Err(error) => {
+            warn!("no elevated helper for now, the next launch asks again: {error}");
+            return;
+        }
     }
+
+    // Let go, so a launch waits for one check at most.
+    drop(broker);
+
+    for folder in folders {
+        if let Err(error) = lock_game(folder).await {
+            warn!("stopped checking the games at startup: {error}");
+            return;
+        }
+    }
+}
+
+/// Has the broker let go of the game in `folder` until the job holding the guard ends.
+pub(crate) async fn unlock(folder: PathBuf) -> Unlocked {
+    let mut broker = BROKER.lock().await;
+    broker.holds.begin(&folder);
+    release(&mut broker.pipe, folder.clone()).await;
+
+    Unlocked(folder)
+}
+
+/// Has the broker let go of the game in `folder` for good, now no install lists it.
+pub(crate) async fn leave(folder: PathBuf) {
+    let mut broker = BROKER.lock().await;
+    release(&mut broker.pipe, folder.clone()).await;
+    broker.holds.leave(folder);
+}
+
+/// Moves the broker's lock from the game in `old` to the one in `new`, after a Locate.
+pub(crate) async fn relocate(old: PathBuf, new: PathBuf) {
+    leave(old).await;
+    list(new).await;
+}
+
+/// Has the broker lock the game in `folder`, now an install lists it.
+pub(crate) async fn list(folder: PathBuf) {
+    BROKER.lock().await.holds.enter(&folder);
+
+    if let Err(error) = lock_game(folder).await {
+        warn!("couldn't lock a newly listed game: {error}");
+    }
+}
+
+/// Has the broker on `pipe` let go of every game in `folder`, even one `Install::open` misreads.
+///
+/// With no broker running there's no lock to let go of.
+/// A failure only logs, and the job then meets the lock as a sharing violation.
+async fn release(pipe: &mut Option<NamedPipeServer>, folder: PathBuf) {
+    if pipe.is_none() {
+        return;
+    }
+
+    let shown = folder.display().to_string();
+    let request = Request::Release(ReleaseRequest { folder });
+    match exchange_on(pipe, &request, Prompt::Never).await {
+        Ok(Reply::Released) => debug!("the elevated helper let go of the game in {shown}"),
+        Ok(reply) => warn!("the elevated helper may still hold the game in {shown}: {reply:?}"),
+        Err(error) => warn!("the elevated helper may still hold the game in {shown}: {error}"),
+    }
+}
+
+/// Ends one job's hold on `folder`, then locks its game again once no job writes it.
+async fn relock(folder: PathBuf) {
+    BROKER.lock().await.holds.end(&folder);
+
+    if let Err(error) = lock_game(folder).await {
+        warn!("couldn't lock the game again after its job: {error}");
+    }
+}
+
+/// Has a running broker check and lock the game in `folder`, unless `Holds` keeps it off.
+///
+/// Never starts a broker.
+/// Only a lost one is an error, a refusal just logs.
+async fn lock_game(folder: PathBuf) -> Result<(), BrokerError> {
+    let mut broker = BROKER.lock().await;
+    if broker.pipe.is_none() || !broker.holds.may_lock(&folder) {
+        return Ok(());
+    }
+
+    let Some(program) = game_exe(folder).await else {
+        return Ok(());
+    };
+
+    let shown = program.display().to_string();
+    let request = Request::Verify(GameRequest { program });
+    match exchange_on(&mut broker.pipe, &request, Prompt::Never).await {
+        Ok(Reply::Verified) => info!("the elevated helper checked and locked {shown}"),
+        Ok(reply) => return Err(unexpected(&reply)),
+        Err(BrokerError::Refused(reason)) => warn!("the elevated helper refused {shown}: {reason}"),
+        Err(error) => return Err(error),
+    }
+
+    Ok(())
+}
+
+/// The game exe of the install in `folder`, if it has one.
+async fn game_exe(folder: PathBuf) -> Option<PathBuf> {
+    let found = tokio::task::spawn_blocking(move || {
+        game::Install::open(&folder)
+            .ok()
+            .map(|install| install.executable())
+            .filter(|exe| exe.is_file())
+    });
+
+    found.await.ok().flatten()
 }
 
 /// Starts the broker unless it runs, so a declined prompt shows before anything starts.
 pub(crate) async fn ready() -> Result<(), BrokerError> {
     let mut broker = BROKER.lock().await;
-    if broker.is_none() {
-        *broker = Some(start().await?);
+    if broker.pipe.is_none() {
+        broker.pipe = Some(start().await?);
     }
 
     Ok(())
@@ -85,7 +249,7 @@ pub(crate) async fn ready() -> Result<(), BrokerError> {
 
 /// Is a broker up already, so asking it costs no prompt?
 pub(crate) async fn running() -> bool {
-    BROKER.lock().await.is_some()
+    BROKER.lock().await.pipe.is_some()
 }
 
 /// Starts the game `spec` names elevated through the broker, giving its pid.
@@ -96,7 +260,7 @@ pub(crate) async fn launch(spec: &LaunchSpec) -> Result<u32, BrokerError> {
         env: spec.env.clone(),
     });
 
-    match exchange(&request).await? {
+    match exchange(&request, Prompt::Allowed).await? {
         Reply::Launched { pid } => Ok(pid),
         reply => Err(unexpected(&reply)),
     }
@@ -127,23 +291,37 @@ pub(crate) async fn register(
         layout,
     });
 
-    match exchange(&request).await? {
+    match exchange(&request, Prompt::Allowed).await? {
         Reply::Registered => Ok(()),
         reply => Err(unexpected(&reply)),
     }
 }
 
-/// Sends `request` and waits for the reply, starting a broker first if there's none.
-async fn exchange(request: &Request) -> Result<Reply, BrokerError> {
+async fn exchange(request: &Request, prompt: Prompt) -> Result<Reply, BrokerError> {
+    exchange_on(&mut BROKER.lock().await.pipe, request, prompt).await
+}
+
+/// Sends `request` on `broker` and waits for the reply, starting a broker first if there's none.
+///
+/// With `Prompt::Never`, a missing or lost broker is an error instead.
+async fn exchange_on(
+    broker: &mut Option<NamedPipeServer>,
+    request: &Request,
+    prompt: Prompt,
+) -> Result<Reply, BrokerError> {
     let frame = encode_frame(request).map_err(BrokerError::Unsendable)?;
-    let mut broker = BROKER.lock().await;
-    let mut pipe = match broker.take() {
-        Some(pipe) => pipe,
-        None => start().await?,
+    let mut pipe = match (broker.take(), prompt) {
+        (Some(pipe), _) => pipe,
+        (None, Prompt::Allowed) => start().await?,
+        (None, Prompt::Never) => return Err(BrokerError::NotRunning),
     };
 
     // The size is checked, so a failed write means the broker exited without reading it.
     if let Err(error) = deliver(&mut pipe, &frame).await {
+        if prompt == Prompt::Never {
+            return Err(BrokerError::Lost(error));
+        }
+
         info!("the elevated helper is gone ({error}), starting another");
         pipe = start().await?;
         deliver(&mut pipe, &frame)
@@ -380,6 +558,7 @@ fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
 ///
 /// It writes no file, not even a log, and a release build has no stderr: a failure leaves nothing.
 pub(crate) fn serve(args: impl Iterator<Item = OsString>) -> ExitCode {
+    expose_placeholders();
     let Some((pipe, parent)) = parse_arguments(args) else {
         eprintln!("usage: ys-compass --broker <pipe> <pid>");
         return ExitCode::FAILURE;
@@ -399,6 +578,37 @@ pub(crate) fn serve(args: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
+/// Asks Windows to show the broker cloud placeholders as they are, never disguised as plain files.
+fn expose_placeholders() {
+    // SAFETY: the name ends in a NUL, and ntdll is loaded in every process.
+    let ntdll = unsafe { GetModuleHandleW(wide("ntdll.dll").as_ptr()) };
+    // SAFETY: as above, and the export's name ends in a NUL.
+    let found = unsafe {
+        GetProcAddress(
+            ntdll,
+            c"RtlSetProcessPlaceholderCompatibilityMode".as_ptr().cast(),
+        )
+    };
+    // Bound by hand: a missing import (before Windows 10 1803) would stop Compass from loading.
+    let Some(found) = found else {
+        eprintln!("this Windows can't show the helper cloud placeholders undisguised");
+        return;
+    };
+
+    // SAFETY: ntifs.h declares it `CHAR (CHAR Mode)`.
+    let set = unsafe {
+        mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(i8) -> i8>(
+            found,
+        )
+    };
+    // SAFETY: as above; it only sets a flag on our own process.
+    let previous = unsafe { set(EXPOSE_PLACEHOLDERS) };
+    // A negative return is a `PHCM_ERROR_*`, anything else the mode it replaced.
+    if previous < 0 {
+        eprintln!("couldn't show the helper cloud placeholders undisguised: error {previous}");
+    }
+}
+
 async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
     check_parent(parent)?;
 
@@ -410,6 +620,7 @@ async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
         )));
     }
 
+    let mut locks = Locks::new();
     loop {
         let request = match read_frame(&mut pipe).await {
             Ok(request) => request,
@@ -417,7 +628,7 @@ async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
             Err(error) => return Err(error),
         };
 
-        write_frame(&mut pipe, &handle(request)).await?;
+        write_frame(&mut pipe, &handle(request, &mut locks)).await?;
     }
 }
 
@@ -511,20 +722,25 @@ fn is_hang_up(error: &io::Error) -> bool {
     )
 }
 
-fn handle(request: Request) -> Reply {
+fn handle(request: Request, locks: &mut Locks) -> Reply {
     let outcome = match request {
-        Request::Launch(launch) => start_game(&launch).map(|pid| Reply::Launched { pid }),
+        Request::Launch(launch) => start_game(&launch, locks).map(|pid| Reply::Launched { pid }),
+        Request::Verify(verify) => verify_game(&verify, locks).map(|()| Reply::Verified),
+        Request::Release(release) => {
+            release_folder(&release, locks);
+            Ok(Reply::Released)
+        }
         Request::Register(register) => write_hklm(&register).map(|()| Reply::Registered),
     };
 
     outcome.unwrap_or_else(Reply::Refused)
 }
 
-fn start_game(request: &LaunchRequest) -> Result<u32, String> {
+fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String> {
     let checked = check_launch(request).map_err(|refusal| refusal.to_string())?;
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
-    // Held until the spawn returns, so the file that runs is the one we checked.
-    let _held = open_signed_game(&program, &checked.program)?;
+    // Held past the spawn, so the file that runs is the one we checked.
+    let held = checked_game(&program, &checked.program, locks)?;
 
     let child = Command::new(&program)
         .args(&request.args)
@@ -536,17 +752,262 @@ fn start_game(request: &LaunchRequest) -> Result<u32, String> {
     // SAFETY: no preconditions; it only fails when the broker can't give the foreground away.
     unsafe { AllowSetForegroundWindow(child.id()) };
 
+    // A game that can't stay locked is just checked again at its next launch.
+    if lockable(&program).is_ok() && held.stamp.is_journaled() {
+        locks.entry(checked.program).or_insert(held);
+    }
+
     Ok(child.id())
 }
 
-/// Opens the game denying writes and deletes, then checks it's `canonical` and the publisher's.
+/// Runs a launch's checks on the game without starting it, leaving it locked.
+fn verify_game(request: &GameRequest, locks: &mut Locks) -> Result<(), String> {
+    let checked = check_game(&request.program).map_err(|refusal| refusal.to_string())?;
+    let program = PathBuf::from(without_verbatim_prefix(&checked.program));
+    lockable(&program)?;
+
+    let held = checked_game(&program, &checked.program, locks)?;
+    if !held.stamp.is_journaled() {
+        let why = if held.stamp.journal == 0 {
+            "isn't in its drive's change journal"
+        } else {
+            "got no USN from its drive's change journal"
+        };
+        return Err(format!(
+            "{} {why}, so it's checked at each launch",
+            program.display()
+        ));
+    }
+
+    locks.entry(checked.program).or_insert(held);
+
+    Ok(())
+}
+
+fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
+    // Never resolved, since opening a device path could reach someone's pipe.
+    if is_device_path(&request.folder) || !is_plain_absolute(&request.folder) {
+        return;
+    }
+
+    // A held game keeps its folder in place, so one that doesn't resolve holds nothing.
+    if let Ok(folder) = open_bare(&request.folder).and_then(|folder| final_path(&folder)) {
+        locks.retain(|game, _| game.parent() != Some(folder.as_path()));
+    }
+}
+
+/// Opens the game and checks it's `canonical` and the publisher's, purging its image first.
+///
+/// Skips the signature and the purge while the file held in `locks` is untouched since.
+fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<Held, String> {
+    if let Some(held) = locks.get(canonical) {
+        let file = open_game(program, canonical)?;
+        let stamp = stamp(program, file_usn(&file));
+        if same_file(&held.file, &file) && untouched(held.stamp, stamp) {
+            // A cloud provider can rewrite a file it holds no write handle to.
+            if let Err(error) = check_settled(&file, program) {
+                locks.remove(canonical);
+                return Err(error);
+            }
+
+            return Ok(Held { file, stamp });
+        }
+    }
+
+    // Dropped first, since our own deny-write handle would refuse the purge.
+    locks.remove(canonical);
+    // A purge only fails while something maps the image, the very case it's for.
+    purge_image(program)?;
+    let file = open_game(program, canonical)?;
+    // Before the checks, so a change made during them shows at the next launch.
+    let stamp = stamp(program, close_usn(&file));
+    check_settled(&file, program)?;
+    check_publisher(&file, program)?;
+
+    Ok(Held { file, stamp })
+}
+
+/// Opens the game for writing and closes it, so NTFS drops an image cached from other bytes.
+///
+/// Fails instead while that image is mapped, the running game's included.
+fn purge_image(program: &Path) -> Result<(), String> {
+    let refused = |error: io::Error| {
+        format!(
+            "{} won't open for writing (read-only, an ACL, or a program still maps it): {error}",
+            program.display()
+        )
+    };
+
+    OpenOptions::new()
+        .write(true)
+        .share_mode(FILE_SHARE_READ)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(program)
+        .map(drop)
+        .map_err(refused)
+}
+
+/// Refuses to lock a game anywhere but a local fixed disk, where a share's server could write it.
+fn lockable(program: &Path) -> Result<(), String> {
+    let shown = program.display();
+    let unlocked = |place: &str| format!("{shown} is on {place}, so it's checked at each launch");
+    if program.as_os_str().to_string_lossy().starts_with(r"\\") {
+        return Err(unlocked("a network share"));
+    }
+
+    match drive_type(program) {
+        Ok(DRIVE_FIXED) => Ok(()),
+        Ok(_) => Err(unlocked("a network, removable or virtual drive")),
+        Err(error) => Err(format!("finding {shown}'s drive: {error}")),
+    }
+}
+
+/// Gives the `GetDriveTypeW` kind of the volume `path` lies on, mounted folders included.
+fn drive_type(path: &Path) -> io::Result<u32> {
+    let root = volume_root(path)?;
+
+    // SAFETY: `root` came back NUL-terminated, with the trailing backslash the call needs.
+    Ok(unsafe { GetDriveTypeW(root.as_ptr()) })
+}
+
+/// The root folder of the volume `path` lies on, with a trailing backslash and a NUL.
+fn volume_root(path: &Path) -> io::Result<Vec<u16>> {
+    let path = wide(path);
+    let mut root = vec![0_u16; path.len() + 1];
+    let capacity = u32::try_from(root.len()).expect("a path fits in u32 units");
+    // SAFETY: `path` ends in a NUL and `root` holds `capacity` units.
+    let found = unsafe { GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), capacity) };
+    if found == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(root)
+}
+
+/// The journal stamp of the game at `program` with its `usn`; a part that failed is 0.
+fn stamp(program: &Path, usn: io::Result<i64>) -> Stamp {
+    Stamp {
+        journal: journal_id(program).unwrap_or(0),
+        usn: usn.unwrap_or(0),
+    }
+}
+
+/// The id of the change journal on the volume `path` lies on, which changes if it's recreated.
+fn journal_id(path: &Path) -> io::Result<u64> {
+    let root = volume_root(path)?;
+    let mut name = [0_u16; 64];
+    let capacity = u32::try_from(name.len()).expect("64 fits");
+    // SAFETY: `root` ends in a backslash and a NUL, and `name` holds `capacity` units.
+    let found =
+        unsafe { GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), capacity) };
+    if found == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // With its trailing backslash, `\\?\Volume{GUID}\` opens the root folder, not the volume.
+    let length = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
+    let name = &name[..length];
+    let name = name.strip_suffix(&[u16::from(b'\\')]).unwrap_or(name);
+    let volume = OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(OsString::from_wide(name))?;
+
+    let mut data = USN_JOURNAL_DATA_V0::default();
+    let size = u32::try_from(size_of::<USN_JOURNAL_DATA_V0>()).expect("a few bytes");
+    let mut returned = 0;
+    // SAFETY: `volume` is open and `data` holds `size` bytes.
+    let read = unsafe {
+        DeviceIoControl(
+            volume.as_raw_handle(),
+            FSCTL_QUERY_USN_JOURNAL,
+            ptr::null(),
+            0,
+            (&raw mut data).cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(data.UsnJournalID)
+}
+
+/// Writes a close record for `file`, so NTFS forgets its reasons and any later change gets a USN.
+fn close_usn(file: &File) -> io::Result<i64> {
+    let mut usn = 0_i64;
+    let size = u32::try_from(size_of::<i64>()).expect("8 bytes");
+    let mut returned = 0;
+    // SAFETY: `file` is open and `usn` holds `size` bytes.
+    let written = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_WRITE_USN_CLOSE_RECORD,
+            ptr::null(),
+            0,
+            (&raw mut usn).cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if written == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(usn)
+}
+
+/// The USN of the last change to `file` its volume's journal recorded.
+fn file_usn(file: &File) -> io::Result<i64> {
+    // A `USN_RECORD_V2` with the longest name NTFS allows fits in 1 KiB.
+    let mut buffer = [0_u64; 128];
+    let size = u32::try_from(size_of_val(&buffer)).expect("1 KiB");
+    let mut returned = 0;
+    // SAFETY: `file` is open and `buffer` holds `size` bytes.
+    let read = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_READ_FILE_USN_DATA,
+            ptr::null(),
+            0,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: the call wrote a record at the start of the 8-aligned buffer, V2 with no input.
+    let record = unsafe { buffer.as_ptr().cast::<USN_RECORD_V2>().read() };
+    if record.MajorVersion != 2 {
+        return Err(io::Error::other(
+            "the journal sent a record that isn't version 2",
+        ));
+    }
+
+    Ok(record.Usn)
+}
+
+/// Opens the game denying writes and deletes, then checks it's `canonical`.
 ///
 /// While the handle is open, neither the file nor a folder above it can be swapped or renamed.
-fn open_signed_game(program: &Path, canonical: &Path) -> Result<File, String> {
+fn open_game(program: &Path, canonical: &Path) -> Result<File, String> {
     let shown = program.display();
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(program)
         .map_err(|error| format!("opening {shown}: {error}"))?;
 
@@ -559,14 +1020,126 @@ fn open_signed_game(program: &Path, canonical: &Path) -> Result<File, String> {
         ));
     }
 
-    let signer = signer(&file, program).map_err(|error| format!("{shown}'s signature: {error}"))?;
+    Ok(file)
+}
+
+fn check_settled(file: &File, program: &Path) -> Result<(), String> {
+    let shown = program.display();
+    let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
+    let size = u32::try_from(size_of::<FILE_ATTRIBUTE_TAG_INFO>()).expect("a few bytes");
+    // SAFETY: `file` is open and `info` holds `size` bytes.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileAttributeTagInfo,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    if read == 0 {
+        let error = io::Error::last_os_error();
+        return Err(format!("reading {shown}'s attributes: {error}"));
+    }
+
+    let provider = match info.ReparseTag {
+        WOF_REPARSE_TAG => wof_provider(file),
+        _ => 0,
+    };
+    match unsettled(info.FileAttributes, info.ReparseTag, provider) {
+        Some(why) => Err(format!(
+            "{shown} is {why}, so it may not run what was checked"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The WOF provider backing `file`, or 0 if `FSCTL_GET_EXTERNAL_BACKING` won't say.
+fn wof_provider(file: &File) -> u32 {
+    // Room for `WOF_EXTERNAL_INFO` and either provider's record after it.
+    let mut buffer = [0_u64; 8];
+    let size = u32::try_from(size_of_val(&buffer)).expect("64 bytes");
+    let mut returned = 0;
+    // SAFETY: `file` is open and `buffer` holds `size` bytes.
+    let read = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_GET_EXTERNAL_BACKING,
+            ptr::null(),
+            0,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if read == 0 {
+        return 0;
+    }
+
+    // SAFETY: the call wrote a `WOF_EXTERNAL_INFO` at the start of the 8-aligned buffer.
+    unsafe { buffer.as_ptr().cast::<WOF_EXTERNAL_INFO>().read() }.Provider
+}
+
+fn check_publisher(file: &File, program: &Path) -> Result<(), String> {
+    let shown = program.display();
+    let signer = signer(file, program).map_err(|error| format!("{shown}'s signature: {error}"))?;
     if !is_publisher(&signer) {
         return Err(format!(
             "{shown} is signed by {signer:?}, not the game's publisher"
         ));
     }
 
-    Ok(file)
+    Ok(())
+}
+
+/// Are both handles on one file, by volume serial and 128-bit file id?
+///
+/// A handle we can't read is never the same, so it costs a full check.
+fn same_file(held: &File, opened: &File) -> bool {
+    match (file_id(held), file_id(opened)) {
+        (Ok(held), Ok(opened)) => held == opened,
+        _ => false,
+    }
+}
+
+fn file_id(file: &File) -> io::Result<(u64, [u8; 16])> {
+    let mut info = FILE_ID_INFO::default();
+    let size = u32::try_from(size_of::<FILE_ID_INFO>()).expect("a few bytes");
+    // SAFETY: `file` is open and `info` holds `size` bytes.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok((info.VolumeSerialNumber, info.FileId.Identifier))
+}
+
+/// The canonical path of the regular file `path` names, if it names one.
+pub(super) fn resolve_file(path: &Path) -> Option<PathBuf> {
+    let file = open_bare(path).ok()?;
+
+    file.metadata()
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|_| final_path(&file).ok())
+}
+
+/// Opens `path` for its name and attributes only, as `fs::canonicalize` does.
+///
+/// Identification level, so a pipe server it reaches learns who we are but can't act as us.
+fn open_bare(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(path)
 }
 
 fn final_path(file: &File) -> io::Result<PathBuf> {

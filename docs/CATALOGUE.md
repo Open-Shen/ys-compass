@@ -199,7 +199,10 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** pick a region whose art differs; the accent changes once it loads.
 - [ ] **APP-8** Elevated broker (Windows): one UAC prompt at startup starts a helper that launches
   the game, only when its publisher signed it, and writes the Offline server's HKLM values;
-  nothing else runs elevated, and each companion keeps a prompt of its own.
+  nothing else runs elevated, and each companion keeps a prompt of its own. It checks each game at
+  startup and holds its exe locked until Compass exits or a job writes it, so a launch skips the
+  signature check. A game on a removable disk is checked at every launch instead, and one on a
+  share doesn't launch.
   - [ ] **In-app (Windows):** start Compass; one UAC prompt names YS Compass. Accepted, Task
     Manager's Details tab shows a second `ys-compass.exe` with Elevated "Yes", and Start Game
     starts the game with no prompt of its own and the game's window in front of Compass.
@@ -217,11 +220,95 @@ lists every check nobody has run yet.
     and press Start Game; Home shows the helper couldn't do it, the log names the variable, and
     no game starts.
   - [ ] **In-app (Windows):** point an install at a scratch folder holding a copy of
-    `C:\Windows\notepad.exe` named `GenshinImpact.exe`; Start Game shows the helper couldn't do
-    it, the log says it isn't signed by the game's publisher, and Notepad doesn't open.
-  - [ ] **In-app (Windows):** while the broker checks a launch, try to rename the game's folder in
-    Explorer; Windows says it's in use. After the game starts, the rename works again once the
-    game exits.
+    `C:\Windows\notepad.exe` named `GenshinImpact.exe` and an empty `GenshinImpact_Data` folder;
+    Start Game shows the helper couldn't do it, the log says it isn't signed by the game's
+    publisher, and Notepad doesn't open.
+  - [ ] **In-app (Windows):** list that scratch folder too, then start Compass and accept the
+    prompt; nothing shows, the log says the helper refused it at startup, and Start Game on it
+    still refuses.
+  - [ ] **In-app (Windows):** start Compass with an install listed and accept the prompt; the log
+    says the helper checked and locked its game exe. Start Game then starts the game with no
+    signature pause, and so does a second Start Game after it exits.
+  - [ ] **In-app (Windows):** with Compass running and its startup check logged, try to rename the
+    game's folder in Explorer, and to open its `GenshinImpact.exe` for writing from PowerShell
+    (`[IO.File]::Open('<exe>', 'Open', 'ReadWrite')`); both fail as in use. The same goes for a
+    writable mapping (`[IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile('<exe>', 'Open')`).
+  - [ ] **In-app (Windows):** start a repair from Compass while the lock is held; it runs to the
+    end with no sharing violation. The log then says the helper checked the exe again, and the
+    next Start Game pauses for no signature check.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, Delete from disk removes the game's
+    files, and on another, Remove from the list then lets Explorer rename its folder. After
+    Locate points an install at a new folder, Explorer can rename the old one, the log says the
+    helper locked the new one, and the next Start Game has no signature pause.
+  - [ ] **In-app (Windows):** on a scratch copy of an install whose exe the startup check locked,
+    delete its `GenshinImpact_Data` folder, then Install into that folder; the install writes the
+    exe with no sharing violation.
+  - [ ] **In-app (Windows):** quit Compass; the exe opens for writing from PowerShell again, and
+    the game's folder renames in Explorer.
+  - [ ] **In-app (Windows):** with Compass closed, map the exe writable from PowerShell and keep
+    it (`$m = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateFromFile('<exe>', 'Open')`, then
+    `$v = $m.CreateViewAccessor()`), and start Compass; the log says the helper refused the exe at
+    startup, and Start Game is refused too. After `$v.Dispose(); $m.Dispose()`, Start Game starts
+    the game after a signature pause, and the one after it with none.
+  - [ ] **In-app (Windows):** Locate an install on a network share (then one under
+    `\\wsl.localhost\<distro>\`); the log says the helper refused it at startup as a share
+    path, and Start Game shows the helper couldn't do it, with no game started.
+  - [ ] **In-app (Windows):** list an install on a USB stick; the log says the helper won't lock
+    it, each Start Game starts the game after a signature pause, and the exe stays writable from
+    PowerShell while Compass runs and the game is closed.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, with Compass closed, run a
+    Herpaderping-style swap on its exe (write a payload, map it as an image section, write the
+    signed bytes back, close the write handle, keep the section), then start Compass and press
+    Start Game; the log says the helper refused the exe at startup, and Start Game shows the
+    helper couldn't do it, the log naming a program still mapping it. With the section closed
+    first, the startup check locks the exe and the game that starts is the genuine one (Process
+    Explorer's image signature).
+  - [ ] **In-app (Windows):** on a scratch copy of an install, set the exe read-only
+    (`attrib +r <exe>`) with Compass closed, then start Compass and press Start Game; Home shows
+    the helper couldn't do it, and the log says the exe won't open for writing, read-only named
+    among the causes.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, compress the exe with Compass
+    closed (`compact /c /exe:lzx <exe>`), then start Compass; the log says the helper checked
+    and locked it, Start Game starts the game, and the exe still won't open for writing.
+  - [ ] **In-app (Windows):** list a scratch copy of an install inside a OneDrive folder, with
+    its exe online-only (then always kept on this device); the log says the helper refused it at
+    startup as a cloud file, and Start Game shows the helper couldn't do it, with no game started.
+  - [ ] **In-app (Windows):** list a scratch copy of an install on an NTFS volume with no change
+    journal (a test VHD, after `fsutil usn deletejournal /d <drive>:`); the log says the helper
+    won't lock it, as it isn't in its drive's change journal, and each Start Game starts the game
+    after a signature pause.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, keep a read handle on its exe open
+    from PowerShell (`$h = [IO.File]::Open('<exe>', 'Open', 'Read', 'ReadWrite, Delete')`), start
+    Compass so the helper checks and locks it, and note `fsutil usn readdata <exe>`. Change its
+    timestamp (`(Get-Item <exe>).LastAccessTime = Get-Date`); the USN moves. Start Game (a full
+    check and a new close record), then change the timestamp again; the USN moves again, and the
+    next Start Game pauses for a signature check. If the second change leaves the USN, the fast
+    path has to go.
+  - [ ] **In-app (Windows):** with the lock held on a scratch copy of an install, register a sync
+    root over its folder and, through a `WRITE_DAC` handle, run `CfConvertToPlaceholder` (mark in
+    sync, dehydrate) then `CfRevertPlaceholder` on its exe, the provider serving an unsigned
+    payload; Start Game then pauses for a signature check and refuses, and no payload runs.
+  - [ ] **In-app (Windows):** with the lock held on a scratch copy of an install, run woftool's
+    stream-rename route on its exe (a named stream renamed to `:WofCompressedData`, then the WOF
+    reparse point set); whether or not it gets through, Start Game never starts unsigned bytes.
+  - [ ] **In-app (Windows):** on a scratch copy of an install whose exe an elevated tool backed
+    with a WIM (`WofSetFileDataLocation`, `WOF_PROVIDER_WIM`), start Compass; the log says the
+    helper refused it at startup as a reparse point.
+  - [ ] **In-app (Windows):** on a machine with Smart App Control (or an ISG policy) on, run the
+    game once, check `fsutil file queryEA <exe>` lists a `$KERNEL.` attribute, then restart
+    Compass; the log says the helper checked and locked the exe, and Start Game starts the game.
+  - [ ] **In-app (Windows):** in Developer Mode, make `C:\pipetest` a directory symlink to
+    `\\localhost\pipe\`, serve a pipe named `GenshinImpact.exe` from an unelevated PowerShell
+    (`NamedPipeServerStream`, then `RunAsClient` reading `WindowsIdentity.GetCurrent()`), and
+    Locate an install at `C:\pipetest`, then press Start Game; the server sees the broker at
+    Identification level only, never Impersonation, and nothing launches.
+  - [ ] **In-app (Windows):** with Compass running, add an existing game folder through Add
+    (then one found by detection); the log says the helper checked and locked its exe, and its
+    first Start Game has no signature pause.
+  - [ ] **In-app (Windows):** with the lock held, Start Game; the game reaches the world and its
+    protection raises no error for the whole session.
+  - [ ] **In-app (Windows):** with the lock held, turn on a wrapping companion (XXMI) and press
+    Start Game; the companion starts the game, which reaches the world.
   - [ ] **In-app (Windows):** turn on a mod with a companion (`before`) and press Start Game; a
     separate UAC prompt names the companion's exe, a downloaded one also shows Windows'
     downloaded-file warning, and the game itself starts with no further prompt.

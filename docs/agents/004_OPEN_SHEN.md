@@ -766,23 +766,43 @@ Messages: a little-endian `u32` length, then JSON, at most 64 KiB. Unknown field
 variants, malformed or oversized frames end the connection, and the broker exits.
 
 - `Request::Launch { program, args, env }`: the game, nothing else.
+- `Request::Verify { program }`: run a launch's checks on the game without starting it, and lock
+  it.
+- `Request::Release { folder }`: let go of every game locked in that folder.
 - `Request::Register { install_dir, user_dir, layout }`: the Offline HKLM values.
-- `Reply::Launched { pid }`, `Reply::Registered`, `Reply::Refused(reason)`.
+- `Reply::Launched { pid }`, `Reply::Verified`, `Reply::Released`, `Reply::Registered`,
+  `Reply::Refused(reason)`.
 
 What the broker checks (the unelevated side is untrusted):
 
+- Before anything opens or resolves a path, the broker refuses every `\\` path but a verbatim
+  drive one (`\\?\C:\`, the form Compass saves): `\\.\`, `\\?\pipe`, `\\?\GLOBALROOT`,
+  `\\?\UNC\` and plain UNC, either slash. Even resolving `\\.\pipe\GenshinImpact.exe` would
+  connect the elevated broker to someone's pipe. So an install on a share doesn't launch at all.
+- Every path the broker opens itself (resolving one, the game's deny-write open, the purge, the
+  volume for its journal id) asks for `SECURITY_IDENTIFICATION` (std's `security_qos_flags`,
+  which adds `SECURITY_SQOS_PRESENT`). A link, a junction or a legacy device name on a `C:\`
+  path can still reach a pipe, but its server only learns who the broker is and can't act as
+  it. Paths resolve through the broker's own open (no access, `FILE_FLAG_BACKUP_SEMANTICS`, like
+  `fs::canonicalize`) and `GetFinalPathNameByHandleW`, never `fs::canonicalize`, which opens
+  without a QoS. One open isn't the broker's: `Register` hashes `open-shen.exe` inside
+  `open-shen-install` (`Server::hash`), by path with std's defaults, after `check_register`
+  resolved it (`008` item 21). A swap to a link to a pipe in between connects at impersonation
+  level; a Medium-IL server without `SeImpersonatePrivilege` still gets only identification on
+  an elevated token, so it learns who the broker is.
 - Launch: `program` is absolute and canonicalizes to a file named `GenshinImpact.exe` or
   `YuanShen.exe`, any case. The broker opens it denying write and delete sharing, so neither the
   file nor any folder above it can be replaced or renamed while the handle is open, and requires
   the handle's final path (`GetFinalPathNameByHandleW`) to equal the canonical path. It launches
   the canonical path without its `\\?\` prefix, so the final-path check also refuses a path that
   changes meaning once the prefix is gone (a trailing dot or space in a folder name).
-- On that handle, `WinVerifyTrust` (`WINTRUST_ACTION_GENERIC_VERIFY_V2`, no UI) must accept the
-  Authenticode signature, and the leaf signer's subject name (`CertGetNameStringW`,
-  `CERT_NAME_SIMPLE_DISPLAY_TYPE`) must be one of the publisher's: `COGNOSPHERE PTE. LTD.` or
-  `miHoYo Co.,Ltd.`, compared exactly. Revocation isn't checked (`WTD_REVOKE_NONE`,
-  `WTD_REVOCATION_CHECK_NONE`), so no CRL or OCSP fetch can hang a launch. Chain building may
-  still fetch a missing root through Windows' own root update, bounded by its timeouts.
+- On that handle, a full check's `WinVerifyTrust` (`WINTRUST_ACTION_GENERIC_VERIFY_V2`, no UI; under
+  the lock below, a launch may skip it) must accept the Authenticode signature, and the leaf
+  signer's subject name (`CertGetNameStringW`, `CERT_NAME_SIMPLE_DISPLAY_TYPE`) must be one of the
+  publisher's: `COGNOSPHERE PTE. LTD.` or `miHoYo Co.,Ltd.`, compared exactly. Revocation isn't
+  checked (`WTD_REVOKE_NONE`, `WTD_REVOCATION_CHECK_NONE`), so no CRL or OCSP fetch can hang a
+  launch. Chain building may still fetch a missing root through Windows' own root update, bounded by
+  its timeouts.
 - The names were read from the signed files on the developer's machine, read only: the
   PKCS#7 blob at the PE security directory of the global client's `GenshinImpact.exe` (6.x) gives
   the leaf `CN=COGNOSPHERE PTE. LTD., O=COGNOSPHERE PTE. LTD., L=Singapore, C=SG`, as do its
@@ -791,20 +811,135 @@ What the broker checks (the unelevated side is untrusted):
   Code Signing RSA4096 SHA384 2021 CA1 under DigiCert Trusted Root G4. Extracted with a short PE
   parse and `openssl pkcs7 -print_certs`. A Bilibili `YuanShen.exe` wasn't on hand; it's assumed
   to carry the CN signer.
-- The handle stays open until `CreateProcessW` returns, so the file that runs is the file that
-  was checked. The working folder is the exe's own folder, never one from the request.
+- The handle stays open through `CreateProcessW` and after it as the exe's lock (below), so the
+  file that runs is the file that was checked. The working folder is the exe's own folder, never
+  one from the request.
 - Environment: the game gets the install's variables, except names that load code into it,
   refused case-insensitively with a refusal naming the variable: `PATH`, `__COMPAT_LAYER`,
   `COR_ENABLE_PROFILING`, `COR_PROFILER`, and every name starting `COR_PROFILER_PATH`,
   `CORECLR_` or `DOTNET_`. Arguments stay free: they're the user's custom launch arguments.
-- Register: `install_dir` and `user_dir` are absolute with no `.` or `..`, and neither is a
-  `\\.\` or `\\?\` device path (either slash). `<install_dir>/open-shen.exe` must resolve to a
-  regular file still named `open-shen.exe`, so a link to another file isn't hashed. The broker
-  then runs `offline::reregister` with the Offline target itself: it hashes the binary, reads
-  HKLM, applies the portable rule and writes. It never takes a hash from Compass. There's no
-  installer variant: the caller could always send the Offline one, and Compass only asks when
-  `needs_reregister` (which keeps the installer's "only while it names this binary" rule) says so.
+- Register: `install_dir` and `user_dir` are absolute with no `.` or `..`, and neither is a `\\`
+  path of any kind: the rule above, plus verbatim drive paths, since HKLM keeps the plain form.
+  `<install_dir>/open-shen.exe` must resolve to a regular file still named `open-shen.exe`, so a
+  link to another file isn't hashed. The broker then runs `offline::reregister` with the Offline
+  target itself: it hashes the binary, reads HKLM, applies the portable rule and writes. It never
+  takes a hash from Compass. There's no installer variant: the caller could always send the Offline
+  one, and Compass only asks when `needs_reregister` (which keeps the installer's "only while it
+  names this binary" rule) says so.
 - Nothing else: no command, no file write, no other key.
+
+Exe lock. [12-11-2026] The human's decision: check the signature at startup, then again only when
+the exe changed, by locking the exe from startup ("Lock exe from startup"). A USN-journal stamp
+was tried first and dropped: with no handle held, a write through a mapped view, or one made while
+another handle kept the file open, could leave the USN as it was. Under the lock no write handle
+or writable mapping can exist, so the USN is back as the lock's second test (below).
+
+- Startup: once the broker is up, Compass sends `Verify` for each listed install whose game exe
+  exists (`game::Install::open` on its folder, then its executable), one at a time in the
+  background, so a launch waits at most for the one in flight. It never starts a broker (no
+  prompt): with none running, or once it's lost, the rest are skipped. A refusal is only logged;
+  the launch refuses again later with its own message.
+- `Verify` runs a launch's checks without starting anything: the name rule, the canonical path,
+  the deny-write open, the final-path match, `WinVerifyTrust` and the publisher. Not the
+  environment, which a launch brings. Like a launch, it skips `WinVerifyTrust` when the handle
+  already held is on the same file with the same journal stamp (a `Verify` after a launch
+  locked it).
+- Only a local fixed disk is locked. `Verify` refuses a canonical path on a share
+  (`\\?\UNC\`, which covers mapped drives, `\\wsl.localhost` and WebDAV) or on a volume
+  `GetDriveTypeW` doesn't call `DRIVE_FIXED` (the root from `GetVolumePathNameW`, so a volume
+  mounted in a folder counts as itself). A share's server, not Windows, decides what its share
+  modes mean, and on Samba or 9P a writer on the server side never sees them. The path rule
+  above already refuses a share; a game on a removable or other non-fixed local drive still
+  launches, with the full check every time and no handle kept past `CreateProcessW`.
+- Only a game in its volume's change journal is locked. A `Verify` whose stamp (below) has no
+  journal id (no active journal, or the query failed) refuses after its checks, saying the exe
+  isn't in its drive's change journal; one with a journal id but no USN (the close record
+  failed) says it got no USN from the journal instead. Compass logs either. A launch then keeps
+  no handle, so every launch of that exe runs the full check.
+- Before a full check, the broker opens the exe once for writing (share READ, no write, no
+  truncation) and closes it. On a write-access open, a file system calls `MmFlushImageSection`
+  with `MmFlushForWrite`, which destroys an image section nothing maps any more and fails the open
+  while one is mapped. So a section cached from other bytes (a Herpaderping-style swap: write a
+  payload, map it as an image, write the signed bytes back) can't be reused once its maps are
+  gone. Mitigation, unverified: it rests on NTFS following the FastFat sample. A failed purge
+  refuses `Verify` and the launch alike, naming the likely causes: a read-only exe, an ACL that
+  denies the write, or a program still mapping it (the running game among them). Letting the
+  launch go ahead would leave the one case the purge is for, since an attacker that keeps its
+  section mapped makes the purge fail on purpose, as does one that sets read-only or adds a
+  deny ACE (it owns the file). A narrow window remains between the purge and the deny-write open.
+- On every launch and `Verify`, the broker reads the attributes and reparse tag on the handle it
+  opened (`FileAttributeTagInfo`) and refuses the game outright, fast path or full check, when
+  it's a reparse point, offline, recalled on data access, pinned or unpinned: any cloud-file or
+  filter state. A Cloud Files provider can dehydrate a file through a `WRITE_DAC` handle, which
+  the share modes don't stop, and serve other bytes when it's read back. This also refuses a
+  game in a OneDrive folder. The attributes only catch a file that's still a placeholder:
+  `CfRevertPlaceholder` turns one back into a plain file holding whatever the provider served,
+  with the same file id, so the journal stamp below is what catches a conversion after the
+  lock. 0x40000 isn't checked: `FILE_ATTRIBUTE_RECALL_ON_OPEN` only appears in directory
+  enumeration, and by handle the bit is `FILE_ATTRIBUTE_EA`, which Code Integrity stamps on exes
+  it validated. The one reparse point that passes is `IO_REPARSE_TAG_WOF` (0x80000017, from
+  `compact /exe`) whose provider (`FSCTL_GET_EXTERNAL_BACKING` on the handle) is
+  `WOF_PROVIDER_FILE`, with none of the other bits set: its bytes stay in the file. A
+  WIM-backed file (WIMBoot's `WOF_PROVIDER_WIM`) is refused as a reparse point. Recompressing
+  one under the lock without a write handle (a named stream renamed to `:WofCompressedData`,
+  then the reparse point set) moves its USN: Microsoft's `USN_REASON` list records a named
+  stream's rename as `USN_REASON_STREAM_CHANGE` and a reparse point's as
+  `USN_REASON_REPARSE_POINT_CHANGE`.
+- At startup the broker calls `RtlSetProcessPlaceholderCompatibilityMode` with
+  `PHCM_EXPOSE_PLACEHOLDERS`, so Windows' compatibility list can't disguise a placeholder as a
+  plain file for it. It's bound through `GetProcAddress`: Windows 10 before 1803 lacks it, and a
+  missing import would stop Compass from loading at all.
+- The broker keeps the handle of each check that passed, in memory only, keyed by the canonical
+  path. While it's held, nobody can open the exe for writing, delete or rename it or a folder
+  above it, or map it writable (that needs a write handle). A writable mapping made before the
+  check makes the deny-write open fail, so the check refuses, and so does a launch while the
+  mapping lives.
+- A full check stamps the exe it opened, before its checks run: the volume's change-journal id
+  (`FSCTL_QUERY_USN_JOURNAL` on the volume, named by `GetVolumeNameForVolumeMountPointW`) and the
+  USN of a close record it forces on the handle (`FSCTL_WRITE_USN_CLOSE_RECORD`, no input, an
+  8-byte USN out). The handle kept as the lock carries the stamp. A launch on the fast path
+  reads the file's last USN instead (`FSCTL_READ_FILE_USN_DATA` on the handle, a
+  `USN_RECORD_V2`) and compares.
+- Why the close record: NTFS writes one record per kind of change from a file's first open to
+  its last close ("Change Journal Records"), and the session never ends while our lock, or an
+  attacker's compatible read handle, stays open. Without it, a dummy dehydrate-and-revert on
+  genuine bytes would set every reason once, and the real swap after it would leave the USN
+  alone. The close record is meant to end that session, so the next change of any kind writes a
+  new record. Microsoft's page only says it "forces a close record into the change journal for
+  the input handle", so that's unverified until the in-app check under APP-8 runs (hold a
+  handle, change the exe twice with a close record between, and see `fsutil usn readdata` move
+  each time). If it fails, the fast path goes: every launch runs the full check. The close
+  record also gives an exe untouched since its journal was created a USN above 0.
+- Launch, with a handle held for the canonical path: the broker opens the exe deny-write again,
+  checks its final path, and compares it with the held handle (`GetFileInformationByHandleEx`
+  with `FileIdInfo`: volume serial and 128-bit file id) and its stamp. The same file with the
+  same journal id and USN skips the purge and `WinVerifyTrust`. Anything else (another file, any
+  change the journal recorded since, such as data, attributes, extended attributes, security,
+  a reparse point or a named stream, or a recreated journal) drops the held handle and runs the
+  full check, not a refusal. That keeps its handle and new stamp when it passes, so the next
+  launch is fast. With none held, the launch runs the full check and keeps it the same way.
+  Timestamps can't stand in for the USN: `FILE_WRITE_ATTRIBUTES` sets them and isn't
+  share-controlled.
+- `Release { folder }` drops every handle held for an exe whose canonical parent is the
+  canonical folder, and replies `Released` either way. A device path or a relative one is never
+  resolved. From the untrusted side it only costs the next launch a full check. It names the
+  folder, not the exe `Install::open` reads, so a folder whose `GenshinImpact_Data` is gone, or
+  whose region now reads differently, still lets go.
+- Compass sends `Release`, waiting for the reply, before each job that writes or removes the
+  install's folder: install, update (which applies a preload), preload, repair and deleting the
+  game. When the job ends, done or failed, it sends `Verify` again in the background. Removing an
+  install from the list and Locate release the old folder for good; Locate then sends `Verify`
+  for the new folder. With no broker running there's no lock, so nothing is sent. A `Release`
+  that fails or times out is logged and the job runs anyway; a still-held exe then fails it with
+  a sharing violation, which it reports.
+- Compass's `Holds` keeps a `Verify` off a folder while a job writes it (a count per folder) and
+  off a folder whose install left it, so a startup `Verify` still queued can't lock a removed
+  install. Both are read under the broker mutex, so a startup `Verify` can't land between a
+  `Release` and its job. A job on the folder, or listing it again (Locate, Add an existing game,
+  detection), clears the left mark. A folder listed during the session gets its `Verify` then.
+- The Astrolabe swap, its put-back and mods write beside the exe, never the exe or a folder above
+  it, so they run under the lock.
+- The broker exiting closes every handle, so no lock outlives Compass.
 
 Companions don't go through the broker. Each starts with its own `runas` prompt naming it, through
 `game::launch_elevated` (`ShellExecuteW`, arguments quoted as `CommandLineToArgvW` splits them),
@@ -812,8 +947,9 @@ as before the broker, so a downloaded companion still gets Windows' downloaded-f
 companion carries no environment. A launch asks for the broker only when it starts the game
 itself, so a wrapping companion's launch costs no broker prompt.
 
-Compass's side: `broker::launch` and `broker::register` share the one connection behind a tokio
-mutex, so a request made while the startup prompt is open waits for it. Compass checks a request
+Compass's side: `broker::launch`, `broker::register` and the lock's `Verify` and `Release` share
+the one connection behind a tokio mutex, so a request made while the startup prompt is open waits
+for it. Compass checks a request
 against the 64 KiB limit before taking the pipe, and refuses an oversized one locally
 (`launch.admin_failed`), never as a dead broker. Before asking, `offline::needs_reregister`
 (read-only, unelevated) decides whether HKLM needs a write at all, so an Offline launch whose
@@ -836,7 +972,8 @@ Failures:
 - Timeouts: 15 s for the broker to connect once the prompt is answered, 120 s for a reply. Either
   drops the pipe, which ends the broker. A launch whose reply times out counts as possibly
   started: the launch goes on to `watch_game`'s start wait, and the files are settled only if
-  the game never appears (`launch.never_started`), as after any launch.
+  the game never appears (`launch.never_started`), as after any launch. A `Verify` past 120 s
+  (a slow disk, Defender scanning a fresh exe) ends the broker too; the next launch prompts again.
 - A refusal comes back as its reason: `launch.admin_failed`, the reason in the log. A broker
   error on a companion can't happen any more; a companion's own failure is
   `launch.companion_failed`. `BrokerError::Offline` (the unelevated `needs_reregister` check)
@@ -871,12 +1008,33 @@ drive the unelevated Compass) can still:
   startup prompt, as with any `runas` of a user-writable program.
 - Over the shoulder (the prompt answered with another account), the broker runs as that account
   and the game starts under its profile, as a `runas` launch did before.
-- A launch made while a prompt is still unanswered waits on it; Cancel doesn't reach it.
+- A launch made while a prompt is still unanswered waits on it; Cancel doesn't reach it. So does
+  a job's `Release`, and with it the job.
+- Have the broker check and lock any signed game exe it can name, until Compass exits. That only
+  keeps the user's own copy from being written, which they could do to themselves anyway.
+- Win the race on a cloud placeholder: an oplock on the exe tells a sync provider when
+  `CreateProcessW` opens it, and it can convert the file inside the break, after the attribute
+  check. The outcome matches DLL planting above.
+- Redirect a drive letter for the broker. The elevated token has its own logon session and
+  DosDevices, so the user's `subst` and `DefineDosDevice` don't reach it. Under Administrator
+  Protection a limited process could create that directory first (fixed in KB5067036); anyone
+  who wins that controls every path the broker resolves.
+
+What the lock costs: while Compass runs, nothing else (HoYoPlay, the user in Explorer, another
+tool) can update the game exe, or delete, rename or move it or any folder above it. Closing
+Compass lets go. To move an install, quit Compass, move the folder, then Locate it. The game, its
+protection driver and a wrapping companion now run beside the held handle; nobody has seen one
+of them open the exe for writing yet (in-app checks under APP-8).
 
 Tests: frames (round trip, oversized refused before writing and on reading, malformed, unknown
-variant or field); the `--broker` arguments; `check_launch` (either game name in any case,
-another name, a relative path, a missing file, a link out of the folder); the environment rule;
-the publisher-name match; `check_register` (relative, `..` or device-path folders, a missing
-binary, a link to another file, a good one); the reply-timeout decision; `quote_windows_arg`;
-`needs_reregister` on Linux prefixes. Everything Win32 (the signature, the held handle, the
-parent check, the foreground) is an in-app (Windows) check under APP-8, unticked.
+variant or field, `Verify` and `Release` included); the `--broker` arguments; `check_launch` (either
+game name in any case, another name, a relative path, a missing file, a link out of the folder); the
+environment rule; the publisher-name match; `check_register` (relative, `..`, device-path or UNC
+folders, a missing binary, a link to another file, a good one); `check_game`'s path rule (pipe,
+`GLOBALROOT`, device, UNC refused; plain and verbatim drives pass); the reply-timeout decision;
+`quote_windows_arg`; `needs_reregister` on Linux prefixes; `Holds` (the job count, a left folder
+after a job and once listed again, an end with no job); the unsettled-attribute rule (WOF's file
+provider alone passes, as does 0x40000; WOF with another provider or bit, or any other tag,
+doesn't); the journal stamp (the same journal id and USN only, never with either unread). Everything
+Win32 (the signature, the held handle and the lock, the parent check, the foreground, the startup
+check) is an in-app (Windows) check under APP-8, unticked.

@@ -3,8 +3,9 @@
 #[cfg(windows)]
 mod windows;
 
+#[cfg(any(windows, test))]
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -16,7 +17,11 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 #[cfg(windows)]
-pub(crate) use windows::{launch, ready, register, running, serve, start_for_session};
+use windows::resolve_file;
+#[cfg(windows)]
+pub(crate) use windows::{
+    launch, leave, list, ready, register, relocate, running, serve, start_for_session, unlock,
+};
 
 /// Far above any launch's arguments and environment, far below what a flood could make us hold.
 const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -35,9 +40,42 @@ const CODE_LOADING_NAMES: [&str; 4] = [
 ];
 const CODE_LOADING_PREFIXES: [&str; 3] = ["COR_PROFILER_PATH", "CORECLR_", "DOTNET_"];
 
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const REPARSE_POINT: u32 = 0x400;
+/// `IO_REPARSE_TAG_WOF`, which `compact /exe` leaves on a file it compressed.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const WOF_REPARSE_TAG: u32 = 0x8000_0017;
+/// `WOF_PROVIDER_FILE`: compressed in the file itself, not backed by a WIM image.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const WOF_PROVIDER_FILE: u32 = 2;
+
+/// `FILE_ATTRIBUTE_*` flags of a file whose bytes a filter or a cloud provider may swap under us.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const UNSETTLED_ATTRIBUTES: [(u32, &str); 5] = [
+    (REPARSE_POINT, "a reparse point"),
+    (0x1000, "offline"),
+    (0x40_0000, "only partly on the disk"),
+    (0x8_0000, "pinned by a cloud provider"),
+    (0x10_0000, "unpinned by a cloud provider"),
+];
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Request {
     Launch(LaunchRequest),
+    Verify(GameRequest),
+    Release(ReleaseRequest),
     Register(RegisterRequest),
 }
 
@@ -51,6 +89,18 @@ pub(crate) struct LaunchRequest {
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct GameRequest {
+    pub(crate) program: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReleaseRequest {
+    pub(crate) folder: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RegisterRequest {
     pub(crate) install_dir: PathBuf,
     pub(crate) user_dir: PathBuf,
@@ -60,6 +110,8 @@ pub(crate) struct RegisterRequest {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Reply {
     Launched { pid: u32 },
+    Verified,
+    Released,
     Registered,
     Refused(String),
 }
@@ -76,6 +128,8 @@ pub(crate) enum BrokerError {
     Start(io::Error),
     #[error("the elevated helper didn't connect in time")]
     NotConnected,
+    #[error("no elevated helper is running")]
+    NotRunning,
     #[error("pid {0}, not the elevated helper, took its pipe")]
     Foreign(u32),
     #[error("lost the elevated helper: {0}")]
@@ -98,7 +152,7 @@ pub(crate) enum Refusal {
     Missing(PathBuf),
     #[error("{} isn't the game's executable", .0.display())]
     NotTheGame(PathBuf),
-    #[error("{} is a device path", .0.display())]
+    #[error("{} is a share, pipe or device path", .0.display())]
     Device(PathBuf),
     #[error("{} isn't the server's binary", .0.display())]
     NotTheServer(PathBuf),
@@ -111,6 +165,73 @@ pub(crate) enum Refusal {
 pub(crate) struct Checked {
     pub(crate) program: PathBuf,
     pub(crate) cwd: PathBuf,
+}
+
+/// Install folders whose game no `Verify` may lock: a job writes them, or their install left.
+#[cfg(any(windows, test))]
+#[derive(Debug)]
+struct Holds {
+    jobs: BTreeMap<PathBuf, usize>,
+    left: BTreeSet<PathBuf>,
+}
+
+#[cfg(any(windows, test))]
+impl Holds {
+    const fn new() -> Self {
+        Self { jobs: BTreeMap::new(), left: BTreeSet::new() }
+    }
+
+    /// Counts a job on `folder`, which only a listed install runs.
+    fn begin(&mut self, folder: &Path) {
+        self.left.remove(folder);
+        *self.jobs.entry(folder.to_owned()).or_default() += 1;
+    }
+
+    fn end(&mut self, folder: &Path) {
+        let Some(jobs) = self.jobs.get_mut(folder) else {
+            return;
+        };
+
+        *jobs -= 1;
+        if *jobs == 0 {
+            self.jobs.remove(folder);
+        }
+    }
+
+    /// Keeps a queued startup `Verify` off `folder` until it's listed again.
+    fn leave(&mut self, folder: PathBuf) {
+        self.left.insert(folder);
+    }
+
+    fn enter(&mut self, folder: &Path) {
+        self.left.remove(folder);
+    }
+
+    fn may_lock(&self, folder: &Path) -> bool {
+        !self.jobs.contains_key(folder) && !self.left.contains(folder)
+    }
+}
+
+/// A game file's place in its volume's change journal: the journal's id and the file's last USN.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    journal: u64,
+    usn: i64,
+}
+
+#[cfg(any(windows, test))]
+impl Stamp {
+    /// Was it read from a live journal? A failed read gives 0 for either.
+    fn is_journaled(self) -> bool {
+        self.journal != 0 && self.usn > 0
+    }
+}
+
+/// Is the held game untouched since its check, by the same journal's USN?
+#[cfg(any(windows, test))]
+fn untouched(held: Stamp, now: Stamp) -> bool {
+    held.is_journaled() && now == held
 }
 
 /// The broker's command line after the exe: `--broker <pipe> <compass pid>`.
@@ -139,28 +260,36 @@ pub(crate) fn launched(outcome: Result<u32, BrokerError>) -> Result<Option<u32>,
 
 /// Refuses a launch of anything but the game.
 pub(crate) fn check_launch(request: &LaunchRequest) -> Result<Checked, Refusal> {
-    if !is_plain_absolute(&request.program) {
-        return Err(Refusal::NotAbsolute(request.program.clone()));
+    let checked = check_game(&request.program)?;
+    check_game_env(&request.env)?;
+
+    Ok(checked)
+}
+
+/// Resolves `program` to the game's exe, refusing anything else.
+fn check_game(program: &Path) -> Result<Checked, Refusal> {
+    // Before anything opens it, since the elevated broker would connect to someone's pipe.
+    if is_device_path(program) {
+        return Err(Refusal::Device(program.to_owned()));
+    }
+
+    if !is_plain_absolute(program) {
+        return Err(Refusal::NotAbsolute(program.to_owned()));
     }
 
     // Judged by what it resolves to, so a link can't dress up another program.
-    let program = fs::canonicalize(&request.program)
-        .ok()
-        .filter(|program| program.is_file())
-        .ok_or_else(|| Refusal::Missing(request.program.clone()))?;
+    let resolved = resolve_file(program).ok_or_else(|| Refusal::Missing(program.to_owned()))?;
 
-    if !is_game(&program) {
-        return Err(Refusal::NotTheGame(program));
+    if !is_game(&resolved) {
+        return Err(Refusal::NotTheGame(resolved));
     }
 
-    check_game_env(&request.env)?;
-
-    let cwd = program
+    let cwd = resolved
         .parent()
         .expect("a canonical file sits in a folder")
         .to_owned();
 
-    Ok(Checked { program, cwd })
+    Ok(Checked { program: resolved, cwd })
 }
 
 fn is_game(program: &Path) -> bool {
@@ -174,6 +303,25 @@ fn is_game(program: &Path) -> bool {
 /// Is `subject` a name the game's publisher signs its exe with?
 fn is_publisher(subject: &str) -> bool {
     PUBLISHERS.contains(&subject)
+}
+
+/// Why a game file with `attributes`, reparse `tag` and WOF `provider` may not run what we checked.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+fn unsettled(attributes: u32, tag: u32, provider: u32) -> Option<&'static str> {
+    // WOF's file provider keeps the bytes in the file itself, on this volume.
+    let attributes = if tag == WOF_REPARSE_TAG && provider == WOF_PROVIDER_FILE {
+        attributes & !REPARSE_POINT
+    } else {
+        attributes
+    };
+
+    UNSETTLED_ATTRIBUTES
+        .iter()
+        .find(|(flag, _)| attributes & flag != 0)
+        .map(|(_, why)| *why)
 }
 
 fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
@@ -194,7 +342,8 @@ fn check_game_env(env: &[(String, String)]) -> Result<(), Refusal> {
 /// Refuses a registration unless it names an `open-shen` binary by a plain absolute path.
 pub(crate) fn check_register(request: &RegisterRequest) -> Result<ServerPaths, Refusal> {
     for dir in [&request.install_dir, &request.user_dir] {
-        if is_device_path(dir) {
+        // HKLM keeps the plain form, so a verbatim drive path is refused too.
+        if is_device_path(dir) || is_verbatim_drive(dir) {
             return Err(Refusal::Device(dir.clone()));
         }
 
@@ -205,10 +354,8 @@ pub(crate) fn check_register(request: &RegisterRequest) -> Result<ServerPaths, R
 
     let paths = ServerPaths::from_dirs(&request.install_dir, &request.user_dir);
     // Judged by what it resolves to, so a link can't have the broker hash another file.
-    let resolved = fs::canonicalize(&paths.binary)
-        .ok()
-        .filter(|resolved| resolved.is_file())
-        .ok_or_else(|| Refusal::Missing(paths.binary.clone()))?;
+    let resolved =
+        resolve_file(&paths.binary).ok_or_else(|| Refusal::Missing(paths.binary.clone()))?;
     let expected = paths.binary.file_name().unwrap_or_default();
     if !resolved
         .file_name()
@@ -220,11 +367,27 @@ pub(crate) fn check_register(request: &RegisterRequest) -> Result<ServerPaths, R
     Ok(paths)
 }
 
-/// Is `path` a `\\.\` or `\\?\` path, which reaches pipes and devices as well as files?
+/// Is `path` a `\\` path but `\\?\C:\`, which can reach a share, a pipe or a device?
 fn is_device_path(path: &Path) -> bool {
     let text = path.to_string_lossy().replace('/', "\\");
 
-    text.starts_with(r"\\.\") || text.starts_with(r"\\?\")
+    text.starts_with(r"\\") && !is_verbatim_drive(path)
+}
+
+fn is_verbatim_drive(path: &Path) -> bool {
+    let text = path.to_string_lossy().replace('/', "\\");
+
+    text.strip_prefix(r"\\?\").is_some_and(
+        |rest| matches!(rest.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()),
+    )
+}
+
+/// The canonical path of the regular file `path` names, if it names one.
+#[cfg(not(windows))]
+fn resolve_file(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path)
+        .ok()
+        .filter(|resolved| resolved.is_file())
 }
 
 fn is_plain_absolute(path: &Path) -> bool {
@@ -316,6 +479,10 @@ mod tests {
             args: vec!["-screen-width".to_owned(), "a \"b\"".to_owned()],
             env: vec![("DXVK_HUD".to_owned(), "1".to_owned())],
         });
+        let verify = Request::Verify(GameRequest {
+            program: PathBuf::from(r"C:\Games\GenshinImpact.exe"),
+        });
+        let release = Request::Release(ReleaseRequest { folder: PathBuf::from(r"C:\Games") });
         let register = Request::Register(RegisterRequest {
             install_dir: PathBuf::from(r"C:\Open Shen"),
             user_dir: PathBuf::from(r"C:\Users\me\Open Shen"),
@@ -323,9 +490,13 @@ mod tests {
         });
 
         assert_eq!(round_trip(&launch).await.unwrap(), launch, "launch");
+        assert_eq!(round_trip(&verify).await.unwrap(), verify, "verify");
+        assert_eq!(round_trip(&release).await.unwrap(), release, "release");
         assert_eq!(round_trip(&register).await.unwrap(), register, "register");
         for reply in [
             Reply::Launched { pid: 4242 },
+            Reply::Verified,
+            Reply::Released,
             Reply::Registered,
             Reply::Refused("no".to_owned()),
         ] {
@@ -355,12 +526,23 @@ mod tests {
     async fn malformed_and_unknown_messages_are_refused() {
         let launch = r#"{"Launch":{"program":"a","args":[],"env":[]}}"#;
         let extra = r#"{"Launch":{"program":"a","args":[],"env":[],"shell":true}}"#;
+        let verify_extra = r#"{"Verify":{"program":"a","args":[]}}"#;
+        let release_extra = r#"{"Release":{"folder":"a","all":true}}"#;
+        let release_by_program = r#"{"Release":{"program":"a"}}"#;
 
         assert!(
             read_bytes(&frame(launch)).await.is_ok(),
             "the shape itself reads"
         );
-        for body in [r#"{"Run":{"command":"cmd"}}"#, extra, r#"{"Launch":"#, ""] {
+        for body in [
+            r#"{"Run":{"command":"cmd"}}"#,
+            extra,
+            verify_extra,
+            release_extra,
+            release_by_program,
+            r#"{"Launch":"#,
+            "",
+        ] {
             assert!(read_bytes(&frame(body)).await.is_err(), "{body}");
         }
         assert!(read_bytes(&frame(launch)[..6]).await.is_err(), "cut short");
@@ -419,6 +601,38 @@ mod tests {
             "global"
         );
         assert!(check_launch(&game(cn)).is_ok(), "cn");
+    }
+
+    #[test]
+    fn a_game_path_off_a_drive_is_refused_before_it_opens() {
+        let devices = [
+            r"\\.\pipe\GenshinImpact.exe",
+            r"\\?\pipe\GenshinImpact.exe",
+            r"\\?\GLOBALROOT\Device\NamedPipe\GenshinImpact.exe",
+            r"\\.\C:\Games\GenshinImpact.exe",
+            r"\\?\UNC\host\share\GenshinImpact.exe",
+            r"\\host\share\GenshinImpact.exe",
+            r"\\?\C:GenshinImpact.exe",
+            "//./pipe/GenshinImpact.exe",
+        ];
+
+        for device in devices {
+            let refused = check_game(Path::new(device));
+            assert!(
+                matches!(refused, Err(Refusal::Device(_))),
+                "{device}: {refused:?}"
+            );
+        }
+        for drive in [
+            r"C:\Games\GenshinImpact.exe",
+            r"\\?\C:\Games\GenshinImpact.exe",
+        ] {
+            let checked = check_game(Path::new(drive));
+            assert!(
+                !matches!(checked, Err(Refusal::Device(_))),
+                "{drive}: {checked:?}"
+            );
+        }
     }
 
     #[test]
@@ -485,6 +699,165 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_stays_unlocked_until_its_last_job_ends() {
+        let (game, other) = (Path::new(r"C:\Games\a"), Path::new(r"C:\Games\b"));
+        let mut holds = Holds::new();
+
+        holds.begin(game);
+        holds.begin(game);
+        holds.end(game);
+
+        assert!(!holds.may_lock(game), "one job left");
+        assert!(holds.may_lock(other), "another folder");
+
+        holds.end(game);
+
+        assert!(holds.may_lock(game), "no job left");
+    }
+
+    #[test]
+    fn ending_a_job_that_never_began_counts_nothing() {
+        let game = Path::new(r"C:\Games\a");
+        let mut holds = Holds::new();
+
+        holds.end(game);
+        holds.begin(game);
+
+        assert!(!holds.may_lock(game), "the job after it still counts");
+
+        holds.end(game);
+        holds.end(game);
+
+        assert!(holds.may_lock(game), "no job left");
+    }
+
+    #[test]
+    fn a_folder_its_install_left_locks_again_after_a_job() {
+        let game = Path::new(r"C:\Games\a");
+        let mut holds = Holds::new();
+
+        holds.leave(game.to_owned());
+
+        assert!(!holds.may_lock(game), "left");
+
+        holds.begin(game);
+
+        assert!(!holds.may_lock(game), "a job on the listed folder");
+
+        holds.end(game);
+
+        assert!(holds.may_lock(game), "after that job");
+    }
+
+    #[test]
+    fn a_folder_its_install_left_locks_again_once_listed_again() {
+        let game = Path::new(r"C:\Games\a");
+        let mut holds = Holds::new();
+
+        holds.leave(game.to_owned());
+        holds.enter(game);
+
+        assert!(holds.may_lock(game));
+    }
+
+    #[test]
+    fn a_held_game_is_untouched_only_while_its_journal_and_usn_hold() {
+        let held = Stamp { journal: 0x01DA_2B3C_4D5E_6F70, usn: 0x1234_5678 };
+
+        assert!(untouched(held, held));
+        assert!(held.is_journaled());
+
+        let later = Stamp { usn: held.usn + 0x60, ..held };
+        assert!(!untouched(held, later), "a later change");
+        let recreated = Stamp { journal: held.journal + 1, ..held };
+        assert!(!untouched(held, recreated), "a new journal");
+        let failed = Stamp { journal: 0, usn: 0 };
+        assert!(!untouched(held, failed), "a read that failed");
+
+        for unjournaled in [
+            failed,
+            Stamp { journal: 0, ..held },
+            Stamp { usn: 0, ..held },
+            Stamp { usn: -1, ..held },
+        ] {
+            assert!(!unjournaled.is_journaled(), "{unjournaled:?}");
+            assert!(!untouched(unjournaled, unjournaled), "{unjournaled:?}");
+        }
+    }
+
+    #[test]
+    fn a_reparse_point_or_cloud_file_is_unsettled() {
+        for (flag, why) in UNSETTLED_ATTRIBUTES {
+            assert_eq!(unsettled(flag, 0, 0), Some(why), "{flag:#x}");
+            assert_eq!(
+                unsettled(flag | 0x20, 0, 0),
+                Some(why),
+                "{flag:#x} and archive"
+            );
+        }
+        // 0x40000 by handle is `FILE_ATTRIBUTE_EA`, which Code Integrity stamps on exes it ran.
+        for plain in [0, 0x1, 0x20, 0x21, 0x80, 0x800, 0x2000, 0x4_0000] {
+            assert_eq!(unsettled(plain, 0, 0), None, "{plain:#x}");
+        }
+    }
+
+    #[test]
+    fn only_a_compressed_overlay_passes_as_a_reparse_point() {
+        let cloud = 0x9000_001A;
+        let symlink = 0xA000_000C;
+
+        assert_eq!(
+            unsettled(REPARSE_POINT | 0x20, WOF_REPARSE_TAG, WOF_PROVIDER_FILE),
+            None,
+            "WOF"
+        );
+        for (flag, why) in UNSETTLED_ATTRIBUTES.into_iter().skip(1) {
+            let refused = unsettled(REPARSE_POINT | flag, WOF_REPARSE_TAG, WOF_PROVIDER_FILE);
+            assert_eq!(refused, Some(why), "WOF and {flag:#x}");
+        }
+        // 1 is the WIM provider, 0 a provider we couldn't read.
+        for provider in [0, 1, 3] {
+            let refused = unsettled(REPARSE_POINT, WOF_REPARSE_TAG, provider);
+            assert_eq!(refused, Some("a reparse point"), "WOF provider {provider}");
+        }
+        for tag in [
+            cloud,
+            symlink,
+            0x9000_101A,
+            0x8000_0013,
+            WOF_REPARSE_TAG + 1,
+        ] {
+            let refused = unsettled(REPARSE_POINT, tag, WOF_PROVIDER_FILE);
+            assert_eq!(refused, Some("a reparse point"), "{tag:#x}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_unsettled_attributes_match_windows() {
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+            FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_UNPINNED, WOF_PROVIDER_FILE as FILE,
+        };
+        use windows_sys::Win32::System::SystemServices::IO_REPARSE_TAG_WOF;
+
+        let flags = UNSETTLED_ATTRIBUTES.map(|(flag, _)| flag);
+
+        assert_eq!(WOF_REPARSE_TAG, IO_REPARSE_TAG_WOF, "WOF");
+        assert_eq!(WOF_PROVIDER_FILE, FILE, "WOF's file provider");
+        assert_eq!(
+            flags,
+            [
+                FILE_ATTRIBUTE_REPARSE_POINT,
+                FILE_ATTRIBUTE_OFFLINE,
+                FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+                FILE_ATTRIBUTE_PINNED,
+                FILE_ATTRIBUTE_UNPINNED,
+            ]
+        );
+    }
+
+    #[test]
     fn the_game_refuses_variables_that_load_code() {
         let env = |name: &str| vec![(name.to_owned(), "x".to_owned())];
         let refused = [
@@ -543,6 +916,7 @@ mod tests {
         touch(&open_shen_install::paths::server_exe(&folder));
         let devices = [
             r"\\.\pipe\open-shen",
+            r"\\host\pipe\open-shen",
             r"\\?\C:\open-shen",
             "//./pipe/open-shen",
             "//?/C:/open-shen",
