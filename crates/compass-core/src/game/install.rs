@@ -1148,6 +1148,8 @@ impl LinkWalk<'_> {
         refuse_reserved(&target, self.home)?;
 
         // Permission bits only: a probe file would land in the user's own folder.
+        // Windows' read-only bit on a folder is Explorer's customization flag, not a lock.
+        #[cfg(unix)]
         if fs::metadata(&target)?.permissions().readonly() {
             return Err(GameError::NotWritable(target));
         }
