@@ -157,9 +157,6 @@ Each one matches Collapse Launcher, the user's direction.
 - Drop shadows with blur on floating pieces (pills, cards, the open pane), and a full-window smoke
   layer instead of a scrim.
 - The selected nav item fills and carries an accent bar; the rail labels show only when open.
-- English buttons, headers, titles, labels, tabs, menu items and setting names are Title Case
-  ("Use Default Directory"), sentences sentence case, per the user (12-11-2026), where gpui-taste
-  wants sentence case throughout.
 - A gradient: the open nav pane's left edge shades from `#40000000` (light `#44FFFFFF`) to clear
   over its first 15%, as Collapse's expanded pane does.
 - The selector's halves are an install combo and a server mode combo, not game and region:
@@ -179,6 +176,9 @@ Each one matches Collapse Launcher, the user's direction.
 
 ## Not copied
 
+- English dialog buttons are Title Case ("Use Default Directory"), as are every header, label,
+  tab, menu item and setting name; Collapse sentence-cases its dialog buttons. The human's call,
+  12-11-2026.
 - The 83ms brush transitions on every control but the pills: GPUI's hover styles switch instantly,
   so only `PillButton` animates its fill.
 - The Start button's scale on hover: GPUI can't scale a div. It keeps the 4px lift.
