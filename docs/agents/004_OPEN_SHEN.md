@@ -1111,8 +1111,9 @@ manifest's release and deletes the part file on a mismatch, so a bad download is
   the next time it's on. A `mods/gm_overlay.dll` the user put there is refused as an occupied
   target, as any mod's is.
 - `compass-app`: turning either switch on saves it and starts `Games::fetch_gm`, one at a time,
-  its state (`GmDownload`: idle, running with bytes, failed) under both switches as "Downloading
-  GM Panel, 40%" or "Unable to download the GM panel." The launch fetches again after the client
+  its state (`GmDownload`: idle, running once bytes flow, failed) under both switches as
+  "Downloading GM Panel, 40%" or "Unable to download the GM panel." A check that finds the kept
+  panel current shows nothing. The launch fetches again after the client
   patch (an update check when the kept file is current), cancellable with the launch, with no
   card of its own. A fetch that fails with no kept file launches without the panel and logs why;
   it never refuses the launch.

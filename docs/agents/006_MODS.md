@@ -228,3 +228,5 @@ enabled ids and the game folder guard, a launch with `others_enabled` off placin
 old mods table reading it as on. The rest is in-app (MOD-3).
 
 [12-11-2026] On Windows the game starts through the elevated broker (`004`, "Elevated broker"); companions don't. Each still goes through `launch_elevated` with its own prompt, as above, and a launch with a wrapping companion asks for no broker.
+
+[12-11-2026] (23:45:00) The GM panel row's switch works now that autopatch serves the panel (`008`, item 7): see `004`, "GM panel download".
