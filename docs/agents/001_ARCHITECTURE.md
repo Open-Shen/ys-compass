@@ -39,6 +39,7 @@ Outside dependencies the plan commits to:
 | Crate | Why |
 |---|---|
 | `gpui-kit = "=0.12.0"` | The UI, pinned to match the installer and the skills; never `gpui-pre` directly |
+| `gpui-pre-linux` (patched, `vendor/gpui-pre-linux`) | GPUI's Linux backend, vendored so a non-resizable window gets a fixed size hint; see its `VENDORED.md` |
 | `fischl` (path, `vendor/fischl`) | Sophon download, patch, preload, repair; Steam Linux Runtime download |
 | `open-shen-install` (git, installer repo) | Paths, game detection, autopatch client, install state, Astrolabe swap |
 | `tokio` | fischl needs it; so do the network and process code |
