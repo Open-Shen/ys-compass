@@ -17,6 +17,8 @@ this folder with a git dependency once it does.
 - Changed (12-11-2026): `DownloadingError::from(reqwest::Error)` keeps the error's causes in its
   message, through the crate-private `utils::error_chain`.
 - Changed (12-11-2026): `FischlError::Other` forwards its error's `source()`.
+- Changed (12-11-2026): `setup_client`'s HTTP/2 client drops `http2_adaptive_window`, which made
+  HoYoverse's CDN close a Sophon manifest's stream after about 1 MB ("broken pipe").
 
 Nothing else differs from the zip. Until fischl v2's repository is released, fixes are patched
 here by the human's call, each listed above and in `docs/agents/008_UPSTREAM.md` item 20, and sent
