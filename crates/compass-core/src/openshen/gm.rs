@@ -11,6 +11,8 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use super::autopatch::{self, AutopatchError};
+use crate::game::Version;
+use crate::hyp::Region;
 
 const GM_DIR: &str = "gm";
 const GM_FILE: &str = "gm_overlay.dll";
@@ -36,6 +38,12 @@ pub enum GmError {
 
 pub fn gm_file(data_dir: &Path) -> PathBuf {
     data_dir.join(GM_DIR).join(GM_FILE)
+}
+
+/// The panel is built against the Global 7.2 client, `OSRELWin7.2.0`, and no other.
+pub fn fits(region: Option<&Region>, version: Option<Version>) -> bool {
+    region == Some(&Region::Global)
+        && version.is_some_and(|version| (version.major, version.minor) == (7, 2))
 }
 
 /// No platform or edition key, like the resources stream.
@@ -216,6 +224,25 @@ mod tests {
             "the same, upper case"
         );
         assert!(needs_download(Some("0a1b2c"), &latest), "another release");
+    }
+
+    #[test]
+    fn only_a_global_7_2_client_fits_the_panel() {
+        let version = |text: &str| Some(text.parse::<Version>().expect("version"));
+        let cases = [
+            (Some(&Region::Global), version("7.2.0"), true, "7.2.0"),
+            (Some(&Region::Global), version("7.2.5"), true, "a 7.2 patch"),
+            (Some(&Region::Global), version("7.1.0"), false, "7.1.0"),
+            (Some(&Region::Global), version("7.3.0"), false, "7.3.0"),
+            (Some(&Region::Global), version("8.2.0"), false, "8.2.0"),
+            (Some(&Region::Global), None, false, "an unread version"),
+            (Some(&Region::Cn), version("7.2.0"), false, "cn"),
+            (None, version("7.2.0"), false, "an unread region"),
+        ];
+
+        for (region, version, fits_it, case) in cases {
+            assert_eq!(fits(region, version), fits_it, "{case}");
+        }
     }
 
     #[test]

@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use compass_core::game::{self, GameError, Hold};
+use compass_core::game::{self, GameError, Hold, Version};
 use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLink, SocialMedia};
 use compass_core::jobs::JobProgress;
 use compass_core::network::Method;
-use compass_core::openshen::ServerMode;
 use compass_core::openshen::local::{DownloadProgress, ServerFile};
 use compass_core::openshen::socials::{Network, ServerSocial, web_link};
+use compass_core::openshen::{ServerMode, gm};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
@@ -1147,8 +1147,13 @@ impl Home {
         let home = cx.entity().downgrade();
         let probe = home.clone();
         let folder = installed.map(|install| install.folder.clone());
+        let version = match &self.disk {
+            Disk::Installed { version, .. } => *version,
+            _ => None,
+        };
         let actions = Rc::new(QuickActions {
             install: installed.cloned(),
+            version,
             store: self.store.clone(),
             games: self.games.clone(),
             network: self.network.clone(),
@@ -1382,6 +1387,7 @@ impl Home {
 struct QuickActions {
     /// The install, while its game is on disk.
     install: Option<Install>,
+    version: Option<Version>,
     screenshots: Option<PathBuf>,
     store: Entity<SettingsStore>,
     games: Entity<Games>,
@@ -1520,7 +1526,7 @@ fn custom_server(actions: &QuickActions, cx: &App) -> Vec<AnyElement> {
         return Vec::new();
     };
 
-    custom_server_rows(mode, install.region.known().copied())
+    custom_server_rows(mode, install.region.known(), actions.version)
         .into_iter()
         .filter_map(|row| match row {
             ServerRow::GmUi => Some(gm_ui_switch(install, &actions.games, cx)),
@@ -1537,15 +1543,19 @@ enum ServerRow {
     OpenToLan,
 }
 
-/// Picks the Custom Server rows for an install's mode and region.
-fn custom_server_rows(mode: ServerMode, region: Option<Region>) -> Vec<ServerRow> {
+/// Picks the Custom Server rows for an install's mode, with the GM UI only where the panel fits.
+fn custom_server_rows(
+    mode: ServerMode,
+    region: Option<&Region>,
+    version: Option<Version>,
+) -> Vec<ServerRow> {
     let last = match mode {
         ServerMode::Official => return Vec::new(),
         ServerMode::Offline => None,
         ServerMode::Hosted => Some(ServerRow::Address),
         ServerMode::LocalServer => Some(ServerRow::OpenToLan),
     };
-    let gm_ui = (region == Some(Region::Global)).then_some(ServerRow::GmUi);
+    let gm_ui = gm::fits(region, version).then_some(ServerRow::GmUi);
 
     gm_ui.into_iter().chain(last).collect()
 }
@@ -2555,23 +2565,32 @@ mod tests {
     }
 
     #[test]
-    fn custom_server_rows_follow_the_mode_with_the_gm_ui_only_on_global() {
+    fn custom_server_rows_follow_the_mode_with_the_gm_ui_only_where_the_panel_fits() {
         use ServerMode::{Hosted, LocalServer, Official, Offline};
         use ServerRow::{Address, GmUi, OpenToLan};
 
-        let (global, cn) = (Some(Region::Global), Some(Region::Cn));
-        let cases: [(ServerMode, Option<Region>, &[ServerRow], &str); 7] = [
-            (Official, global, &[], "official"),
-            (Offline, global, &[GmUi], "offline"),
-            (Offline, cn, &[], "offline, cn"),
-            (Hosted, global, &[GmUi, Address], "hosted"),
-            (Hosted, cn, &[Address], "hosted, cn"),
-            (LocalServer, global, &[GmUi, OpenToLan], "local"),
-            (LocalServer, None, &[OpenToLan], "local, unknown region"),
+        let version = |text: &str| Some(text.parse::<Version>().expect("version"));
+        let (global, cn) = (Some(&Region::Global), Some(&Region::Cn));
+        let (fits, older) = (version("7.2.0"), version("7.1.0"));
+        let cases: [(ServerMode, Option<&Region>, _, &[ServerRow], &str); 8] = [
+            (Official, global, fits, &[], "official"),
+            (Offline, global, fits, &[GmUi], "offline"),
+            (Offline, cn, fits, &[], "offline, cn"),
+            (Hosted, global, fits, &[GmUi, Address], "hosted"),
+            (Hosted, cn, fits, &[Address], "hosted, cn"),
+            (LocalServer, global, fits, &[GmUi, OpenToLan], "local"),
+            (LocalServer, global, older, &[OpenToLan], "local, 7.1"),
+            (
+                LocalServer,
+                None,
+                fits,
+                &[OpenToLan],
+                "local, unknown region",
+            ),
         ];
 
-        for (mode, region, rows, case) in cases {
-            assert_eq!(custom_server_rows(mode, region), rows, "{case}");
+        for (mode, region, version, rows, case) in cases {
+            assert_eq!(custom_server_rows(mode, region, version), rows, "{case}");
         }
     }
 }

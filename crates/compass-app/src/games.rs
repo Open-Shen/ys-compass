@@ -1488,7 +1488,8 @@ async fn run_launch(
     let result = async {
         let fetch_cancelled = cancelled.clone();
         let ready = async {
-            let (plan, client) = plan_and_fetch(&launched, &data_dir, &fetch_cancelled).await?;
+            let (plan, client) =
+                plan_and_fetch(&launched, &game, &data_dir, &fetch_cancelled).await?;
             let prepared = prepare(&launched, &data_dir, download).await?;
             Ok::<_, LaunchError>((plan, client, prepared))
         };
@@ -1544,6 +1545,7 @@ async fn run_launch(
 /// Plans the launch and fetches the client patch and GM panel it needs.
 async fn plan_and_fetch(
     install: &Install,
+    game: &game::Install,
     data_dir: &Path,
     cancelled: &watch::Receiver<bool>,
 ) -> Result<(LaunchPlan, Option<PathBuf>), LaunchError> {
@@ -1557,9 +1559,13 @@ async fn plan_and_fetch(
         None => None,
     };
 
-    if plan.gm_overlay
-        && let Some(panel) = gm_for_launch(data_dir, cancelled).await
-    {
+    // Only read when it's on: reading the version can write it back to `config.ini`.
+    let gm_fits = plan.gm_overlay && {
+        let game = game.clone();
+        let version = tokio::task::spawn_blocking(move || game.installed_version()).await?;
+        gm::fits(install.region.known(), version.ok().flatten())
+    };
+    if gm_fits && let Some(panel) = gm_for_launch(data_dir, cancelled).await {
         plan.mods.add_gm_overlay(panel);
     }
 

@@ -373,7 +373,7 @@ impl Shell {
         let id = install.as_ref().map(|install| install.id.clone());
         self.open_shen
             .mods
-            .update(cx, |mods, _| mods.select_install(id.clone()));
+            .update(cx, |mods, cx| mods.select_install(id.clone(), cx));
         self.open_shen
             .server
             .update(cx, |server, _| server.select_install(id));

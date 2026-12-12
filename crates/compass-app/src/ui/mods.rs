@@ -2,11 +2,11 @@
 
 use std::slice;
 
-use compass_core::hyp::Region;
+use compass_core::game::{self, Version};
 use compass_core::mods::{
     CompanionStart, InstallMods, Mod, ModId, ModLibrary, ModsError, Target, plan,
 };
-use compass_core::openshen::ServerMode;
+use compass_core::openshen::{ServerMode, gm};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -112,6 +112,9 @@ pub(crate) struct ModsPage {
     refused: Option<(ModId, String)>,
     notice: Option<Notice>,
     listing: Option<Task<()>>,
+    /// The game version on disk, for the GM panel row.
+    version: Option<Version>,
+    reading: Option<Task<()>>,
     _store: Subscription,
     _games: Subscription,
 }
@@ -137,19 +140,45 @@ impl ModsPage {
             refused: None,
             notice: None,
             listing: None,
+            version: None,
+            reading: None,
             _store: observed,
             _games: downloads,
         };
 
         page.refresh(cx);
+        page.read_version(cx);
 
         page
     }
 
-    pub(crate) fn select_install(&mut self, install: Option<InstallId>) {
+    pub(crate) fn select_install(
+        &mut self,
+        install: Option<InstallId>,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.install = install;
         self.refused = None;
         self.notice = None;
+        self.read_version(cx);
+    }
+
+    fn read_version(&mut self, cx: &mut Context<'_, Self>) {
+        let folder = self.install(cx).map(|install| install.folder.clone());
+        let read = cx.background_spawn(async move {
+            let opened = game::Install::open(&folder?).ok()?;
+            opened.installed_version().ok().flatten()
+        });
+
+        self.version = None;
+        self.reading = Some(cx.spawn(async move |page, cx| {
+            let version = read.await;
+            page.update(cx, |page, cx| {
+                page.version = version;
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// Lists the library again, off the UI thread.
@@ -453,7 +482,13 @@ impl Render for ModsPage {
                 el.child(ban_warning())
             })
             .children(self.info_bars(&install, cx))
-            .child(open_shen_section(&install, target, &self.games, cx))
+            .child(open_shen_section(
+                &install,
+                target,
+                self.version,
+                &self.games,
+                cx,
+            ))
             .child(self.library_section(&install, target, cx));
 
         page.child(sections)
@@ -738,7 +773,13 @@ fn builtin_row(
 }
 
 /// The client patch, which the server mode decides, and the GM panel on a Global Open Shen install.
-fn open_shen_section(install: &Install, target: Target, games: &Entity<Games>, cx: &App) -> Div {
+fn open_shen_section(
+    install: &Install,
+    target: Target,
+    version: Option<Version>,
+    games: &Entity<Games>,
+    cx: &App,
+) -> Div {
     let mode = install.server_mode.known().copied();
     let patch = match mode {
         None => t("mods.patch_unknown"),
@@ -747,7 +788,7 @@ fn open_shen_section(install: &Install, target: Target, games: &Entity<Games>, c
             tf("mods.patch_on", &[("mode", &server_mode_name(mode))])
         }
     };
-    let gm_panel = target == Target::OpenShen && install.region.known() == Some(&Region::Global);
+    let gm_panel = target == Target::OpenShen && gm::fits(install.region.known(), version);
 
     section("mods-open-shen", t("nav.open_shen"))
         .child(builtin_row("mods-patch", t("mods.patch"), patch, None, cx))
