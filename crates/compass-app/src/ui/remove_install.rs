@@ -290,14 +290,14 @@ mod tests {
         let few = ["notes.txt".to_owned(), "OtherGame".to_owned()];
         assert_eq!(
             kept_text(&few),
-            "These aren't part of the game and stay: notes.txt, OtherGame",
+            "Files that are not part of the game will be kept: notes.txt, OtherGame",
             "few"
         );
 
         let many: Vec<_> = (1..=8).map(|n| format!("f{n}")).collect();
         assert_eq!(
             kept_text(&many),
-            "These aren't part of the game and stay: f1, f2, f3, f4, f5, f6 and 2 more",
+            "Files that are not part of the game will be kept: f1, f2, f3, f4, f5, f6 and 2 more",
             "many"
         );
     }

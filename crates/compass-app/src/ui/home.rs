@@ -2210,10 +2210,10 @@ mod tests {
         );
         assert_eq!(
             social_name(&media("", "", link)),
-            "Social link, youtube.com",
+            "Social Link, youtube.com",
             "site"
         );
-        assert_eq!(social_name(&media("", "", "")), "Social link", "nothing");
+        assert_eq!(social_name(&media("", "", "")), "Social Link", "nothing");
     }
 
     #[test]
