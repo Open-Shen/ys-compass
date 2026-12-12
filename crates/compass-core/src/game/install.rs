@@ -974,14 +974,20 @@ enum Place {
 }
 
 impl Written {
-    /// What a job writes: every file the `*pkg_version` lists name, the lists, and fischl's staging.
+    /// What a job writes: every listed file, the lists and fischl's staging.
     ///
-    /// Without the game's list the whole data folder counts, and a voice folder without its own.
+    /// Without the game's list every top-level file and the data folder count,
+    /// and a voice folder without its own.
     fn job(folder: &Path, region: Region) -> Self {
         let mut written = Self::default();
         let mut read = HashSet::new();
+        let mut files = Vec::new();
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !fs::metadata(entry.path()).is_ok_and(|found| found.is_dir()) {
+                files.push(name.clone());
+            }
+
             if !name.ends_with(PKG_VERSION) {
                 continue;
             }
@@ -997,9 +1003,7 @@ impl Written {
 
         let data = region.data_folder().to_ascii_lowercase();
         if !read.contains(PKG_VERSION) {
-            written
-                .whole
-                .insert(region.executable().to_ascii_lowercase());
+            written.whole.extend(files);
             written.unlisted.push(data.clone());
         }
 
@@ -2016,6 +2020,22 @@ mod tests {
 
         let links = followed(dir.path());
         assert!(links.is_ok_and(|links| links.is_empty()), "ignored");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_top_level_file_link_is_refused_without_the_games_file_list() {
+        let dir = game_folder(Region::Global);
+        let build = tempfile::tempdir().expect("temp dir");
+        fs::write(build.path().join("UnityPlayer.dll"), b"mine").expect("dll");
+        let link = dir.path().join("UnityPlayer.dll");
+        std::os::unix::fs::symlink(build.path().join("UnityPlayer.dll"), &link).expect("link");
+
+        let refused = followed(dir.path());
+        assert!(
+            matches!(&refused, Err(GameError::Link(path)) if *path == link),
+            "{refused:?}"
+        );
     }
 
     #[cfg(unix)]
