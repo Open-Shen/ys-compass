@@ -367,6 +367,7 @@ mod tests {
             "unchanged by the update"
         );
     }
+
     #[tokio::test]
     async fn a_fetch_given_up_on_holds_the_lock_until_its_job_ends() {
         let lock = Arc::new(Mutex::new(()));
