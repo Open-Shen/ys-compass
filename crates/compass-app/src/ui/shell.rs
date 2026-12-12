@@ -1275,7 +1275,6 @@ fn logo_pill(lift: Hsla, cx: &App) -> impl IntoElement {
         )
         .child(
             div()
-                .mt(tokens::VERSION_RAISE)
                 .px(tokens::VERSION_PAD_X)
                 .rounded(tokens::RADIUS_BADGE)
                 .bg(tokens::accent(cx))

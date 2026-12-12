@@ -51,7 +51,7 @@ overlays and popup menu.
   window's corner where it was: GPUI 0.3.15 can't move a window, so it isn't re-centred.
 - Top band, 48px, is the title bar: a press on bare band moves the window, there's no double-click
   maximise. Back (disabled until a page has been left), the logo pill (text wordmark and version,
-  a plain label), the centred selector pill (the install combo joined to the server mode combo), the
+  a plain label, the version centred beside the name), the centred selector pill (the install combo joined to the server mode combo), the
   bell (a 32px square at radius 4, 18px glyph) with its unread badge, and the minimize and close
   caption pill (2px round-capped glyphs; close turns red on hover).
 - Selector pill: the first combo lists every install by name (with its folder's name when two
@@ -176,6 +176,8 @@ Each one matches Collapse Launcher, the user's direction.
 
 ## Not copied
 
+- The title bar's version badge sits centred beside YS Compass; Collapse raises it to the top edge.
+  The human's call, 12-11-2026.
 - English dialog buttons are Title Case ("Use Default Directory"), as are every header, label,
   tab, menu item and setting name; Collapse sentence-cases its dialog buttons. The human's call,
   12-11-2026.
