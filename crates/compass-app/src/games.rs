@@ -509,10 +509,15 @@ impl Games {
         self.fetch_gm(cx);
     }
 
-    /// Turns the install's GM panel off and stops a download of it.
+    /// Turns the install's GM panel off, and stops its download once no install wants it.
     pub(crate) fn disable_gm_overlay(&self, id: &InstallId, cx: &mut App) {
         self.change_install(id, |install| install.gm_overlay = false, cx);
-        if let Some(tasks) = &self.gm_tasks {
+
+        let installs = &self.store.read(cx).settings().installs;
+        let wanted = installs.iter().any(|install| install.gm_overlay);
+        if let Some(tasks) = &self.gm_tasks
+            && !wanted
+        {
             tasks.stop.store(true, Ordering::Relaxed);
         }
     }
