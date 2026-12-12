@@ -9,6 +9,7 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 ---
 
 - `.claude/`: Rules copied from Open Shen and adapted (`rules/`), and the `agent-index` skill.
+- `.gitattributes`: Checks out every text file with LF, which rustfmt needs on Windows too.
 - `.github/installer-rev`: The installer commit both workflows build against.
 - `.github/workflows/`: `ci.yml`, the fmt, clippy and test gate on both OSes; `release.yml`,
   the tagged release.

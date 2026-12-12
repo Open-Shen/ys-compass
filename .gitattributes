@@ -1,0 +1,2 @@
+# rustfmt wants LF, and Git on Windows checks out CRLF by default.
+* text=auto eol=lf
