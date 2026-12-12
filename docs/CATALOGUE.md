@@ -788,7 +788,13 @@ lists every check nobody has run yet.
     shows a progress bar with the size, and Cancel stops it and leaves no `.part` behind.
   - [ ] **In-app (Linux):** with autopatch refusing the client patch with a reason (a 404 "No
     release yet."), an Open Shen launch reads "Unable to download the client patch: No release
-    yet."; a refused server download on the Server page ends with the same reason.
+    yet."
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with autopatch refusing the server with a reason, the Server page's
+    Download reads "Unable to download the server: No release yet."
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with no server downloaded and autopatch refusing it with a reason, an
+    Offline Start Game reads "Unable to download the server: No release yet."
   - [ ] **In-app (Windows):** same.
 - [ ] **OS-3** Server exposure follows the network method: Local only binds `127.0.0.1` and creates
   accounts on login, every other method binds `0.0.0.0` with account creation off unless allowed.
