@@ -27,7 +27,7 @@ pub enum AgentError {
     #[error("GitHub: {0}")]
     Http(#[from] reqwest::Error),
     #[error("download: {0}")]
-    Download(#[from] open_shen_install::Error),
+    Download(#[source] Box<open_shen_install::Error>),
     #[error("download task: {0}")]
     Task(#[from] JoinError),
     #[error("the release has no `{0}`")]
@@ -40,6 +40,12 @@ pub enum AgentError {
     Extract(String),
     #[error("{0}")]
     Io(#[from] io::Error),
+}
+
+impl From<open_shen_install::Error> for AgentError {
+    fn from(error: open_shen_install::Error) -> Self {
+        Self::Download(Box::new(error))
+    }
 }
 
 /// The platforms the agents publish builds for, `x86` meaning x86-64.
@@ -343,8 +349,11 @@ async fn download(
         released: None,
     };
     let (url, dest) = (url.to_owned(), dest.to_owned());
-    blocking(move || net::download(&Download { url, expect: Some(&expect) }, &dest, progress))
-        .await??;
+    blocking(move || {
+        net::download(&Download { url, expect: Some(&expect) }, &dest, progress)
+            .map_err(AgentError::from)
+    })
+    .await??;
 
     Ok(())
 }
