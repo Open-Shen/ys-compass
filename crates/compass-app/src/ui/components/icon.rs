@@ -66,7 +66,6 @@ pub(crate) enum Glyph {
     OpenExternal,
     Reveal,
     Conceal,
-    /// Font Awesome's brand glyphs and solid house, on a server's social rail.
     YouTube,
     Twitter,
     Discord,
