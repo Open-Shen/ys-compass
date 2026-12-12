@@ -84,11 +84,13 @@ impl GameSettingsPage {
         });
         let hosted_address = cx.new(|cx| {
             let help = Some(t("game_settings.hosted_help"));
+            let http = Some(games.read(cx).http().clone());
             AddressBox::new(
                 install,
                 store,
                 t("game_settings.hosted_address"),
                 help,
+                http,
                 window,
                 cx,
             )
@@ -163,6 +165,10 @@ impl GameSettingsPage {
                 .get_or_default()
                 .prefix_dir(&prefixes, &install.id.0),
         )
+    }
+
+    pub(crate) fn shown(&mut self, cx: &mut Context<'_, Self>) {
+        self.hosted_address.update(cx, AddressBox::check);
     }
 
     fn read(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {

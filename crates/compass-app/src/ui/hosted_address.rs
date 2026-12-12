@@ -1,16 +1,25 @@
-//! The Hosted server address box, its save and its error line.
+//! The Hosted server address box, its save, its error line and whether the server answers.
 
-use compass_core::openshen::{AddressError, ServerAddress};
+use compass_core::openshen::{AddressError, ServerAddress, hosted};
 use compass_core::settings::{Install, InstallId};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
-use gpui_kit::{Entity, Role, Subscription, Window, div, text};
+use gpui_kit::{Entity, Role, Subscription, Task, Window, div, text};
 
 use super::components::TextBox;
 use super::tokens;
 use crate::i18n::{t, tf};
+use crate::runtime;
 use crate::store::SettingsStore;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reachability {
+    Checking,
+    Online,
+    Offline,
+}
 
 pub(crate) struct AddressBox {
     id: InstallId,
@@ -22,6 +31,11 @@ pub(crate) struct AddressBox {
     /// The saved address this box last saw, so a save from the other box refills it.
     saved: Option<String>,
     error: Option<String>,
+    /// Probes each saved address when given.
+    http: Option<reqwest::Client>,
+    reachability: Option<Reachability>,
+    /// Dropping it aborts the probe, so an older answer never lands after a newer save.
+    probe: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -31,6 +45,7 @@ impl AddressBox {
         store: &Entity<SettingsStore>,
         header: String,
         help: Option<String>,
+        http: Option<reqwest::Client>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -62,6 +77,9 @@ impl AddressBox {
             help,
             saved: install.hosted_address.clone(),
             error,
+            http,
+            reachability: None,
+            probe: None,
             _subscriptions: subscriptions,
         }
     }
@@ -73,6 +91,8 @@ impl AddressBox {
             Ok(address) => address,
             Err(error) => {
                 self.error = Some(error_text(&error));
+                self.reachability = None;
+                self.probe = None;
                 cx.notify();
                 return;
             }
@@ -80,6 +100,7 @@ impl AddressBox {
 
         self.error = None;
         self.saved.clone_from(&address);
+        self.check(cx);
         cx.notify();
         let id = self.id.clone();
         self.store.update(cx, |store, cx| {
@@ -113,7 +134,39 @@ impl AddressBox {
             .update(cx, |input, cx| input.set_value(shown, window, cx));
         self.saved = stored;
         self.error = None;
+        self.check(cx);
         cx.notify();
+    }
+
+    /// Asks the saved address for its `server.json`, replacing any probe still running.
+    pub(crate) fn check(&mut self, cx: &mut Context<'_, Self>) {
+        self.probe = None;
+        self.reachability = None;
+        let address = self
+            .saved
+            .as_deref()
+            .and_then(|saved| ServerAddress::parse(saved).ok());
+        let (Some(http), Some(address)) = (self.http.clone(), address) else {
+            return;
+        };
+
+        self.reachability = Some(Reachability::Checking);
+        let probe = runtime::spawn(cx, hosted::is_online(http, address));
+        self.probe = Some(cx.spawn(async move |this, cx| {
+            let Ok(online) = probe.await else {
+                return;
+            };
+
+            this.update(cx, |this, cx| {
+                this.reachability = Some(if online {
+                    Reachability::Online
+                } else {
+                    Reachability::Offline
+                });
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 }
 
@@ -138,6 +191,18 @@ impl Render for AddressBox {
             (None, None) => None,
         };
 
+        let status = self.reachability.map(|reachability| {
+            let (key, colour) = match reachability {
+                Reachability::Checking => ("game_settings.hosted_checking", palette.text_secondary),
+                Reachability::Online => ("game_settings.hosted_online", palette.success),
+                Reachability::Offline => ("game_settings.hosted_offline", palette.critical),
+            };
+
+            LiveRegion::new("game-hosted-status", t(key))
+                .text_size(tokens::TEXT_CAPTION)
+                .text_color(colour)
+        });
+
         let page = cx.entity().downgrade();
         let address = TextBox::new(&self.input, self.header.clone()).on_commit(move |_, cx| {
             page.update(cx, Self::save).ok();
@@ -147,6 +212,7 @@ impl Render for AddressBox {
             .w_full()
             .gap(tokens::BUTTON_GAP)
             .child(address)
+            .children(status)
             .children(note.map(|note| div().text_size(tokens::TEXT_CAPTION).child(note)))
     }
 }

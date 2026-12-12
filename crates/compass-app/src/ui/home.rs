@@ -191,7 +191,7 @@ impl Home {
         let play_focus = cx.focus_handle().tab_stop(true);
         let address = install.map(|install| {
             let header = t("home.server_address");
-            cx.new(|cx| AddressBox::new(install, &store, header, None, window, cx))
+            cx.new(|cx| AddressBox::new(install, &store, header, None, None, window, cx))
         });
 
         let mut home = Self {
