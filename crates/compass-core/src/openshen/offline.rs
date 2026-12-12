@@ -52,11 +52,17 @@ pub enum OfflineError {
     #[error("server download: {0}")]
     Download(#[from] LocalError),
     #[error("server registration: {0}")]
-    Registry(#[from] open_shen_install::Error),
+    Registry(#[source] Box<open_shen_install::Error>),
     #[error(transparent)]
     Config(#[from] ConfigError),
     #[error(transparent)]
     Keys(#[from] KeysError),
+}
+
+impl From<open_shen_install::Error> for OfflineError {
+    fn from(error: open_shen_install::Error) -> Self {
+        Self::Registry(Box::new(error))
+    }
 }
 
 /// Where Compass keeps its data: a portable copy repoints only its own binary's values.

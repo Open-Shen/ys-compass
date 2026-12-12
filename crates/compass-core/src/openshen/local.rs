@@ -54,15 +54,23 @@ pub enum DownloadFailure {
 }
 
 impl LocalError {
+    pub fn server_reason(&self) -> Option<&str> {
+        match self {
+            Self::Autopatch(error) => error.server_reason(),
+            Self::Executable { .. } => None,
+        }
+    }
+
     pub fn failure(&self) -> DownloadFailure {
         use open_shen_install::Error;
 
         match self {
             Self::Executable { .. } => DownloadFailure::NotExecutable,
             Self::Autopatch(AutopatchError::Install(error)) => match error {
-                Error::Request { .. } | Error::Parse { .. } | Error::Schema { .. } => {
-                    DownloadFailure::Network
-                }
+                Error::Request { .. }
+                | Error::Status { .. }
+                | Error::Parse { .. }
+                | Error::Schema { .. } => DownloadFailure::Network,
                 Error::Size { .. } | Error::Checksum { .. } | Error::Empty { .. } => {
                     DownloadFailure::Damaged
                 }
@@ -328,6 +336,31 @@ mod tests {
 
         assert_eq!(plain, [ServerFile::Binary], "no execute bit");
         assert_eq!(executable, [], "executable");
+    }
+
+    #[test]
+    fn only_a_refusal_with_a_body_carries_the_servers_reason() {
+        let install = |error| LocalError::Autopatch(AutopatchError::Install(error));
+        let status = |reason: Option<&str>| open_shen_install::Error::Status {
+            url: "https://autopatch.example/client".to_owned(),
+            status: 404,
+            reason: reason.map(str::to_owned),
+        };
+
+        let refused = install(status(Some("No release yet.")));
+        assert_eq!(refused.server_reason(), Some("No release yet."), "reason");
+        assert_eq!(install(status(None)).server_reason(), None, "empty body");
+        let page = status(Some(
+            "<?xml version=\"1.0\"?><Error><Code>NoSuchKey</Code></Error>",
+        ));
+        assert_eq!(install(page).server_reason(), None, "error page");
+        let lines = status(Some("Forbidden\nby the proxy"));
+        assert_eq!(install(lines).server_reason(), None, "several lines");
+        assert_eq!(
+            install(open_shen_install::Error::Cancelled).server_reason(),
+            None,
+            "not a refusal"
+        );
     }
 
     #[test]

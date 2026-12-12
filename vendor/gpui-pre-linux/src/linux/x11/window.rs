@@ -1,3 +1,4 @@
+// Modified for YS Compass (12-12-2026): fixed size hints when not resizable, see VENDORED.md.
 use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
 

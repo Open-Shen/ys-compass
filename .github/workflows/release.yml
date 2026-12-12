@@ -49,6 +49,8 @@ jobs:
       - run: cargo build --release --locked
       - run: cp "target/release/${{ matrix.bin }}" "${{ matrix.asset }}"
       - if: runner.os == 'Linux'
+        run: cp THIRD-PARTY-NOTICES.md ys-compass-THIRD-PARTY-NOTICES.md
+      - if: runner.os == 'Linux'
         run: |
           if [[ -f assets/icon/ys-compass.png ]]; then
             scripts/appimage.sh "target/release/${{ matrix.bin }}" "${{ matrix.asset }}.AppImage"
@@ -58,7 +60,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.asset }}
-          path: ys-compass/${{ matrix.asset }}*
+          path: |
+            ys-compass/${{ matrix.asset }}*
+            ys-compass/ys-compass-THIRD-PARTY-NOTICES.md
 
   release:
     needs: build

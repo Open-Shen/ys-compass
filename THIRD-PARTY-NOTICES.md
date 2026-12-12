@@ -1,9 +1,9 @@
 # Third-party notices
 
-YS Compass bundles the fonts and icons below, adapts code from `gpui_xterm` and builds its console
-on `alacritty_terminal`; their notices follow. It links against many more crates. A full
-dependency list, generated from `Cargo.lock`, ships with each release once the release workflow
-lands (phase 7 in `docs/agents/000_ROADMAP.md`).
+YS Compass bundles the fonts and icons below, adapts code from `gpui_xterm`, follows Collapse
+Launcher's design and UI strings, builds its console on `alacritty_terminal`, and on Linux runs a
+modified copy of `gpui-pre-linux`; their notices follow. It links against many more crates, and
+releases don't yet ship a dependency list generated from `Cargo.lock`.
 
 ## gpui_xterm
 
@@ -15,6 +15,36 @@ The terminal's grid drawing and key mapping in `crates/compass-app/src/terminal/
 MIT License
 
 Copyright (c) 2026 Modolet
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Collapse Launcher
+
+YS Compass's interface design, and many of its UI strings in `locales/`, follow
+[Collapse Launcher](https://github.com/CollapseLauncher/Collapse) and its translations, under the
+MIT licence:
+
+```
+MIT License
+
+Copyright (c) neon-nyan
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -244,6 +274,14 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 ```
+
+## gpui-pre-linux
+
+The Linux windowing backend is a vendored copy of `gpui-pre-linux` 0.3.15, the gpui-pre snapshot of
+Zed Industries' `gpui_linux`, under the Apache License 2.0, whose text is above under
+`alacritty_terminal`. YS Compass modified it; the changes are listed in
+`vendor/gpui-pre-linux/VENDORED.md`, and the licence sits beside it in
+`vendor/gpui-pre-linux/LICENSE-APACHE`.
 
 ## Selawik
 
