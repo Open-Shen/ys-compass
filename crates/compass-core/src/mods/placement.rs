@@ -235,6 +235,14 @@ impl Plan {
         self.chainload.push(GM_OVERLAY.to_owned());
     }
 
+    pub(crate) fn without_gm_overlay(&self) -> Self {
+        let mut plan = self.clone();
+        plan.copies.retain(|copy| copy.to != Path::new(GM_OVERLAY));
+        plan.chainload.retain(|entry| entry != GM_OVERLAY);
+
+        plan
+    }
+
     /// Refuses any target that already exists, so cleanup never deletes a game file.
     fn placement(&self, game_dir: &Path) -> Result<Placement, ModsError> {
         let mut placement = Placement::default();

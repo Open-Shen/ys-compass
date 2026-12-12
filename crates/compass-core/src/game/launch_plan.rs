@@ -182,6 +182,8 @@ pub fn stage(
         refuse_leftover_patch(game)?;
     }
 
+    let without_theirs = without_their_gm_overlay(game, mods);
+    let mods = without_theirs.as_ref().unwrap_or(mods);
     let staged = place(game, mods, client, backup_root, files, persist);
     if staged.is_err()
         && let Err(error) = settle(game, backup_root, files, persist)
@@ -190,6 +192,25 @@ pub fn stage(
     }
 
     staged
+}
+
+/// A GM panel still there after `settle` isn't ours, so we place neither ours nor its entry.
+fn without_their_gm_overlay(game: &Install, mods: &Plan) -> Option<Plan> {
+    let theirs = game.folder().join(patch_config::GM_OVERLAY);
+    let planned = mods
+        .chainload
+        .iter()
+        .any(|entry| entry == patch_config::GM_OVERLAY);
+    if !planned || theirs.symlink_metadata().is_err() {
+        return None;
+    }
+
+    warn!(
+        "leaving {} alone, Compass didn't place it",
+        theirs.display()
+    );
+
+    Some(mods.without_gm_overlay())
 }
 
 fn place(
@@ -1560,6 +1581,35 @@ mod tests {
         bench.assert_vanilla();
         let config = fs::read_to_string(bench.path(PATCH_CONFIG)).unwrap_or_default();
         assert!(!config.contains("gm_overlay"), "{config}");
+        assert!(files.is_clean(), "record cleared: {files:?}");
+    }
+
+    #[test]
+    fn a_gm_panel_already_in_the_game_folder_is_left_alone_and_the_launch_goes_on() {
+        let bench = Bench::new();
+        let panel = bench.client.with_file_name("gm_overlay.dll");
+        fs::write(&panel, b"the GM panel").expect("panel");
+        let theirs = bench.path(patch_config::GM_OVERLAY);
+        fs::create_dir_all(theirs.parent().expect("mods dir")).expect("mods dir");
+        fs::write(&theirs, b"their own GM panel").expect("theirs");
+        let mut plan = bench.open_shen_plan();
+        plan.mods.add_gm_overlay(panel);
+        let mut files = LaunchFiles::default();
+
+        bench.stage(&plan, &mut files);
+
+        assert_eq!(bench.astrolabe(), CLIENT, "patched");
+        assert_eq!(fs::read(&theirs).expect("theirs"), b"their own GM panel");
+        let config = fs::read_to_string(bench.path(PATCH_CONFIG)).expect("config");
+        assert!(!config.contains(patch_config::GM_OVERLAY), "{config}");
+
+        bench.settle(&mut files);
+
+        assert_eq!(
+            fs::read(&theirs).expect("theirs"),
+            b"their own GM panel",
+            "kept"
+        );
         assert!(files.is_clean(), "record cleared: {files:?}");
     }
 }
