@@ -298,8 +298,9 @@ Language Settings (text and voice combos), Server (the Hosted address, checked a
 or blur, a red line under it when it isn't a URL or `host[:port]`), Custom Start-up Arguments
 (Advanced) (a field that saves on Enter or blur, straight double quotes group a value with spaces)
 and, on Linux, Launch Options
-(runner combo, Download Latest GE-Proton, Wine Prefix with Browse…, gamemode, gamescope and
-MangoHud, then Environment Variables: name, value and remove per row, Add Variable below). The
+(runner combo, Download Latest GE-Proton, the gamescope, MangoHud and gamemode switches, Wine
+Prefix with Browse…, then Environment Variables: name, value and remove per row, Add Variable
+below). The
 GE-Proton download belongs to the shell, so it carries on through page rebuilds; one runs at a time.
 
 ## Mods

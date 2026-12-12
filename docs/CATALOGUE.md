@@ -577,8 +577,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** start Download Latest GE-Proton, then switch region and back, or
     change the language; the percentage carries on and the runner is still picked when it ends.
   - [ ] **In-app (Linux):** "Select a Runner…" on Home opens Game Settings, whose Launch Options
-    section holds the runner, the prefix and the wrappers; Quick Settings has no launch options
-    sheet.
+    section holds the runner, then the gamescope, MangoHud and gamemode switches, then the prefix
+    and the environment variables; Quick Settings has no launch options sheet.
   - [x] **In-app (Linux):** a wrapper that isn't on `PATH` has its switch disabled and says
     "<binary> is not installed".
   - [ ] **In-app (Linux):** with a `linux` table a newer Compass wrote (an unknown key), the section
