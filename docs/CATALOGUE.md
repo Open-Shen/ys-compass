@@ -78,7 +78,8 @@ lists every check nobody has run yet.
     button, or the one above for the last row; Enter again dismisses that row.
   - [x] **In-app (Linux):** dismissing the last row shows the empty text.
   - [x] **In-app (Linux):** after a dismiss, Escape still closes the drawer.
-  - [ ] **In-app (Linux):** after Tab to Clear All and Enter, Escape still closes the drawer.
+  - [ ] **In-app (Linux):** after Tab to Clear All Notifications and Enter, Escape still closes
+    the drawer.
   - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
     newest first, each with the bold name, its age and text: finished and cancelled ones behind
     the accent info glyph, failures behind the red error glyph.
@@ -143,7 +144,7 @@ lists every check nobody has run yet.
     and Space press them, and the ring shows on keyboard focus only.
   - [ ] **In-app (Linux):** Linux Runners lists the runners Game Settings offers; Open Folder
     opens the runners folder, creating it first. The section is absent on Windows.
-  - [ ] **In-app (Linux):** Read the licence opens the AGPL v3 page in the browser.
+  - [ ] **In-app (Linux):** Read the License opens the AGPL v3 page in the browser.
 - [x] **APP-4** Data folder: `ys-compass-data` beside the binary with a `portable` file, otherwise
   the platform folder.
   - [ ] **In-app (Windows):** with `portable` beside the exe, the data folder is created beside it;
@@ -332,7 +333,7 @@ lists every check nobody has run yet.
     PowerShell, not Compass's exe.
   - [x] **In-app (Linux):** start Compass; one `ys-compass` process runs, none with `--broker`.
 - [x] **APP-9** Logs: Additional Settings' Log Level (Error to Trace, Info by default) applies at
-  once, and App Files' Save Logs copies the newest log to the Downloads folder.
+  once, and App Files Management's Save Logs copies the newest log to the Downloads folder.
   - [x] **In-app (Linux):** at Info, hold a connection to `compass.socket`'s socket past 2 s; no
     line is logged. Pick Debug and do it again; "a second launch stalled for 2s" is logged at DEBUG
     without a restart, and `compass.toml` reads `log_level = "debug"`.
@@ -367,7 +368,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** same into a scratch folder.
   - [ ] **In-app (Linux):** cancel an install part way, rerun it, and it resumes.
   - [ ] **In-app (Linux):** press Cancel straight after Install, before the progress moves; the
-    job reads cancelled and nothing is downloaded.
+    job reads Canceled and nothing is downloaded.
   - [ ] **In-app (Windows):** pick a folder under `C:\Program Files`; the install refuses as not
     writable before it downloads anything.
   - [ ] **In-app (Linux):** install with English, and cancel once the game's manifest (1 of 2)
@@ -417,7 +418,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with another launcher's install of the region on this computer, the
     flow opens on "Existing Installation Detected!" naming its folder; "Use Existing Installation"
     adds it and Home shows its installed version; nothing in the folder changes.
-  - [ ] **In-app (Linux):** "Keep Installing" moves on to "Locating Installation Folder", which
+  - [ ] **In-app (Linux):** "Keep Installing It" moves on to "Locating Installation Folder", which
     names the default directory under the data folder.
   - [x] **In-app (Linux):** the dialog sits centred with no light frame, its buttons centred:
     "Use Default Directory" in the accent, "Locate Directory", then Cancel. Dark and light.
@@ -425,6 +426,9 @@ lists every check nobody has run yet.
     folder shows the reason in red and stays on the step.
   - [ ] **In-app (Linux):** "Locate Directory" on a scratch game folder goes to "Existing
     Installation Detected!" for it, and "Use Existing Installation" adopts it.
+  - [x] **In-app (Linux):** the voice step opens on "Choose Audio Language" with English ticked and
+    "(Default: English)" in its text; in de-de, "Audiosprache wählen" and "(Standard: Englisch)".
+  - [ ] **In-app (Linux):** in every locale, the folder step's three buttons stay inside the dialog.
   - [ ] **In-app (Linux):** with every voice pack unticked, Next is disabled.
   - [ ] **In-app (Linux):** on an empty scratch folder, "Ready to Install" shows the folder, the
     packs, a required size that grows with each pack and the volume's free space; Install starts
@@ -471,6 +475,9 @@ lists every check nobody has run yet.
     removed and no job or Start Game can start on it.
   - [ ] **In-app (Linux):** tick "Delete Wine Prefix" on an install whose prefix is under
     `<data>/prefixes`; the prefix folder is gone after Uninstall. A prefix elsewhere offers no box.
+  - [x] **In-app (Linux):** same, with that prefix a symlink; the install leaves the list, the
+    link's target stays, and the toast reads "Unable to finish uninstalling <name>. Unable to
+    delete the Wine prefix."
   - [ ] **In-app (Linux):** on a scratch install with a `patch_swap` record and the patch in
     `Plugins`, Uninstall with the box unticked puts the original `Astrolabe.dll` back first, then
     drops the install; with the game running from it, "was not removed" shows and nothing changes.
@@ -494,8 +501,9 @@ lists every check nobody has run yet.
     `compass.toml` saves `launch_args = ["-popupwindow"]`.
   - [x] **In-app (Linux):** type more Start-up Arguments and, with the box still focused, press
     Retry; `compass.toml` saves them without a Tab.
-  - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "No game settings
-    found" with Retry; after one launch, Retry shows the four values.
+  - [ ] **In-app (Linux):** an install whose prefix has never run the game shows "Please run the
+    game first to generate the necessary files…" with Retry; after one launch, Retry shows the
+    four values.
   - [ ] **In-app (Linux):** change a setting in the game, close it; the page shows the new value
     without a restart (pressing Retry is fine if `wineserver` hadn't saved yet).
   - [ ] **In-app (Linux):** with `WINEPREFIX=<prefix>/pfx wineserver -p` running, a pick shows
@@ -828,7 +836,7 @@ lists every check nobody has run yet.
     `ServerSha256` matches the new file before any launch, and the next Offline launch starts
     without the patch's hash error.
   - [ ] **In-app (Windows):** a portable YS Compass, with HKLM naming the installer's server,
-    refuses Offline with "is configured for offline use" and leaves HKLM alone.
+    refuses Offline with "is already registered as the Offline server" and leaves HKLM alone.
   - [ ] **In-app (Linux):** on a scratch game folder's prefix, an Offline launch writes
     `[Software\\Open Shen]` into `pfx/system.reg` with `Z:\` paths; the native server starts
     through the patch's sh wrapper and stops when the game exits.
@@ -961,8 +969,8 @@ lists every check nobody has run yet.
     start; `open-shen.toml` has `auto_create = true`, and a new player can log in. It starts off.
   - [ ] **In-app (Linux):** with `method = "relay"` in `compass.toml`'s `[network]`, the page
     shows the newer-version note, nothing can be changed, and the table is kept after a save.
-  - [ ] **In-app (Linux):** with Orca, Copy says "Copied", and moving through the methods reads
-    each description.
+  - [ ] **In-app (Linux):** with Orca, Copy says "Copied to Clipboard!", and moving through the
+    methods reads each description.
   - [x] **In-app (Linux):** Same Network lists each private address with its own Copy.
   - [ ] **In-app (Linux):** switch to Same Network and start; `open-shen.toml` binds `0.0.0.0`,
     the page asks for a restart to hand out the LAN address, and after Restart the note is gone
@@ -1065,7 +1073,7 @@ lists every check nobody has run yet.
     says a newer version set the mode.
   - [ ] **In-app (Windows):** same as the ban-risk check.
   - [x] **In-app (Linux):** with Enable Other Mods off in Quick Settings, the page shows the Mods
-    Off bar, saying the client patch isn't affected.
+    Off bar: "Other mods are currently disabled in Quick Settings."
   - [ ] **In-app (Linux):** with Enable Other Mods off on an Official install with a mod on, the Ban
     Risk bar is gone and the mod switches still toggle.
   - [x] **In-app (Linux):** in dark and light, at Normal and Small, the page shows the Mods title,
