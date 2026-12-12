@@ -274,6 +274,13 @@ lists every check nobody has run yet.
     journal (a test VHD, after `fsutil usn deletejournal /d <drive>:`); the log says the helper
     won't lock it, as it isn't in its drive's change journal, and each Start Game starts the game
     after a signature pause.
+  - [ ] **In-app (Windows):** on a scratch copy of an install, keep a read handle on its exe open
+    from PowerShell (`$h = [IO.File]::Open('<exe>', 'Open', 'Read', 'ReadWrite, Delete')`), start
+    Compass so the helper checks and locks it, and note `fsutil usn readdata <exe>`. Change its
+    timestamp (`(Get-Item <exe>).LastAccessTime = Get-Date`); the USN moves. Start Game (a full
+    check and a new close record), then change the timestamp again; the USN moves again, and the
+    next Start Game pauses for a signature check. If the second change leaves the USN, the fast
+    path has to go.
   - [ ] **In-app (Windows):** with the lock held on a scratch copy of an install, register a sync
     root over its folder and, through a `WRITE_DAC` handle, run `CfConvertToPlaceholder` (mark in
     sync, dehydrate) then `CfRevertPlaceholder` on its exe, the provider serving an unsigned
