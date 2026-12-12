@@ -614,19 +614,20 @@ impl Shell {
         ))
     }
 
-    /// Answers the close button, minimizing instead when the launcher is set to.
+    /// Answers the close button, minimizing instead when set to and the compositor can.
     pub(crate) fn should_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
-        match self.store.read(cx).settings().launcher.close {
-            CloseBehaviour::Quit if self.games.read(cx).has_jobs() || self.server_runs(cx) => {
-                self.request_quit(window, cx);
-                false
-            }
-            CloseBehaviour::Quit => true,
-            CloseBehaviour::Minimize => {
-                window.minimize_window();
-                false
-            }
+        let close = self.store.read(cx).settings().launcher.close;
+        if close == CloseBehaviour::Minimize && window.window_controls().minimize {
+            window.minimize_window();
+            return false;
         }
+
+        if self.games.read(cx).has_jobs() || self.server_runs(cx) {
+            self.request_quit(window, cx);
+            return false;
+        }
+
+        true
     }
 
     /// Quits, asking once first when a job would be cancelled or the Local server runs.
@@ -1339,24 +1340,26 @@ fn caption_pill(
         .rounded(tokens::RADIUS_OVERLAY)
         .overflow_hidden()
         .bg(palette.caption.blend(lift))
-        .child(
-            button(
-                "minimize",
-                Glyph::Minimize,
-                t("titlebar.minimize"),
-                minimize,
-                Fills::text(palette),
-                WindowControlArea::Min,
-                window,
-                cx,
+        .when(window.window_controls().minimize, |pill| {
+            pill.child(
+                button(
+                    "minimize",
+                    Glyph::Minimize,
+                    t("titlebar.minimize"),
+                    minimize,
+                    Fills::text(palette),
+                    WindowControlArea::Min,
+                    window,
+                    cx,
+                )
+                .rounded_l(tokens::RADIUS_OVERLAY)
+                .on_click(|event, window, _| {
+                    if caption_click(event) {
+                        window.minimize_window();
+                    }
+                }),
             )
-            .rounded_l(tokens::RADIUS_OVERLAY)
-            .on_click(|event, window, _| {
-                if caption_click(event) {
-                    window.minimize_window();
-                }
-            }),
-        )
+        })
         .child(
             button(
                 "close",
