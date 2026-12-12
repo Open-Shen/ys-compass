@@ -763,8 +763,13 @@ fn verify_game(request: &GameRequest, locks: &mut Locks) -> Result<(), String> {
 
     let held = checked_game(&program, &checked.program, locks)?;
     if !held.stamp.is_journaled() {
+        let why = if held.stamp.journal == 0 {
+            "isn't in its drive's change journal"
+        } else {
+            "got no USN from its drive's change journal"
+        };
         return Err(format!(
-            "{} isn't in its drive's change journal, so it's checked at each launch",
+            "{} {why}, so it's checked at each launch",
             program.display()
         ));
     }
