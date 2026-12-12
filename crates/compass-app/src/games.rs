@@ -118,6 +118,14 @@ pub(crate) enum GmDownload {
     Failed,
 }
 
+/// The GM panel download, held here so a rebuilt page doesn't drop it.
+struct GmTasks {
+    _run: RuntimeTask<()>,
+    _follow: Task<()>,
+    /// Set once no install wants the panel, so the download stops at its next chunk.
+    stop: Arc<AtomicBool>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Outcome {
     Done,
@@ -328,8 +336,7 @@ pub(crate) struct Games {
     /// The download and the task that follows it, held here so a rebuilt page doesn't drop them.
     runner_tasks: Option<(RuntimeTask<()>, Task<()>)>,
     gm_download: GmDownload,
-    /// The download, the task that follows it and its stop flag.
-    gm_tasks: Option<(RuntimeTask<()>, Task<()>, Arc<AtomicBool>)>,
+    gm_tasks: Option<GmTasks>,
 }
 
 impl EventEmitter<GamesEvent> for Games {}
@@ -505,8 +512,8 @@ impl Games {
     /// Turns the install's GM panel off and stops a download of it.
     pub(crate) fn disable_gm_overlay(&self, id: &InstallId, cx: &mut App) {
         self.change_install(id, |install| install.gm_overlay = false, cx);
-        if let Some((_, _, stop)) = &self.gm_tasks {
-            stop.store(true, Ordering::Relaxed);
+        if let Some(tasks) = &self.gm_tasks {
+            tasks.stop.store(true, Ordering::Relaxed);
         }
     }
 
@@ -526,8 +533,8 @@ impl Games {
     /// Reads as running once the download starts, so finding the kept panel current stays quiet.
     fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
         // Turned back on before the stopped download noticed, so it carries on.
-        if let Some((_, _, stop)) = &self.gm_tasks {
-            stop.store(false, Ordering::Relaxed);
+        if let Some(tasks) = &self.gm_tasks {
+            tasks.stop.store(false, Ordering::Relaxed);
             return;
         }
 
@@ -566,7 +573,7 @@ impl Games {
                 let stopped = games
                     .gm_tasks
                     .take()
-                    .is_some_and(|(_, _, stop)| stop.load(Ordering::Relaxed));
+                    .is_some_and(|tasks| tasks.stop.load(Ordering::Relaxed));
                 games.gm_download = match done {
                     Ok(Ok(_)) => GmDownload::Kept,
                     Ok(Err(error)) if !stopped => {
@@ -584,7 +591,7 @@ impl Games {
             self.gm_download = GmDownload::Missing;
         }
 
-        self.gm_tasks = Some((run, follow, stop));
+        self.gm_tasks = Some(GmTasks { _run: run, _follow: follow, stop });
         cx.notify();
     }
 
