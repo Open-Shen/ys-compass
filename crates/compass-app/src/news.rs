@@ -1,11 +1,13 @@
 //! Home's news, social links and backgrounds, fetched with every image they show.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use compass_core::hyp::{
     Background, BackgroundKind, Banner, GameContent, HypClient, Language, Post, Region, SocialMedia,
 };
+use compass_core::openshen::socials::{self, ServerSocial, SocialsError};
 
 use crate::art;
 use crate::games::region_code;
@@ -176,4 +178,27 @@ pub(crate) async fn fetch_news(
     }
 
     Ok(news)
+}
+
+/// Each `server.json`'s socials, read once a session; a failed read isn't kept.
+static SERVER_SOCIALS: Mutex<BTreeMap<String, Vec<ServerSocial>>> = Mutex::new(BTreeMap::new());
+
+/// The socials of the `server.json` at `url`, fetched the first time only.
+pub(crate) async fn fetch_server_socials(url: String) -> Result<Vec<ServerSocial>, SocialsError> {
+    let cached = SERVER_SOCIALS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&url)
+        .cloned();
+    if let Some(cached) = cached {
+        return Ok(cached);
+    }
+
+    let found = socials::fetch(&url).await?;
+    SERVER_SOCIALS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(url, found.clone());
+
+    Ok(found)
 }
