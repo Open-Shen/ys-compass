@@ -300,8 +300,10 @@ SOFTWARE.
 
 ## Font Awesome Free
 
-The bell (regular and solid), circle-xmark, compress, expand, folder-open, house, image, pause and play glyphs, and the discord, facebook-messenger, reddit-alien, whatsapp, x-twitter and youtube brand glyphs, in `assets/icons/fontawesome/`, from Font Awesome Free 6.7.2 by
-Fonticons, Inc. (https://fontawesome.com). Its icons are licensed under the Creative Commons
-Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/); the files
-are unchanged and keep their attribution comment. The full Font Awesome Free licence sits beside
-them in `assets/icons/fontawesome/LICENSE.txt`.
+The bell (regular and solid), circle-xmark, compress, expand, folder-open, house, image, pause and
+play glyphs, and the discord, facebook-messenger, reddit-alien, whatsapp, x-twitter and youtube
+brand glyphs, in `assets/icons/fontawesome/`, from Font Awesome Free 6.7.2 by Fonticons, Inc.
+(https://fontawesome.com). Its icons are licensed under the Creative Commons Attribution 4.0
+International License (https://creativecommons.org/licenses/by/4.0/); the files are unchanged and
+keep their attribution comment. The full Font Awesome Free licence sits beside them in
+`assets/icons/fontawesome/LICENSE.txt`. Brand icons are trademarks of their respective owners.
