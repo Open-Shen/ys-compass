@@ -627,6 +627,21 @@ lists every check nobody has run yet.
     linked into another game folder, press Start Game; the launch refuses with "points into
     another game installation" and nothing is placed in the other folder.
 
+- [ ] **GAME-16** Restore one game file: Restore Files with no copy of the game's own
+  `Astrolabe.dll` at hand downloads just that file of the installed version, checks it against
+  `pkg_version`, puts it in place and deletes the download folder.
+  - [x] **In-app (Linux):** on a scratch 7.2.0 install whose `pkg_version` lists the live
+    `Astrolabe.dll` md5, with another server's `Plugins/Astrolabe.dll` and no original, press
+    Restore Files in the "Custom Server Patch Detected" dialog; within seconds the game's own
+    file is in `Plugins`, the other one is `Astrolabe.dll.aside`, no notice shows and
+    `<data>/foreign/fetch/<install>` is gone.
+  - [x] **In-app (Linux):** same, with an md5 in `pkg_version` the download doesn't match; the
+    notice reads "Unable to download Astrolabe.dll. Repair the game before playing.", the other
+    server's file stays aside and nothing is left in `Plugins`.
+  - [ ] **In-app (Linux):** same as the first, on an install one version behind live; the file
+    of the installed version comes down, not the live one.
+  - [ ] **In-app (Windows):** the first check.
+
 ### LINUX: runners and launching
 
 - [ ] **LINUX-1** Runners: downloaded GE-Proton, Proton-CachyOS and Proton-EM, Steam's own Protons
@@ -863,8 +878,6 @@ lists every check nobody has run yet.
     `AstrolabeOrig.dll` beside the exe and no record, an Official Start Game opens "Custom Server
     Patch Detected" and starts nothing; Restore Files moves the original back into
     `Plugins`, and the next Start Game launches.
-  - [ ] **In-app (Linux):** same, with an unknown `Plugins/Astrolabe.dll`; Restore Files leaves it,
-    renames `AstrolabeOrig.dll` to `AstrolabeOrig.dll.aside`, and the notice says to repair.
   - [ ] **In-app (Linux):** with only the old installer's `Plugins/Astrolabe.dll.orig` beside a
     patched `Astrolabe.dll`, an Official Start Game opens the same dialog and starts nothing.
   - [ ] **In-app (Linux):** on a scratch folder swapped by an Open Shen launch, replace
@@ -1045,6 +1058,23 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** every state reads well in both the dark and the light theme.
   - [ ] **In-app (Windows):** the first two, then a bare host that answers over https.
 
+- [ ] **OS-10** Foreign client patch: an Official launch with a `Plugins/Astrolabe.dll` that is
+  neither the game's own nor a client Compass fetched opens "Custom Server Patch Detected" with
+  Save as Mod, Restore Files, Launch Anyway (only with no original at hand) and Cancel.
+  - [x] **In-app (Linux):** on a scratch install with another server's `Astrolabe.dll` and no
+    original, Start Game opens the dialog with all four buttons and starts nothing.
+  - [x] **In-app (Linux):** Save as Mod opens Add a Mod with Other, the name "Custom Server Patch"
+    and the file picked; Add Mod saves it, closes, then restores the files. Cancel there moves
+    nothing.
+  - [x] **In-app (Linux):** with `AstrolabeOrig.dll` beside the exe matching `pkg_version`, the
+    dialog has no Launch Anyway; Restore Files with the network cut puts the original in
+    `Plugins` and renames the other file and `AstrolabeOrig.dll` to `.aside`.
+  - [x] **In-app (Linux):** Launch Anyway starts the launch with the other server's file left in
+    place, and the next Start Game opens the dialog again.
+  - [x] **In-app (Linux):** on an install whose `Astrolabe.dll` matches `pkg_version`, Start Game
+    opens no dialog and launches.
+  - [ ] **In-app (Windows):** the first four.
+
 ### NET: network
 
 - [ ] **NET-1** Router port mapping over UPnP: UDP game and TCP HTTP mapped, renewed, and removed
@@ -1149,6 +1179,8 @@ lists every check nobody has run yet.
 - [ ] **MOD-1** Mod library: add a file or folder, or pick a preset, kept in `<data>/mods/<id>/`.
   - [ ] **In-app (Linux):** add ReShade's DLL with the ReShade preset; it appears with a toggle
     and its folder holds the DLL and `mod.toml`.
+  - [x] **In-app (Linux):** a patch saved from "Custom Server Patch Detected" appears as Custom
+    Server Patch, Proxy DLL: Astrolabe.dll, off, and its folder holds the file and `mod.toml`.
 - [ ] **MOD-2** Placement per launch: proxies, chainloads and companions, removed after the game
   exits and after a crash.
   - [ ] **In-app (Windows):** ReShade on official servers shows its overlay; `dxgi.dll` is gone

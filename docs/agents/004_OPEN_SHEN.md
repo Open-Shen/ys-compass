@@ -1243,12 +1243,12 @@ after `safe_relative_path`; totals come from the kept files.
 - `ForeignPatch` opens the leftover dialog with the body "A modified Astrolabe.dll was detected
   in the game installation. Do you want to save it as a mod?" and Save as Mod, Restore Files,
   Launch Anyway (only with no original) and Cancel. A known client keeps today's dialog.
-- Save as Mod copies the file to `<data>/foreign/Astrolabe.dll` and opens Add Mod with it picked,
-  Other selected and the name "Custom Server Patch". Add runs Restore Files after the mod is
-  saved; Cancel moves nothing.
-- Restore Files on `NeedsOfficial` fetches into `<data>/foreign/fetch/`, puts the file back and
-  deletes the scratch folder. A failed fetch reads "Unable to download Astrolabe.dll. Repair the
-  game before playing."; the foreign file stays aside.
+- Save as Mod copies the file to `<data>/foreign/save/Astrolabe.dll` and opens Add Mod with it
+  picked, Other selected and the name "Custom Server Patch". Add runs Restore Files after the mod
+  is saved; Cancel moves nothing.
+- Restore Files on `NeedsOfficial` fetches into `<data>/foreign/fetch/<install>/`, puts the file
+  back and deletes the scratch folder. A failed fetch reads "Unable to download Astrolabe.dll.
+  Repair the game before playing."; the foreign file stays aside.
 - Launch Anyway plays once with `Astrolabe::AsFound`; nothing is saved.
 
 Unit tests: fischl's `only_files` filter and totals; `listed_md5` (both data folders, a backslash
