@@ -852,9 +852,10 @@ or writable mapping can exist, so the USN is back as the lock's second test (bel
   above already refuses a share; a game on a removable or other non-fixed local drive still
   launches, with the full check every time and no handle kept past `CreateProcessW`.
 - Only a game in its volume's change journal is locked. A `Verify` whose stamp (below) has no
-  journal id (no active journal, or the query failed) or no USN refuses after its checks, saying
-  the exe isn't in its drive's change journal; Compass logs it. A launch then keeps no handle,
-  so every launch on that volume runs the full check.
+  journal id (no active journal, or the query failed) refuses after its checks, saying the exe
+  isn't in its drive's change journal; one with a journal id but no USN (the close record
+  failed) says it got no USN from the journal instead. Compass logs either. A launch then keeps
+  no handle, so every launch of that exe runs the full check.
 - Before a full check, the broker opens the exe once for writing (share READ, no write, no
   truncation) and closes it. On a write-access open, a file system calls `MmFlushImageSection`
   with `MmFlushForWrite`, which destroys an image section nothing maps any more and fails the open
@@ -893,10 +894,22 @@ or writable mapping can exist, so the USN is back as the lock's second test (bel
   above it, or map it writable (that needs a write handle). A writable mapping made before the
   check makes the deny-write open fail, so the check refuses, and so does a launch while the
   mapping lives.
-- Each check stamps the exe it opened, before its checks run: the volume's change-journal id
+- A full check stamps the exe it opened, before its checks run: the volume's change-journal id
   (`FSCTL_QUERY_USN_JOURNAL` on the volume, named by `GetVolumeNameForVolumeMountPointW`) and the
-  file's last USN (`FSCTL_READ_FILE_USN_DATA` on the handle, a `USN_RECORD_V2`). The handle
-  kept as the lock carries the stamp.
+  USN of a close record it forces on the handle (`FSCTL_WRITE_USN_CLOSE_RECORD`, no input, an
+  8-byte USN out). The handle kept as the lock carries the stamp. A launch on the fast path
+  reads the file's last USN instead (`FSCTL_READ_FILE_USN_DATA` on the handle, a
+  `USN_RECORD_V2`) and compares.
+- Why the close record: NTFS writes one record per kind of change from a file's first open to
+  its last close ("Change Journal Records"), and the session never ends while our lock, or an
+  attacker's compatible read handle, stays open. Without it, a dummy dehydrate-and-revert on
+  genuine bytes would set every reason once, and the real swap after it would leave the USN
+  alone. The close record is meant to end that session, so the next change of any kind writes a
+  new record. Microsoft's page only says it "forces a close record into the change journal for
+  the input handle", so that's unverified until the in-app check under APP-8 runs (hold a
+  handle, change the exe twice with a close record between, and see `fsutil usn readdata` move
+  each time). If it fails, the fast path goes: every launch runs the full check. The close
+  record also gives an exe untouched since its journal was created a USN above 0.
 - Launch, with a handle held for the canonical path: the broker opens the exe deny-write again,
   checks its final path, and compares it with the held handle (`GetFileInformationByHandleEx`
   with `FileIdInfo`: volume serial and 128-bit file id) and its stamp. The same file with the
