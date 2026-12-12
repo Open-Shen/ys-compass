@@ -10,8 +10,10 @@ use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, AsyncApp, Entity, Window, div, text};
 
+use super::add_mod::Saving;
 use super::components::{DialogTheme, PillButton, dialog_shell};
 use super::errors::leftover_text;
+use super::mods::ModsPage;
 use super::server::ServerPage;
 use super::tokens;
 use crate::games::{Games, LaunchError, Leftover};
@@ -183,11 +185,13 @@ async fn server_ready(server: &Entity<ServerPage>, id: &InstallId, cx: &mut Asyn
 
 /// Offers to put back a patch file a launch found, or to discard a backup an update made stale.
 ///
+/// Someone else's patch can also be saved as a mod, or launched once when no original sits by.
 /// False when another dialog is open, so the caller can say it some other way.
 pub(crate) fn offer_fix(
     id: InstallId,
     leftover: Leftover,
     games: Entity<Games>,
+    mods: Entity<ModsPage>,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
@@ -196,20 +200,43 @@ pub(crate) fn offer_fix(
     }
 
     let (title, fix) = match leftover {
-        Leftover::Patch => (t("launch.leftover_title"), t("launch.restore_files")),
+        Leftover::Patch | Leftover::Foreign { .. } => {
+            (t("launch.leftover_title"), t("launch.restore_files"))
+        }
         Leftover::StaleBackup => (t("launch.stale_title"), t("launch.discard_backup")),
     };
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, cx| {
+        let save = matches!(leftover, Leftover::Foreign { .. }).then(|| {
+            let (games, mods, id) = (games.clone(), mods.clone(), id.clone());
+            PillButton::standard("leftover-save", t("launch.save_as_mod")).on_click(
+                move |_, window, cx| {
+                    window.close_dialog(cx);
+                    save_as_mod(&id, leftover, &games, &mods, window, cx);
+                },
+            )
+        });
+        let anyway = matches!(leftover, Leftover::Foreign { original: false }).then(|| {
+            let (games, id) = (games.clone(), id.clone());
+            PillButton::standard("leftover-anyway", t("launch.launch_anyway")).on_click(
+                move |_, window, cx| {
+                    window.close_dialog(cx);
+                    games.update(cx, |games, cx| games.launch_anyway(&id, cx));
+                },
+            )
+        });
+
         let (games, id) = (games.clone(), id.clone());
         let buttons = h_flex()
             .gap(tokens::BUTTON_GAP)
+            .children(save)
             .child(PillButton::standard("leftover-fix", fix.clone()).on_click(
                 move |_, window, cx| {
                     window.close_dialog(cx);
                     games.update(cx, |games, cx| games.fix_leftover(&id, leftover, cx));
                 },
             ))
+            .children(anyway)
             .child(
                 PillButton::accent("leftover-cancel", t("home.cancel"))
                     .compact()
@@ -227,4 +254,34 @@ pub(crate) fn offer_fix(
     });
 
     true
+}
+
+/// Opens Add Mod on a copy of the refused `Astrolabe.dll`, restoring the files once it's added.
+fn save_as_mod(
+    id: &InstallId,
+    leftover: Leftover,
+    games: &Entity<Games>,
+    mods: &Entity<ModsPage>,
+    window: &Window,
+    cx: &mut App,
+) {
+    let copied = games.read(cx).copy_foreign_patch(id, cx);
+    let (games, mods, id) = (games.clone(), mods.clone(), id.clone());
+    window
+        .spawn(cx, async move |cx| {
+            let Some(file) = copied.await else {
+                return;
+            };
+
+            let then = Box::new(move |cx: &mut App| {
+                games.update(cx, |games, cx| games.fix_leftover(&id, leftover, cx));
+            });
+            cx.update(|window, cx| {
+                mods.update(cx, |page, cx| {
+                    page.save_file(Saving { file, then }, window, cx);
+                });
+            })
+            .ok();
+        })
+        .detach();
 }

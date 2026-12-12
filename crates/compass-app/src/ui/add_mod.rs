@@ -117,6 +117,15 @@ fn error_text(error: &ModsError) -> String {
     }
 }
 
+/// Runs once Add Mod has saved the mod.
+type AfterSave = Box<dyn FnOnce(&mut App)>;
+
+/// A file Add Mod opens with, and what runs once it's saved.
+pub(crate) struct Saving {
+    pub(crate) file: PathBuf,
+    pub(crate) then: AfterSave,
+}
+
 /// What a new mod must keep clear of: every game folder, and every id an install enables.
 #[derive(Clone)]
 pub(super) struct Taken {
@@ -140,6 +149,7 @@ pub(crate) struct AddMod {
     start: CompanionStart,
     error: Option<String>,
     adding: bool,
+    then: Option<AfterSave>,
 }
 
 impl AddMod {
@@ -148,23 +158,33 @@ impl AddMod {
         library: ModLibrary,
         target: Target,
         taken: Taken,
+        saving: Option<Saving>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let (file, then) = saving.map_or((None, None), |saving| {
+            (Some(saving.file), Some(saving.then))
+        });
+        let (preset, name, loads_as) = match &file {
+            Some(file) => (None, t("mods.add_foreign_name"), file_name(file)),
+            None => (Some(Preset::ReShade), String::new(), String::new()),
+        };
+
         Self {
             page,
             library,
             target,
             taken,
-            preset: Some(Preset::ReShade),
-            file: None,
+            preset,
             whole_folder: false,
-            name: cx.new(|cx| InputState::new(window, cx)),
+            name: cx.new(|cx| InputState::new(window, cx).default_value(name)),
             kind: Kind::Proxy,
-            loads_as: cx.new(|cx| InputState::new(window, cx)),
+            loads_as: cx.new(|cx| InputState::new(window, cx).placeholder(loads_as)),
             start: CompanionStart::Before,
             error: None,
             adding: false,
+            file,
+            then,
         }
     }
 
@@ -265,6 +285,9 @@ impl AddMod {
                             .ok();
                         }
                         window.close_dialog(cx);
+                        if let Some(then) = this.then.take() {
+                            then(cx);
+                        }
                     }
                     Err(error) => {
                         debug!("refused the mod: {error}");
@@ -483,6 +506,7 @@ pub(super) fn open(
     library: ModLibrary,
     target: Target,
     taken: Taken,
+    saving: Option<Saving>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -490,7 +514,7 @@ pub(super) fn open(
         return;
     }
 
-    let panel = cx.new(|cx| AddMod::new(page, library, target, taken, window, cx));
+    let panel = cx.new(|cx| AddMod::new(page, library, target, taken, saving, window, cx));
     let width = window.rem_size() * DIALOG_REM;
     window.open_dialog(cx, move |dialog, _, cx| {
         let adding = panel.read(cx).adding;

@@ -24,9 +24,10 @@ pub use launch::launch_elevated;
 #[cfg(any(windows, test))]
 pub use launch::without_verbatim_prefix;
 pub use launch::{GameState, LaunchSpec, watch_game};
+pub(crate) use launch_plan::astrolabe_relative;
 pub use launch_plan::{
-    LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal, discard_stale_backup, launch_plan,
-    needs_ban_risk_notice, restore_leftover_patch, settle, stage,
+    Astrolabe, LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal, discard_stale_backup,
+    launch_plan, needs_ban_risk_notice, put_back_official, restore_leftover_patch, settle, stage,
 };
 pub use plan::{Categorized, Hold, UpdatePlan, check_space, select_manifests, update_plan};
 pub use settings::{GameSettings, Resolution, WindowMode};

@@ -54,7 +54,11 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Restore(LaunchFilesError::Game(GameError::GameRunning)) => {
             t("job.error_game_running")
         }
-        LaunchError::Restore(LaunchFilesError::MovedAside(_)) => t("launch.moved_aside"),
+        LaunchError::Restore(
+            LaunchFilesError::MovedAside(_) | LaunchFilesError::NeedsOfficial { .. },
+        ) => t("launch.moved_aside"),
+        LaunchError::Restore(LaunchFilesError::OfficialMismatch(_))
+        | LaunchError::OfficialDownload(_) => t("launch.restore_download_failed"),
         LaunchError::Restore(_) => t("launch.restore_failed"),
         #[cfg(windows)]
         LaunchError::Broker(error) => broker_error_text(error),
@@ -104,6 +108,7 @@ pub(crate) fn leftover_text(leftover: Leftover) -> String {
     match leftover {
         Leftover::Patch => t("launch.leftover_patch"),
         Leftover::StaleBackup => t("launch.stale_backup"),
+        Leftover::Foreign { .. } => t("launch.foreign_patch"),
     }
 }
 
@@ -180,7 +185,13 @@ fn files_error_text(error: &LaunchFilesError) -> String {
         LaunchFilesError::NotSaved => t("launch.not_saved"),
         LaunchFilesError::LeftoverPatch => leftover_text(Leftover::Patch),
         LaunchFilesError::StaleBackup => leftover_text(Leftover::StaleBackup),
-        LaunchFilesError::MovedAside(_) => t("launch.moved_aside"),
+        LaunchFilesError::ForeignPatch { original } => {
+            leftover_text(Leftover::Foreign { original: *original })
+        }
+        LaunchFilesError::MovedAside(_) | LaunchFilesError::NeedsOfficial { .. } => {
+            t("launch.moved_aside")
+        }
+        LaunchFilesError::OfficialMismatch(_) => t("launch.restore_download_failed"),
         LaunchFilesError::PatchThroughLink(path) => {
             tf("launch.patch_linked", &[("path", &path.display())])
         }

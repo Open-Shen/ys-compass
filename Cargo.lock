@@ -1079,6 +1079,7 @@ dependencies = [
  "if-addrs",
  "igd-next",
  "libc",
+ "md-5 0.10.6",
  "open-shen-install",
  "reqwest",
  "serde",

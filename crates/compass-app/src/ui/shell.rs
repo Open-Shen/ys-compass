@@ -442,7 +442,14 @@ impl Shell {
         cx: &mut Context<'_, Self>,
     ) {
         if let GamesEvent::Leftover { id, leftover } = event
-            && launch_gate::offer_fix(id.clone(), *leftover, games.clone(), window, cx)
+            && launch_gate::offer_fix(
+                id.clone(),
+                *leftover,
+                games.clone(),
+                self.open_shen.mods.clone(),
+                window,
+                cx,
+            )
         {
             return;
         }

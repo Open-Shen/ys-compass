@@ -17,7 +17,7 @@ use gpui_kit::{
 use tracing::warn;
 
 use super::add_install::DIALOG_REM;
-use super::add_mod;
+use super::add_mod::{self, Saving};
 use super::components::{
     DialogTheme, Glyph, InfoBar, PillButton, Severity, ToggleSwitch, dialog_shell, section,
 };
@@ -397,6 +397,26 @@ impl ModsPage {
             self.install(cx)
                 .and_then(|install| install.server_mode.known().copied()),
         );
+        self.open_add_with(target, None, window, cx);
+    }
+
+    /// Opens Add Mod with a file from an Official launch already picked.
+    pub(crate) fn save_file(
+        &self,
+        saving: Saving,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.open_add_with(Target::Official, Some(saving), window, cx);
+    }
+
+    fn open_add_with(
+        &self,
+        target: Target,
+        saving: Option<Saving>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let installs = &self.store.read(cx).settings().installs;
         let taken = add_mod::Taken {
             game_dirs: installs
@@ -415,6 +435,7 @@ impl ModsPage {
             self.library.clone(),
             target,
             taken,
+            saving,
             window,
             cx,
         );

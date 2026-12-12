@@ -14,11 +14,11 @@ use compass_core::compat::{
     CompatError, LaunchCommand, ProtonFamily, RunnerId, download_runner, latest_release,
 };
 use compass_core::game::{
-    self, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal,
-    LinkedFiles, Shown, VoicePack, launch_plan, watch_game,
+    self, Astrolabe, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan,
+    LaunchRefusal, LinkedFiles, Shown, Version, VoicePack, launch_plan, watch_game,
 };
 use compass_core::hyp::{HypClient, Region};
-use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
+use compass_core::jobs::{self, Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::{self, WriteOutcome};
@@ -52,6 +52,7 @@ const HELD_FILE_RETRIES: [Duration; 5] = [
 ];
 /// Between reads, so a large download isn't cut off but a stalled one is.
 const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const FOREIGN_FILE: &str = "Astrolabe.dll";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JobKind {
@@ -210,6 +211,8 @@ pub(crate) enum LaunchError {
     Files(#[from] LaunchFilesError),
     #[error("putting the game's files back: {0}")]
     Restore(LaunchFilesError),
+    #[error("downloading the game's own Astrolabe.dll: {}", .0.chain())]
+    OfficialDownload(JobError),
     #[cfg(windows)]
     #[error(transparent)]
     Broker(#[from] crate::broker::BrokerError),
@@ -258,6 +261,34 @@ pub(crate) enum Leftover {
     /// `AstrolabeOrig.dll` sits beside the game on an Official launch.
     Patch,
     StaleBackup,
+    /// Someone else's `Astrolabe.dll`, with or without an `original` beside the game.
+    Foreign {
+        original: bool,
+    },
+}
+
+/// What an Official launch does with an `Astrolabe.dll` that isn't the game's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Foreign {
+    Refuse,
+    LaunchAnyway,
+}
+
+/// What a launch puts at `Plugins/Astrolabe.dll`, owned so it can cross to a blocking thread.
+enum Wanted {
+    Client(PathBuf),
+    Official { known: Vec<String> },
+    AsFound,
+}
+
+impl Wanted {
+    fn borrowed(&self) -> Astrolabe<'_> {
+        match self {
+            Self::Client(client) => Astrolabe::Client(client),
+            Self::Official { known } => Astrolabe::Official { known },
+            Self::AsFound => Astrolabe::AsFound,
+        }
+    }
 }
 
 /// What a settle does while the game it's putting back runs.
@@ -918,6 +949,17 @@ impl Games {
 
     /// Starts the game, then watches it until it exits and adds the session to the play time.
     pub(crate) fn play(&mut self, install: &Install, cx: &mut Context<'_, Self>) {
+        self.launch(install, Foreign::Refuse, cx);
+    }
+
+    /// Plays once with the `Astrolabe.dll` the launch refused left in place.
+    pub(crate) fn launch_anyway(&mut self, id: &InstallId, cx: &mut Context<'_, Self>) {
+        if let Some(install) = self.listed(id, cx) {
+            self.launch(&install, Foreign::LaunchAnyway, cx);
+        }
+    }
+
+    fn launch(&mut self, install: &Install, foreign: Foreign, cx: &mut Context<'_, Self>) {
         if self.busy_reason(&install.id).is_some() {
             return;
         }
@@ -936,7 +978,7 @@ impl Games {
         let launched = install.clone();
         let others = self.other_folders(&install.id, cx);
         let run = runtime::spawn(cx, async move {
-            let target = LaunchTarget { launched, data_dir, others, persist };
+            let target = LaunchTarget { launched, data_dir, others, persist, foreign };
             let ended = run_launch(target, download, cancelled, state_sender, gm_sender);
             done_sender.send(ended.await).ok();
         });
@@ -1109,17 +1151,45 @@ impl Games {
         }
 
         let work = match leftover {
-            Leftover::Patch => PutBack::RestoreLeftover,
+            Leftover::Patch | Leftover::Foreign { .. } => PutBack::RestoreLeftover,
             Leftover::StaleBackup => PutBack::DiscardStale,
         };
         let name = install.name.clone();
         self.put_back(&install, work, cx, move |_, fixed, cx| {
             if let Err(error) = fixed {
                 warn!("can't put back the files of {name}: {error}");
-                let error = LaunchError::Restore(restore_failure(error));
+                let error = match error {
+                    LaunchError::OfficialDownload(_) => error,
+                    error => LaunchError::Restore(restore_failure(error)),
+                };
                 cx.emit(GamesEvent::LaunchFailed { name, error });
             }
         });
+    }
+
+    /// Copies the `Astrolabe.dll` a launch refused out of the game, for Add Mod to save.
+    pub(crate) fn copy_foreign_patch(&self, id: &InstallId, cx: &App) -> Task<Option<PathBuf>> {
+        let folder = self.listed(id, cx).map(|install| install.folder);
+        let copy = foreign_dir(self.data_dir(cx))
+            .join("save")
+            .join(FOREIGN_FILE);
+        cx.background_spawn(async move {
+            let copied = folder
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+                .and_then(|folder| {
+                    let game = game::Install::open(&folder).map_err(io::Error::other)?;
+                    let found = game.data_dir().join("Plugins").join(FOREIGN_FILE);
+                    std::fs::create_dir_all(copy.parent().expect("under the data folder"))?;
+                    std::fs::copy(found, &copy)
+                });
+            match copied {
+                Ok(_) => Some(copy),
+                Err(error) => {
+                    warn!("can't copy the game's Astrolabe.dll out to save it: {error}");
+                    None
+                }
+            }
+        })
     }
 
     /// Runs `work` on the install's folder, keeping the install busy until `then` runs.
@@ -1142,11 +1212,18 @@ impl Games {
         let data_dir = self.data_dir(cx).to_owned();
         let backup_root = swap::backup_root(&data_dir, &install.id.0);
         let folder = install.folder.clone();
+        let (client, id) = (self.client.clone(), install.id.clone());
         let (done_sender, done) = oneshot::channel();
         let (waiting_sender, mut waiting) = watch::channel(false);
         let run = runtime::spawn(cx, async move {
-            let paths = (folder, data_dir, backup_root);
-            let done = put_back_files(paths, files, persist, work, &waiting_sender).await;
+            let paths = (folder.clone(), data_dir.clone(), backup_root);
+            let done = match put_back_files(paths, files, persist, work, &waiting_sender).await {
+                Err(LaunchError::Files(LaunchFilesError::NeedsOfficial { version })) => {
+                    let scratch = foreign_dir(&data_dir).join("fetch").join(&id.0);
+                    put_back_fetched(&client, folder, &scratch, version).await
+                }
+                done => done,
+            };
             done_sender.send(done).ok();
         });
 
@@ -1543,6 +1620,7 @@ struct LaunchTarget {
     data_dir: PathBuf,
     others: Vec<PathBuf>,
     persist: Persister,
+    foreign: Foreign,
 }
 
 /// Launches the game and watches it, then puts back what the launch moved.
@@ -1555,7 +1633,7 @@ async fn run_launch(
     state: watch::Sender<GameState>,
     gm_wanted: oneshot::Sender<()>,
 ) -> (Result<GameState, LaunchError>, Option<LaunchFilesError>) {
-    let LaunchTarget { launched, data_dir, others, persist } = target;
+    let LaunchTarget { launched, data_dir, others, persist, foreign } = target;
     let game = match open_or_prepare(launched.folder.clone(), None).await {
         Ok(game) => game,
         Err(error) => return (Err(error.into()), None),
@@ -1586,11 +1664,20 @@ async fn run_launch(
             _ => None,
         };
 
+        let wanted = match (client, foreign) {
+            (Some(client), _) => Wanted::Client(client),
+            (None, Foreign::LaunchAnyway) => Wanted::AsFound,
+            (None, Foreign::Refuse) => {
+                let data_dir = data_dir.clone();
+                let known = tokio::task::spawn_blocking(move || swap::known_clients(&data_dir));
+                Wanted::Official { known: known.await? }
+            }
+        };
         stage_files(
             &game,
             &backup_root,
             &plan,
-            client,
+            wanted,
             &mut files,
             &persist,
             &others,
@@ -1862,7 +1949,7 @@ async fn stage_files(
     game: &game::Install,
     backup_root: &Path,
     plan: &LaunchPlan,
-    client: Option<PathBuf>,
+    wanted: Wanted,
     files: &mut LaunchFiles,
     persist: &Persister,
     others: &[PathBuf],
@@ -1875,7 +1962,7 @@ async fn stage_files(
             &game,
             &others,
             &mods,
-            client.as_deref(),
+            wanted.borrowed(),
             &backup_root,
             &mut staged,
             &mut |record| persist.save(record),
@@ -2001,6 +2088,41 @@ async fn put_back_files(
     }
 }
 
+/// Downloads the game's own `Astrolabe.dll` of `version` into `scratch` and puts it in place.
+///
+/// `scratch` goes either way.
+async fn put_back_fetched(
+    client: &HypClient,
+    folder: PathBuf,
+    scratch: &Path,
+    version: Version,
+) -> Result<(), LaunchError> {
+    let game = open_or_prepare(folder, None).await?;
+    let fetched = jobs::fetch_astrolabe(client, &game, version, scratch).await;
+    let placed = match fetched {
+        Ok(fetched) => {
+            let placed =
+                tokio::task::spawn_blocking(move || game::put_back_official(&game, &fetched));
+            placed.await?.map_err(LaunchError::Files)
+        }
+        Err(error) => Err(LaunchError::OfficialDownload(error)),
+    };
+
+    match tokio::fs::remove_dir_all(scratch).await {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            warn!("can't delete {}: {error}", scratch.display());
+        }
+        _ => {}
+    }
+
+    placed
+}
+
+/// Where a foreign `Astrolabe.dll` waits for Add Mod, and the official one downloads.
+fn foreign_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("foreign")
+}
+
 fn game_running(error: &LaunchFilesError) -> bool {
     matches!(error, LaunchFilesError::Game(GameError::GameRunning))
 }
@@ -2010,6 +2132,9 @@ fn leftover(error: &LaunchError) -> Option<Leftover> {
     match error {
         LaunchError::Files(LaunchFilesError::LeftoverPatch) => Some(Leftover::Patch),
         LaunchError::Files(LaunchFilesError::StaleBackup) => Some(Leftover::StaleBackup),
+        LaunchError::Files(LaunchFilesError::ForeignPatch { original }) => {
+            Some(Leftover::Foreign { original: *original })
+        }
         _ => None,
     }
 }
