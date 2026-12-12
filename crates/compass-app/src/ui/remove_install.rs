@@ -258,7 +258,7 @@ fn linked_targets(
 ) -> Result<Vec<PathBuf>, String> {
     let checked = linked_folder.map_or(Ok(()), |folder| game::refuse_listed(folder, others));
 
-    match checked.and_then(|()| install.job_links(others)) {
+    match checked.and_then(|()| install.delete_links(others)) {
         Ok(links) => Ok(links.into_iter().map(|link| link.target).collect()),
         Err(error) => {
             tracing::debug!("won't delete what links lead to: {error}");

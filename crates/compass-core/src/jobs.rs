@@ -16,7 +16,7 @@ use tokio::sync::watch;
 
 use crate::game::{
     FollowedLink, GameError, Hold, Install, LinkedFiles, PatchRecord, UpdatePlan, Version,
-    VoicePack, check_space, is_linked, refuse_listed, remove_entry, select_manifests, update_plan,
+    VoicePack, check_space, is_linked, remove_entry, select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -199,18 +199,18 @@ impl Jobs {
 
         let deleted = tokio::task::spawn_blocking(move || {
             let folder: PathBuf = folder.components().collect();
-            if !is_linked(&folder) {
-                return slot.install.delete(linked, &others);
-            }
+            let linked_folder = is_linked(&folder);
+            let followed = match linked {
+                LinkedFiles::Keep if linked_folder => {
+                    remove_entry(&folder)?;
+                    return Ok(Vec::new());
+                }
+                LinkedFiles::Keep => Vec::new(),
+                LinkedFiles::Delete => slot.install.delete_links(&others)?,
+            };
 
-            if linked == LinkedFiles::Keep {
-                remove_entry(&folder)?;
-                return Ok(Vec::new());
-            }
-
-            refuse_listed(&folder, &others)?;
-            let kept = slot.install.delete(linked, &others)?;
-            if !folder.exists() {
+            let kept = slot.install.delete(&followed, &others)?;
+            if linked_folder && !folder.exists() {
                 remove_entry(&folder)?;
             }
 
