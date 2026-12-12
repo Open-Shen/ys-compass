@@ -22,7 +22,7 @@ use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::{self, WriteOutcome};
-use compass_core::openshen::gm;
+use compass_core::openshen::gm::{self, GmError};
 use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
@@ -116,6 +116,13 @@ pub(crate) enum GmDownload {
     Running(u64, u64),
     /// Only with no panel kept, since a kept one stands in for a failed update.
     Failed,
+}
+
+/// Does any install still want the GM panel, by its download's stop flag?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GmWanted {
+    Still,
+    NoLonger,
 }
 
 /// The GM panel download, held here so a rebuilt page doesn't drop it.
@@ -573,20 +580,21 @@ impl Games {
                 }
             }
 
-            let done = done.await;
+            let done = done.await.ok();
             this.update(cx, |games, cx| {
                 let stopped = games
                     .gm_tasks
                     .take()
                     .is_some_and(|tasks| tasks.stop.load(Ordering::Relaxed));
-                games.gm_download = match done {
-                    Ok(Ok(_)) => GmDownload::Kept,
-                    Ok(Err(error)) if !stopped => {
-                        warn!("GM panel download failed: {error}");
-                        GmDownload::Failed
-                    }
-                    Ok(Err(_)) | Err(_) => GmDownload::Missing,
+                let wanted = if stopped {
+                    GmWanted::NoLonger
+                } else {
+                    GmWanted::Still
                 };
+                match gm_finished(done, wanted) {
+                    Some(download) => games.gm_download = download,
+                    None => games.fetch_gm(cx),
+                }
                 cx.notify();
             })
             .ok();
@@ -1594,6 +1602,21 @@ async fn run_launch(
     gm::remove_launch_copy(&data_dir, &launched.id.0).await;
 
     (result, restored)
+}
+
+/// What a finished GM panel download leaves, or `None` when it should run again.
+///
+/// A download stopped by a switch that's since back on runs again.
+fn gm_finished(fetched: Option<Result<PathBuf, GmError>>, wanted: GmWanted) -> Option<GmDownload> {
+    match (fetched, wanted) {
+        (Some(Ok(_)), _) => Some(GmDownload::Kept),
+        (Some(Err(error)), GmWanted::Still) if error.is_cancelled() => None,
+        (Some(Err(error)), GmWanted::Still) => {
+            warn!("GM panel download failed: {error}");
+            Some(GmDownload::Failed)
+        }
+        (Some(Err(_)), GmWanted::NoLonger) | (None, _) => Some(GmDownload::Missing),
+    }
 }
 
 /// Plans the launch and fetches the client patch and GM panel it needs.
@@ -3027,5 +3050,35 @@ mod tests {
             next_install_id(&mut settings, Region::Bilibili).0,
             "bilibili-6"
         );
+    }
+
+    #[test]
+    fn a_gm_download_stopped_then_turned_back_on_runs_again() {
+        use GmWanted::{NoLonger, Still};
+
+        let cancelled = || {
+            Some(Err(GmError::Autopatch(AutopatchError::Install(
+                open_shen_install::Error::Cancelled,
+            ))))
+        };
+        let failed = || Some(Err(GmError::Schema(2)));
+        let kept = || Some(Ok(PathBuf::from("gm/gm_overlay.dll")));
+        let cases = [
+            (cancelled(), Still, None, "back on"),
+            (
+                cancelled(),
+                NoLonger,
+                Some(GmDownload::Missing),
+                "still off",
+            ),
+            (failed(), Still, Some(GmDownload::Failed), "failed"),
+            (failed(), NoLonger, Some(GmDownload::Missing), "off"),
+            (kept(), Still, Some(GmDownload::Kept), "kept"),
+            (None, Still, Some(GmDownload::Missing), "dropped"),
+        ];
+
+        for (fetched, wanted, left, case) in cases {
+            assert_eq!(gm_finished(fetched, wanted), left, "{case}");
+        }
     }
 }

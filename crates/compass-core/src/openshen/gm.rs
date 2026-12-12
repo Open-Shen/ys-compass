@@ -42,6 +42,16 @@ pub enum GmError {
     Autopatch(#[from] AutopatchError),
 }
 
+impl GmError {
+    /// Did a progress callback stop the download?
+    pub fn is_cancelled(&self) -> bool {
+        matches!(
+            self,
+            Self::Autopatch(AutopatchError::Install(open_shen_install::Error::Cancelled))
+        )
+    }
+}
+
 pub fn gm_file(data_dir: &Path) -> PathBuf {
     data_dir.join(GM_DIR).join(GM_FILE)
 }
