@@ -287,7 +287,7 @@ impl WaylandSurfaceState {
             toplevel.set_min_size(f32::from(size.width) as i32, f32::from(size.height) as i32);
         }
 
-        // Tiling compositors (niri, sway, Hyprland) float a toplevel only when min equals max.
+        // Tiling compositors (niri, sway, Hyprland) float a toplevel whose min equals max.
         let fixed_size = !params.is_resizable;
         if fixed_size {
             let width = f32::from(params.bounds.size.width) as i32;
