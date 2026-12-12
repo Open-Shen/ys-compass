@@ -9,5 +9,10 @@ honours `is_resizable` (`docs/agents/008_UPSTREAM.md` item 26).
 - Source: crates.io `gpui-pre-linux` 0.3.15, `.crate` sha256
   `e91cb845a791ee8ce6b8b150eb2214eda5ccbf23b84367cc366422e2269754cb` (the `Cargo.lock` checksum).
 - Left out: `.cargo-ok`, which cargo writes when it unpacks the crate.
+- Changed (12-12-2026): on Wayland, a toplevel opened with `is_resizable: false` sets its
+  `xdg_toplevel` min and max size to the window size instead of `window_min_size` and the GPU
+  texture size, and both follow the window geometry each time it's set (configure and `resize`).
+- Changed (12-12-2026): on X11, a window opened with `is_resizable: false` sets `WM_NORMAL_HINTS`
+  min and max to its size, and `resize` moves both before asking for the new size.
 
 Nothing else differs from the published crate.

@@ -289,6 +289,8 @@ pub struct X11WindowState {
     client_side_decorations_supported: bool,
     decorations: WindowDecorations,
     edge_constraints: Option<EdgeConstraints>,
+    /// Min and max size follow the window size, for a window that isn't resizable.
+    fixed_size: bool,
     pub handle: AnyWindowHandle,
     last_insets: [u32; 4],
     accesskit_adapter: Option<accesskit_unix::Adapter>,
@@ -795,6 +797,11 @@ impl X11WindowState {
                     Some((f32::from(size.width) as i32, f32::from(size.height) as i32));
             }
             size_hints.max_size = Some((max_texture_size as i32, max_texture_size as i32));
+            if !params.is_resizable {
+                let size = Some((bounds.size.width.0, bounds.size.height.0));
+                size_hints.min_size = size;
+                size_hints.max_size = size;
+            }
             check_reply(
                 || {
                     format!(
@@ -860,6 +867,7 @@ impl X11WindowState {
                 decorations: WindowDecorations::Server,
                 last_insets: [0, 0, 0, 0],
                 edge_constraints: None,
+                fixed_size: !params.is_resizable,
                 accesskit_adapter: None,
                 counter_id: sync_request_counter,
                 last_sync_counter: None,
@@ -1472,6 +1480,18 @@ impl PlatformWindow for X11Window {
         let size = size.to_device_pixels(state.scale_factor);
         let width = size.width.0 as u32;
         let height = size.height.0 as u32;
+
+        // The window manager clamps the resize to the old hints, so move them first.
+        if state.fixed_size {
+            let mut size_hints = WmSizeHints::new();
+            size_hints.min_size = Some((size.width.0, size.height.0));
+            size_hints.max_size = size_hints.min_size;
+            check_reply(
+                || "X11 change of WM_SIZE_HINTS failed.",
+                size_hints.set_normal_hints(&self.0.xcb, self.0.x_window),
+            )
+            .log_err();
+        }
 
         check_reply(
             || {

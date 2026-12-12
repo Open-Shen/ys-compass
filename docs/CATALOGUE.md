@@ -27,6 +27,10 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** start with an install listed; the window opens at the saved Window Size
     (1280 by 720 by default) with no system title bar, the art covering it behind the band, the rail
     and Home, cropped rather than stretched.
+  - [ ] **In-app (Linux):** on niri, start Compass; it opens floating at the saved Window Size,
+    not tiled into a column.
+  - [ ] **In-app (Linux):** on niri, pick Small, then Normal, under Window Size in App Settings;
+    the floating window resizes to each.
   - [ ] **In-app (Linux):** the top band shows Back (disabled), the YS Compass pill with the
     version, the install combo joined to the server mode combo, the bell, and the minimize and
     close pill, in dark and light.
@@ -132,7 +136,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same.
   - [ ] **In-app (Linux):** with the data folder read-only, toggle High Contrast; the theme
     follows and an "Unable to save settings" notification appears.
-  - [ ] **In-app (Linux):** pick Small under Window Size; the window shrinks to 1024 by 576 at
+  - [x] **In-app (Linux):** pick Small under Window Size; the window shrinks to 1024 by 576 at
     once, `compass.toml` reads `window_size = "small"`, and the next start opens at that size.
     Normal returns it to 1280 by 720.
   - [ ] **In-app (Windows):** same.

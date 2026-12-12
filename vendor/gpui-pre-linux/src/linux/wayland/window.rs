@@ -287,6 +287,15 @@ impl WaylandSurfaceState {
             toplevel.set_min_size(f32::from(size.width) as i32, f32::from(size.height) as i32);
         }
 
+        // Tiling compositors (niri, sway, Hyprland) float a toplevel only when min equals max.
+        let fixed_size = !params.is_resizable;
+        if fixed_size {
+            let width = f32::from(params.bounds.size.width) as i32;
+            let height = f32::from(params.bounds.size.height) as i32;
+            toplevel.set_min_size(width, height);
+            toplevel.set_max_size(width, height);
+        }
+
         // Attempt to set up window decorations based on the requested configuration
         let decoration = globals
             .decoration_manager
@@ -300,6 +309,7 @@ impl WaylandSurfaceState {
             toplevel,
             decoration,
             dialog,
+            fixed_size,
         }))
     }
 }
@@ -309,6 +319,8 @@ pub struct WaylandXdgSurfaceState {
     toplevel: xdg_toplevel::XdgToplevel,
     decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
     dialog: Option<XdgDialogV1>,
+    /// Min and max size follow the window geometry, for a window that isn't resizable.
+    fixed_size: bool,
 }
 
 pub struct WaylandLayerSurfaceState {
@@ -430,8 +442,17 @@ impl WaylandSurfaceState {
 
     fn set_geometry(&self, x: i32, y: i32, width: i32, height: i32) {
         match self {
-            WaylandSurfaceState::Xdg(WaylandXdgSurfaceState { xdg_surface, .. }) => {
+            WaylandSurfaceState::Xdg(WaylandXdgSurfaceState {
+                xdg_surface,
+                toplevel,
+                fixed_size,
+                ..
+            }) => {
                 xdg_surface.set_window_geometry(x, y, width, height);
+                if *fixed_size {
+                    toplevel.set_min_size(width, height);
+                    toplevel.set_max_size(width, height);
+                }
             }
             WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
                 // cannot set window position of a layer surface
@@ -518,6 +539,7 @@ impl WaylandSurfaceState {
                 toplevel,
                 decoration: _decoration,
                 dialog,
+                ..
             }) => {
                 // drop the dialog before toplevel so compositor can explicitly unapply it's effects
                 if let Some(dialog) = dialog {
@@ -600,10 +622,12 @@ impl WaylandWindowState {
 
             // Set max window size based on the GPU's maximum texture dimension.
             // This prevents the window from being resized larger than what the GPU can render.
-            let max_texture_size = renderer.max_texture_size() as i32;
-            xdg_state
-                .toplevel
-                .set_max_size(max_texture_size, max_texture_size);
+            if !xdg_state.fixed_size {
+                let max_texture_size = renderer.max_texture_size() as i32;
+                xdg_state
+                    .toplevel
+                    .set_max_size(max_texture_size, max_texture_size);
+            }
         }
 
         Ok(Self {
