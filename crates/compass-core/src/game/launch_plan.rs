@@ -511,13 +511,27 @@ fn put_back_listed(
 
 /// Copies `official` in as `Plugins/Astrolabe.dll`, setting aside what's there and every original.
 ///
-/// Refuses a file whose md5 isn't the one the game's `pkg_version` lists.
+/// Refuses a file whose md5 isn't the one the game's `pkg_version` lists, unless the live file
+/// already is `official`: then the list is stale and only the originals move.
 pub fn put_back_official(game: &Install, official: &Path) -> Result<(), LaunchFilesError> {
     refuse_while_running(game)?;
     refuse_linked_plugins(game)?;
 
-    let listed = game.listed_md5(&astrolabe_relative(game.region()));
+    let astro = astrolabe_file(game);
     let md5 = md5_file(official)?;
+    if astro.is_file() && md5_file(&astro)? == md5 {
+        warn!(
+            "{} is the official file, so pkg_version is stale",
+            astro.display()
+        );
+        for original in leftover_originals(game) {
+            move_aside(&original)?;
+        }
+
+        return Ok(());
+    }
+
+    let listed = game.listed_md5(&astrolabe_relative(game.region()));
     if listed.as_deref() != Some(md5.as_str()) {
         warn!(
             "{} has md5 {md5}, pkg_version lists {listed:?}",
@@ -526,7 +540,6 @@ pub fn put_back_official(game: &Install, official: &Path) -> Result<(), LaunchFi
         return Err(LaunchFilesError::OfficialMismatch(official.to_path_buf()));
     }
 
-    let astro = astrolabe_file(game);
     let mut part = astro.clone().into_os_string();
     part.push(".part");
     let part = PathBuf::from(part);
@@ -1976,6 +1989,24 @@ mod tests {
         assert_eq!(bench.astrolabe(), ORIGINAL, "placed");
         assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "never deleted");
         assert!(!part.exists(), "no part file");
+    }
+
+    #[test]
+    fn putting_back_the_live_file_keeps_it_when_pkg_version_is_stale() {
+        let bench = Bench::new();
+        bench.list_astrolabe(b"what an older build shipped");
+        fs::write(bench.path("AstrolabeOrig.dll"), b"an older original").expect("orig");
+        let fetched = bench.game.folder().with_file_name("fetched.dll");
+        fs::write(&fetched, ORIGINAL).expect("fetched");
+
+        put_back_official(&bench.game, &fetched).expect("keeps it");
+
+        assert_eq!(bench.astrolabe(), ORIGINAL, "left live");
+        assert!(
+            !bench.path(&format!("{PLUGINS_ASTROLABE}.aside")).exists(),
+            "not set aside"
+        );
+        assert_eq!(bench.aside("AstrolabeOrig.dll"), b"an older original");
     }
 
     #[cfg(unix)]
