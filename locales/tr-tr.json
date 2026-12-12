@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "{path} bağlantısı takip edilemiyor: oyunun zaten kullandığı bir klasörü gösteriyor.",
   "job.error_link_unreachable": "{path} bağlantısı takip edilemiyor: hedefi bulunamadı.",
   "job.error_linked_folder": "{path} silinemiyor: bu bir bağlantı.",
+  "job.error_links_changed": "Bağlantılı klasörler değişti.",
   "job.error_network": "HoYoverse sunucularına bağlanılamadı.",
   "job.error_no_preload": "Kullanılabilir ön indirme yok.",
   "job.error_no_space": "İşlemi sürücünüzde yapmak için yeterli boş alanınız yok! Boş Alan: {available} GB. Gereken Alan: {needed} GB. Lütfen devam etmeden önce yeterli disk alanınız olduğundan emin olun.",

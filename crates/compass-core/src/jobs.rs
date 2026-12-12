@@ -184,12 +184,14 @@ impl Jobs {
     ///
     /// Refuses a folder that isn't a game and a running game.
     /// `others` are the other listed installs' folders, which a delete never reaches.
+    /// `shown` are the links the user was shown; a delete through links that changed stops.
     /// Returns the entries that weren't the game's and stayed.
     pub async fn delete(
         &self,
         folder: PathBuf,
         linked: LinkedFiles,
         others: Vec<PathBuf>,
+        shown: Vec<FollowedLink>,
     ) -> Result<Vec<PathBuf>, JobError> {
         let opened = folder.clone();
         let install = tokio::task::spawn_blocking(move || Install::open(&opened)).await??;
@@ -208,6 +210,10 @@ impl Jobs {
                 LinkedFiles::Keep => Vec::new(),
                 LinkedFiles::Delete => slot.install.delete_links(&others)?,
             };
+
+            if linked == LinkedFiles::Delete && followed != shown {
+                return Err(GameError::LinksChanged);
+            }
 
             let kept = slot.install.delete(&followed, &others)?;
             if linked_folder && !folder.exists() {
@@ -854,7 +860,7 @@ mod tests {
         std::fs::write(folder.join("save.txt"), b"mine").expect("note");
 
         let kept = Jobs::default()
-            .delete(folder.clone(), LinkedFiles::Keep, Vec::new())
+            .delete(folder.clone(), LinkedFiles::Keep, Vec::new(), Vec::new())
             .await
             .expect("deletes");
         assert_eq!(kept.len(), 1, "{kept:?}");
@@ -868,7 +874,12 @@ mod tests {
         std::fs::write(dir.path().join("photo.png"), b"").expect("file");
 
         let refused = Jobs::default()
-            .delete(dir.path().to_owned(), LinkedFiles::Keep, Vec::new())
+            .delete(
+                dir.path().to_owned(),
+                LinkedFiles::Keep,
+                Vec::new(),
+                Vec::new(),
+            )
             .await;
         assert!(
             matches!(refused, Err(JobError::Game(GameError::NotAGameFolder(_)))),
@@ -893,7 +904,7 @@ mod tests {
         let trailing = PathBuf::from(format!("{}/", link.display()));
 
         let kept = Jobs::default()
-            .delete(trailing, LinkedFiles::Keep, Vec::new())
+            .delete(trailing, LinkedFiles::Keep, Vec::new(), Vec::new())
             .await;
         assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
         assert!(link.symlink_metadata().is_err(), "link gone");
@@ -910,7 +921,7 @@ mod tests {
         let (folder, link) = linked_game_folder(dir.path());
 
         let kept = Jobs::default()
-            .delete(link.clone(), LinkedFiles::Delete, Vec::new())
+            .delete(link.clone(), LinkedFiles::Delete, Vec::new(), Vec::new())
             .await;
         assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
         assert!(!folder.exists(), "real folder gone");
@@ -925,7 +936,7 @@ mod tests {
         std::fs::write(folder.join("save.txt"), b"mine").expect("note");
 
         let kept = Jobs::default()
-            .delete(link.clone(), LinkedFiles::Delete, Vec::new())
+            .delete(link.clone(), LinkedFiles::Delete, Vec::new(), Vec::new())
             .await;
         assert!(kept.is_ok_and(|kept| kept.len() == 1), "kept the note");
         assert!(
@@ -941,7 +952,12 @@ mod tests {
         let (folder, link) = linked_game_folder(dir.path());
 
         let refused = Jobs::default()
-            .delete(link.clone(), LinkedFiles::Delete, vec![folder.clone()])
+            .delete(
+                link.clone(),
+                LinkedFiles::Delete,
+                vec![folder.clone()],
+                Vec::new(),
+            )
             .await;
         assert!(
             matches!(refused, Err(JobError::Game(GameError::Shared(_)))),
@@ -952,6 +968,27 @@ mod tests {
             "other install kept"
         );
         assert!(link.symlink_metadata().is_ok(), "link kept");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_stops_when_the_links_changed_since_they_were_shown() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        let target = dir.path().join("managed");
+        std::fs::create_dir(&target).expect("target");
+        let link = folder.join("GenshinImpact_Data/Managed");
+        std::os::unix::fs::symlink(&target, &link).expect("link");
+        let shown = vec![FollowedLink { link, target: dir.path().join("elsewhere") }];
+
+        let refused = Jobs::default()
+            .delete(folder.clone(), LinkedFiles::Delete, Vec::new(), shown)
+            .await;
+        assert!(
+            matches!(refused, Err(JobError::Game(GameError::LinksChanged))),
+            "{refused:?}"
+        );
+        assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
     }
 
     #[tokio::test]
@@ -978,7 +1015,7 @@ mod tests {
         let _slot = jobs.claim(&install).expect("claims");
 
         let refused = jobs
-            .delete(folder.clone(), LinkedFiles::Keep, Vec::new())
+            .delete(folder.clone(), LinkedFiles::Keep, Vec::new(), Vec::new())
             .await;
         assert!(matches!(refused, Err(JobError::Busy)), "{refused:?}");
         assert!(folder.join("GenshinImpact.exe").exists(), "untouched");

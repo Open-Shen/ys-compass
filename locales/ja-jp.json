@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "リンク {path} をたどれません：ゲームがすでに使用しているフォルダーを指しています。",
   "job.error_link_unreachable": "リンク {path} をたどれません：リンク先が見つかりません。",
   "job.error_linked_folder": "{path} を削除できません：リンクです。",
+  "job.error_links_changed": "リンクされたフォルダーが変更されました。",
   "job.error_network": "HoYoverse のサーバーに接続できません。",
   "job.error_no_preload": "利用できる事前ダウンロードはありません。",
   "job.error_no_space": "ドライブに操作を実行するために必要な空き容量がありません！現在の空き容量：{available} GB。必要な空き容量：{needed} GB。必要なディスク容量を確保したことを確認してから続行してください。",

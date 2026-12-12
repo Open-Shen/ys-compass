@@ -53,6 +53,8 @@ pub enum GameError {
     LinkIntoGame(PathBuf),
     #[error("{0} is shared with another listed install")]
     Shared(PathBuf),
+    #[error("the links changed since they were listed")]
+    LinksChanged,
     #[error("{0} is reached through a link, so Compass won't delete it")]
     LinkedFolder(PathBuf),
     #[error("{0} holds files that aren't the game's")]

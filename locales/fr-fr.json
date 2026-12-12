@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "Impossible de suivre le lien {path} : il pointe vers un dossier que le jeu utilise déjà.",
   "job.error_link_unreachable": "Impossible de suivre le lien {path} : sa cible est introuvable.",
   "job.error_linked_folder": "Impossible de supprimer {path} : c'est un lien.",
+  "job.error_links_changed": "Les dossiers liés ont changé.",
   "job.error_network": "Impossible de se connecter aux serveurs HoYoverse.",
   "job.error_no_preload": "Aucune pré-installation disponible.",
   "job.error_no_space": "Vous n'avez pas assez d'espace libre pour effectuer l'opération sur votre disque ! Espace libre : {available} Go. Espace requis : {needed} Go. Veuillez vous assurer d'avoir assez d'espace disque avant de procéder.",

@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "无法访问链接 {path}：它指向游戏已在使用的文件夹。",
   "job.error_link_unreachable": "无法访问链接 {path}：找不到其目标。",
   "job.error_linked_folder": "无法删除 {path}：它是一个链接。",
+  "job.error_links_changed": "链接的文件夹已更改。",
   "job.error_network": "无法连接 HoYoverse 服务器。",
   "job.error_no_preload": "当前没有可预下载的内容。",
   "job.error_no_space": "您没有足够的可用空间在驱动器上执行该操作！空余空间：{available} GB。需要空间：{needed} GB。继续之前请确保您有足够的磁盘空间。",

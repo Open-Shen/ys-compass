@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "Dem Link {path} kann nicht gefolgt werden: Er verweist in einen Ordner, den das Spiel bereits nutzt.",
   "job.error_link_unreachable": "Dem Link {path} kann nicht gefolgt werden: Sein Ziel wurde nicht gefunden.",
   "job.error_linked_folder": "{path} konnte nicht gelöscht werden: Es ist ein Link.",
+  "job.error_links_changed": "Die verknüpften Ordner haben sich geändert.",
   "job.error_network": "Die Verbindung zu den HoYoverse-Servern konnte nicht hergestellt werden.",
   "job.error_no_preload": "Kein Vorab-Download verfügbar.",
   "job.error_no_space": "Auf dem Laufwerk ist nicht genügend Speicherplatz für den Vorgang vorhanden! Freier Speicherplatz: {available} GB. Erforderlicher Speicherplatz: {needed} GB. Bitte stelle sicher, dass genügend Speicherplatz vorhanden ist, bevor du fortfährst.",

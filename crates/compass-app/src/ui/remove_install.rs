@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use compass_core::game::{self, GameError, LinkedFiles};
+use compass_core::game::{self, FollowedLink, GameError, LinkedFiles};
 use compass_core::settings::Install;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Role, Window, div, text};
+use gpui_kit::{AnyElement, App, Entity, Role, Task, Window, div, text};
 
 use super::components::{DialogTheme, PillButton, dialog_shell};
 use super::errors::game_error_text;
@@ -27,8 +27,8 @@ struct Scan {
     refusal: Option<String>,
     /// Is the listed folder itself a link?
     folder_linked: bool,
-    /// Where the followed links lead, or why the files there can't be deleted.
-    linked: Result<Vec<PathBuf>, String>,
+    /// The links a delete of the linked files goes through, or why it's refused.
+    linked: Result<Vec<FollowedLink>, String>,
     /// The install's Wine prefix, when it exists inside Compass's data folder.
     prefix: Option<PathBuf>,
 }
@@ -40,6 +40,8 @@ struct RemoveInstall {
     prefix_removal: PrefixRemoval,
     scan: Option<Scan>,
     error: Option<String>,
+    /// The scan Uninstall runs again before deleting the linked files.
+    rescan: Option<Task<()>>,
 }
 
 impl RemoveInstall {
@@ -68,6 +70,7 @@ impl RemoveInstall {
             prefix_removal: PrefixRemoval::Keep,
             scan: None,
             error: None,
+            rescan: None,
         }
     }
 
@@ -76,10 +79,10 @@ impl RemoveInstall {
         let refusal = match (&self.removal, &self.scan) {
             (Removal::ListOnly, _) => None,
             (Removal::DeleteFolder(_), None) => Some(t("remove.checking")),
-            (Removal::DeleteFolder(linked), Some(scan)) => scan.refusal.clone().or_else(|| {
-                let deleting_linked = *linked == LinkedFiles::Delete;
-                scan.linked.clone().err().filter(|_| deleting_linked)
-            }),
+            (Removal::DeleteFolder(LinkedFiles::Keep), Some(scan)) => scan.refusal.clone(),
+            (Removal::DeleteFolder(LinkedFiles::Delete), Some(scan)) => {
+                scan.refusal.clone().or_else(|| scan.linked.clone().err())
+            }
         };
         let reason = refusal.or_else(|| self.games.read(cx).busy_reason(&self.install.id));
         if let Some(reason) = reason {
@@ -88,14 +91,67 @@ impl RemoveInstall {
             return;
         }
 
+        if self.removal != Removal::DeleteFolder(LinkedFiles::Delete) {
+            self.remove(Vec::new(), window, cx);
+            return;
+        }
+
+        if self.rescan.is_some() {
+            return;
+        }
+
+        let folder = self.install.folder.clone();
+        let others = self.games.read(cx).other_folders(&self.install.id, cx);
+        let rescanned = cx.background_spawn(async move { scan(&folder, &others) });
+        self.rescan = Some(cx.spawn_in(window, async move |this, cx| {
+            let rescanned = rescanned.await;
+            this.update_in(cx, |this, window, cx| {
+                this.rescan = None;
+                this.delete_as_shown(rescanned, window, cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// Deletes through the links the dialog showed, or shows the new ones if they changed.
+    fn delete_as_shown(
+        &mut self,
+        rescanned: Scan,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(shown) = &self.scan else {
+            return;
+        };
+
+        let rescanned = Scan { prefix: shown.prefix.clone(), ..rescanned };
+        if rescanned != *shown {
+            self.scan = Some(rescanned);
+            self.error = Some(game_error_text(&GameError::LinksChanged));
+            cx.notify();
+            return;
+        }
+
+        if let Ok(links) = rescanned.linked {
+            self.remove(links, window, cx);
+        }
+    }
+
+    fn remove(
+        &mut self,
+        shown: Vec<FollowedLink>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (install, removal) = (self.install.clone(), self.removal);
         let prefix = self
             .scan
             .as_ref()
             .and_then(|scan| scan.prefix.clone())
             .filter(|_| self.prefix_removal == PrefixRemoval::Delete);
-        self.games
-            .update(cx, |games, cx| games.remove(&install, removal, prefix, cx));
+        self.games.update(cx, |games, cx| {
+            games.remove(&install, removal, prefix, shown, cx);
+        });
         window.close_dialog(cx);
     }
 
@@ -135,10 +191,10 @@ impl RemoveInstall {
             Err(reason) if linked == LinkedFiles::Delete => {
                 warning = warning.child(text!(reason.clone()));
             }
-            Ok(targets) if !targets.is_empty() => {
-                let targets: Vec<_> = targets
+            Ok(links) if !links.is_empty() => {
+                let targets: Vec<_> = links
                     .iter()
-                    .map(|path| path.display().to_string())
+                    .map(|link| link.target.display().to_string())
                     .collect();
                 warning = warning.child(text!(fate_text(&targets.join(", "), linked)));
             }
@@ -158,7 +214,7 @@ impl RemoveInstall {
             && self.scan.as_ref().is_some_and(|scan| {
                 scan.refusal.is_none()
                     && (scan.folder_linked
-                        || !matches!(&scan.linked, Ok(targets) if targets.is_empty()))
+                        || !matches!(&scan.linked, Ok(links) if links.is_empty()))
             })
     }
 }
@@ -248,23 +304,22 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
     }
 }
 
-/// Where the followed links lead, or why deleting the files there is refused.
+/// The links a delete of the linked files goes through, or why it's refused.
 ///
 /// `linked_folder` is the listed folder when it's a link itself.
 fn linked_targets(
     install: &game::Install,
     linked_folder: Option<&Path>,
     others: &[PathBuf],
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<Vec<FollowedLink>, String> {
     let checked = linked_folder.map_or(Ok(()), |folder| game::refuse_listed(folder, others));
 
-    match checked.and_then(|()| install.delete_links(others)) {
-        Ok(links) => Ok(links.into_iter().map(|link| link.target).collect()),
-        Err(error) => {
+    checked
+        .and_then(|()| install.delete_links(others))
+        .map_err(|error| {
             tracing::debug!("won't delete what links lead to: {error}");
-            Err(game_error_text(&error))
-        }
-    }
+            game_error_text(&error)
+        })
 }
 
 impl Render for RemoveInstall {

@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "Não foi possível seguir o link {path}: aponta para uma pasta que o jogo já utiliza.",
   "job.error_link_unreachable": "Não foi possível seguir o link {path}: o destino não foi encontrado.",
   "job.error_linked_folder": "Não foi possível excluir {path}: é um link.",
+  "job.error_links_changed": "As pastas vinculadas foram alteradas.",
   "job.error_network": "Não foi possível conectar aos servidores da HoYoverse.",
   "job.error_no_preload": "Nenhuma pré-instalação disponível.",
   "job.error_no_space": "Você não tem espaço livre suficiente para realizar a operação na sua unidade! Espaço Livre: {available} GB. Espaço Necessário: {needed} GB. Por favor, certifique-se de ter espaço em disco suficiente antes de continuar.",

@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "링크 {path}을(를) 따라갈 수 없습니다: 게임이 이미 사용 중인 폴더를 가리킵니다.",
   "job.error_link_unreachable": "링크 {path}을(를) 따라갈 수 없습니다: 대상을 찾을 수 없습니다.",
   "job.error_linked_folder": "{path}을(를) 삭제할 수 없습니다: 링크입니다.",
+  "job.error_links_changed": "링크된 폴더가 변경되었습니다.",
   "job.error_network": "HoYoverse 서버에 연결할 수 없습니다.",
   "job.error_no_preload": "사용할 수 있는 사전 다운로드가 없습니다.",
   "job.error_no_space": "드라이브에 작업을 진행할 공간이 부족해요! 사용 가능한 공간: {available} GB. 필요한 공간: {needed} GB. 진행하기 전에 먼저 충분한 공간을 확보해 주세요.",

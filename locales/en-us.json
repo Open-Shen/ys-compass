@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "Unable to follow the link {path}: it points into a folder the game already uses.",
   "job.error_link_unreachable": "Unable to follow the link {path}: its target cannot be found.",
   "job.error_linked_folder": "Unable to delete {path}: it is a link.",
+  "job.error_links_changed": "The linked folders have changed.",
   "job.error_network": "Unable to connect to the HoYoverse servers.",
   "job.error_no_preload": "No preload is available.",
   "job.error_no_space": "You do not have enough free space to do the operation on your drive! Free Space: {available} GB. Required Space: {needed} GB. Please ensure that you have enough disk space before proceeding.",

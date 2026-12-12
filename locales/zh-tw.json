@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "無法存取連結 {path}：它指向遊戲已在使用的資料夾。",
   "job.error_link_unreachable": "無法存取連結 {path}：找不到其目標。",
   "job.error_linked_folder": "無法刪除 {path}：它是一個連結。",
+  "job.error_links_changed": "連結的資料夾已變更。",
   "job.error_network": "無法連線至 HoYoverse 伺服器。",
   "job.error_no_preload": "目前沒有可預下載的內容。",
   "job.error_no_space": "您沒有足夠的可用空間在驅動器上執行該操作！空餘空間：{available} GB。需要空間：{needed} GB。繼續之前請確保您有足夠的磁碟空間。",

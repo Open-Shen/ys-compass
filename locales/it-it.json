@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "Impossibile seguire il collegamento {path}: punta a una cartella già usata dal gioco.",
   "job.error_link_unreachable": "Impossibile seguire il collegamento {path}: la destinazione non è stata trovata.",
   "job.error_linked_folder": "Impossibile eliminare {path}: è un collegamento.",
+  "job.error_links_changed": "Le cartelle collegate sono cambiate.",
   "job.error_network": "Impossibile connettersi ai server HoYoverse.",
   "job.error_no_preload": "Nessuna pre-installazione disponibile.",
   "job.error_no_space": "Non hai abbastanza spazio libero per eseguire l'operazione sul tuo disco! Spazio libero: {available} GB. Spazio richiesto: {needed} GB. Assicurati di avere abbastanza spazio su disco prima di procedere.",

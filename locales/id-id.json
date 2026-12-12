@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "Tidak dapat mengikuti tautan {path}: tautan ini mengarah ke folder yang sudah digunakan game.",
   "job.error_link_unreachable": "Tidak dapat mengikuti tautan {path}: tujuannya tidak ditemukan.",
   "job.error_linked_folder": "Tidak dapat menghapus {path}: ini adalah tautan.",
+  "job.error_links_changed": "Folder yang ditautkan telah berubah.",
   "job.error_network": "Tidak dapat terhubung ke server HoYoverse.",
   "job.error_no_preload": "Tidak ada pra-unduh yang tersedia.",
   "job.error_no_space": "Kamu tidak memiliki cukup ruang pada drive untuk melakukan operasi ini! Ruang Tersedia: {available} GB. Ruang yang Diperlukan: {needed} GB. Pastikan kamu memiliki ruang yang cukup sebelum melanjutkan.",

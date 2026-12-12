@@ -14,8 +14,8 @@ use compass_core::compat::{
     CompatError, LaunchCommand, ProtonFamily, RunnerId, download_runner, latest_release,
 };
 use compass_core::game::{
-    self, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan, LaunchRefusal,
-    LinkedFiles, VoicePack, launch_plan, watch_game,
+    self, FollowedLink, GameError, GameState, LaunchFiles, LaunchFilesError, LaunchPlan,
+    LaunchRefusal, LinkedFiles, VoicePack, launch_plan, watch_game,
 };
 use compass_core::hyp::{HypClient, Region};
 use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
@@ -1134,11 +1134,13 @@ impl Games {
     ///
     /// What the last launch left is put back first, and the install stays when that fails.
     /// The caller checks `busy_reason` first, so it can say why nothing happened.
+    /// `shown` are the links the user was shown, which a delete of the linked files checks.
     pub(crate) fn remove(
         &mut self,
         install: &Install,
         removal: Removal,
         prefix: Option<PathBuf>,
+        shown: Vec<FollowedLink>,
         cx: &mut Context<'_, Self>,
     ) {
         if self.busy_reason(&install.id).is_some() {
@@ -1164,7 +1166,7 @@ impl Games {
                     let (name, error) = (removed.name, RemoveError::Restore(error));
                     cx.emit(GamesEvent::RemoveFailed { name, error });
                 }
-                _ => games.remove_settled(&removed, removal, prefix, cx),
+                _ => games.remove_settled(&removed, removal, prefix, shown, cx),
             },
         );
     }
@@ -1174,6 +1176,7 @@ impl Games {
         install: &Install,
         removal: Removal,
         prefix: Option<PathBuf>,
+        shown: Vec<FollowedLink>,
         cx: &mut Context<'_, Self>,
     ) {
         let (id, name, folder) = (
@@ -1196,7 +1199,7 @@ impl Games {
         let run = runtime::spawn(cx, async move {
             #[cfg(windows)]
             let _unlocked = crate::broker::unlock(unlocked).await;
-            let deleted = jobs.delete(folder, linked, others).await;
+            let deleted = jobs.delete(folder, linked, others, shown).await;
             done_sender.send(deleted).ok();
         });
 

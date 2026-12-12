@@ -144,6 +144,7 @@
   "job.error_link_overlaps": "Không thể theo liên kết {path}: liên kết trỏ đến thư mục mà game đang dùng.",
   "job.error_link_unreachable": "Không thể theo liên kết {path}: không tìm thấy đích của liên kết.",
   "job.error_linked_folder": "Không thể xóa {path}: đây là một liên kết.",
+  "job.error_links_changed": "Các thư mục liên kết đã thay đổi.",
   "job.error_network": "Không thể kết nối máy chủ HoYoverse.",
   "job.error_no_preload": "Không có bản tải trước nào.",
   "job.error_no_space": "Không đủ dung lượng trên ổ để thực hiện hành động này! Dung lượng trống: {available} GB. Dung lượng cần: {needed} GB. Hãy bảo đảm rằng bạn có đủ dung lượng trên ổ trước khi tiếp tục.",
