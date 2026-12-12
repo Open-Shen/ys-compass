@@ -56,7 +56,7 @@ overlays and popup menu.
   caption pill (2px round-capped glyphs; close turns red on hover).
 - Selector pill: the first combo lists every install by name (with its folder's name when two
   share one), then "Add an Install…" after a separator, which leaves no install on show so Home
-  offers Install Game; with no install listed it's the plain game name. The second is the
+  offers Install/Locate Game; with no install listed it's the plain game name. The second is the
   install's server mode: Official, Offline, Hosted, Local server. With no install on show it's the
   region a new install takes, as before.
 - Navigation rail, 48px: menu button, Launcher, then Game Repair and Mods under Utilities, then
@@ -82,8 +82,8 @@ overlays and popup menu.
 - Notifications: the bell toggles a 608px drawer from the right, under the band, holding the
   inbox rows. The bell, a press on the dim or Escape closes it. The bell stays filled while the
   drawer is open, and its badge doesn't count meanwhile.
-- Pages: Launcher (Home, offering Install Game while no install is on show), Game Repair, Mods,
-  Server, Network, Game Settings and App Settings, each below. Game Repair and Game Settings
+- Pages: Launcher (Home, offering Install/Locate Game while no install is on show), Game Repair,
+  Mods, Server, Network, Game Settings and App Settings, each below. Game Repair and Game Settings
   cover themselves with Collapse's "isn't installed" overlay (a static 48px ring, the title, a
   SemiBold subtitle) while the region's folder is missing or doesn't hold the game, and with
   "Game is Currently Running!" while it runs.
@@ -100,7 +100,7 @@ Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use 
 Decoding with its install status and Locate & Use Existing Install), Window Size (Normal/Small
 radios with Font Awesome's expand and compress glyphs), App Files Management (the App Data Folder's
 path, Open Folder and Save Logs), Additional Settings (Log Level), and on Linux, Linux Runners.
-About holds the name and version, the licence line and the not-affiliated disclaimer. Combos are 32
+About holds the name and version, the license line and the not-affiliated disclaimer. Combos are 32
 high, radius 14 and at least 256 wide, in WinUI's control fill with a 1px stroke; Game Settings and
 the runner picker use the same combo.
 
@@ -178,7 +178,10 @@ Each one matches Collapse Launcher, the user's direction.
 
 - English dialog buttons are Title Case ("Use Default Directory"), as are every header, label,
   tab, menu item and setting name; Collapse sentence-cases its dialog buttons. The human's call,
-  12-11-2026.
+  12-11-2026. Strings taken from Collapse keep its casing ("Game is Running!"); ours don't ("Is Not
+  Running").
+- de-de and ru-ru keep their own Use Default Directory and Locate Directory: Collapse's push the
+  folder step's buttons past the dialog's edges.
 - The 83ms brush transitions on every control but the pills: GPUI's hover styles switch instantly,
   so only `PillButton` animates its fill.
 - The Start button's scale on hover: GPUI can't scale a div. It keeps the 4px lift.
@@ -243,7 +246,7 @@ Each one matches Collapse Launcher, the user's direction.
   Collapse's profile has it: 280 wide, 12 above the bar, carousel 130 and news 80; Start is 280.
   Slides butt with no gap. The news tabs carry glyphs (calendar, megaphone, info) and an accent
   underline.
-- Start: the accent pill, 340 by 41, label left, glyph right. Install Game is the same single
+- Start: the accent pill, 340 by 41, label left, glyph right. Install/Locate Game is the same single
   pill, with no chevron. During a job the label is
   Pause/Cancel and the card turns into the progress card: phase chip, percent, bar, sizes, part,
   speed chip and time left.
@@ -273,7 +276,7 @@ Each one matches Collapse Launcher, the user's direction.
 
 Collapse's repair page with one button: the title, the status line, two progress columns (Per File
 Progress: phase, speed and percent; Total Progress: part, sizes and percent), then Full Check and
-Cancel. After a repair, a File and Issue table lists what couldn't be fetched.
+Cancel. After a repair, a Name and Issue table lists what couldn't be fetched.
 
 ## Server
 
@@ -335,7 +338,7 @@ text boxes; these are WinUI's.
 
 ## Install flow
 
-Install Game opens Collapse's dialog chain over the smoke. It first looks for installs other
+Install/Locate Game opens Collapse's dialog chain over the smoke. It first looks for installs other
 launchers left: one for the region on show offers "Existing Installation Detected!", the rest are
 listed in their empty regions. It then asks for the folder (Use Default Directory, Locate
 Directory), the voice packs, and shows the size against the free space ("Insufficient Disk Space"
@@ -346,7 +349,7 @@ install on show, or lists one, with no detection.
 ## Notifications sheet
 
 The bell's 608px drawer, with no title, close button or border: rows of Collapse's InfoBar
-(glyph, bold install name, age and close on one line, the text under them), finished and cancelled
+(glyph, bold install name, age and close on one line, the text under them), finished and canceled
 jobs Informational, failures Error; "Clear All Notifications" at the foot, and "No new
 notifications" centred in large faded type when empty. Each row's close is a transparent square with
 the 4px radius, filled under the pointer with WinUI's subtle hover and pressed fills.
@@ -377,7 +380,7 @@ the 4px radius, filled under the pointer with WinUI's subtle hover and pressed f
 | A game folder Compass manages | installation in sentences; Install on labels | game, profile, instance |
 | Official servers | Official | vanilla, retail, live |
 | Downloading the next version early | Preload | pre-download, predownload |
-| Checking and fixing game files | Repair | verify, scan |
+| Checking and fixing game files | Repair | verify, scan (Collapse's own repair.idle keeps "verify") |
 | The Wine or Proton build | runner | compat tool, wine version |
 | The launcher's own settings | App Settings | launcher settings, preferences |
 | Closing the launcher | Exit | Quit |
