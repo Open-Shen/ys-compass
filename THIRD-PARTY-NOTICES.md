@@ -2,9 +2,8 @@
 
 YS Compass bundles the fonts and icons below, adapts code from `gpui_xterm`, follows Collapse
 Launcher's design and UI strings, and builds its console on `alacritty_terminal`; their notices
-follow. It links against many more crates. A full
-dependency list, generated from `Cargo.lock`, ships with each release once the release workflow
-lands (phase 7 in `docs/agents/000_ROADMAP.md`).
+follow. It links against many more crates, and releases don't yet ship a dependency list generated
+from `Cargo.lock`.
 
 ## gpui_xterm
 
