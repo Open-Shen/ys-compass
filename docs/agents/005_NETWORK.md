@@ -161,7 +161,8 @@ per machine, which is all Open Shen's default ports allow anyway.
   the settings name another path, live in `<data>/network/`. On Unix the folder is tightened to
   0700 and both files to 0600, including ones an earlier version left wider. Once playit is
   reachable it stays so until it exits, since its tunnel lines scroll out of the read window.
-- Copy buttons announce "Copied" through one hidden live region; each LAN address has its own.
+- Copy buttons announce "Copied to Clipboard!" through one hidden live region; each LAN address has
+  its own.
 - Advertised values: once a run is active, `advertise(reach.game, bound)` is compared with the
   running install's `ServerSettings`. When they differ they're saved and the page asks for a
   restart, since the running server's dispatch already holds the old address. Addresses stay put
