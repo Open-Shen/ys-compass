@@ -56,7 +56,7 @@ pub fn gm_file(data_dir: &Path) -> PathBuf {
     data_dir.join(GM_DIR).join(GM_FILE)
 }
 
-/// The panel is built against the Global 7.2 client, `OSRELWin7.2.0`, and no other.
+/// The panel is built against the Global 7.2 client and no other.
 pub fn fits(region: Option<&Region>, version: Option<Version>) -> bool {
     region == Some(&Region::Global)
         && version.is_some_and(|version| (version.major, version.minor) == (7, 2))
