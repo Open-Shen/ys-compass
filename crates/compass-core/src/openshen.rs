@@ -6,6 +6,7 @@ pub mod local;
 pub mod offline;
 pub mod patch_config;
 pub mod readiness;
+pub mod socials;
 pub mod stop;
 pub mod swap;
 
@@ -165,6 +166,25 @@ impl ServerAddress {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The `server.json` the patch fetches for this address.
+    pub fn server_json_url(&self) -> String {
+        let origin = Self {
+            scheme: Some(self.scheme.unwrap_or(Scheme::Http)),
+            path: String::new(),
+            ..self.clone()
+        };
+        let (path, query) = self
+            .path
+            .split_at(self.path.find('?').unwrap_or(self.path.len()));
+        let path = if path.is_empty() || path == "/" {
+            "/server.json"
+        } else {
+            path
+        };
+
+        format!("{origin}{path}{query}")
     }
 }
 
@@ -629,6 +649,45 @@ mod tests {
         assert!(
             serde_json::from_str::<ServerAddress>("\"a b\"").is_err(),
             "whitespace refused"
+        );
+    }
+
+    #[test]
+    fn the_server_json_url_follows_the_patch() {
+        let url = |typed: &str| {
+            ServerAddress::parse(typed)
+                .expect("valid address")
+                .server_json_url()
+        };
+
+        assert_eq!(
+            url("play.example.org"),
+            "http://play.example.org:8080/server.json"
+        );
+        assert_eq!(url("[::1]:9090"), "http://[::1]:9090/server.json");
+        assert_eq!(
+            url("HTTPS://play.example.org"),
+            "https://play.example.org/server.json"
+        );
+        assert_eq!(
+            url("https://play.example.org/"),
+            "https://play.example.org/server.json"
+        );
+        assert_eq!(
+            url("http://127.0.0.1:8085"),
+            "http://127.0.0.1:8085/server.json"
+        );
+        assert_eq!(
+            url("https://play.example.org/eu/servers.json?v=2"),
+            "https://play.example.org/eu/servers.json?v=2"
+        );
+        assert_eq!(
+            url("https://play.example.org/?token=a"),
+            "https://play.example.org/server.json?token=a"
+        );
+        assert_eq!(
+            url("https://play.example.org?token=a"),
+            "https://play.example.org/server.json?token=a"
         );
     }
 
