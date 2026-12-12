@@ -49,6 +49,7 @@ use windows_sys::Win32::System::Ioctl::{
     FSCTL_GET_EXTERNAL_BACKING, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_FILE_USN_DATA,
     USN_JOURNAL_DATA_V0, USN_RECORD_V2, WOF_EXTERNAL_INFO,
 };
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
@@ -67,6 +68,9 @@ use super::{
     encode_frame, is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame,
     send, unsettled, untouched, write_frame,
 };
+
+/// `PHCM_EXPOSE_PLACEHOLDERS`, from ntifs.h.
+const EXPOSE_PLACEHOLDERS: i8 = 2;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Long enough for Defender to scan a freshly updated game before it starts.
@@ -554,6 +558,7 @@ fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
 ///
 /// It writes no file, not even a log, and a release build has no stderr: a failure leaves nothing.
 pub(crate) fn serve(args: impl Iterator<Item = OsString>) -> ExitCode {
+    expose_placeholders();
     let Some((pipe, parent)) = parse_arguments(args) else {
         eprintln!("usage: ys-compass --broker <pipe> <pid>");
         return ExitCode::FAILURE;
@@ -571,6 +576,32 @@ pub(crate) fn serve(args: impl Iterator<Item = OsString>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Asks Windows to show the broker cloud placeholders as they are, never disguised as plain files.
+fn expose_placeholders() {
+    // SAFETY: the name ends in a NUL, and ntdll is loaded in every process.
+    let ntdll = unsafe { GetModuleHandleW(wide("ntdll.dll").as_ptr()) };
+    // SAFETY: as above, and the export's name ends in a NUL.
+    let found = unsafe {
+        GetProcAddress(
+            ntdll,
+            c"RtlSetProcessPlaceholderCompatibilityMode".as_ptr().cast(),
+        )
+    };
+    // Bound by hand: a missing import (before Windows 10 1803) would stop Compass from loading.
+    let Some(found) = found else {
+        return;
+    };
+
+    // SAFETY: ntifs.h declares it `CHAR (CHAR Mode)`.
+    let set = unsafe {
+        mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(i8) -> i8>(
+            found,
+        )
+    };
+    // SAFETY: as above; it only sets a flag on our own process.
+    unsafe { set(EXPOSE_PLACEHOLDERS) };
 }
 
 async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
