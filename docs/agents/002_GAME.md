@@ -286,10 +286,8 @@ Decisions beyond the sections above:
 - The game folder check (executable plus its `_Data` folder) is `open-shen-install`'s
   `paths::game_data_dir`. Its region detection is private to `detect` and only tells Global from
   China, so Compass keeps the `config.ini` read that tells CN from Bilibili.
-- Before a job, the folder guard refuses any symlink anywhere under the folder, inside or
-  outside, since fischl writes through links. Opening an install doesn't check, so one with an
-  outside link (a `gi-dlss` link, say) still opens and launches. The guard also refuses any
-  folder that holds the home folder.
+- Links in the game folder are followed where that's safe (see "Links" below). The folder guard
+  also refuses any folder that holds the home folder.
 - A repair never deletes a file no manifest lists. Every manifest's run gets the same empty
   `keep_files` set, since fischl prunes everything outside its own manifest without one, and
   Compass doesn't prune afterwards. `dxvk.conf`, ReShade presets, `<Data>/Persistent/`,
@@ -329,8 +327,8 @@ Decisions beyond the sections above:
   count only the listed files: fischl keeps its manifest decoder private. A volume that reports
   no size isn't blocked.
 - Voice packs missing from a build fail the job instead of being skipped.
-- Deleting an install (`Jobs::delete(folder)`) refuses a folder whose path or any folder above
-  it is a link, one that isn't a game folder, one holding a link, a busy one and a running game.
+- Deleting an install (`Jobs::delete(folder)`) refuses a folder that isn't a game folder, a busy
+  one and a running game. A folder reached through a link is deleted in its real place.
   It holds the job slot, writes the patching marker first so an interrupted delete reads as
   needing a repair, removes only the game's own top-level entries, then the folder if nothing
   else is left. The game's entries (`split_entries`) are the executable, the data folder,
@@ -345,6 +343,81 @@ Decisions beyond the sections above:
   `z:\/mnt/games/...`) loses its drive and takes `/`. A process whose path Compass can't read
   (an elevated game on Windows) counts by name alone. The game watch and the job refusal share
   this matcher, so two installs never block or credit each other.
+
+### Links (12-11-2026)
+
+Users link parts of a game folder elsewhere: the data folder or `Persistent` moved to another
+drive and linked back, a tool's folder linked in beside the game, or the whole game folder a link.
+Compass follows these instead of refusing them, except where a job would then write or delete
+somewhere it mustn't. What each writer does with a link, from the vendored fischl and Compass:
+
+| Writer | How it writes | A file link | A folder link on the path |
+|---|---|---|---|
+| Repair (`sophon.rs:371`, `assemble_all` at `:57`) | In place: `create_dir_all`, `open(create, write)`, `set_len`, seek and write each chunk (`:120-143`) | Written through into its target; a retry after a bad checksum deletes the link and writes a plain file there (`:111`) | Followed |
+| Install (`sophon.rs:233`) and Update's patch (`:239`) | Into `<folder>/.downloading` or `.patching/staging`, then `move_all` renames each file over the game's (`context.rs:96-137`, `files.rs:104-127`, not strict) | Replaced by the new file; the target is left stale | Followed, but the rename fails with a cross-device error when the target is on another drive, with no copy fallback |
+| Update's deletes (`sophon.rs:356-364`) | `FileManager` in strict mode | Removes the link only (`files.rs:164`) | Refused: `create_dir` returns `FischlError::Link` for a link on the parent path (`files.rs:73`), which fails the update |
+| Preload (`sophon.rs:376`) | Only into `.patching` | Untouched | Untouched |
+| Staging cleanup (`context.rs:76-94`) | Strict `FileManager::remove` | Removes the link only | Errors with "not a directory" when a staging folder itself is a link |
+| fischl's prune | Never runs: Compass always passes `keep_files` (`context.rs:102-108`) | | |
+| `Install::delete` (`install.rs`, `remove_entry`) | `remove_dir_all` on folders, `remove_file` on the rest | Removes the link only | `remove_dir_all` never follows a link inside the folder it deletes; a top-level folder link is removed itself (on Windows through `remove_dir_all`, since `remove_file` can't delete a folder link or junction) |
+| `config.ini`, `audio_lang_14` (`write_replacing`) | Temporary file beside it, renamed over | Replaced | Followed; the temporary file is in the same folder, so no cross-drive rename |
+| Patch swap (`open-shen-install` `astrolabe::copy_atomic`, `move_file`) and mod placement | Temporary file beside the target renamed over, with a copy fallback across drives | Replaced | Followed |
+
+Compass has no move job; Change Game Location only re-points the record.
+
+The rule, applied by `Install::followed_links`, which `check`, `check_target` and `check_fresh`
+run before every job and which returns the links the job will write through:
+
+- **Ignored:** a top-level entry that isn't the game's (`split_entries`' `other`, like a linked
+  tool folder) and everything under it. No job writes there, delete leaves it, and Compass
+  doesn't look inside it.
+- **Followed:** every link at or under one of the game's own top-level entries, as long as its
+  target passes all of these, in this order, else the job is refused naming the link:
+  - it resolves (`fs::canonicalize`); a missing target or a loop of links is
+    `GameError::LinkUnreachable`;
+  - it neither holds nor sits inside the game folder or another followed link's target, so a
+    link back into the game, two links to one folder, and every loop are
+    `GameError::LinkOverlaps`;
+  - no folder above it, nor the target itself, is a game folder (`paths::game_data_dir`), so a
+    link into another install, listed or not, is `GameError::LinkIntoGame`. YS Compass's own test
+    copies are symlink farms into another install, and a repair or a patch swap through them
+    would rewrite that install;
+  - it isn't a drive root or a folder holding the home folder (`refuse_reserved`,
+    `GameError::RefusedFolder` naming the target);
+  - a folder target takes the same write probe as the game folder (`GameError::NotWritable`
+    naming the target).
+  The walk goes on inside each followed folder, so a link within a linked folder is checked too.
+- **Jobs with a followed link write in place.** fischl's moves can't cross drives and its
+  deletes refuse links, so with any followed link, Update repairs against the live build instead
+  of patching (a preload is wasted; the repair verifies every file and downloads whole files),
+  and Install runs fischl's repair into the folder instead of its download, with the same empty
+  `keep_files` so nothing is pruned. Neither checks free space: the files land on whichever
+  drives the links point to, and fischl fails a write that runs out of room.
+- **A linked game folder:** `Install::open` already resolves the folder, so every job runs on
+  the real one. Delete deletes the real folder's game files, and removes the listed link too
+  once its target is gone.
+- **Delete never follows a link.** It removes the link and leaves what it points at, so it
+  skips the link checks entirely: a symlink farm can be deleted without touching the install it
+  points into.
+- **Launches:** the patch swap and mod placement write through links too, so `stage` runs
+  `followed_links` before it places anything. A plain Official launch touches no file and
+  doesn't check.
+- **Hard links** aren't detected (Windows has no cheap way to count them). A repair writes in
+  place, so it changes every hard-linked copy of a file it fixes; Install, Update and the patch
+  swap rename new files in, which breaks the link and leaves the other copy as it was.
+- **Windows:** `FileType::is_symlink` is true for symlinks and junctions alike, and
+  `fs::canonicalize` resolves both, so the same rule covers them. The elevated broker
+  (`compass-app/src/broker.rs`) keeps its own refusal of reparse points on the files it
+  verifies and launches; those are security checks, not part of this rule, and stay as they are.
+- `refuse_linked_folder` stays for the Wine prefix delete only.
+
+Unit tests (`install.rs`, `jobs.rs`, Linux symlinks in temporary folders): a tool link beside the
+game is ignored; a linked data folder is followed; a link into another game folder is refused; a
+link back into the game, two links to one folder and a loop of links are refused; a broken link
+is refused; a link to a folder holding the home folder is refused; a read-only link target is
+refused; delete removes a linked data folder's link and leaves its target's files; delete through
+a linked game folder deletes the real folder and the link. Update's switch to a repair, the
+in-place install and the launch check are wiring, checked in-app (GAME-15).
 
 Unit tests cover what "Tests" lists plus the process watch's state changes (paused time). Jobs,
 launching and the process watch against the real game are in-app checks (GAME-1 to GAME-7 in
