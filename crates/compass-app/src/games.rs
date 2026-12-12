@@ -1579,6 +1579,8 @@ async fn run_launch(
     .await;
 
     let restored = settle_files(game, backup_root, files, persist).await.err();
+    gm::remove_launch_copy(&data_dir, &launched.id.0).await;
+
     (result, restored)
 }
 

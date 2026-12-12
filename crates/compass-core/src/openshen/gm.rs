@@ -143,6 +143,16 @@ pub async fn for_launch(
         .ok()
 }
 
+/// Deletes a launch's copy of the panel, which nothing reads once the launch is over.
+pub async fn remove_launch_copy(data_dir: &Path, install: &str) {
+    let copy = launch_file(data_dir, install);
+    if let Err(error) = tokio::fs::remove_file(&copy).await
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        warn!("couldn't delete {}: {error}", copy.display());
+    }
+}
+
 fn launch_file(data_dir: &Path, install: &str) -> PathBuf {
     data_dir
         .join(GM_DIR)
