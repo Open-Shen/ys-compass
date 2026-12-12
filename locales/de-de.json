@@ -425,7 +425,6 @@
   "overlay.running_title": "Spiel läuft gerade!",
   "quit.confirm": "Ja",
   "quit.description": "Es laufen wichtige Prozesse im Hintergrund. Möchtest du das Programm wirklich beenden?",
-  "quit.description_server": "Im Hintergrund laufen gerade Aufgaben. Möchtest du die App beenden?",
   "quit.keep": "Nein, abbrechen",
   "quit.title": "Anwendung beenden",
   "region.bilibili": "Bilibili",

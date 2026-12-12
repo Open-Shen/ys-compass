@@ -425,7 +425,6 @@
   "overlay.running_title": "Il Gioco è Attualmente in Esecuzione!",
   "quit.confirm": "Sì",
   "quit.description": "Ci sono operazioni critiche in esecuzione in background. Vuoi davvero uscire?",
-  "quit.description_server": "Ci sono attività in background in corso. Vuoi uscire?",
   "quit.keep": "No, annulla",
   "quit.title": "Uscita dall'applicazione",
   "region.bilibili": "Bilibili",

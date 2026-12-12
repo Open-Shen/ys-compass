@@ -425,7 +425,6 @@
   "overlay.running_title": "ゲームが実行中です！",
   "quit.confirm": "はい",
   "quit.description": "バックグラウンドで重要な操作を実行中です。本当にランチャーを終了しますか？",
-  "quit.description_server": "バックグラウンドでタスクが実行中です。終了しますか？",
   "quit.keep": "キャンセル",
   "quit.title": "アプリケーションの終了",
   "region.bilibili": "Bilibili",

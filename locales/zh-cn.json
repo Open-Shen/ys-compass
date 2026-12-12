@@ -425,7 +425,6 @@
   "overlay.running_title": "游戏正在运行！",
   "quit.confirm": "是",
   "quit.description": "后台正在运行重要操作。您确定要退出吗？",
-  "quit.description_server": "有后台任务正在运行。是否退出？",
   "quit.keep": "不，取消",
   "quit.title": "正在退出应用",
   "region.bilibili": "哔哩哔哩",

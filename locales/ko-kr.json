@@ -425,7 +425,6 @@
   "overlay.running_title": "게임이 현재 실행 중이에요!",
   "quit.confirm": "네",
   "quit.description": "백그라운드에서 중요한 작업이 실행 중이에요. 정말 종료하시겠어요?",
-  "quit.description_server": "백그라운드 작업이 실행 중입니다. 종료할까요?",
   "quit.keep": "아니요, 취소할게요",
   "quit.title": "앱 종료",
   "region.bilibili": "빌리빌리",

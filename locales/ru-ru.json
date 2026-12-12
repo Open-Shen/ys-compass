@@ -425,7 +425,6 @@
   "overlay.running_title": "Игра запущена!",
   "quit.confirm": "Да",
   "quit.description": "В фоновом режиме выполняются критически важные операции. Вы уверены, что хотите выйти?",
-  "quit.description_server": "Сейчас выполняются фоновые задачи. Выйти?",
   "quit.keep": "Нет, отменить",
   "quit.title": "Выход из приложения",
   "region.bilibili": "Bilibili",

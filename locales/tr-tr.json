@@ -425,7 +425,6 @@
   "overlay.running_title": "Oyun şu anda çalışıyor!",
   "quit.confirm": "Evet",
   "quit.description": "Arka planda çalışan kritik işlemler var. Çıkmak istediğinizden emin misiniz?",
-  "quit.description_server": "Şu anda arka plan görevleri çalışıyor. Çıkmak istiyor musunuz?",
   "quit.keep": "Hayır, iptal et",
   "quit.title": "Uygulamadan Çıkılıyor",
   "region.bilibili": "Bilibili",

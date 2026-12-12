@@ -425,7 +425,6 @@
   "overlay.running_title": "¡El juego se está ejecutando!",
   "quit.confirm": "Sí",
   "quit.description": "Hay operaciones críticas ejecutándose en segundo plano. ¿Estás seguro de que quieres salir?",
-  "quit.description_server": "Hay tareas en segundo plano en curso. ¿Quieres salir?",
   "quit.keep": "No, Cancelar",
   "quit.title": "Saliendo de la aplicación",
   "region.bilibili": "Bilibili",
