@@ -67,6 +67,40 @@ When none answers, the status line and the launch both name the three origins tr
 http is a downgrade path, taken for a bare host only: a scheme or port the user typed is used as
 typed, with no fallback.
 
+### Socials
+
+Home's social rail shows the server's own links in Hosted and Local server, never HoYoverse's, and
+no rail at all in Offline. Compass reads them from the `server.json` the Hosted probe already
+fetches: `hosted::resolve` tries the same origins (a bare host: https, http, then `:8080`) with the
+same 3 s timeout, 64 KiB cap, redirect rule, client and user agent, and only a body the patch
+takes counts. It returns the origin that answered and that body's socials (`Resolved`). Local
+server is `http://<config listen>`, read off the UI thread, so it's one GET. Home looks an address
+up in a session cache first, keyed by the address it asked for and the origin that answered; a
+failed read isn't kept and is tried again when Home is shown next. Home never saves settings. Logs
+carry no URL query, which may hold a token. `server.json` carries the links under `socials`, each
+key optional (`008`, item 24):
+
+```json
+{"socials": {"youtube": "https://youtube.com/@x", "discord": "https://discord.gg/x",
+  "homepage": "https://play.example.org"}}
+```
+
+`openshen::socials::parse` takes the parsed `socials` value and keeps, in this order, `youtube`,
+`twitter`, `discord`, `reddit`, `messenger`, `whatsapp` and `homepage` whose value passes
+`web_link`: an `http://` or `https://` URL with a host and no user name or password. It drops
+unknown keys and every other value. No `socials`, a server that doesn't answer or a Hosted install
+without a usable address show no rail. Each tile draws Font Awesome's glyph for its network (a
+solid house for `homepage`), names the link's site and opens it in the browser.
+
+Official keeps HoYoverse's rail as Collapse does: a click opens the entry's icon link, else its
+only child link, and hovering an entry with a QR code or child links shows them in a flyout. An
+entry with a flyout but nothing to click opens the flyout on click instead, so it stays in reach
+of the keyboard. Every link the rail opens, HoYoverse's too, goes through `web_link` first.
+
+Unit tests: the parser (valid, missing, junk types, non-web schemes, user info, unknown keys,
+order), the socials kept only from a body the patch takes, the `server.json` URL, and which link
+a HoYoverse tile's click opens. In-app: the fetch against a scratch server (`CATALOGUE`, UI-1).
+
 ## Local server
 
 Compass downloads and runs the all-in-one `open-shen` binary itself and hosts its console.
@@ -1067,8 +1101,9 @@ do.
 - `ServerAddress::is_bare_host`: no scheme and no port typed.
 - `compass_core::openshen::hosted`: `candidates(&ServerAddress) -> Vec<ServerAddress>` (the three
   origins for a bare host, else the address itself), private `server_json_url` and
-  `answers_like_open_shen(status, body) -> bool`, and `async resolve(ServerAddress) ->
-  Option<ServerAddress>`, the first candidate online, on its own client.
+  `parse_server_json(status, body) -> Option<Vec<ServerSocial>>` (the body's socials, when the
+  patch takes it), and `async resolve(ServerAddress) -> Option<Resolved>`, the first candidate
+  online and its socials, on its own client.
 - `AddressBox` probes where it shows the status (Game Settings; Quick Settings' compact box
   doesn't), only while the install's mode is Hosted. It probes on commit of a valid, non-blank
   address and when the shell shows Game Settings, each only when the saved address has no answer
@@ -1081,5 +1116,5 @@ do.
   checking, success or critical colour after, the words carrying the state.
 - Launch: Hosted with a bare host saved waits on `resolve` like a Local launch waits on its
   server, saves the origin and plays, or refuses with the status line's error.
-- Unit tests: `candidates`, `server_json_url`, `answers_like_open_shen` (each body rule, the
-  status, the size cap). The probe, the fallback and the line are in-app checks under OS-9.
+- Unit tests: `candidates`, `server_json_url`, `parse_server_json` (each body rule, the status,
+  the size cap, socials only from a body the patch takes). The probe, the fallback and the line are in-app checks under OS-9.

@@ -11,6 +11,7 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use tracing::debug;
 
+use super::socials::{self, ServerSocial};
 use super::{DEFAULT_HTTP_PORT, Scheme, ServerAddress};
 
 /// The patch's `FETCH_DEADLINE`.
@@ -39,6 +40,15 @@ struct ServerJson {
     dispatch_server: String,
     sdk_key: Option<String>,
     dispatch_key: String,
+    #[serde(default)]
+    socials: serde_json::Value,
+}
+
+/// The origin that answered and the links its `server.json` lists.
+#[derive(Debug)]
+pub struct Resolved {
+    pub origin: ServerAddress,
+    pub socials: Vec<ServerSocial>,
 }
 
 /// Lists the origins to try in order: a bare host gets https, http, then http on 8080.
@@ -64,7 +74,7 @@ pub fn candidates(address: &ServerAddress) -> Vec<ServerAddress> {
 }
 
 /// Finds the first of `address`'s candidates whose `server.json` answers like Open Shen.
-pub async fn resolve(address: ServerAddress) -> Option<ServerAddress> {
+pub async fn resolve(address: ServerAddress) -> Option<Resolved> {
     let http = match client() {
         Ok(http) => http,
         Err(error) => {
@@ -73,9 +83,9 @@ pub async fn resolve(address: ServerAddress) -> Option<ServerAddress> {
         }
     };
 
-    for candidate in candidates(&address) {
-        if is_online(&http, &candidate).await {
-            return Some(candidate);
+    for origin in candidates(&address) {
+        if let Some(socials) = probe(&http, &origin).await {
+            return Some(Resolved { origin, socials });
         }
     }
 
@@ -108,19 +118,22 @@ fn is_downgrade(next: &reqwest::Url, previous: &[reqwest::Url]) -> bool {
     next.scheme() == "http" && previous.last().is_some_and(|url| url.scheme() == "https")
 }
 
-async fn is_online(http: &Client, address: &ServerAddress) -> bool {
+/// The socials of the `server.json` at `address`, if it answers like Open Shen.
+async fn probe(http: &Client, address: &ServerAddress) -> Option<Vec<ServerSocial>> {
     let url = server_json_url(address);
     // The query may carry a token, so it stays out of the log.
     let shown = url.split('?').next().unwrap_or_default();
 
     match fetch(http, &url).await {
-        Ok((status, body)) if answers_like_open_shen(status, &body) => true,
         Ok((status, body)) => {
-            debug!(
-                "{shown} answered {status} without a server.json the patch takes ({} bytes)",
-                body.len()
-            );
-            false
+            let socials = parse_server_json(status, &body);
+            if socials.is_none() {
+                debug!(
+                    "{shown} answered {status} without a server.json the patch takes ({} bytes)",
+                    body.len()
+                );
+            }
+            socials
         }
         Err(error) => {
             let error: &(dyn Error + 'static) = &error.without_url();
@@ -128,7 +141,7 @@ async fn is_online(http: &Client, address: &ServerAddress) -> bool {
                 .map(ToString::to_string)
                 .collect();
             debug!("{shown} didn't answer: {}", causes.join(": "));
-            false
+            None
         }
     }
 }
@@ -165,19 +178,19 @@ fn server_json_url(address: &ServerAddress) -> String {
     format!("{origin}{path}{query}")
 }
 
-/// Is this the 200 and `server.json` body the patch's `parse_server_json` takes?
-fn answers_like_open_shen(status: StatusCode, body: &[u8]) -> bool {
+/// Reads the socials of a 200 and `server.json` body the patch's `parse_server_json` takes.
+fn parse_server_json(status: StatusCode, body: &[u8]) -> Option<Vec<ServerSocial>> {
     if status != StatusCode::OK || body.len() > MAX_BODY_LEN {
-        return false;
+        return None;
     }
-    let Ok(json) = serde_json::from_slice::<ServerJson>(body) else {
-        return false;
-    };
+    let json = serde_json::from_slice::<ServerJson>(body).ok()?;
 
-    is_origin(&json.sdk_server)
+    let taken = is_origin(&json.sdk_server)
         && is_origin(&json.dispatch_server)
         && is_rsa_2048_pem(&json.dispatch_key)
-        && json.sdk_key.as_deref().is_none_or(is_rsa_key_value)
+        && json.sdk_key.as_deref().is_none_or(is_rsa_key_value);
+
+    taken.then(|| socials::parse(&json.socials))
 }
 
 /// The patch's `parse_origin`: a scheme, then nothing past the host but `/`.
@@ -289,6 +302,16 @@ mod tests {
             "query"
         );
         assert_eq!(
+            url("https://play.example.org?token=abc"),
+            "https://play.example.org/server.json?token=abc",
+            "query, no path"
+        );
+        assert_eq!(
+            url("[::1]:9090"),
+            "http://[::1]:9090/server.json",
+            "bare IPv6"
+        );
+        assert_eq!(
             url("http://[::1]:8081/eu/config.json"),
             "http://[::1]:8081/eu/config.json",
             "path"
@@ -332,27 +355,69 @@ IFqK613lOhwxLzJyTwIDAQAB
     }
 
     fn online(changes: serde_json::Value) -> bool {
-        answers_like_open_shen(StatusCode::OK, &server_json(changes))
+        parse_server_json(StatusCode::OK, &server_json(changes)).is_some()
     }
 
     #[test]
     fn only_a_200_with_a_server_json_the_patch_takes_counts_as_online() {
         let body = server_json(serde_json::json!({}));
-        assert!(answers_like_open_shen(StatusCode::OK, &body), "server.json");
         assert!(
-            !answers_like_open_shen(StatusCode::NOT_FOUND, &body),
+            parse_server_json(StatusCode::OK, &body).is_some(),
+            "server.json"
+        );
+        assert!(
+            parse_server_json(StatusCode::NOT_FOUND, &body).is_none(),
             "error status"
         );
         assert!(
-            !answers_like_open_shen(StatusCode::OK, b"<html>It works!</html>"),
+            parse_server_json(StatusCode::OK, b"<html>It works!</html>").is_none(),
             "web page"
         );
 
         let mut padded = body;
         padded.resize(MAX_BODY_LEN + 1, b' ');
         assert!(
-            !answers_like_open_shen(StatusCode::OK, &padded),
+            parse_server_json(StatusCode::OK, &padded).is_none(),
             "past 64 KiB"
+        );
+    }
+
+    #[test]
+    fn only_a_server_json_the_patch_takes_gives_its_socials() {
+        let socials = serde_json::json!({
+            "discord": "https://discord.gg/x",
+            "youtube": "javascript:alert(1)"
+        });
+        let read = |body: &[u8]| {
+            parse_server_json(StatusCode::OK, body).map(|found| {
+                found
+                    .into_iter()
+                    .map(|social| social.url)
+                    .collect::<Vec<_>>()
+            })
+        };
+
+        assert_eq!(
+            read(&server_json(serde_json::json!({ "socials": socials }))),
+            Some(vec!["https://discord.gg/x".to_owned()]),
+            "taken"
+        );
+        assert_eq!(
+            read(&server_json(serde_json::json!({}))),
+            Some(Vec::new()),
+            "no socials"
+        );
+        assert_eq!(
+            read(&serde_json::to_vec(&serde_json::json!({ "socials": socials })).expect("json")),
+            None,
+            "only socials"
+        );
+        assert_eq!(
+            read(&server_json(
+                serde_json::json!({ "socials": socials, "dispatchKey": 1 })
+            )),
+            None,
+            "a body the patch refuses"
         );
     }
 
@@ -420,7 +485,10 @@ IFqK613lOhwxLzJyTwIDAQAB
                 .expect("parses");
         absent.as_object_mut().expect("an object").remove("sdkKey");
         let absent = serde_json::to_vec(&absent).expect("serializes");
-        assert!(answers_like_open_shen(StatusCode::OK, &absent), "absent");
+        assert!(
+            parse_server_json(StatusCode::OK, &absent).is_some(),
+            "absent"
+        );
 
         assert!(!online(serde_json::json!({ "sdkKey": 1 })), "not a string");
         assert!(
