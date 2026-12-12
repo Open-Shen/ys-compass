@@ -438,3 +438,9 @@ Every locale needs native review.
 - settings.about_credit: new line under the licence line in App Settings' About, crediting Collapse Launcher for the design. "Collapse Launcher" is a name and stays in English everywhere. fr-fr says "inspiré de" and zh-tw 參考自 ("drawn from") where a literal "based on" read stiffly; check each reads as credit, not as YS Compass being a copy or a fork.
 - settings.about_credit_link: new button under Read the License, opening Collapse Launcher's GitHub page. Title Case in English, each locale's own casing like settings.about_license_link.
 - Every locale needs native review.
+
+## Every locale: autopatch's own reason
+
+- launch.client_refused: new. launch.client_failed with the reason autopatch sent after a colon, in each locale's colon style (fr-fr " : ", ja-jp and zh-* full-width "："). `{reason}` is autopatch's own text, in English, such as "No release yet.", so it isn't translated and brings its own full stop.
+- server.download_refused: new, the Server page's and Offline's download error when autopatch sends a reason; "the server" is the Open Shen server program, as in server.download_error_executable.
+- Every locale needs native review.

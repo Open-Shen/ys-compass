@@ -49,7 +49,10 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Refused(refusal) => refusal_text(refusal),
         LaunchError::Offline(error) => offline_error_text(error),
         LaunchError::Mods(_) => t("launch.files_failed"),
-        LaunchError::Client(_) => t("launch.client_failed"),
+        LaunchError::Client(error) => match error.server_reason() {
+            Some(reason) => tf("launch.client_refused", &[("reason", &reason)]),
+            None => t("launch.client_failed"),
+        },
         LaunchError::Files(error) => files_error_text(error),
         LaunchError::Restore(LaunchFilesError::Game(GameError::GameRunning)) => {
             t("job.error_game_running")
@@ -138,7 +141,7 @@ fn offline_error_text(error: &OfflineError) -> String {
         OfflineError::LocalServerRunning => t("launch.offline_server_running"),
         OfflineError::OfflineRunning => t("launch.offline_game_running"),
         OfflineError::ServerDownloading => t("launch.offline_downloading"),
-        OfflineError::Download(error) => describe_download_failure(error.failure()),
+        OfflineError::Download(error) => describe_download_failure(error),
         OfflineError::PortBusy(listener, port) => tf(
             "server.port_busy",
             &[("port", port), ("listener", &listener_name(*listener))],

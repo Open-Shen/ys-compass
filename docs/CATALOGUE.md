@@ -786,6 +786,10 @@ lists every check nobody has run yet.
     the error names the hash mismatch.
   - [ ] **In-app (Linux):** with no server binary, the Server page shows Download; pressing it
     shows a progress bar with the size, and Cancel stops it and leaves no `.part` behind.
+  - [ ] **In-app (Linux):** with autopatch refusing the client patch with a reason (a 404 "No
+    release yet."), an Open Shen launch reads "Unable to download the client patch: No release
+    yet."; a refused server download on the Server page ends with the same reason.
+  - [ ] **In-app (Windows):** same.
 - [ ] **OS-3** Server exposure follows the network method: Local only binds `127.0.0.1` and creates
   accounts on login, every other method binds `0.0.0.0` with account creation off unless allowed.
   - [ ] **In-app (Linux):** on Local only, a second machine can't reach port 8080; switched to LAN,

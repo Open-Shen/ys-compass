@@ -17,6 +17,16 @@ pub enum AutopatchError {
     Task(#[from] JoinError),
 }
 
+impl AutopatchError {
+    /// The text autopatch sent with a refusal, such as "No release yet.".
+    pub fn server_reason(&self) -> Option<&str> {
+        match self {
+            Self::Install(open_shen_install::Error::Status { reason, .. }) => reason.as_deref(),
+            _ => None,
+        }
+    }
+}
+
 pub async fn fetch_manifest(stream: Stream) -> Result<Manifest, AutopatchError> {
     let manifest = blocking(move || net::fetch_manifest(DEFAULT_AUTOPATCH, stream)).await??;
     check_versions(&manifest)?;

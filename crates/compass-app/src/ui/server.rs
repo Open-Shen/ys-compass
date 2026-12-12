@@ -961,7 +961,7 @@ impl ServerPage {
         match result.filter(|_| !cancelled) {
             Some(Err(error)) => {
                 warn!("couldn't download the Local server: {error:?}");
-                self.download_error = Some(describe_download_failure(error.failure()));
+                self.download_error = Some(describe_download_failure(&error));
             }
             Some(Ok(())) => self.after_download(cx),
             None => {}
@@ -1072,8 +1072,12 @@ impl fmt::Display for StartFailure {
     }
 }
 
-pub(crate) fn describe_download_failure(failure: DownloadFailure) -> String {
-    match failure {
+pub(crate) fn describe_download_failure(error: &LocalError) -> String {
+    if let Some(reason) = error.server_reason() {
+        return tf("server.download_refused", &[("reason", &reason)]);
+    }
+
+    match error.failure() {
         DownloadFailure::Network => t("server.download_error_network"),
         DownloadFailure::Damaged => t("server.download_error_damaged"),
         DownloadFailure::NotExecutable => t("server.download_error_executable"),
