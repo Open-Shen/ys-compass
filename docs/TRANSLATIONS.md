@@ -380,3 +380,5 @@ locale needs native review.
 - Adapted from Collapse: the disk-space messages (add.no_space, job.error_no_space) drop the drive letter Compass can't name and run on one line; remove.uninstall_message, home.news_empty and quit.description are one line too; repair.idle drops Quick Check, which Compass doesn't have, and now says "verify", against the "check" note above; settings.quit and settings.about name YS Compass; add.keep_installing drops Collapse's leading "No," in id-id, ko-kr and pt-pt; home.preload_title keeps the lexicon's "Preload" in English only. fr-fr takes its no-break spaces and ja-jp its full-width colons throughout.
 - settings.background_unsupported: worded after Collapse's Media_ExtNotSupportedTitle ("Background file is not supported") in every locale.
 - vi-vn: Collapse says "game" where the rest of the file says "trò chơi"; the Collapse strings keep "game".
+- notify.remove_failed now says the uninstall couldn't finish, not that the folder stayed: it also shows when only the Wine prefix couldn't be deleted.
+- de-de and ru-ru keep their own add.use_default and add.locate: Collapse's push the folder step's buttons past the dialog's edges.
