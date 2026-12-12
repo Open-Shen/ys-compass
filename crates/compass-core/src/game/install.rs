@@ -561,9 +561,12 @@ impl Install {
     /// The lowercased md5 the folder's `*pkg_version` lists for a `/`-joined path, any case.
     pub(crate) fn listed_md5(&self, relative: &str) -> Option<String> {
         let wanted = relative.to_ascii_lowercase();
+        let file_name = wanted.rsplit('/').next().unwrap_or(&wanted);
+        let names_it = |line: &str| line.to_ascii_lowercase().contains(file_name);
+
         pkg_version_files(&self.folder)
             .iter()
-            .flat_map(|list| listed_files(list))
+            .flat_map(|list| listed_lines(list, names_it))
             .find(|file| file.name == wanted)
             .and_then(|file| file.md5)
     }
@@ -658,6 +661,11 @@ struct ListedFile {
 
 /// One JSON object per line: `{"remoteName": "GenshinImpact_Data/a.dat", "fileSize": 1, ...}`.
 fn listed_files(path: &Path) -> Vec<ListedFile> {
+    listed_lines(path, |_| true)
+}
+
+/// `listed_files`, parsing only the lines `keep` passes.
+fn listed_lines(path: &Path, keep: impl Fn(&str) -> bool) -> Vec<ListedFile> {
     #[derive(serde::Deserialize)]
     struct Listed {
         #[serde(rename = "remoteName")]
@@ -669,6 +677,7 @@ fn listed_files(path: &Path) -> Vec<ListedFile> {
 
     let text = fs::read_to_string(path).unwrap_or_default();
     text.lines()
+        .filter(|line| keep(line))
         .filter_map(|line| serde_json::from_str::<Listed>(line).ok())
         .filter_map(|listed| {
             let name = listed.remote_name.replace('\\', "/").to_ascii_lowercase();
