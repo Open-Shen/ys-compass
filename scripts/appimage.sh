@@ -8,6 +8,7 @@ trap 'rm -rf "$dir"' EXIT
 
 mkdir -p "$dir/AppDir/usr/bin"
 install -m755 "$bin" "$dir/AppDir/usr/bin/ys-compass"
+install -Dm644 -t "$dir/AppDir/usr/share/doc/ys-compass" "$root/THIRD-PARTY-NOTICES.md"
 ln -s usr/bin/ys-compass "$dir/AppDir/AppRun"
 cp "$root/assets/icon/ys-compass.png" "$dir/AppDir/"
 cat > "$dir/AppDir/ys-compass.desktop" <<DESKTOP
