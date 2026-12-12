@@ -1604,6 +1604,8 @@ async fn plan_and_fetch(
         None => None,
     };
 
+    plan.mods.kept_gm_overlay = Some(gm::gm_file(data_dir));
+
     let gm_fits = plan.gm_overlay && {
         let game = game.clone();
         let version = tokio::task::spawn_blocking(move || game.installed_version()).await;

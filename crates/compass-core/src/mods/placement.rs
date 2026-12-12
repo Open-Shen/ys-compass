@@ -61,6 +61,8 @@ pub struct Plan {
     pub dll_overrides: Vec<String>,
     /// Mods with nothing that loads on this target, such as a chainload on official servers.
     pub skipped: Vec<ModId>,
+    /// The kept GM panel, so an unrecorded `mods/gm_overlay.dll` matching it reads as ours.
+    pub kept_gm_overlay: Option<PathBuf>,
 }
 
 /// A placed file and its hash, so cleanup leaves a file that changed alone.

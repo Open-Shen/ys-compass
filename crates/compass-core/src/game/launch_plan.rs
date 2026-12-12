@@ -182,7 +182,7 @@ pub fn stage(
         refuse_leftover_patch(game)?;
     }
 
-    let without_theirs = without_their_gm_overlay(game, mods);
+    let without_theirs = unrecorded_gm_overlay(game, mods);
     let mods = without_theirs.as_ref().unwrap_or(mods);
     let staged = place(game, mods, client, backup_root, files, persist);
     if staged.is_err()
@@ -194,23 +194,58 @@ pub fn stage(
     staged
 }
 
-/// A GM panel still there after `settle` isn't ours, so we place neither ours nor its entry.
-fn without_their_gm_overlay(game: &Install, mods: &Plan) -> Option<Plan> {
-    let theirs = game.folder().join(patch_config::GM_OVERLAY);
+/// Takes out a GM panel no record names when it's the kept one; any other is the user's.
+///
+/// With the user's in the way, the launch places neither our panel nor our entry.
+fn unrecorded_gm_overlay(game: &Install, mods: &Plan) -> Option<Plan> {
+    let found = game.folder().join(patch_config::GM_OVERLAY);
+    if found.symlink_metadata().is_err() {
+        return None;
+    }
+
+    if is_kept_gm_overlay(&found, mods.kept_gm_overlay.as_deref()) {
+        warn!(
+            "taking out {}, Compass placed it but lost the record",
+            found.display()
+        );
+        let Err(error) = remove_gm_overlay(game, &found) else {
+            return None;
+        };
+        warn!("couldn't take out {}: {error}", found.display());
+    }
+
     let planned = mods
         .chainload
         .iter()
         .any(|entry| entry == patch_config::GM_OVERLAY);
-    if !planned || theirs.symlink_metadata().is_err() {
+    if !planned {
         return None;
     }
 
-    warn!(
-        "leaving {} alone, Compass didn't place it",
-        theirs.display()
-    );
+    warn!("leaving {} alone, Compass didn't place it", found.display());
 
     Some(mods.without_gm_overlay())
+}
+
+/// Is `found` byte for byte the kept panel?
+fn is_kept_gm_overlay(found: &Path, kept: Option<&Path>) -> bool {
+    let hash = |path: &Path| astrolabe::sha256_file(path).ok();
+    kept.and_then(hash)
+        .is_some_and(|kept| hash(found) == Some(kept))
+}
+
+fn remove_gm_overlay(game: &Install, found: &Path) -> Result<(), LaunchFilesError> {
+    let config = game.folder().join(PATCH_CONFIG);
+    patch_config::set_chainload_in_file(&config, patch_config::GM_OVERLAY, Change::Remove)?;
+
+    fs::remove_file(found)?;
+
+    // Only an empty `mods` folder goes, so the next placement records it as its own.
+    if let Some(mods_dir) = found.parent() {
+        fs::remove_dir(mods_dir).ok();
+    }
+
+    Ok(())
 }
 
 fn place(
@@ -1593,16 +1628,18 @@ mod tests {
         let theirs = bench.path(patch_config::GM_OVERLAY);
         fs::create_dir_all(theirs.parent().expect("mods dir")).expect("mods dir");
         fs::write(&theirs, b"their own GM panel").expect("theirs");
+        let config = bench.path(PATCH_CONFIG);
+        patch_config::set_chainload_in_file(&config, patch_config::GM_OVERLAY, Change::Add)
+            .expect("their entry");
         let mut plan = bench.open_shen_plan();
-        plan.mods.add_gm_overlay(panel);
+        plan.mods.add_gm_overlay(panel.clone());
+        plan.mods.kept_gm_overlay = Some(panel);
         let mut files = LaunchFiles::default();
 
         bench.stage(&plan, &mut files);
 
         assert_eq!(bench.astrolabe(), CLIENT, "patched");
         assert_eq!(fs::read(&theirs).expect("theirs"), b"their own GM panel");
-        let config = fs::read_to_string(bench.path(PATCH_CONFIG)).expect("config");
-        assert!(!config.contains(patch_config::GM_OVERLAY), "{config}");
 
         bench.settle(&mut files);
 
@@ -1611,6 +1648,48 @@ mod tests {
             b"their own GM panel",
             "kept"
         );
+        let text = fs::read_to_string(&config).expect("config");
+        assert!(
+            text.contains(patch_config::GM_OVERLAY),
+            "their entry kept: {text}"
+        );
         assert!(files.is_clean(), "record cleared: {files:?}");
+    }
+
+    #[test]
+    fn an_unrecorded_gm_panel_matching_the_kept_one_goes_with_its_entry_switch_on_or_off() {
+        for switched_on in [false, true] {
+            let bench = Bench::new();
+            let kept = bench.client.with_file_name("gm_overlay.dll");
+            fs::write(&kept, b"the GM panel").expect("kept");
+            let lost = bench.path(patch_config::GM_OVERLAY);
+            fs::create_dir_all(lost.parent().expect("mods dir")).expect("mods dir");
+            fs::write(&lost, b"the GM panel").expect("a lost record's panel");
+            let config = bench.path(PATCH_CONFIG);
+            patch_config::set_chainload_in_file(&config, patch_config::GM_OVERLAY, Change::Add)
+                .expect("a lost record's entry");
+            let mut plan = bench.open_shen_plan();
+            if switched_on {
+                plan.mods.add_gm_overlay(kept.clone());
+            }
+            plan.mods.kept_gm_overlay = Some(kept);
+            let mut files = LaunchFiles::default();
+
+            bench.stage(&plan, &mut files);
+
+            assert_eq!(lost.exists(), switched_on, "placed again only when on");
+            let text = fs::read_to_string(&config).expect("config");
+            assert_eq!(
+                text.contains(patch_config::GM_OVERLAY),
+                switched_on,
+                "listed only when on: {text}"
+            );
+
+            bench.settle(&mut files);
+
+            bench.assert_vanilla();
+            let text = fs::read_to_string(&config).unwrap_or_default();
+            assert!(!text.contains("gm_overlay"), "on {switched_on}: {text}");
+        }
     }
 }
