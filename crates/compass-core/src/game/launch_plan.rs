@@ -548,12 +548,21 @@ pub fn put_back_official(game: &Install, official: &Path) -> Result<(), LaunchFi
         return Err(error.into());
     }
 
-    if astro.symlink_metadata().is_ok() {
+    let aside = if astro.symlink_metadata().is_ok() {
         let aside = move_aside(&astro)?;
         warn!("{} went to {}", astro.display(), aside.display());
-    }
+        Some(aside)
+    } else {
+        None
+    };
 
-    fs::rename(&part, &astro)?;
+    if let Err(error) = fs::rename(&part, &astro) {
+        if let Some(aside) = aside {
+            fs::rename(&aside, &astro).ok();
+        }
+        fs::remove_file(&part).ok();
+        return Err(error.into());
+    }
 
     for original in leftover_originals(game) {
         move_aside(&original)?;
