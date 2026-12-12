@@ -555,10 +555,17 @@ impl Shell {
                 .server
                 .update(cx, |server, cx| server.focus(window, cx)),
             Page::Network => self.open_shen.network.update(cx, NetworkPage::shown),
+            Page::Launcher => self.home_shown(cx),
             Page::GameSettings => self.game_settings_shown(cx),
             _ => {}
         }
         cx.notify();
+    }
+
+    fn home_shown(&self, cx: &mut Context<'_, Self>) {
+        if let Some(home) = &self.home {
+            home.update(cx, Home::retry_socials);
+        }
     }
 
     fn game_settings_shown(&self, cx: &mut Context<'_, Self>) {
@@ -572,6 +579,9 @@ impl Shell {
         while let Some(page) = self.history.pop() {
             if self.shows(page, cx) {
                 self.page = page;
+                if page == Page::Launcher {
+                    self.home_shown(cx);
+                }
                 if page == Page::GameSettings {
                     self.game_settings_shown(cx);
                 }
@@ -1015,13 +1025,7 @@ impl Shell {
                 .children(self.home.clone())
                 .into_any_element(),
             (Page::GameSettings | Page::GameRepair, ..) if !installed => repair::not_installed(cx),
-            // The page draws its own title.
-            (Page::GameSettings, Some(page), _) => div()
-                .size_full()
-                .pt(tokens::PAGE_MARGIN_TOP)
-                .px(tokens::PAGE_MARGIN_X)
-                .child(page.clone())
-                .into_any_element(),
+            (Page::GameSettings, Some(page), _) => page.clone().into_any_element(),
             (Page::GameRepair, _, Some(page)) => page.clone().into_any_element(),
             (Page::GameSettings | Page::GameRepair, ..) => repair::not_installed(cx),
             (Page::AppSettings, ..) => div()

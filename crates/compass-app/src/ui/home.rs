@@ -10,10 +10,12 @@ use compass_core::jobs::JobProgress;
 use compass_core::network::Method;
 use compass_core::openshen::ServerMode;
 use compass_core::openshen::local::{DownloadProgress, ServerFile};
+use compass_core::openshen::socials::{Network, ServerSocial, web_link};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::hover_card::HoverCard;
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{
@@ -45,9 +47,12 @@ use super::remove_install;
 use super::server::megabytes;
 use super::tokens::{self, SidePanel, WindowProfile};
 use crate::art;
-use crate::games::{Games, JobKind, LaunchStep, region_code, selected_region};
+use crate::games::{Games, JobKind, LaunchStep, local_http_address, region_code, selected_region};
 use crate::i18n::{self, t, tf};
-use crate::news::{BackgroundArt, News, Social, fetch_backgrounds, fetch_news, fetch_videos};
+use crate::news::{
+    BackgroundArt, News, Social, cached_server_socials, fetch_backgrounds, fetch_news,
+    fetch_videos, read_server_socials,
+};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
@@ -58,6 +63,34 @@ enum Remote<T> {
     Loading,
     Failed,
     Ready(T),
+}
+
+/// Whose links the social rail shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SocialSource {
+    /// Offline shows no rail.
+    Hidden,
+    HoYoverse,
+    /// The saved Hosted address, none while unset.
+    Hosted(Option<String>),
+    /// The Local server, whose config file holds its address.
+    Local {
+        data_dir: PathBuf,
+        port: u16,
+    },
+}
+
+impl SocialSource {
+    /// The server to read, which for Local server means reading its config file.
+    fn server_address(self) -> Option<String> {
+        match self {
+            Self::Hosted(address) => address,
+            Self::Local { data_dir, port } => {
+                Some(format!("http://{}", local_http_address(port, &data_dir)))
+            }
+            Self::Hidden | Self::HoYoverse => None,
+        }
+    }
 }
 
 /// Pages Home sends the shell to.
@@ -89,6 +122,8 @@ pub(crate) struct Home {
     disk: Disk,
     branches: Remote<GameBranches>,
     news: Remote<News>,
+    social_source: SocialSource,
+    server_socials: Remote<Vec<ServerSocial>>,
     backgrounds: Vec<BackgroundArt>,
     background: usize,
     /// The art last shown for this region, until the fetched backgrounds arrive.
@@ -111,6 +146,7 @@ pub(crate) struct Home {
     disk_read: Option<Task<()>>,
     branches_fetch: Option<Fetch>,
     news_fetch: Option<Fetch>,
+    socials_fetch: Option<Fetch>,
     /// Apart from the news, so a slow 20 MB background doesn't hold the banners back.
     backgrounds_fetch: Option<Fetch>,
     /// The second pass that downloads the backgrounds' videos, once one can play.
@@ -172,7 +208,10 @@ impl Home {
             .map(|image| BackgroundArt { image, video: None, video_url: None, theme: None });
 
         let subscriptions = vec![
-            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe(&store, |this, _, cx| {
+                this.sync_socials(cx);
+                cx.notify();
+            }),
             cx.observe(&games, |this, games, cx| {
                 let running = this
                     .id
@@ -212,6 +251,8 @@ impl Home {
             },
             branches: Remote::Loading,
             news: Remote::Loading,
+            social_source: SocialSource::HoYoverse,
+            server_socials: Remote::Loading,
             backgrounds: Vec::new(),
             background: 0,
             cached_background,
@@ -228,6 +269,7 @@ impl Home {
             disk_read: None,
             branches_fetch: None,
             news_fetch: None,
+            socials_fetch: None,
             backgrounds_fetch: None,
             videos_fetch: None,
             carousel_timer: None,
@@ -237,6 +279,7 @@ impl Home {
         home.read_disk(cx);
         home.fetch_branches(cx);
         home.fetch_news(cx);
+        home.sync_socials(cx);
         home.advance_carousel(window, cx);
 
         home
@@ -365,6 +408,64 @@ impl Home {
                 }
             },
         ));
+    }
+
+    /// Points the social rail at the mode's links; true when they changed and a read began.
+    fn sync_socials(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let data_dir = self.store.read(cx).data_dir().to_path_buf();
+        let source = self.install(cx).map_or(SocialSource::HoYoverse, |install| {
+            social_source(&install, data_dir)
+        });
+        if source == self.social_source {
+            return false;
+        }
+
+        self.social_source = source;
+        self.server_socials = Remote::Loading;
+        self.load_socials(cx);
+        true
+    }
+
+    /// Reads the server's socials again after a miss, and the Local config in case it was edited.
+    pub(crate) fn retry_socials(&mut self, cx: &mut Context<'_, Self>) {
+        if self.sync_socials(cx) {
+            return;
+        }
+
+        let local = matches!(self.social_source, SocialSource::Local { .. });
+        if local || matches!(self.server_socials, Remote::Failed) {
+            self.load_socials(cx);
+        }
+    }
+
+    /// Reads the source's socials, keeping what the rail shows until they're in.
+    fn load_socials(&mut self, cx: &mut Context<'_, Self>) {
+        self.socials_fetch = None;
+        let source = self.social_source.clone();
+        if let SocialSource::Hosted(Some(address)) = &source
+            && let Some(cached) = cached_server_socials(address)
+        {
+            self.server_socials = Remote::Ready(cached);
+            return;
+        }
+        if !matches!(
+            source,
+            SocialSource::Hosted(Some(_)) | SocialSource::Local { .. }
+        ) {
+            self.server_socials = Remote::Failed;
+            return;
+        }
+
+        let read = async move { read_server_socials(source.server_address()?).await };
+        self.socials_fetch = Some(Self::fetch_on_runtime(cx, read, |home, found, _| {
+            home.server_socials = found.map_or_else(
+                || {
+                    tracing::debug!("no server socials, the rail stays hidden");
+                    Remote::Failed
+                },
+                Remote::Ready,
+            );
+        }));
     }
 
     /// Downloads the backgrounds' videos, once; the shell calls it only while one could play.
@@ -1094,19 +1195,25 @@ impl Home {
 
     /// Collapse's social rail: the region's community icons, under the band on the right edge.
     fn render_social(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
-        let Remote::Ready(news) = &self.news else {
-            return None;
+        let tiles: Vec<AnyElement> = match (&self.social_source, &self.news, &self.server_socials) {
+            (SocialSource::HoYoverse, Remote::Ready(news), _) => news
+                .social
+                .iter()
+                .map(|social| social_tile(social, window, cx))
+                .collect(),
+            (SocialSource::Hosted(_) | SocialSource::Local { .. }, _, Remote::Ready(socials)) => {
+                socials
+                    .iter()
+                    .map(|social| server_social_tile(social, window, cx))
+                    .collect()
+            }
+            _ => return None,
         };
-        if news.social.is_empty() {
+        if tiles.is_empty() {
             return None;
         }
 
         let palette = tokens::palette(cx);
-        let tiles: Vec<AnyElement> = news
-            .social
-            .iter()
-            .map(|social| social_tile(social, window, cx))
-            .collect();
         let bottom = tokens::PAGE_MARGIN_X + tokens::BUTTON_HEIGHT + tokens::SOCIAL_BOTTOM;
         let room = window.viewport_size().height - tokens::TOP_BAND - tokens::SOCIAL_TOP - bottom;
 
@@ -1940,10 +2047,11 @@ fn post_row(post: &Post, window: &mut Window, cx: &mut App) -> AnyElement {
     .into_any_element()
 }
 
-/// The link's title, else the QR caption, else the site it points to.
+/// The first link's title, else the QR caption, else the site a click opens.
 fn social_name(media: &SocialMedia) -> String {
-    let link = media.links.first();
-    if let Some(title) = link
+    if let Some(title) = media
+        .links
+        .first()
         .map(|link| &link.title)
         .filter(|title| !title.is_empty())
     {
@@ -1954,37 +2062,58 @@ fn social_name(media: &SocialMedia) -> String {
         return media.qr_desc.clone();
     }
 
-    let site = link
-        .and_then(|link| Url::parse(&link.link).ok())
-        .and_then(|url| {
-            url.host_str()
-                .map(|host| host.trim_start_matches("www.").to_owned())
-        });
+    social_click(media).map_or_else(|| t("home.social_link"), |link| site_name(&link))
+}
+
+/// The tile's name for a link: its host without `www.`.
+fn site_name(link: &str) -> String {
+    let site = Url::parse(link).ok().and_then(|url| {
+        url.host_str()
+            .map(|host| host.trim_start_matches("www.").to_owned())
+    });
     match site {
         Some(site) => tf("home.social_link_site", &[("site", &site)]),
         None => t("home.social_link"),
     }
 }
 
-/// One rail tile: a link opens on click, a QR code or several links open a flyout instead.
-fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement {
-    let dark = cx.theme().is_dark();
+/// What a click on the tile opens: the icon's link, else the entry's only link, as Collapse does.
+fn social_click(media: &SocialMedia) -> Option<String> {
+    let link = match media.links.as_slice() {
+        [only] if media.icon.link.is_empty() => &only.link,
+        _ => &media.icon.link,
+    };
+
+    web_link(link)
+}
+
+/// The flyout's rows, without any link that isn't a web link.
+fn flyout_links(media: &SocialMedia) -> Vec<SocialLink> {
+    media
+        .links
+        .iter()
+        .filter_map(|link| {
+            let url = web_link(&link.link)?;
+            Some(SocialLink { title: link.title.clone(), link: url })
+        })
+        .collect()
+}
+
+/// A rail tile's button, whose `picture` grows and lifts under the pointer. It has no tooltip.
+fn rail_tile(
+    id: &str,
+    name: &str,
+    picture: impl IntoElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     let palette = tokens::palette(cx);
     let clear = transparent_black();
-    let media = social.media.clone();
-    let name = social_name(&media);
-    let group = SharedString::from(format!("social-tile-{}", media.id));
-    let icon = if dark {
-        social.icon.clone()
-    } else {
-        social
-            .icon_dark
-            .clone()
-            .unwrap_or_else(|| social.icon.clone())
-    };
-    let tile = Press {
+    let group = SharedString::from(format!("social-tile-{id}"));
+
+    Press {
         role: Role::Button,
-        label: name.clone().into(),
+        label: name.to_owned().into(),
         fills: Fills {
             rest: clear,
             hover: palette.nav_selected_hover,
@@ -1995,16 +2124,11 @@ fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement
         disabled: false,
         focus: None,
     }
-    .build(
-        SharedString::from(format!("social-{}", media.id)),
-        window,
-        cx,
-    )
+    .build(SharedString::from(format!("social-{id}")), window, cx)
     .group(group.clone())
     .justify_center()
     .size(tokens::SOCIAL_TILE)
     .rounded(tokens::RADIUS_TILE)
-    .tooltip(tooltip(name))
     .child(
         div()
             .relative()
@@ -2014,50 +2138,89 @@ fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement
                     .size(tokens::SOCIAL_ICON_HOVER)
                     .top(-tokens::SOCIAL_LIFT)
             })
-            .child(img(icon).size_full()),
-    );
+            .child(picture),
+    )
+}
 
+/// One rail tile: a click opens its link, and a QR code or child links show in a flyout on hover.
+fn social_tile(social: &Social, window: &mut Window, cx: &mut App) -> AnyElement {
+    let media = social.media.clone();
+    let name = social_name(&media);
+    let icon = if cx.theme().is_dark() {
+        social.icon.clone()
+    } else {
+        social
+            .icon_dark
+            .clone()
+            .unwrap_or_else(|| social.icon.clone())
+    };
+    let tile = rail_tile(&media.id, &name, img(icon).size_full(), window, cx);
+
+    let click = social_click(&media);
+    let links = flyout_links(&media);
     let qr = social.qr.clone();
-    if qr.is_none() && media.links.len() < 2 {
-        let link = media.links.first().map(|link| link.link.clone());
+    if qr.is_none() && links.is_empty() {
         return tile
-            .when_some(link, |el, link| {
+            .tooltip(tooltip(name))
+            .when_some(click, |el, link| {
                 el.on_click(move |_, _, cx| cx.open_url(&link))
             })
             .into_any_element();
     }
 
-    Popover::new(SharedString::from(format!("social-flyout-{}", media.id)))
+    let id = SharedString::from(format!("social-flyout-{}", media.id));
+    let flyout = move |window: &mut Window, cx: &mut App| {
+        social_flyout(&media, qr.clone(), &links, window, cx)
+    };
+    let Some(link) = click else {
+        // Nothing to open, so a click opens the flyout and the keyboard can still reach it.
+        return Popover::new(id)
+            .anchor(Anchor::RightCenter)
+            .trigger(MenuTrigger::new(tile.tooltip(tooltip(name))))
+            .content(move |_, window, cx| flyout(window, cx))
+            .into_any_element();
+    };
+
+    HoverCard::new(id)
         .anchor(Anchor::RightCenter)
-        .trigger(MenuTrigger::new(tile))
-        .content(move |_, window, cx| {
-            let palette = tokens::palette(cx);
-            v_flex()
-                .w(tokens::QR + tokens::CARD_PAD * 2.)
-                .gap(tokens::BUTTON_GAP)
-                .items_center()
-                .when_some(qr.clone(), |el, qr| {
-                    el.child(img(qr).size(tokens::QR).rounded(tokens::RADIUS_QR))
-                })
-                .when(!media.qr_desc.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .text_size(tokens::TEXT_CAPTION)
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(palette.text)
-                            .child(media.qr_desc.clone()),
-                    )
-                })
-                .children(
-                    media
-                        .links
-                        .iter()
-                        .enumerate()
-                        .map(|(index, link)| social_link(index, link, window, cx))
-                        .collect::<Vec<_>>(),
-                )
-        })
+        .trigger(tile.on_click(move |_, _, cx| cx.open_url(&link)))
+        .content(move |_, window, cx| flyout(window, cx))
         .into_any_element()
+}
+
+/// The flyout's QR code, its caption and the entry's link rows.
+fn social_flyout(
+    media: &SocialMedia,
+    qr: Option<PathBuf>,
+    links: &[SocialLink],
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let palette = tokens::palette(cx);
+
+    v_flex()
+        .w(tokens::QR + tokens::CARD_PAD * 2.)
+        .gap(tokens::BUTTON_GAP)
+        .items_center()
+        .when_some(qr, |el, qr| {
+            el.child(img(qr).size(tokens::QR).rounded(tokens::RADIUS_QR))
+        })
+        .when(!media.qr_desc.is_empty(), |el| {
+            el.child(
+                div()
+                    .text_size(tokens::TEXT_CAPTION)
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(palette.text)
+                    .child(media.qr_desc.clone()),
+            )
+        })
+        .children(
+            links
+                .iter()
+                .enumerate()
+                .map(|(index, link)| social_link(index, link, window, cx))
+                .collect::<Vec<_>>(),
+        )
 }
 
 /// A row in a social flyout: the link's title and a chevron, opening the link.
@@ -2098,6 +2261,47 @@ fn social_link(
     .on_click(move |_, _, cx| cx.open_url(&url))
     .child(Text::new_inaccessible(link_title.into()))
     .child(Icon::new(Glyph::ChevronRight).with_size(tokens::ICON_SMALL))
+}
+
+/// A tile for a link the server's `server.json` lists.
+fn server_social_tile(social: &ServerSocial, window: &mut Window, cx: &mut App) -> AnyElement {
+    let glyph = match social.network {
+        Network::YouTube => Glyph::YouTube,
+        Network::Twitter => Glyph::Twitter,
+        Network::Discord => Glyph::Discord,
+        Network::Reddit => Glyph::Reddit,
+        Network::Messenger => Glyph::Messenger,
+        Network::WhatsApp => Glyph::WhatsApp,
+        Network::Homepage => Glyph::Homepage,
+    };
+    let url = social.url.clone();
+    let (id, name) = (format!("server-{}", social.network.key()), site_name(&url));
+
+    rail_tile(
+        &id,
+        &name,
+        div()
+            .size_full()
+            .p(tokens::SOCIAL_GLYPH_INSET)
+            .child(Icon::new(glyph).size_full()),
+        window,
+        cx,
+    )
+    .tooltip(tooltip(name))
+    .on_click(move |_, _, cx| cx.open_url(&url))
+    .into_any_element()
+}
+
+/// Where the rail's links come from: Hosted and Local server read the server's `server.json`.
+fn social_source(install: &Install, data_dir: PathBuf) -> SocialSource {
+    match install.server_mode.known() {
+        Some(ServerMode::Hosted) => SocialSource::Hosted(install.hosted_address.clone()),
+        Some(ServerMode::LocalServer) => {
+            SocialSource::Local { data_dir, port: install.server.http_port }
+        }
+        Some(ServerMode::Offline) => SocialSource::Hidden,
+        Some(ServerMode::Official) | None => SocialSource::HoYoverse,
+    }
 }
 
 /// The social rail's height for as many whole tiles as fit in `room`, so none shows cut off.
@@ -2196,6 +2400,61 @@ mod tests {
         }
     }
 
+    fn with_icon_link(mut entry: SocialMedia, link: &str) -> SocialMedia {
+        entry.icon.link = link.to_owned();
+        entry
+    }
+
+    #[test]
+    fn a_click_opens_the_icon_link_else_the_only_child_link() {
+        let icon = "https://hoyo.link/56v1BCAd";
+        let child = "https://www.hoyolab.com/";
+        let mut bare = media("", "", "");
+        bare.links.clear();
+
+        assert_eq!(
+            social_click(&with_icon_link(bare.clone(), icon)).as_deref(),
+            Some(icon),
+            "icon only"
+        );
+        assert_eq!(
+            social_click(&with_icon_link(media("HoYoLAB", "", child), icon)).as_deref(),
+            Some(icon),
+            "the icon's wins"
+        );
+        assert_eq!(
+            social_click(&media("HoYoLAB", "", child)).as_deref(),
+            Some(child),
+            "one child"
+        );
+
+        let mut two = media("HoYoLAB", "", child);
+        two.links.push(SocialLink {
+            title: "Forum".to_owned(),
+            link: "https://forum.example.org/".to_owned(),
+        });
+        assert_eq!(social_click(&two), None, "two children");
+        assert_eq!(social_click(&bare), None, "nothing");
+    }
+
+    #[test]
+    fn a_link_that_isnt_a_web_link_never_opens() {
+        let entry = with_icon_link(media("Files", "", "file:///C:/Windows"), "javascript:x");
+        assert_eq!(social_click(&entry), None, "icon");
+        assert_eq!(social_click(&media("", "", "\\\\host\\share")), None, "UNC");
+
+        let mut entry = media("HoYoLAB", "", "https://www.hoyolab.com/");
+        entry.links.push(SocialLink {
+            title: "App".to_owned(),
+            link: "hoyolab://open".to_owned(),
+        });
+        let rows: Vec<String> = flyout_links(&entry)
+            .into_iter()
+            .map(|link| link.title)
+            .collect();
+        assert_eq!(rows, ["HoYoLAB"], "flyout rows");
+    }
+
     #[test]
     fn a_social_link_without_a_title_is_named_after_its_site() {
         let link = "https://www.youtube.com/@genshin";
@@ -2219,6 +2478,14 @@ mod tests {
             social_name(&media("", "", "")),
             t("home.social_link"),
             "nothing"
+        );
+
+        let mut bare = media("", "", "");
+        bare.links.clear();
+        assert_eq!(
+            social_name(&with_icon_link(bare, link)),
+            tf("home.social_link_site", &[("site", &"youtube.com")]),
+            "icon link"
         );
     }
 

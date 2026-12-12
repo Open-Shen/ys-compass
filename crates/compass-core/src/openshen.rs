@@ -7,6 +7,7 @@ pub mod local;
 pub mod offline;
 pub mod patch_config;
 pub mod readiness;
+pub mod socials;
 pub mod stop;
 pub mod swap;
 

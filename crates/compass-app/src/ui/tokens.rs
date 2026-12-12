@@ -594,6 +594,8 @@ pub(crate) const SOCIAL_ICON: Pixels = px(32.);
 /// The icon at 1.15x, lifted, under the pointer.
 pub(crate) const SOCIAL_ICON_HOVER: Pixels = px(36.8);
 pub(crate) const SOCIAL_LIFT: Pixels = px(2.);
+/// A server's glyph sits inside its icon box, like the margin in the API's own icons.
+pub(crate) const SOCIAL_GLYPH_INSET: Pixels = px(4.);
 pub(crate) const SOCIAL_PAD: Pixels = px(4.);
 /// The rail overhangs the page margin to sit this far from the window's edge.
 pub(crate) const SOCIAL_EDGE: Pixels = px(8.);

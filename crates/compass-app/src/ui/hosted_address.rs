@@ -162,7 +162,7 @@ impl AddressBox {
         let resolve = runtime::spawn(cx, hosted::resolve(address.clone()));
         self.probe = Some(cx.spawn(async move |this, cx| {
             // A probe that panicked reads as offline.
-            let found = resolve.await.ok().flatten();
+            let found = resolve.await.ok().flatten().map(|found| found.origin);
             this.update(cx, |this, cx| this.answered(address, found, cx))
                 .ok();
         }));
