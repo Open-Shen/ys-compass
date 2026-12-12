@@ -1155,14 +1155,16 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the pointer over the carousel, or a banner focused, the banners
     stop advancing, and start again after.
   - [ ] **In-app (Linux):** a post's title turns accent under the pointer and opens its link.
-  - [x] **In-app (Linux):** a social icon with a QR code opens a flyout with the code and its
-    links; one with a single link opens it in the browser.
-  - [x] **In-app (Linux):** in Official, each of the YouTube, X, Discord, Reddit, Messenger,
-    WhatsApp and house tiles opens its `hoyo.link` link, which the API gives on the icon only.
-  - [x] **In-app (Linux):** in Hosted against a scratch server whose `server.json` lists
-    `youtube`, `discord`, `homepage`, an unknown key, a `javascript:` link and a number, the rail
-    shows YouTube, Discord and the house in that order, each opening its link; the rest show
-    nothing. Its request carries `User-Agent: ys-compass/<version>`.
+  - [x] **In-app (Linux):** in Official, hovering HoYoLAB shows a flyout with its QR code and a
+    HoYoLAB Community row that opens its link; a click on the tile opens the icon's link.
+  - [x] **In-app (Linux):** in Official, a click on each tile, HoYoLAB through the house, opens
+    its icon link: `www.hoyolab.com` for HoYoLAB, `hoyo.link` for the rest.
+  - [x] **In-app (Linux):** in Offline, no rail shows.
+  - [x] **In-app (Linux):** in Hosted against a scratch server whose `server.json` the patch takes
+    and lists `youtube`, `discord`, `homepage`, an unknown key, a `javascript:` link, a number
+    and a `twitter` link with a user name, the rail shows YouTube, Discord and the house in that
+    order, each opening its link; the rest show nothing. Its request carries
+    `User-Agent: ys-compass/<version>`.
   - [x] **In-app (Linux):** switching the same install from Hosted to Official and back swaps the
     server's rail for HoYoverse's and back, with no second request to the server.
   - [x] **In-app (Linux):** in Hosted against a server whose `server.json` has no `socials`, no
@@ -1170,6 +1172,13 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** in Local Server with the server down, no rail shows; once it's up,
     leaving Home and coming back shows its X, Reddit, Messenger and WhatsApp tiles, each opening
     its link.
+  - [x] **In-app (Linux):** in Local Server, hand-editing the server config's `listen` to a server
+    whose `server.json` has `socials` but no `dispatchKey`, then leaving Home and coming back,
+    asks the new address once and shows no rail.
+  - [x] **In-app (Linux):** in Hosted at `http://<host>:<port>/?token=<secret>` with nothing
+    listening, no rail shows and the debug log names the URL without the query.
+  - [ ] **In-app (Linux):** in Hosted at a bare host that answers only over https, the rail shows
+    its socials; once Game Settings saves the `https://` origin, Home sends no second request.
   - [ ] **In-app (Linux):** in light mode, a server's glyphs draw dark on the light rail.
   - [ ] **In-app (Windows):** in Hosted against a scratch server listing every key, the rail shows
     all seven glyphs in order and each opens its link in the browser.
