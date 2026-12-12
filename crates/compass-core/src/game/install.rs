@@ -909,8 +909,10 @@ fn canonical_folder(folder: &Path) -> Result<PathBuf, GameError> {
 }
 
 fn refuse_reserved(folder: &Path, home: Option<&Path>) -> Result<(), GameError> {
+    // Both canonical: Windows canonicalizes to `\\?\C:\...`, which no plain path prefixes.
+    let canonical = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     let home = home.and_then(|home| fs::canonicalize(home).ok());
-    if folder.parent().is_none() || home.is_some_and(|home| home.starts_with(folder)) {
+    if folder.parent().is_none() || home.is_some_and(|home| home.starts_with(&canonical)) {
         return Err(GameError::RefusedFolder(folder.to_path_buf()));
     }
 
