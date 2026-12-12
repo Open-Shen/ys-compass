@@ -104,7 +104,7 @@ async fn one_at_a_time<T: Send + 'static>(
     .await
 }
 
-/// A launch's own copy of the panel, so an update landing mid-launch can't change what it places.
+/// Copies the kept panel for one launch, so an update landing mid-launch can't change it.
 ///
 /// With none kept, it waits up to `LAUNCH_WAIT` for one, then gives up.
 pub async fn for_launch(
@@ -112,7 +112,8 @@ pub async fn for_launch(
     install: &str,
     cancelled: watch::Receiver<bool>,
 ) -> Option<PathBuf> {
-    if !gm_file(data_dir).is_file() {
+    let (kept, copy) = (gm_file(data_dir), launch_file(data_dir, install));
+    if !kept.is_file() {
         let deadline = Instant::now() + LAUNCH_WAIT;
         let stop = move |_, _| {
             if *cancelled.borrow() || Instant::now() >= deadline {
@@ -122,20 +123,19 @@ pub async fn for_launch(
             }
         };
 
-        match tokio::time::timeout(LAUNCH_WAIT, fetch(data_dir, stop)).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => {
-                warn!("starting without the GM panel: {error}");
-                return None;
+        let waited = tokio::time::timeout(LAUNCH_WAIT, fetch(data_dir, stop)).await;
+        // Another launch may have finished the download while we waited on the lock.
+        if !kept.is_file() {
+            match waited {
+                Ok(Err(error)) => warn!("starting without the GM panel: {error}"),
+                Ok(Ok(_)) | Err(_) => {
+                    warn!("starting without the GM panel, it took over {LAUNCH_WAIT:?}");
+                }
             }
-            Err(_) => {
-                warn!("starting without the GM panel, it took over {LAUNCH_WAIT:?}");
-                return None;
-            }
+            return None;
         }
     }
 
-    let (kept, copy) = (gm_file(data_dir), launch_file(data_dir, install));
     tokio::task::spawn_blocking(move || copy_for_launch(&kept, &copy))
         .await
         .unwrap_or_else(|error| Err(io::Error::other(error)))
