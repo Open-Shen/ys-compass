@@ -387,10 +387,11 @@ The rule, applied by one walk in `install.rs` before every job and before a laun
   - it neither holds nor sits inside the game folder or another followed link's target, so a
     link back into the game, a link above it and two links to one folder are
     `GameError::LinkOverlaps`;
-  - it neither holds nor sits inside a game folder (`paths::game_data_dir` on the target and each
-    folder above it) or any listed install's canonical folder, so a link into another install,
-    detected or only listed (mid-install, no executable yet), and a link shared by two listed
-    installs' data folders, are `GameError::LinkIntoGame`. YS Compass's own test copies are
+  - it doesn't sit inside a game folder (`paths::game_data_dir` on the target and each folder
+    above it), and neither holds nor sits inside any listed install's canonical folder, so a link
+    into another install, detected or only listed (mid-install, no executable yet), is
+    `GameError::LinkIntoGame`. A folder shared by two listed installs' data links passes for each
+    on its own: neither target is a game folder or a listed folder. YS Compass's own test copies are
     symlink farms into another install, and a repair through them would rewrite that install;
   - it isn't a drive root or a folder holding the home folder (`refuse_reserved`,
     `GameError::RefusedFolder` naming the target);
