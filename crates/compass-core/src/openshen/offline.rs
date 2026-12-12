@@ -52,7 +52,7 @@ pub enum OfflineError {
     #[error("server download: {0}")]
     Download(#[from] LocalError),
     #[error("server registration: {0}")]
-    Registry(Box<open_shen_install::Error>),
+    Registry(#[source] Box<open_shen_install::Error>),
     #[error(transparent)]
     Config(#[from] ConfigError),
     #[error(transparent)]
