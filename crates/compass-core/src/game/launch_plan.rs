@@ -485,7 +485,9 @@ fn put_back_listed(
 
     let relative = astrolabe_relative(game.region());
     let Some(md5) = game.listed_md5(&relative) else {
-        return Ok(());
+        // Only a known client gets here, one no original went back over.
+        refuse_linked_plugins(game)?;
+        return Err(LaunchFilesError::MovedAside(set_aside(game)?));
     };
 
     refuse_linked_plugins(game)?;
@@ -1914,6 +1916,27 @@ mod tests {
         assert_eq!(fs::read(&aside).expect("aside"), FOREIGN, "never deleted");
         assert!(!bench.path(PLUGINS_ASTROLABE).exists(), "not left live");
         assert_eq!(bench.aside("AstrolabeOrig.dll"), ORIGINAL);
+    }
+
+    #[test]
+    fn restoring_a_known_client_with_nothing_to_put_back_moves_it_aside() {
+        let bench = Bench::new();
+        fs::write(bench.path(PLUGINS_ASTROLABE), CLIENT).expect("patch");
+        let plan = official_plan(&bench, &[]);
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(
+            matches!(staged, Err(LaunchFilesError::LeftoverPatch)),
+            "{staged:?}"
+        );
+
+        let restored = restore(&bench, &[CLIENT], &mut LaunchFiles::default());
+
+        let Err(LaunchFilesError::MovedAside(aside)) = restored else {
+            panic!("{restored:?}");
+        };
+        assert_eq!(fs::read(&aside).expect("aside"), CLIENT, "never deleted");
+        let staged = try_stage(&bench, &plan, &mut LaunchFiles::default());
+        assert!(staged.is_ok(), "no longer refused: {staged:?}");
     }
 
     #[test]
