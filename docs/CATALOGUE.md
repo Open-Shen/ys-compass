@@ -635,9 +635,10 @@ lists every check nobody has run yet.
     Restore Files in the "Custom Server Patch Detected" dialog; within seconds the game's own
     file is in `Plugins`, the other one is `Astrolabe.dll.aside`, no notice shows and
     `<data>/foreign/fetch/<install>` is gone.
-  - [x] **In-app (Linux):** same, with an md5 in `pkg_version` the download doesn't match; the
+  - [ ] **In-app (Linux):** same, with an md5 in `pkg_version` the download doesn't match; the
     notice reads "Unable to download Astrolabe.dll. Repair the game before playing.", the other
-    server's file is still `Plugins/Astrolabe.dll`, and the next Start Game opens the dialog again.
+    server's file is still `Plugins/Astrolabe.dll` with a copy at `Astrolabe.dll.aside`, and the
+    next Start Game opens the dialog again. A second failed Restore Files adds no `.aside-2`.
   - [x] **In-app (Linux):** same as the first, with the game's own `Astrolabe.dll` in `Plugins`
     and an older md5 in `pkg_version`; Start Game opens the dialog, Restore Files downloads the
     file, sets nothing aside and logs that `pkg_version` is stale.
