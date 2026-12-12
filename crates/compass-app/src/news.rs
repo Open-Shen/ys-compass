@@ -1,11 +1,15 @@
 //! Home's news, social links and backgrounds, fetched with every image they show.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use compass_core::hyp::{
     Background, BackgroundKind, Banner, GameContent, HypClient, Language, Post, Region, SocialMedia,
 };
+use compass_core::openshen::ServerAddress;
+use compass_core::openshen::hosted;
+use compass_core::openshen::socials::ServerSocial;
 
 use crate::art;
 use crate::games::region_code;
@@ -176,4 +180,31 @@ pub(crate) async fn fetch_news(
     }
 
     Ok(news)
+}
+
+/// Each server's socials by the address asked for and the origin that answered; a miss isn't kept.
+static SERVER_SOCIALS: Mutex<BTreeMap<String, Vec<ServerSocial>>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn cached_server_socials(address: &str) -> Option<Vec<ServerSocial>> {
+    SERVER_SOCIALS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(address)
+        .cloned()
+}
+
+/// The socials of the server at `address`, resolved as the Hosted probe does, once a session.
+pub(crate) async fn read_server_socials(address: String) -> Option<Vec<ServerSocial>> {
+    if let Some(cached) = cached_server_socials(&address) {
+        return Some(cached);
+    }
+
+    let found = hosted::resolve(ServerAddress::parse(&address).ok()?).await?;
+    let mut cache = SERVER_SOCIALS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    cache.insert(found.origin.to_string(), found.socials.clone());
+    cache.insert(address, found.socials.clone());
+
+    Some(found.socials)
 }

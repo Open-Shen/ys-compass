@@ -198,6 +198,8 @@ Each one matches Collapse Launcher, the user's direction.
   success and critical colours. Quick Settings' Server Address box shows none.
 - The playtime flyout's today, week, month and last session rows: Compass keeps only the total.
 - The preload's downloaded state: the info bar offers Preload until the job has run.
+- A social entry with a flyout but no link of its own opens the flyout on click, not hover, so the
+  keyboard reaches it. A tile without a flyout shows its name in a tooltip, which Collapse hides.
 - The carousel's "1 / n" counter pill, top left; the pips carry the position.
 - Dialog themes: only Informational (accent strip) and Error (red strip, circle-xmark glyph);
   nothing uses Collapse's Success or Warning yet.
@@ -272,7 +274,11 @@ Each one matches Collapse Launcher, the user's direction.
 - Social rail: 64 wide, radius 16, 8 from the window edge, 28 under the band; 48 tiles with 32
   icons. It shows only the whole tiles that fit above the button bar and scrolls the rest. Hover
   grows an icon to 36.8 and lifts it 2; a press darkens the tile. Light mode draws a black copy of
-  HoYoverse's white icons.
+  HoYoverse's white icons. Official and no install show HoYoverse's links: a click opens the icon's
+  link, else the entry's only link, and hovering an entry with a QR code or links shows them in a
+  flyout. Offline shows no rail (the human's call, 12-11-2026). Hosted and Local server show the
+  server's `socials` instead (`004`), as Font Awesome glyphs in the text colour, inset 4 to match
+  the margin in HoYoverse's icons, and no rail without them.
 - Background pager: top centre on hover, or always after keyboard input, when the region has
   several backgrounds.
 - Info bar: centred at the top, 870 at most; one message at a time, most urgent first.

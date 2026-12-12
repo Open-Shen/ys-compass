@@ -66,10 +66,17 @@ pub(crate) enum Glyph {
     OpenExternal,
     Reveal,
     Conceal,
+    YouTube,
+    Twitter,
+    Discord,
+    Reddit,
+    Messenger,
+    WhatsApp,
+    Homepage,
 }
 
 impl Glyph {
-    const ALL: [Self; 41] = [
+    const ALL: [Self; 48] = [
         Self::Back,
         Self::Menu,
         Self::Home,
@@ -111,6 +118,13 @@ impl Glyph {
         Self::OpenExternal,
         Self::Reveal,
         Self::Conceal,
+        Self::YouTube,
+        Self::Twitter,
+        Self::Discord,
+        Self::Reddit,
+        Self::Messenger,
+        Self::WhatsApp,
+        Self::Homepage,
     ];
 
     const fn file(self) -> (&'static str, &'static [u8]) {
@@ -156,6 +170,13 @@ impl Glyph {
             Self::OpenExternal => icon!("fluent/open.svg"),
             Self::Reveal => icon!("fluent/eye.svg"),
             Self::Conceal => icon!("fluent/eye_off.svg"),
+            Self::YouTube => icon!("fontawesome/youtube.svg"),
+            Self::Twitter => icon!("fontawesome/x-twitter.svg"),
+            Self::Discord => icon!("fontawesome/discord.svg"),
+            Self::Reddit => icon!("fontawesome/reddit-alien.svg"),
+            Self::Messenger => icon!("fontawesome/facebook-messenger.svg"),
+            Self::WhatsApp => icon!("fontawesome/whatsapp.svg"),
+            Self::Homepage => icon!("fontawesome/house.svg"),
         }
     }
 }
