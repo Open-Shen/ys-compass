@@ -1607,8 +1607,11 @@ async fn plan_and_fetch(
     // Only read when it's on: reading the version can write it back to `config.ini`.
     let gm_fits = plan.gm_overlay && {
         let game = game.clone();
-        let version = tokio::task::spawn_blocking(move || game.installed_version()).await?;
-        gm::fits(install.region.known(), version.ok().flatten())
+        let version = tokio::task::spawn_blocking(move || game.installed_version()).await;
+        gm::fits(
+            install.region.known(),
+            version.ok().and_then(Result::ok).flatten(),
+        )
     };
     if gm_fits {
         gm_wanted.send(()).ok();
