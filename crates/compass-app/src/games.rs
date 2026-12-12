@@ -22,6 +22,7 @@ use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::{self, WriteOutcome};
+use compass_core::openshen::gm;
 use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
@@ -102,6 +103,15 @@ pub(crate) enum Activity {
 pub(crate) enum RunnerDownload {
     Idle,
     /// Bytes done and total.
+    Running(u64, u64),
+    Failed,
+}
+
+/// The GM panel download either switch starts, one at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GmDownload {
+    Idle,
+    /// Bytes done and total, 0 while the total is unknown.
     Running(u64, u64),
     Failed,
 }
@@ -315,6 +325,8 @@ pub(crate) struct Games {
     runner_download: RunnerDownload,
     /// The download and the task that follows it, held here so a rebuilt page doesn't drop them.
     runner_tasks: Option<(RuntimeTask<()>, Task<()>)>,
+    gm_download: GmDownload,
+    gm_tasks: Option<(RuntimeTask<()>, Task<()>)>,
 }
 
 impl EventEmitter<GamesEvent> for Games {}
@@ -344,6 +356,8 @@ impl Games {
             steamrt_lock: Arc::default(),
             runner_download: RunnerDownload::Idle,
             runner_tasks: None,
+            gm_download: GmDownload::Idle,
+            gm_tasks: None,
         }
     }
 
@@ -466,6 +480,82 @@ impl Games {
 
         self.runner_download = RunnerDownload::Running(0, 0);
         self.runner_tasks = Some((run, follow));
+        cx.notify();
+    }
+
+    pub(crate) fn gm_download(&self) -> GmDownload {
+        self.gm_download
+    }
+
+    /// Turns the install's GM panel on and fetches it, so the next launch finds it.
+    pub(crate) fn enable_gm_overlay(&mut self, id: &InstallId, cx: &mut Context<'_, Self>) {
+        self.change_install(id, |install| install.gm_overlay = true, cx);
+        self.fetch_gm(cx);
+    }
+
+    pub(crate) fn disable_gm_overlay(&self, id: &InstallId, cx: &mut App) {
+        self.change_install(id, |install| install.gm_overlay = false, cx);
+    }
+
+    fn change_install(&self, id: &InstallId, change: impl FnOnce(&mut Install), cx: &mut App) {
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(install) = installs.iter_mut().find(|install| install.id == *id) {
+                        change(install);
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
+    /// Reads as running once bytes flow, so finding the kept panel current stays quiet.
+    fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
+        if self.gm_tasks.is_some() {
+            return;
+        }
+
+        let data_dir = self.data_dir(cx).to_owned();
+        let (progress_sender, mut progress) = watch::channel((0_u64, 0_u64));
+        let (done_sender, done) = oneshot::channel();
+        let run = runtime::spawn(cx, async move {
+            let report = move |current, total: Option<u64>| {
+                progress_sender.send_replace((current, total.unwrap_or(0)));
+                ControlFlow::Continue(())
+            };
+            done_sender.send(gm::fetch(&data_dir, report).await).ok();
+        });
+
+        let follow = cx.spawn(async move |this, cx| {
+            while progress.changed().await.is_ok() {
+                let (current, total) = *progress.borrow_and_update();
+                let updated = this.update(cx, |games, cx| {
+                    games.gm_download = GmDownload::Running(current, total);
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+
+            let done = done.await;
+            this.update(cx, |games, cx| {
+                games.gm_download = match done {
+                    Ok(Err(error)) => {
+                        warn!("GM panel download failed: {error}");
+                        GmDownload::Failed
+                    }
+                    Ok(Ok(_)) | Err(_) => GmDownload::Idle,
+                };
+                games.gm_tasks = None;
+                cx.notify();
+            })
+            .ok();
+        });
+
+        self.gm_download = GmDownload::Idle;
+        self.gm_tasks = Some((run, follow));
         cx.notify();
     }
 
@@ -1396,8 +1486,9 @@ async fn run_launch(
     let mut files = launch_files(&launched);
     let launch_step = download.progress.clone();
     let result = async {
+        let fetch_cancelled = cancelled.clone();
         let ready = async {
-            let (plan, client) = plan_and_fetch(&launched, &data_dir).await?;
+            let (plan, client) = plan_and_fetch(&launched, &data_dir, &fetch_cancelled).await?;
             let prepared = prepare(&launched, &data_dir, download).await?;
             Ok::<_, LaunchError>((plan, client, prepared))
         };
@@ -1450,12 +1541,13 @@ async fn run_launch(
     (result, restored)
 }
 
-/// Plans the launch and fetches the client patch it needs.
+/// Plans the launch and fetches the client patch and GM panel it needs.
 async fn plan_and_fetch(
     install: &Install,
     data_dir: &Path,
+    cancelled: &watch::Receiver<bool>,
 ) -> Result<(LaunchPlan, Option<PathBuf>), LaunchError> {
-    let plan = {
+    let mut plan = {
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
     };
@@ -1465,7 +1557,39 @@ async fn plan_and_fetch(
         None => None,
     };
 
+    if plan.gm_overlay
+        && let Some(panel) = gm_for_launch(data_dir, cancelled).await
+    {
+        plan.mods.add_gm_overlay(panel);
+    }
+
     Ok((plan, client))
+}
+
+/// The GM panel, or none when it can't be had; the game starts without it then.
+async fn gm_for_launch(data_dir: &Path, cancelled: &watch::Receiver<bool>) -> Option<PathBuf> {
+    let cancelled = cancelled.clone();
+    let stop = move |_, _| {
+        if *cancelled.borrow() {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+
+    match gm::fetch(data_dir, stop).await {
+        Ok(panel) => Some(panel),
+        Err(error) => {
+            let kept = gm::gm_file(data_dir);
+            if kept.is_file() {
+                warn!("using the kept GM panel, its update failed: {error}");
+                Some(kept)
+            } else {
+                warn!("starting without the GM panel: {error}");
+                None
+            }
+        }
+    }
 }
 
 /// Readies the server the offline patch starts: its files, its config and, on Windows, HKLM.

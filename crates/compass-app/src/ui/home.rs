@@ -36,6 +36,7 @@ use super::components::{
 };
 use super::errors::job_failure_text;
 use super::hosted_address::{AddressBox, AddressLayout};
+use super::mods;
 use super::network::NetworkPage;
 use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
@@ -1048,6 +1049,7 @@ impl Home {
         let actions = Rc::new(QuickActions {
             install: installed.cloned(),
             store: self.store.clone(),
+            games: self.games.clone(),
             network: self.network.clone(),
             address: self.address.clone(),
             screenshots: installed.and(self.screenshots.clone()),
@@ -1275,6 +1277,7 @@ struct QuickActions {
     install: Option<Install>,
     screenshots: Option<PathBuf>,
     store: Entity<SettingsStore>,
+    games: Entity<Games>,
     network: Entity<NetworkPage>,
     address: Option<Entity<AddressBox>>,
     can_repair: bool,
@@ -1413,7 +1416,7 @@ fn custom_server(actions: &QuickActions, cx: &App) -> Vec<AnyElement> {
     custom_server_rows(mode, install.region.known().copied())
         .into_iter()
         .filter_map(|row| match row {
-            ServerRow::GmUi => Some(gm_ui_switch(cx)),
+            ServerRow::GmUi => Some(gm_ui_switch(install, &actions.games, cx)),
             ServerRow::Address => actions.address.clone().map(IntoElement::into_any_element),
             ServerRow::OpenToLan => Some(open_to_lan(&actions.store, &actions.network, cx)),
         })
@@ -1440,17 +1443,16 @@ fn custom_server_rows(mode: ServerMode, region: Option<Region>) -> Vec<ServerRow
     gm_ui.into_iter().chain(last).collect()
 }
 
-/// Disabled until autopatch serves `gm_overlay.dll`, as on the Mods page.
-fn gm_ui_switch(cx: &App) -> AnyElement {
+/// The Mods page's GM panel switch, with its download caption.
+fn gm_ui_switch(install: &Install, games: &Entity<Games>, cx: &App) -> AnyElement {
     let label = t("home.enable_gm_ui");
-    let switch = ToggleSwitch::new("quick-gm-ui", label.clone(), |_, _, _| {})
-        .state_text(t("settings.disabled"))
-        .disabled();
+    let switch = mods::gm_switch("quick-gm-ui", label.clone(), install, games);
+    let caption = mods::gm_caption(games.read(cx).gm_download());
 
     v_flex()
         .gap(tokens::LABEL_GAP)
         .child(labelled(label, switch))
-        .child(flyout_caption(t("mods.gm_unavailable"), cx))
+        .children(caption.map(|caption| flyout_caption(caption, cx)))
         .into_any_element()
 }
 

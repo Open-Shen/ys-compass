@@ -22,8 +22,10 @@ use super::components::{
     DialogTheme, Glyph, InfoBar, PillButton, Severity, ToggleSwitch, dialog_shell, section,
 };
 use super::home::server_mode_name;
+use super::play::percent;
 use super::tokens;
-use crate::i18n::{t, tf};
+use crate::games::{Games, GmDownload};
+use crate::i18n::{self, t, tf};
 use crate::store::SettingsStore;
 
 /// Why the enabled mods leave no room for one more.
@@ -99,6 +101,7 @@ pub(super) fn loads_on(loaded: &Mod, target: Target) -> bool {
 
 pub(crate) struct ModsPage {
     store: Entity<SettingsStore>,
+    games: Entity<Games>,
     install: Option<InstallId>,
     library: ModLibrary,
     mods: Vec<Mod>,
@@ -110,18 +113,22 @@ pub(crate) struct ModsPage {
     notice: Option<Notice>,
     listing: Option<Task<()>>,
     _store: Subscription,
+    _games: Subscription,
 }
 
 impl ModsPage {
     pub(crate) fn new(
         store: Entity<SettingsStore>,
+        games: Entity<Games>,
         install: Option<InstallId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let library = ModLibrary::new(store.read(cx).data_dir());
         let observed = cx.observe(&store, |_, _, cx| cx.notify());
+        let downloads = cx.observe(&games, |_, _, cx| cx.notify());
         let mut page = Self {
             store,
+            games,
             install,
             library,
             mods: Vec::new(),
@@ -131,6 +138,7 @@ impl ModsPage {
             notice: None,
             listing: None,
             _store: observed,
+            _games: downloads,
         };
 
         page.refresh(cx);
@@ -445,7 +453,7 @@ impl Render for ModsPage {
                 el.child(ban_warning())
             })
             .children(self.info_bars(&install, cx))
-            .child(open_shen_section(&install, target, cx))
+            .child(open_shen_section(&install, target, &self.games, cx))
             .child(self.library_section(&install, target, cx));
 
         page.child(sections)
@@ -730,7 +738,7 @@ fn builtin_row(
 }
 
 /// The client patch, which the server mode decides, and the GM panel on a Global Open Shen install.
-fn open_shen_section(install: &Install, target: Target, cx: &App) -> Div {
+fn open_shen_section(install: &Install, target: Target, games: &Entity<Games>, cx: &App) -> Div {
     let mode = install.server_mode.known().copied();
     let patch = match mode {
         None => t("mods.patch_unknown"),
@@ -743,22 +751,63 @@ fn open_shen_section(install: &Install, target: Target, cx: &App) -> Div {
 
     section("mods-open-shen", t("nav.open_shen"))
         .child(builtin_row("mods-patch", t("mods.patch"), patch, None, cx))
-        .when(gm_panel, |el| el.child(gm_row(cx)))
+        .when(gm_panel, |el| el.child(gm_row(install, games, cx)))
 }
 
-/// Disabled until autopatch serves `gm_overlay.dll`.
-fn gm_row(cx: &App) -> AnyElement {
-    let toggle = ToggleSwitch::new("mods-gm-toggle", t("mods.gm_panel"), |_, _, _| {})
-        .state_text(t("settings.disabled"))
-        .disabled();
+fn gm_row(install: &Install, games: &Entity<Games>, cx: &App) -> AnyElement {
+    let detail = gm_caption(games.read(cx).gm_download()).unwrap_or_else(|| t("mods.gm_detail"));
 
     builtin_row(
         "mods-gm",
         t("mods.gm_panel"),
-        t("mods.gm_unavailable"),
-        Some(toggle.into_any_element()),
+        detail,
+        Some(gm_switch(
+            "mods-gm-toggle",
+            t("mods.gm_panel"),
+            install,
+            games,
+        )),
         cx,
     )
+}
+
+/// Turning it on also fetches the panel, so the next launch finds it.
+pub(super) fn gm_switch(
+    id: &'static str,
+    label: String,
+    install: &Install,
+    games: &Entity<Games>,
+) -> AnyElement {
+    let (install_id, games) = (install.id.clone(), games.clone());
+
+    ToggleSwitch::new(id, label, move |on, _, cx| {
+        games.update(cx, |games, cx| {
+            if on {
+                games.enable_gm_overlay(&install_id, cx);
+            } else {
+                games.disable_gm_overlay(&install_id, cx);
+            }
+        });
+    })
+    .state_text(t(if install.gm_overlay {
+        "settings.enabled"
+    } else {
+        "settings.disabled"
+    }))
+    .when(install.gm_overlay, ToggleSwitch::on)
+    .into_any_element()
+}
+
+/// What the GM panel download is doing, when there's anything to say.
+pub(super) fn gm_caption(download: GmDownload) -> Option<String> {
+    match download {
+        GmDownload::Idle => None,
+        GmDownload::Running(current, total) => Some(tf(
+            "mods.gm_downloading",
+            &[("percent", &i18n::percent(percent(current, total)))],
+        )),
+        GmDownload::Failed => Some(t("mods.gm_failed")),
+    }
 }
 
 /// The empty list's title and hint, faded.
