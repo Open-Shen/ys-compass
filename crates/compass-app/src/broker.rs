@@ -51,6 +51,12 @@ const REPARSE_POINT: u32 = 0x400;
     expect(dead_code, reason = "only Windows has these attributes")
 )]
 const WOF_REPARSE_TAG: u32 = 0x8000_0017;
+/// `WOF_PROVIDER_FILE`: compressed in the file itself, not backed by a WIM image.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "only Windows has these attributes")
+)]
+const WOF_PROVIDER_FILE: u32 = 2;
 
 /// `FILE_ATTRIBUTE_*` flags of a file whose bytes a filter or a cloud provider may swap under us.
 #[cfg_attr(
@@ -277,16 +283,17 @@ fn is_publisher(subject: &str) -> bool {
     PUBLISHERS.contains(&subject)
 }
 
-/// Why a game file with `attributes` and reparse `tag` may not run the bytes we checked, if so.
+/// Why a game file with `attributes`, reparse `tag` and WOF `provider` may not run what we checked.
 #[cfg_attr(
     all(not(windows), not(test)),
     expect(dead_code, reason = "only Windows has these attributes")
 )]
-fn unsettled(attributes: u32, tag: u32) -> Option<&'static str> {
-    // WOF compression keeps the bytes on this volume, and changing them needs a write handle.
-    let attributes = match tag {
-        WOF_REPARSE_TAG => attributes & !REPARSE_POINT,
-        _ => attributes,
+fn unsettled(attributes: u32, tag: u32, provider: u32) -> Option<&'static str> {
+    // WOF's file provider keeps the bytes in the file itself, on this volume.
+    let attributes = if tag == WOF_REPARSE_TAG && provider == WOF_PROVIDER_FILE {
+        attributes & !REPARSE_POINT
+    } else {
+        attributes
     };
 
     UNSETTLED_ATTRIBUTES
@@ -734,16 +741,16 @@ mod tests {
     #[test]
     fn a_reparse_point_or_cloud_file_is_unsettled() {
         for (flag, why) in UNSETTLED_ATTRIBUTES {
-            assert_eq!(unsettled(flag, 0), Some(why), "{flag:#x}");
+            assert_eq!(unsettled(flag, 0, 0), Some(why), "{flag:#x}");
             assert_eq!(
-                unsettled(flag | 0x20, 0),
+                unsettled(flag | 0x20, 0, 0),
                 Some(why),
                 "{flag:#x} and archive"
             );
         }
         // 0x40000 by handle is `FILE_ATTRIBUTE_EA`, which Code Integrity stamps on exes it ran.
         for plain in [0, 0x1, 0x20, 0x21, 0x80, 0x800, 0x2000, 0x4_0000] {
-            assert_eq!(unsettled(plain, 0), None, "{plain:#x}");
+            assert_eq!(unsettled(plain, 0, 0), None, "{plain:#x}");
         }
     }
 
@@ -753,13 +760,18 @@ mod tests {
         let symlink = 0xA000_000C;
 
         assert_eq!(
-            unsettled(REPARSE_POINT | 0x20, WOF_REPARSE_TAG),
+            unsettled(REPARSE_POINT | 0x20, WOF_REPARSE_TAG, WOF_PROVIDER_FILE),
             None,
             "WOF"
         );
         for (flag, why) in UNSETTLED_ATTRIBUTES.into_iter().skip(1) {
-            let refused = unsettled(REPARSE_POINT | flag, WOF_REPARSE_TAG);
+            let refused = unsettled(REPARSE_POINT | flag, WOF_REPARSE_TAG, WOF_PROVIDER_FILE);
             assert_eq!(refused, Some(why), "WOF and {flag:#x}");
+        }
+        // 1 is the WIM provider, 0 a provider we couldn't read.
+        for provider in [0, 1, 3] {
+            let refused = unsettled(REPARSE_POINT, WOF_REPARSE_TAG, provider);
+            assert_eq!(refused, Some("a reparse point"), "WOF provider {provider}");
         }
         for tag in [
             cloud,
@@ -768,7 +780,7 @@ mod tests {
             0x8000_0013,
             WOF_REPARSE_TAG + 1,
         ] {
-            let refused = unsettled(REPARSE_POINT, tag);
+            let refused = unsettled(REPARSE_POINT, tag, WOF_PROVIDER_FILE);
             assert_eq!(refused, Some("a reparse point"), "{tag:#x}");
         }
     }
@@ -778,13 +790,14 @@ mod tests {
     fn the_unsettled_attributes_match_windows() {
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_PINNED, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
-            FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_UNPINNED,
+            FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_UNPINNED, WOF_PROVIDER_FILE as FILE,
         };
         use windows_sys::Win32::System::SystemServices::IO_REPARSE_TAG_WOF;
 
         let flags = UNSETTLED_ATTRIBUTES.map(|(flag, _)| flag);
 
         assert_eq!(WOF_REPARSE_TAG, IO_REPARSE_TAG_WOF, "WOF");
+        assert_eq!(WOF_PROVIDER_FILE, FILE, "WOF's file provider");
         assert_eq!(
             flags,
             [

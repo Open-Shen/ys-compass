@@ -42,6 +42,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::Ioctl::{FSCTL_GET_EXTERNAL_BACKING, WOF_EXTERNAL_INFO};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
@@ -56,9 +58,9 @@ use windows_sys::core::BOOL;
 
 use super::{
     BrokerError, GameRequest, Holds, LaunchRequest, PIPE_PREFIX, RegisterRequest, ReleaseRequest,
-    Reply, Request, arguments, check_game, check_launch, check_register, encode_frame,
-    is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame, send, unsettled,
-    write_frame,
+    Reply, Request, WOF_REPARSE_TAG, arguments, check_game, check_launch, check_register,
+    encode_frame, is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame,
+    send, unsettled, write_frame,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -855,12 +857,43 @@ fn check_settled(file: &File, program: &Path) -> Result<(), String> {
         return Err(format!("reading {shown}'s attributes: {error}"));
     }
 
-    match unsettled(info.FileAttributes, info.ReparseTag) {
+    let provider = match info.ReparseTag {
+        WOF_REPARSE_TAG => wof_provider(file),
+        _ => 0,
+    };
+    match unsettled(info.FileAttributes, info.ReparseTag, provider) {
         Some(why) => Err(format!(
             "{shown} is {why}, so it may not run what was checked"
         )),
         None => Ok(()),
     }
+}
+
+/// The WOF provider backing `file`, or 0 if `FSCTL_GET_EXTERNAL_BACKING` won't say.
+fn wof_provider(file: &File) -> u32 {
+    // Room for `WOF_EXTERNAL_INFO` and either provider's record after it.
+    let mut buffer = [0_u64; 8];
+    let size = u32::try_from(size_of_val(&buffer)).expect("64 bytes");
+    let mut returned = 0;
+    // SAFETY: `file` is open and `buffer` holds `size` bytes.
+    let read = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_GET_EXTERNAL_BACKING,
+            ptr::null(),
+            0,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if read == 0 {
+        return 0;
+    }
+
+    // SAFETY: the call wrote a `WOF_EXTERNAL_INFO` at the start of the 8-aligned buffer.
+    unsafe { buffer.as_ptr().cast::<WOF_EXTERNAL_INFO>().read() }.Provider
 }
 
 fn check_publisher(file: &File, program: &Path) -> Result<(), String> {
