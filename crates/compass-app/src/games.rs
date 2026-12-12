@@ -936,16 +936,8 @@ impl Games {
         let launched = install.clone();
         let others = self.other_folders(&install.id, cx);
         let run = runtime::spawn(cx, async move {
-            let ended = run_launch(
-                launched,
-                data_dir,
-                others,
-                persist,
-                download,
-                cancelled,
-                state_sender,
-                gm_sender,
-            );
+            let target = LaunchTarget { launched, data_dir, others, persist };
+            let ended = run_launch(target, download, cancelled, state_sender, gm_sender);
             done_sender.send(ended.await).ok();
         });
 
@@ -1545,19 +1537,25 @@ fn write_launch_files(install: &mut Install, files: &LaunchFiles) {
     }
 }
 
-/// Launches the game and watches it, then puts back what the launch moved.
-///
-/// Gives the launch's end and, apart from it, why the folder couldn't be put back.
-async fn run_launch(
+/// The install a launch starts, with where its data lives and the folders it must not touch.
+struct LaunchTarget {
     launched: Install,
     data_dir: PathBuf,
     others: Vec<PathBuf>,
     persist: Persister,
+}
+
+/// Launches the game and watches it, then puts back what the launch moved.
+///
+/// Gives the launch's end and, apart from it, why the folder couldn't be put back.
+async fn run_launch(
+    target: LaunchTarget,
     download: RuntimeDownload,
     mut cancelled: watch::Receiver<bool>,
     state: watch::Sender<GameState>,
     gm_wanted: oneshot::Sender<()>,
 ) -> (Result<GameState, LaunchError>, Option<LaunchFilesError>) {
+    let LaunchTarget { launched, data_dir, others, persist } = target;
     let game = match open_or_prepare(launched.folder.clone(), None).await {
         Ok(game) => game,
         Err(error) => return (Err(error.into()), None),
