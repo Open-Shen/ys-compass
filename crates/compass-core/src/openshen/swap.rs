@@ -106,7 +106,7 @@ pub async fn fetch_client(data_dir: &Path, edition: Edition) -> Result<PathBuf, 
     Ok(path)
 }
 
-/// Adds a downloaded release to the list Restore files trusts, after the kept file is replaced.
+/// Adds a downloaded release to the list Restore Files trusts, after the kept file is replaced.
 async fn remember(data_dir: &Path, sha256: &str) {
     use tokio::io::AsyncWriteExt as _;
 

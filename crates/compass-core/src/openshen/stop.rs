@@ -31,7 +31,7 @@ impl Os {
 /// Send `graceful` once, `key_gap` apart, then wait up to `wait` for the server to save and exit.
 ///
 /// Never a second Ctrl+C unasked: after `shutdown requested` the server exits without saving.
-/// Force stop is the user's call after that: send `force`, then kill after `force_wait`.
+/// Terminate is the user's call after that: send `force`, then kill after `force_wait`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StopPlan {
     pub graceful: &'static [u8],
