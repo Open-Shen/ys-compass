@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["vendor/fischl"]
+exclude = ["vendor/fischl", "vendor/gpui-pre-linux"]
 
 [workspace.package]
 version = "0.1.0"
@@ -43,6 +43,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ureq = "3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 winreg = "0.56"
+
+[patch.crates-io]
+gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 
 # BeautifulRust's lints/lints.toml, minus the [lib] doc lints that fight comments.md and the
 # casts lint that GPUI pixel maths trips on every line.
