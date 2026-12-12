@@ -364,3 +364,11 @@ The English was rewritten in the user's voice: one short sentence, "Unable to �
 - fr-fr and id-id: "launcher" inside sentences is now nav.launcher's word (lanceur, peluncur). ja-jp: every colon is full-width. id-id and tr-tr: mods.others_off_title, and id-id's server.start_failed, back to sentence case.
 - English only, casing, after review: add.default_folder, job.phase_moving, job.phase_validating, network.idle_title, network.lan_addresses, network.state_claim, network.state_local, network.state_tunnels, server.download_preparing, server.downloading_binary, server.downloading_resources, server.idle_title.
 - English only, after review: overlay.not_installed_title keeps Collapse's own wording, contractions included; the network.* strings say "computer" instead of "machine" (DESIGN.md lexicon), which most locales already did. game_settings.hosted_placeholder is now https://openshen.net in every locale, the example the help text gives.
+
+## Every locale: following links in the game folder
+
+- job.error_link: reworded. Jobs now follow links (symlinks, and junctions on Windows) in the game folder, so this no longer asks the user to remove one; it says the link at `{path}` points into another game installation, which a job would overwrite.
+- job.error_link_overlaps: new. The link at `{path}` points back into the game folder, or into the same folder another link already leads to.
+- job.error_link_unreachable: new. The link at `{path}` is broken or loops, so its target can't be found.
+- Every locale needs native review. "Follow" is the file-system sense (going through a link to what it points at); check each verb reads that way (de "folgen", es/it/pt "seguir", fr "suivre", ja たどる, ko 따라가다, ru «перейти по ссылке», tr "izlemek", zh 跟随/跟隨) and not as following a person.
+- pt-pt keeps "link" as job.error_linked_folder does; pt-PT may prefer "ligação".

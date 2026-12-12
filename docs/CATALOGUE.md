@@ -466,7 +466,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** tick the box on a scratch game folder that also holds `notes.txt` and
     `MyMods/`; the dialog lists both as staying, and after Uninstall only they are left.
   - [ ] **In-app (Linux):** tick the box on an install added through a symlinked folder; Uninstall
-    refuses and nothing is deleted.
+    deletes the real folder, then the link.
   - [ ] **In-app (Linux):** while the delete runs, the Start button shows the install as being
     removed and no job or Start Game can start on it.
   - [ ] **In-app (Linux):** tick "Delete Wine Prefix" on an install whose prefix is under
@@ -542,6 +542,26 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** same, with TCPView; the line ends with Windows' own cause text.
   - [ ] **In-app (Linux):** cancel an Update while it verifies, then press Update again; the new
     job fetches the manifest and verifies again instead of failing within seconds.
+- [ ] **GAME-15** Links in the game folder: jobs follow a linked data folder and ignore a linked
+  folder beside the game; they refuse only a link into another game, back into the game, broken or
+  looping, and Uninstall removes links without touching what they point at.
+  - [ ] **In-app (Linux):** on a scratch install whose `GenshinImpact_Data` is a link to another
+    folder, with a tool folder linked beside the game, Uninstall with Delete Game Folder ticked;
+    the link and the game's files go, and both targets keep every file.
+  - [ ] **In-app (Linux):** on a scratch install with `GenshinImpact_Data/Plugins` linked into a
+    second scratch game folder, press Repair; it refuses with "points into another game
+    installation", naming the link, and neither folder changes.
+  - [ ] **In-app (Linux):** same with a broken link inside `GenshinImpact_Data`; Repair refuses
+    with "its target cannot be found".
+  - [ ] **In-app (Linux):** on a scratch install with its data folder linked onto another drive,
+    press Repair; it repairs through the link with no disk space refusal, and the files land on
+    the other drive.
+  - [ ] **In-app (Windows):** same, with the data folder a junction onto another drive.
+  - [ ] **In-app (Linux):** on that install one version behind, press Update; it repairs to the
+    live version through the link instead of patching.
+  - [ ] **In-app (Linux):** on a scratch install in Local server mode with
+    `GenshinImpact_Data/Plugins` linked into another game folder, press Start Game; the launch
+    refuses before the patch is swapped in, and the other folder's `Astrolabe.dll` is unchanged.
 
 ### LINUX: runners and launching
 
