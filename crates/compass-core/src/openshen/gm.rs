@@ -39,64 +39,75 @@ pub fn gm_file(data_dir: &Path) -> PathBuf {
 }
 
 /// No platform or edition key, like the resources stream.
-pub fn manifest_url(base: &str) -> String {
+fn manifest_url(base: &str) -> String {
     format!("{}/manifest/gm", base.trim_end_matches('/'))
 }
 
 /// Redirects to the release asset; `version` must already pass the manifest's version check.
-pub fn download_url(base: &str, version: &str) -> String {
+fn download_url(base: &str, version: &str) -> String {
     format!("{}/gm/{version}", base.trim_end_matches('/'))
 }
 
-pub fn parse_manifest(body: &[u8]) -> Result<Manifest, GmError> {
+fn parse_manifest(body: &[u8]) -> Result<Manifest, GmError> {
     let manifest: Manifest = serde_json::from_slice(body)?;
     if manifest.schema != 1 {
         return Err(GmError::Schema(manifest.schema));
     }
 
     autopatch::check_versions(&manifest)?;
+
     Ok(manifest)
 }
 
-pub fn needs_download(kept_sha256: Option<&str>, latest: &Release) -> bool {
+fn needs_download(kept_sha256: Option<&str>, latest: &Release) -> bool {
     kept_sha256.is_none_or(|kept| !kept.eq_ignore_ascii_case(&latest.sha256))
 }
 
-/// Downloads the latest panel unless the kept one is it.
-///
-/// With autopatch unreachable, the kept one is used.
+/// Downloads the latest panel unless the kept one is it, else falls back on the kept one.
 pub async fn fetch(
     data_dir: &Path,
     progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<PathBuf, GmError> {
     let _one_at_a_time = FETCHING.lock().await;
     let path = gm_file(data_dir);
+    let fetched = download_latest(&path, progress).await;
+
+    or_kept(fetched, path)
+}
+
+fn or_kept(fetched: Result<(), GmError>, kept: PathBuf) -> Result<PathBuf, GmError> {
+    match fetched {
+        Ok(()) => Ok(kept),
+        Err(error) if kept.is_file() => {
+            warn!("using the kept GM panel, its update failed: {error}");
+            Ok(kept)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn download_latest(
+    path: &Path,
+    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
+) -> Result<(), GmError> {
     let manifest = autopatch::blocking(fetch_manifest)
         .await
-        .unwrap_or_else(|error| Err(AutopatchError::from(error).into()));
-    let manifest = match manifest {
-        Ok(manifest) => manifest,
-        Err(error) if path.is_file() => {
-            warn!("using the kept GM panel, the manifest didn't come: {error}");
-            return Ok(path);
-        }
-        Err(error) => return Err(error),
-    };
-
+        .map_err(AutopatchError::from)??;
     let latest = manifest
         .release(LATEST)
         .cloned()
         .ok_or_else(|| GmError::NoRelease(manifest.latest.clone()))?;
-    let kept = path.clone();
+
+    let kept = path.to_owned();
     let kept_sha = autopatch::blocking(move || sha256_file(&kept).ok())
         .await
         .map_err(AutopatchError::from)?;
     if !needs_download(kept_sha.as_deref(), &latest) {
-        return Ok(path);
+        return Ok(());
     }
 
     info!("downloading the GM panel {}", latest.version);
-    let dest = path.clone();
+    let dest = path.to_owned();
     autopatch::blocking(move || {
         let planned = Download {
             url: download_url(DEFAULT_AUTOPATCH, &latest.version),
@@ -108,7 +119,7 @@ pub async fn fetch(
     .map_err(AutopatchError::from)?
     .map_err(AutopatchError::from)?;
 
-    Ok(path)
+    Ok(())
 }
 
 /// Through ureq, as the installer's own manifests are, so both see the same proxy.
@@ -132,6 +143,8 @@ fn fetch_manifest() -> Result<Manifest, GmError> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     /// Captured from autopatch on 12-11-2026.
@@ -203,5 +216,25 @@ mod tests {
             "the same, upper case"
         );
         assert!(needs_download(Some("0a1b2c"), &latest), "another release");
+    }
+
+    #[test]
+    fn a_failed_fetch_falls_back_on_the_kept_panel_only_when_there_is_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let kept = dir.path().join(GM_FILE);
+        let failed = || Err(GmError::NoRelease("0.2.0".to_owned()));
+
+        assert!(
+            matches!(or_kept(failed(), kept.clone()), Err(GmError::NoRelease(_))),
+            "none kept"
+        );
+
+        fs::write(&kept, b"the kept panel").expect("kept");
+        assert_eq!(or_kept(failed(), kept.clone()).expect("kept"), kept, "kept");
+        assert_eq!(
+            or_kept(Ok(()), kept.clone()).expect("fetched"),
+            kept,
+            "fetched"
+        );
     }
 }

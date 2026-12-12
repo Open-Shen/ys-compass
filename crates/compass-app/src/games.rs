@@ -1577,19 +1577,10 @@ async fn gm_for_launch(data_dir: &Path, cancelled: &watch::Receiver<bool>) -> Op
         }
     };
 
-    match gm::fetch(data_dir, stop).await {
-        Ok(panel) => Some(panel),
-        Err(error) => {
-            let kept = gm::gm_file(data_dir);
-            if kept.is_file() {
-                warn!("using the kept GM panel, its update failed: {error}");
-                Some(kept)
-            } else {
-                warn!("starting without the GM panel: {error}");
-                None
-            }
-        }
-    }
+    gm::fetch(data_dir, stop)
+        .await
+        .inspect_err(|error| warn!("starting without the GM panel: {error}"))
+        .ok()
 }
 
 /// Readies the server the offline patch starts: its files, its config and, on Windows, HKLM.
