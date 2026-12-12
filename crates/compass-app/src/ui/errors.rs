@@ -221,7 +221,13 @@ pub(crate) fn game_error_text(error: &GameError) -> String {
                 ("available", &gigabytes(*available)),
             ],
         ),
-        GameError::Link(path) => tf("job.error_link", &[("path", &path.display())]),
+        GameError::LinkUnreachable(path) => {
+            tf("job.error_link_unreachable", &[("path", &path.display())])
+        }
+        GameError::LinkOverlaps(path) => {
+            tf("job.error_link_overlaps", &[("path", &path.display())])
+        }
+        GameError::LinkIntoGame(path) => tf("job.error_link", &[("path", &path.display())]),
         GameError::LinkedFolder(path) => {
             tf("job.error_linked_folder", &[("path", &path.display())])
         }

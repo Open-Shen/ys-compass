@@ -16,7 +16,7 @@ use tokio::sync::watch;
 
 use crate::game::{
     GameError, Hold, Install, PatchRecord, UpdatePlan, Version, VoicePack, check_space,
-    refuse_linked_folder, select_manifests, update_plan,
+    remove_entry, select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -165,19 +165,26 @@ impl Jobs {
 
     /// Deletes an install's game files, holding its slot while it does.
     ///
-    /// Refuses a folder reached through a link, one that isn't a game and a running game.
+    /// Refuses a folder that isn't a game and a running game.
+    /// A linked folder is deleted where it really is, and the link goes once that's gone.
     /// Returns the entries that weren't the game's and stayed.
     pub async fn delete(&self, folder: PathBuf) -> Result<Vec<PathBuf>, JobError> {
-        let install = tokio::task::spawn_blocking(move || {
-            refuse_linked_folder(&folder)?;
-            Install::open(&folder)
-        })
-        .await??;
+        let opened = folder.clone();
+        let install = tokio::task::spawn_blocking(move || Install::open(&opened)).await??;
 
         let slot = self.claim(&install)?;
         refuse_running(&install).await?;
 
-        Ok(tokio::task::spawn_blocking(move || slot.install.delete()).await??)
+        let deleted = tokio::task::spawn_blocking(move || {
+            let kept = slot.install.delete()?;
+            if folder.is_symlink() && !folder.exists() {
+                remove_entry(&folder)?;
+            }
+
+            Ok::<_, GameError>(kept)
+        });
+
+        Ok(deleted.await??)
     }
 
     /// Is a job running on this install? Play waits until it isn't.
@@ -230,16 +237,18 @@ impl JobSlot {
         stop_if_cancelled(&cancel)?;
 
         progress.send_replace(JobProgress::default());
-        let run = Run { install, client, progress, cancel };
+        let run = Run { install, client, progress, cancel, in_place: false };
         let fresh = matches!(job, Job::Install { .. });
-        run.blocking(move |install| {
-            if fresh {
-                install.check_fresh()
-            } else {
-                install.check()
-            }
-        })
-        .await?;
+        let links = run
+            .blocking(move |install| {
+                if fresh {
+                    install.check_fresh()
+                } else {
+                    install.check()
+                }
+            })
+            .await?;
+        let run = Run { in_place: !links.is_empty(), ..run };
 
         let branches = client.branches(install.region()).await?;
         stop_if_cancelled(&run.cancel)?;
@@ -261,6 +270,8 @@ struct Run<'a> {
     client: &'a HypClient,
     progress: &'a watch::Sender<JobProgress>,
     cancel: Arc<AtomicBool>,
+    /// Writes through a followed link: fischl's moves and deletes don't cross one.
+    in_place: bool,
 }
 
 impl Run<'_> {
@@ -268,13 +279,17 @@ impl Run<'_> {
         let build = self.client.build(self.install.region(), live, None).await?;
         stop_if_cancelled(&self.cancel)?;
         let manifests = select_manifests(&build.manifests, packs)?;
-        let needed = manifests
-            .iter()
-            .map(|manifest| manifest.stats.uncompressed_size)
-            .fold(0, u64::saturating_add);
-        check_space(self.install.folder(), needed)?;
+        let (options, operation) = if self.in_place {
+            (self.repair_options(), Operation::Repair)
+        } else {
+            let needed = manifests
+                .iter()
+                .map(|manifest| manifest.stats.uncompressed_size)
+                .fold(0, u64::saturating_add);
+            check_space(self.install.folder(), needed)?;
+            (self.options(), Operation::Download)
+        };
 
-        let options = self.options();
         let runs = manifests
             .iter()
             .map(|manifest| (build_sophon(manifest, build.tag), options.clone()))
@@ -283,7 +298,7 @@ impl Run<'_> {
         // The exe lands with the first manifest, so a stop before the last mustn't read as done.
         self.blocking(|install| Ok(install.mark_patching()?))
             .await?;
-        self.run_manifests(runs, Operation::Download).await?;
+        self.run_manifests(runs, operation).await?;
 
         self.finish(JobPhase::Finishing);
         let (packs, tag) = (packs.to_vec(), build.tag);
@@ -307,17 +322,21 @@ impl Run<'_> {
             })
             .await?;
 
-        if let Some(record) = resumable(unfinished, written, live) {
+        if !self.in_place
+            && let Some(record) = resumable(unfinished, written, live)
+        {
             return self.patch(live, record).await;
         }
 
         match update_plan(installed.as_ref(), live, Hold::Off) {
             UpdatePlan::UpToDate | UpdatePlan::Held => Ok(()),
-            UpdatePlan::Patch { from } => {
+            UpdatePlan::Patch { from } if !self.in_place => {
                 let record = PatchRecord { tag: live.tag, from, manifests: Vec::new() };
                 self.patch(live, record).await
             }
-            UpdatePlan::Repair => self.repair(live, OnDisk::Ignored).await,
+            UpdatePlan::Patch { .. } | UpdatePlan::Repair => {
+                self.repair(live, OnDisk::Ignored).await
+            }
         }
     }
 
@@ -437,19 +456,21 @@ impl Run<'_> {
         let packs = self.blocking(Install::voice_packs).await?;
         let manifests = select_manifests(&build.manifests, &packs)?;
 
-        let present = match on_disk {
-            OnDisk::Reused => Some(self.blocking(Install::size_on_disk).await?),
-            OnDisk::Ignored => None,
-        };
+        // Through a link, files land on drives the folder's free space doesn't tell about.
+        if !self.in_place {
+            let present = match on_disk {
+                OnDisk::Reused => Some(self.blocking(Install::size_on_disk).await?),
+                OnDisk::Ignored => None,
+            };
 
-        let total = manifests
-            .iter()
-            .map(|manifest| manifest.stats.uncompressed_size)
-            .fold(0, u64::saturating_add);
-        check_space(self.install.folder(), repair_space(total, present))?;
+            let total = manifests
+                .iter()
+                .map(|manifest| manifest.stats.uncompressed_size)
+                .fold(0, u64::saturating_add);
+            check_space(self.install.folder(), repair_space(total, present))?;
+        }
 
-        // fischl prunes every file outside its manifest unless we hand it a keep set.
-        let options = GameDownloadOptions { keep_files: Some(Arc::default()), ..self.options() };
+        let options = self.repair_options();
         let runs = manifests
             .iter()
             .map(|manifest| (build_sophon(manifest, build.tag), options.clone()))
@@ -485,6 +506,11 @@ impl Run<'_> {
             cancel_token: Arc::clone(&self.cancel),
             ..GameDownloadOptions::default()
         }
+    }
+
+    /// fischl prunes every file outside its manifest unless we hand it a keep set.
+    fn repair_options(&self) -> GameDownloadOptions {
+        GameDownloadOptions { keep_files: Some(Arc::default()), ..self.options() }
     }
 
     async fn run_manifests(
@@ -739,18 +765,33 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn delete_refuses_a_folder_reached_through_a_link() {
+    async fn delete_through_a_linked_game_folder_removes_the_real_folder_and_the_link() {
         let dir = tempfile::tempdir().expect("temp dir");
         let folder = game_folder(dir.path());
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&folder, &link).expect("link");
 
-        let refused = Jobs::default().delete(link).await;
+        let kept = Jobs::default().delete(link.clone()).await;
+        assert!(kept.is_ok_and(|kept| kept.is_empty()), "deleted");
+        assert!(!folder.exists(), "real folder gone");
+        assert!(link.symlink_metadata().is_err(), "link gone");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn delete_through_a_linked_game_folder_keeps_the_link_while_files_stay() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = game_folder(dir.path());
+        std::fs::write(folder.join("save.txt"), b"mine").expect("note");
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&folder, &link).expect("link");
+
+        let kept = Jobs::default().delete(link.clone()).await;
+        assert!(kept.is_ok_and(|kept| kept.len() == 1), "kept the note");
         assert!(
-            matches!(refused, Err(JobError::Game(GameError::LinkedFolder(_)))),
-            "{refused:?}"
+            link.join("save.txt").exists(),
+            "link still leads to the note"
         );
-        assert!(folder.join("GenshinImpact.exe").exists(), "untouched");
     }
 
     #[tokio::test]

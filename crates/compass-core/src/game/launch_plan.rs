@@ -192,6 +192,7 @@ fn place(
     files: &mut LaunchFiles,
     persist: &mut dyn FnMut(&LaunchFiles) -> bool,
 ) -> Result<(), LaunchFilesError> {
+    game.followed_links()?;
     if !mods.copies.is_empty() {
         let mut record = InstallMods::default();
         record.record_placement(mods, game.folder())?;

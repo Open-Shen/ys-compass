@@ -155,12 +155,8 @@ fn scan(folder: &Path) -> Scan {
         }
     };
 
-    if let Err(error) = game::refuse_linked_folder(folder) {
-        return refuse(error);
-    }
-
     let entries = game::Install::open(folder).and_then(|install| {
-        install.check()?;
+        install.check_deletable()?;
         game::split_entries(install.folder(), install.region())
     });
     match entries {

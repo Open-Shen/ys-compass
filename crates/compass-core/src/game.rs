@@ -14,6 +14,7 @@ mod voice;
 use std::io;
 use std::path::PathBuf;
 
+pub(crate) use install::remove_entry;
 pub use install::{Entries, Install, PatchRecord, refuse_linked_folder, split_entries};
 #[cfg(windows)]
 pub use launch::launch_elevated;
@@ -39,8 +40,12 @@ pub enum GameError {
         "refusing {0}: a drive root, the home folder or a folder above it can't be a game folder"
     )]
     RefusedFolder(PathBuf),
-    #[error("{0} is a link, and jobs don't run on a game folder holding one")]
-    Link(PathBuf),
+    #[error("{0} is a link whose target is missing or loops")]
+    LinkUnreachable(PathBuf),
+    #[error("{0} is a link into the game folder or another link's target")]
+    LinkOverlaps(PathBuf),
+    #[error("{0} is a link into another game folder")]
+    LinkIntoGame(PathBuf),
     #[error("{0} is reached through a link, so Compass won't delete it")]
     LinkedFolder(PathBuf),
     #[error("{0} holds files that aren't the game's")]
