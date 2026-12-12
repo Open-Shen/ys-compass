@@ -202,7 +202,7 @@
   "launch.runner_gone": "Seçilen çalıştırıcı artık kurulu değil. Başlatma seçeneklerinden başka birini seçin.",
   "launch.runtime_failed": "Steam Linux Runtime indirilemedi.",
   "launch.server_in_use": "Yerel sunucu şu anda {name} için çalışıyor.",
-  "launch.server_not_ready": "Yerel sunucu başlamadı. Ayrıntılar için Sunucu sayfasına bakın.",
+  "launch.server_not_ready": "Yerel sunucu başlamadı.",
   "launch.spawn_failed": "Çalıştırıcı başlatılamadı.",
   "launch.stale_backup": "Bir oyun güncellemesi, yedeklenmiş gerekli bir modülü geçersiz kıldı. Yeni bir yedek oluşturmak için eskisini atın.",
   "launch.stale_title": "Modül yedeği eskidi",

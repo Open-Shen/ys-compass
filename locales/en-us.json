@@ -202,7 +202,7 @@
   "launch.runner_gone": "The selected runner is no longer installed. Select another in Launch Options.",
   "launch.runtime_failed": "Unable to download the Steam Linux Runtime.",
   "launch.server_in_use": "The Local Server is currently running for {name}.",
-  "launch.server_not_ready": "The Local Server did not start. See the Server page for details.",
+  "launch.server_not_ready": "The Local Server did not start.",
   "launch.spawn_failed": "Unable to start the runner.",
   "launch.stale_backup": "A game update invalidated a backed up required module. Discard to create a new backup.",
   "launch.stale_title": "Outdated Module Backup",

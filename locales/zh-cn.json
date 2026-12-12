@@ -202,7 +202,7 @@
   "launch.runner_gone": "所选运行器已不再安装。请在启动选项中另选一个。",
   "launch.runtime_failed": "无法下载 Steam Linux Runtime。",
   "launch.server_in_use": "本地服务器正在为 {name} 运行。",
-  "launch.server_not_ready": "本地服务器未能启动。详情见服务器页面。",
+  "launch.server_not_ready": "本地服务器未能启动。",
   "launch.spawn_failed": "无法启动运行器。",
   "launch.stale_backup": "游戏更新使已备份的必需模块失效。丢弃即可创建新的备份。",
   "launch.stale_title": "模块备份已过时",

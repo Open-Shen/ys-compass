@@ -202,7 +202,7 @@
   "launch.runner_gone": "Le runner choisi n'est plus installé. Choisissez-en un autre dans Options de lancement.",
   "launch.runtime_failed": "Impossible de télécharger le Steam Linux Runtime.",
   "launch.server_in_use": "Le serveur local est en cours d'exécution pour {name}.",
-  "launch.server_not_ready": "Le serveur local n'a pas démarré. La page Serveur contient les détails.",
+  "launch.server_not_ready": "Le serveur local n'a pas démarré.",
   "launch.spawn_failed": "Impossible de démarrer le runner.",
   "launch.stale_backup": "Une mise à jour du jeu a invalidé la sauvegarde d'un module requis. Supprimez-la pour en créer une nouvelle.",
   "launch.stale_title": "Sauvegarde de module périmée",

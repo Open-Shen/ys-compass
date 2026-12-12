@@ -202,7 +202,7 @@
   "launch.runner_gone": "所選的執行器已不再安裝。請在啟動選項中另選一個。",
   "launch.runtime_failed": "無法下載 Steam Linux Runtime。",
   "launch.server_in_use": "本機伺服器正在為 {name} 執行。",
-  "launch.server_not_ready": "本機伺服器未能啟動。詳細資訊請見伺服器頁面。",
+  "launch.server_not_ready": "本機伺服器未能啟動。",
   "launch.spawn_failed": "無法啟動執行器。",
   "launch.stale_backup": "遊戲更新使已備份的必要模組失效。捨棄即可建立新的備份。",
   "launch.stale_title": "模組備份已過時",

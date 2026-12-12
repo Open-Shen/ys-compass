@@ -202,7 +202,7 @@
   "launch.runner_gone": "Der ausgewählte Runner ist nicht mehr installiert. Wähle in den Startoptionen einen anderen aus.",
   "launch.runtime_failed": "Die Steam Linux Runtime konnte nicht heruntergeladen werden.",
   "launch.server_in_use": "Der lokale Server läuft gerade für {name}.",
-  "launch.server_not_ready": "Der lokale Server ist nicht gestartet. Details stehen auf der Serverseite.",
+  "launch.server_not_ready": "Der lokale Server ist nicht gestartet.",
   "launch.spawn_failed": "Der Runner konnte nicht gestartet werden.",
   "launch.stale_backup": "Ein Spielupdate hat die Sicherung eines benötigten Moduls ungültig gemacht. Verwirf sie, um eine neue Sicherung anzulegen.",
   "launch.stale_title": "Veraltete Modulsicherung",

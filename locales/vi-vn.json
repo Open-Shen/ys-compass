@@ -202,7 +202,7 @@
   "launch.runner_gone": "Trình chạy đã chọn không còn được cài đặt. Hãy chọn trình chạy khác trong Tùy chọn khởi chạy.",
   "launch.runtime_failed": "Không thể tải Steam Linux Runtime.",
   "launch.server_in_use": "Máy chủ cục bộ đang chạy cho {name}.",
-  "launch.server_not_ready": "Máy chủ cục bộ không khởi động. Xem trang Máy chủ để biết chi tiết.",
+  "launch.server_not_ready": "Máy chủ cục bộ không khởi động.",
   "launch.spawn_failed": "Không thể khởi động trình chạy.",
   "launch.stale_backup": "Một bản cập nhật trò chơi đã làm bản sao lưu của một mô-đun cần thiết không còn hợp lệ. Hãy bỏ nó để tạo bản sao lưu mới.",
   "launch.stale_title": "Bản sao lưu mô-đun đã lỗi thời",

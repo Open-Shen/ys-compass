@@ -202,7 +202,7 @@
   "launch.runner_gone": "El runner seleccionado ya no está instalado. Elige otro en Opciones de inicio.",
   "launch.runtime_failed": "No se pudo descargar Steam Linux Runtime.",
   "launch.server_in_use": "El servidor local está en ejecución para {name}.",
-  "launch.server_not_ready": "El servidor local no se inició. Consulta la página del servidor para más detalles.",
+  "launch.server_not_ready": "El servidor local no se inició.",
   "launch.spawn_failed": "No se pudo iniciar el runner.",
   "launch.stale_backup": "Una actualización del juego invalidó la copia de seguridad de un módulo necesario. Descártala para crear una copia nueva.",
   "launch.stale_title": "Copia de seguridad del módulo desactualizada",
