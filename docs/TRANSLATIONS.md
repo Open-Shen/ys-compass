@@ -424,3 +424,11 @@ Every locale needs native review.
 - launch.patch_linked: new. An Open Shen launch refuses when the data folder or its `Plugins` folder is linked out of the game folder, naming the link; worded like launch.patch_failed plus job.error_linked_folder's "it is a link".
 - remove.delete_linked: new checkbox label in the Uninstall dialog, Title Case in English, each locale's own casing like remove.delete_folder. Ticked, the game files behind the folder's links are deleted too. vi-vn says "game" as Collapse's vi_VN does, where the older job.* keys say "trò chơi".
 - Every locale needs native review. "Follow" is the file-system sense (going through a link to what it points at); check each verb reads that way and not as following a person (de "folgen", es/it/pt "seguir", fr "suivre", ja たどる, ko 따라가다, ru «перейти по ссылке», tr "takip etmek", and zh-cn 访问 or zh-tw 存取, "access", since 跟随 read as following a person). pt-pt uses "Não foi possível", as the rest of the file does.
+
+## Every locale: a foreign client patch
+
+- launch.foreign_patch: new body of the "Custom Server Patch Detected" dialog when `Astrolabe.dll` is another server's patch, not the game's own and not Open Shen's. A statement and a direct question, like the other confirmations; "mod" is each locale's word from mods.add_confirm.
+- launch.save_as_mod, launch.launch_anyway: new buttons in that dialog, Title Case in English, each locale's own casing like launch.restore_files. Save as Mod opens Add Mod with the file picked; Launch Anyway starts the game once with the file left in place. "Anyway" follows Collapse's ExtractAnyway in each locale where it reads as a button.
+- launch.restore_download_failed: new notice when Restore Files can't download the game's own Astrolabe.dll; worded like launch.client_failed plus launch.moved_aside's second sentence.
+- mods.add_foreign_name: new default name of the mod Save as Mod adds, the same words as launch.leftover_title without "Detected".
+- Every locale needs native review. ja-jp このまま起動, ko-kr 그래도 실행, th-th เปิดต่อไป and vi-vn Vẫn khởi chạy carry "Launch Anyway" most loosely.
