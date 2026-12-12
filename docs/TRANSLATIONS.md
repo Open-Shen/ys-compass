@@ -432,3 +432,9 @@ Every locale needs native review.
 - launch.restore_download_failed: new notice when Restore Files can't download the game's own Astrolabe.dll; worded like launch.client_failed plus launch.moved_aside's second sentence.
 - mods.add_foreign_name: new default name of the mod Save as Mod adds, the same words as launch.leftover_title without "Detected".
 - Every locale needs native review. ja-jp このまま起動, ko-kr 그래도 실행, th-th เปิดต่อไป and vi-vn Vẫn khởi chạy carry "Launch Anyway" most loosely.
+
+## Every locale: crediting Collapse Launcher
+
+- settings.about_credit: new line under the licence line in App Settings' About, crediting Collapse Launcher for the design. "Collapse Launcher" is a name and stays in English everywhere. fr-fr says "inspiré de" and zh-tw 參考自 ("drawn from") where a literal "based on" read stiffly; check each reads as credit, not as YS Compass being a copy or a fork.
+- settings.about_credit_link: new button under Read the License, opening Collapse Launcher's GitHub page. Title Case in English, each locale's own casing like settings.about_license_link.
+- Every locale needs native review.

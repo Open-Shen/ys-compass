@@ -7,6 +7,12 @@ tunnels, and mods.
 
 YS Compass is in planning. [`PLAN.md`](PLAN.md) is the plan.
 
+## Credits
+
+The interface design is based on [Collapse Launcher](https://github.com/CollapseLauncher/Collapse)
+by the Collapse Launcher team. YS Compass isn't affiliated with or endorsed by the Collapse
+Launcher project.
+
 ## License
 
 [GNU Affero General Public License, version 3](LICENSE).

@@ -556,6 +556,8 @@
   "server_mode.offline": "Offline",
   "server_mode.unknown": "Mode tidak diketahui",
   "settings.about": "Tentang",
+  "settings.about_credit": "Desain berdasarkan Collapse Launcher.",
+  "settings.about_credit_link": "Lihat Collapse Launcher",
   "settings.about_license": "Dilisensikan di bawah GNU Affero General Public License, versi 3.",
   "settings.about_license_link": "Baca lisensi",
   "settings.additional_settings": "Pengaturan Tambahan",

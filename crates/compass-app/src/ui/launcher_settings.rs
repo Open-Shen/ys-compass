@@ -41,6 +41,7 @@ const LOG_LEVELS: [LogLevel; 5] = [
 /// Keep in sync with the `image` features in the root `Cargo.toml`.
 const IMAGE_EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 const LICENCE_URL: &str = "https://www.gnu.org/licenses/agpl-3.0.html";
+const COLLAPSE_URL: &str = "https://github.com/CollapseLauncher/Collapse";
 
 pub(crate) struct LauncherSettings {
     store: Entity<SettingsStore>,
@@ -524,6 +525,9 @@ impl LauncherSettings {
         let licence = PillButton::accent("licence", t("settings.about_license_link"))
             .width(tokens::ABOUT_COLUMN)
             .on_click(|_, _, cx| cx.open_url(LICENCE_URL));
+        let collapse = PillButton::standard("collapse", t("settings.about_credit_link"))
+            .width(tokens::ABOUT_COLUMN)
+            .on_click(|_, _, cx| cx.open_url(COLLAPSE_URL));
 
         v_flex()
             .w(tokens::ABOUT_COLUMN)
@@ -543,12 +547,14 @@ impl LauncherSettings {
                             )
                             .child(env!("CARGO_PKG_VERSION")),
                     )
-                    .child(text!(t("settings.about_license"))),
+                    .child(text!(t("settings.about_license")))
+                    .child(text!(t("settings.about_credit"))),
             )
             .child(div().h_px().bg(palette.stroke))
             .child(heading("disclaimer", t("settings.disclaimer")))
             .child(text!(t("settings.disclaimer_text")))
             .child(licence)
+            .child(collapse)
     }
 }
 

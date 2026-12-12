@@ -556,6 +556,8 @@
   "server_mode.offline": "Ngoại tuyến",
   "server_mode.unknown": "Chế độ không rõ",
   "settings.about": "Về chúng tôi",
+  "settings.about_credit": "Thiết kế dựa trên Collapse Launcher.",
+  "settings.about_credit_link": "Xem Collapse Launcher",
   "settings.about_license": "Được cấp phép theo GNU Affero General Public License, phiên bản 3.",
   "settings.about_license_link": "Đọc giấy phép",
   "settings.additional_settings": "Cài đặt bổ sung",

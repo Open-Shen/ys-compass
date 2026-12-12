@@ -556,6 +556,8 @@
   "server_mode.offline": "Hors ligne",
   "server_mode.unknown": "Mode inconnu",
   "settings.about": "À propos",
+  "settings.about_credit": "Design inspiré de Collapse Launcher.",
+  "settings.about_credit_link": "Voir Collapse Launcher",
   "settings.about_license": "Sous licence GNU Affero General Public License, version 3.",
   "settings.about_license_link": "Lire la licence",
   "settings.additional_settings": "Paramètres supplémentaires",

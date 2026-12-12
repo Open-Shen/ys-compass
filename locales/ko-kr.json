@@ -556,6 +556,8 @@
   "server_mode.offline": "오프라인",
   "server_mode.unknown": "알 수 없는 모드",
   "settings.about": "정보",
+  "settings.about_credit": "디자인은 Collapse Launcher를 기반으로 합니다.",
+  "settings.about_credit_link": "Collapse Launcher 보기",
   "settings.about_license": "GNU Affero General Public License 버전 3에 따라 라이선스가 부여됩니다.",
   "settings.about_license_link": "라이선스 읽기",
   "settings.additional_settings": "추가 설정",

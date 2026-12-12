@@ -556,6 +556,8 @@
   "server_mode.offline": "ออฟไลน์",
   "server_mode.unknown": "ไม่ทราบโหมด",
   "settings.about": "เกี่ยวกับ",
+  "settings.about_credit": "ออกแบบโดยอิงจาก Collapse Launcher",
+  "settings.about_credit_link": "ดู Collapse Launcher",
   "settings.about_license": "อนุญาตให้ใช้ภายใต้ GNU Affero General Public License รุ่น 3",
   "settings.about_license_link": "อ่านสัญญาอนุญาต",
   "settings.additional_settings": "การตั้งค่าเพิ่มเติม",

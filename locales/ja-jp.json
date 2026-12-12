@@ -556,6 +556,8 @@
   "server_mode.offline": "オフライン",
   "server_mode.unknown": "不明なモード",
   "settings.about": "YS Compassについて",
+  "settings.about_credit": "デザインは Collapse Launcher を基にしています。",
+  "settings.about_credit_link": "Collapse Launcher を見る",
   "settings.about_license": "GNU Affero General Public License バージョン 3 の下でライセンスされています。",
   "settings.about_license_link": "ライセンスを読む",
   "settings.additional_settings": "その他の設定",
