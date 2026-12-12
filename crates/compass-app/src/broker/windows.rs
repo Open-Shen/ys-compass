@@ -591,6 +591,7 @@ fn expose_placeholders() {
     };
     // Bound by hand: a missing import (before Windows 10 1803) would stop Compass from loading.
     let Some(found) = found else {
+        eprintln!("this Windows can't show the helper cloud placeholders undisguised");
         return;
     };
 
@@ -601,7 +602,11 @@ fn expose_placeholders() {
         )
     };
     // SAFETY: as above; it only sets a flag on our own process.
-    unsafe { set(EXPOSE_PLACEHOLDERS) };
+    let previous = unsafe { set(EXPOSE_PLACEHOLDERS) };
+    // A negative return is a `PHCM_ERROR_*`, anything else the mode it replaced.
+    if previous < 0 {
+        eprintln!("couldn't show the helper cloud placeholders undisguised: error {previous}");
+    }
 }
 
 async fn serve_pipe(name: &str, parent: u32) -> io::Result<()> {
