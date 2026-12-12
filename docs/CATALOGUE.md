@@ -685,21 +685,31 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** on Local only, a second machine can't reach port 8080; switched to LAN,
     it can, and a login with an unknown name is refused until "Allow new accounts" is on.
 - [ ] **OS-4** GM tools: `mods/gm_overlay.dll` in the patch's `chainload` list is loaded in game.
-  - [x] **In-app (Linux):** on a Global Local Server install with a scratch data folder, turn the
-    Mods page's GM panel switch on; `gm_overlay = true` is saved, `<data>/gm/gm_overlay.dll`
-    lands with the manifest's sha256, and the caption reads "Downloads when turned on." after.
+  - [x] **In-app (Linux):** on a Global 7.2 Local Server install with a scratch data folder, the
+    Mods page's GM panel row reads "Not Installed"; turn its switch on, and `gm_overlay = true` is
+    saved, `<data>/gm/gm_overlay.dll` lands with the manifest's sha256, and the row shows no
+    caption after.
   - [ ] **In-app (Linux):** on a slow connection, the caption reads "Downloading GM Panel" with a
     percentage that climbs to 100% while the panel downloads.
   - [x] **In-app (Linux):** Quick Settings' Enable GM UI follows the same setting: off saves
     `gm_overlay = false`, and on again with the kept panel current downloads nothing and shows no
     download caption.
-  - [x] **In-app (Linux):** with autopatch unreachable and no kept panel, turning the switch on
-    shows "Unable to download the GM panel." and leaves no file in `<data>/gm/`.
+  - [x] **In-app (Linux):** with autopatch unreachable (a dead `HTTPS_PROXY`) and no kept panel,
+    turning the switch on shows "Unable to download the GM Panel." and leaves no file in
+    `<data>/gm/`.
+  - [x] **In-app (Linux):** with no kept panel, turn Quick Settings' Enable GM UI on and off again
+    while it downloads; `gm_overlay = false` is saved, `<data>/gm/` holds no file and no `.part`,
+    and no caption shows.
+  - [ ] **In-app (Linux):** with a `mods/gm_overlay.dll` Compass didn't place in the game folder,
+    a Local Server launch with the switch on still starts, leaves that file as it was and adds no
+    `chainload` entry of its own; the log names the file.
+  - [ ] **In-app (Linux):** with a kept panel and autopatch slow, a launch with the switch on
+    starts without waiting on the panel's update, and the update finishes in the background.
   - [ ] **In-app (Linux):** a Local Server launch with the switch on places
     `mods/gm_overlay.dll` and lists it in `config.toml` while the game runs; both are gone once it
     exits.
   - [ ] **In-app (Linux):** with no kept panel and autopatch unreachable, a launch with the switch
-    on still starts the game, without the panel.
+    on still starts the game within 15 s, without the panel.
   - [ ] **In-app (Windows):** enable the GM tools on a Global 7.2 install, launch in Local server
     mode; `config.toml` lists the entry and the GM panel opens in game.
   - [ ] **In-app (Linux):** same, under Proton.
@@ -1105,6 +1115,8 @@ lists every check nobody has run yet.
     install's `enabled` in `compass.toml` names it.
   - [ ] **In-app (Linux):** a Global install in an Open Shen mode shows the GM panel row with its
     switch; an Official one doesn't.
+  - [x] **In-app (Linux):** with the Global Local Server install's `config.ini` at 7.1.0, neither
+    the Mods page nor Quick Settings' Custom Server shows the GM panel switch.
   - [ ] **In-app (Linux):** in 日本語, at Small and in light mode, the page and
     the Add a Mod dialog draw without clipping.
   - [x] **In-app (Linux):** with the data folder read-only, remove a mod; an Error bar on the page

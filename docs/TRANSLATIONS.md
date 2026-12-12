@@ -408,5 +408,6 @@ Every locale needs native review.
 
 ## Every locale: GM panel download
 
-- mods.gm_detail, mods.gm_downloading ({percent}), mods.gm_failed: new, under the Mods page's GM panel switch and Quick Settings' Enable GM UI. gm_downloading and gm_failed follow launch_options.downloading_percent and launch_options.download_failed in each locale; gm_detail ("Downloads when turned on.") is ours, since Collapse has no match. Every locale needs native review.
+- mods.gm_downloading ({percent}), mods.gm_failed: new, under the Mods page's GM panel switch and Quick Settings' Enable GM UI. They follow launch_options.downloading_percent and launch_options.download_failed in each locale. "GM Panel" is a name, so en-us and id-id keep its Title Case inside the sentence; the other locales use their own casing for it, the same in both keys. Every locale needs native review.
+- The Mods page's GM row reads settings.ffmpeg_not_installed ("Not Installed", Collapse's string) while no panel is downloaded; no new key.
 - mods.gm_unavailable: removed, now that the panel can be downloaded.
