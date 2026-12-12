@@ -545,14 +545,14 @@ lists every check nobody has run yet.
 - [ ] **GAME-15** Links in the game folder: jobs follow a linked data folder and ignore a linked
   folder beside the game; they refuse only a link into another game, back into the game, broken or
   looping, and Uninstall removes links without touching what they point at.
-  - [ ] **In-app (Linux):** on a scratch install whose `GenshinImpact_Data` is a link to another
+  - [x] **In-app (Linux):** on a scratch install whose `GenshinImpact_Data` is a link to another
     folder, with a tool folder linked beside the game, Uninstall with Delete Game Folder ticked;
     the link and the game's files go, and both targets keep every file.
-  - [ ] **In-app (Linux):** on a scratch install with `GenshinImpact_Data/Plugins` linked into a
-    second scratch game folder, press Repair; it refuses with "points into another game
+  - [x] **In-app (Linux):** on a scratch install with `GenshinImpact_Data/Plugins` linked into a
+    second scratch game folder, press Update Game; it refuses with "points into another game
     installation", naming the link, and neither folder changes.
-  - [ ] **In-app (Linux):** same with a broken link inside `GenshinImpact_Data`; Repair refuses
-    with "its target cannot be found".
+  - [x] **In-app (Linux):** same with a broken link inside `GenshinImpact_Data`; Update Game
+    refuses with "its target cannot be found".
   - [ ] **In-app (Linux):** on a scratch install with its data folder linked onto another drive,
     press Repair; it repairs through the link with no disk space refusal, and the files land on
     the other drive.
