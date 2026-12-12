@@ -73,7 +73,7 @@
   "home.folder_missing_title": "게임 폴더 없음",
   "home.game_installation": "게임 설치",
   "home.game_running": "게임이 실행 중이에요!",
-  "home.install_game": "게임 설치",
+  "home.install_game": "게임 설치/찾기",
   "home.job_failed_title": "{job} 실패",
   "home.job_phase": "{job}: {phase}",
   "home.loading_background": "배경화면 이미지 로딩중",

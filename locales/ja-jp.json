@@ -73,7 +73,7 @@
   "home.folder_missing_title": "ゲームフォルダーが見つかりません",
   "home.game_installation": "インストール",
   "home.game_running": "ゲーム実行中！",
-  "home.install_game": "ゲームをインストール",
+  "home.install_game": "ゲームをインストール/紐づけ",
   "home.job_failed_title": "{job}に失敗しました",
   "home.job_phase": "{job}：{phase}",
   "home.loading_background": "背景画像を読み込み中",

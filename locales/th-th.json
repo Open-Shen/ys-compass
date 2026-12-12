@@ -73,7 +73,7 @@
   "home.folder_missing_title": "ไม่พบโฟลเดอร์เกม",
   "home.game_installation": "การติดตั้งเกม",
   "home.game_running": "เกมกำลังดำเนินอยู่",
-  "home.install_game": "ติดตั้งเกม",
+  "home.install_game": "ติดตั้ง/ค้นหาเกม",
   "home.job_failed_title": "{job} ล้มเหลว",
   "home.job_phase": "{job}: {phase}",
   "home.loading_background": "กำลังโหลดภาพพื้นหลัง",

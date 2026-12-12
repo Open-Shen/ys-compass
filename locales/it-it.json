@@ -73,7 +73,7 @@
   "home.folder_missing_title": "Cartella del gioco mancante",
   "home.game_installation": "Installazione del Gioco",
   "home.game_running": "Il gioco è aperto!",
-  "home.install_game": "Installa gioco",
+  "home.install_game": "Installa/Individua Gioco",
   "home.job_failed_title": "{job} non riuscito",
   "home.job_phase": "{job}: {phase}",
   "home.loading_background": "Caricamento immagine di sfondo",

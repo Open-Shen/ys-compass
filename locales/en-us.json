@@ -73,7 +73,7 @@
   "home.folder_missing_title": "Game Folder Missing",
   "home.game_installation": "Game Installation",
   "home.game_running": "Game is Running!",
-  "home.install_game": "Install Game",
+  "home.install_game": "Install/Locate Game",
   "home.job_failed_title": "{job} Failed",
   "home.job_phase": "{job}: {phase}",
   "home.loading_background": "Loading Background Image",

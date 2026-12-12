@@ -73,7 +73,7 @@
   "home.folder_missing_title": "找不到游戏文件夹",
   "home.game_installation": "游戏安装",
   "home.game_running": "游戏正在运行！",
-  "home.install_game": "安装游戏",
+  "home.install_game": "安装/定位游戏",
   "home.job_failed_title": "{job}失败",
   "home.job_phase": "{job}：{phase}",
   "home.loading_background": "正在加载背景图片",

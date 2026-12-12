@@ -73,7 +73,7 @@
   "home.folder_missing_title": "Папка игры не найдена",
   "home.game_installation": "Установка игры",
   "home.game_running": "Игра запущена!",
-  "home.install_game": "Установить игру",
+  "home.install_game": "Установить/найти игру",
   "home.job_failed_title": "{job}: ошибка",
   "home.job_phase": "{job}: {phase}",
   "home.loading_background": "Загрузка фонового изображения",

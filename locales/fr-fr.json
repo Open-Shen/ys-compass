@@ -73,7 +73,7 @@
   "home.folder_missing_title": "Dossier du jeu introuvable",
   "home.game_installation": "Installation du jeu",
   "home.game_running": "Jeu en cours d'exécution !",
-  "home.install_game": "Installer le jeu",
+  "home.install_game": "Installer/Localiser le jeu",
   "home.job_failed_title": "{job} : échec",
   "home.job_phase": "{job} : {phase}",
   "home.loading_background": "Chargement de l'image d'arrière-plan",

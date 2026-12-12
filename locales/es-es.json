@@ -73,7 +73,7 @@
   "home.folder_missing_title": "Falta la carpeta del juego",
   "home.game_installation": "Instalación del Juego",
   "home.game_running": "¡Juego en ejecución!",
-  "home.install_game": "Instalar juego",
+  "home.install_game": "Instalar/Localizar el Juego",
   "home.job_failed_title": "{job}: error",
   "home.job_phase": "{job}: {phase}",
   "home.loading_background": "Cargando Imagen de Fondo",
