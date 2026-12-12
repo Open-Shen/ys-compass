@@ -34,7 +34,7 @@ pub struct LaunchPlan {
     pub args: Vec<String>,
     pub edition: Option<Edition>,
     pub mods: Plan,
-    /// Set only for a Global install in an Open Shen mode with the GM panel on.
+    /// Should the launch place the GM panel? Only a Global install in an Open Shen mode can.
     pub gm_overlay: bool,
 }
 
@@ -1541,19 +1541,20 @@ mod tests {
             (LocalServer, Some(Region::Cn), false, "cn"),
             (LocalServer, None, false, "an unread region"),
         ];
+
         for (mode, region, planned, case) in cases {
-            let mut gm = settings::Install {
+            let mut install = settings::Install {
                 gm_overlay: true,
                 hosted_address: Some("play.example.org".to_owned()),
                 ..install(mode)
             };
-            gm.region = region.map_or_else(|| Lenient::Unknown("mars".into()), Lenient::Known);
 
-            let plan = launch_plan(&gm, &[], LOCAL).expect("plans");
+            install.region = region.map_or_else(|| Lenient::Unknown("mars".into()), Lenient::Known);
+            let plan = launch_plan(&install, &[], LOCAL).expect("plans");
             assert_eq!(plan.gm_overlay, planned, "{case}");
 
-            gm.gm_overlay = false;
-            let plan = launch_plan(&gm, &[], LOCAL).expect("plans");
+            install.gm_overlay = false;
+            let plan = launch_plan(&install, &[], LOCAL).expect("plans");
             assert!(!plan.gm_overlay, "{case}, switched off");
         }
     }
