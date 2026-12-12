@@ -46,20 +46,23 @@ pub async fn download(
 pub(crate) async fn blocking<T: Send + 'static>(
     job: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, JoinError> {
-    let user_agent = format!(
-        "ys-compass/{} ({}-{})",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
     // Refused after the first call, which already set ours.
-    let _ = net::set_user_agent(user_agent);
+    let _ = net::set_user_agent(user_agent());
 
     tokio::task::spawn_blocking(job).await
 }
 
+pub(crate) fn user_agent() -> String {
+    format!(
+        "ys-compass/{} ({}-{})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )
+}
+
 /// Refuses a bad version as soon as the manifest arrives, before any download.
-fn check_versions(manifest: &Manifest) -> Result<(), AutopatchError> {
+pub(crate) fn check_versions(manifest: &Manifest) -> Result<(), AutopatchError> {
     let unsafe_version = manifest
         .versions
         .iter()

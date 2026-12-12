@@ -405,3 +405,9 @@ Every locale needs native review.
 
 - game_settings.hosted_checking, game_settings.hosted_online, game_settings.hosted_offline: new. The line under Game Settings' Hosted Server Address box while Compass asks the server for its `server.json`, then whether it answered. Collapse has no match; hosted_checking reuses each locale's network.detecting. ru-ru "в сети"/"не в сети", zh-tw 在線上 and the id-id, it-it, pt-pt and de-de loanwords online/offline need native review.
 - game_settings.hosted_unreachable: new, with {first}, {second} and {third} the three origins a bare host was tried at (https://host, http://host, http://host:8080). The same sentence shows under the box and in the notification when a launch is refused. Modelled on home.update_check_failed_detail in each locale; every locale needs native review, pt-pt included, since it's worded in pt-BR like the rest of that file.
+
+## Every locale: GM panel download
+
+- mods.gm_downloading ({percent}), mods.gm_failed: new, under the Mods page's GM panel switch and Quick Settings' Enable GM UI. They follow launch_options.downloading_percent and launch_options.download_failed in each locale. "GM Panel" is a name, so en-us and id-id keep its Title Case inside the sentence; the other locales use their own casing for it, the same in both keys. Every locale needs native review.
+- mods.gm_installed, mods.gm_not_installed: new, the GM panel's caption under both switches while it isn't downloading. Copied from settings.ffmpeg_installed and settings.ffmpeg_not_installed (Collapse's SettingsPage.VideoBackground_FFmpegInstallStatus_Installed and _NotInstalled), so they carry the same review flags.
+- mods.gm_unavailable: removed, now that the panel can be downloaded.

@@ -183,8 +183,8 @@ remove. Every library call runs on the background executor.
 
 - Rows, top to bottom: the client patch, the GM panel, then the library. The patch row is no
   toggle: it says whether the install's server mode loads it; the mode itself is picked in the
-  band. The GM panel row shows only for Global installs in an Open Shen mode (`004`), with its
-  toggle disabled until autopatch serves it (`008`, item 7).
+  band. The GM panel row shows only for Global 7.2 installs in an Open Shen mode (`004`, "GM
+  panel download"), with a live toggle that downloads it and a caption in every state.
 - A library row: the name in SemiBold, how it loads as a caption, a `ToggleSwitch` for this
   install and a round remove button. A mod with nothing that loads on the install's target (`plan`
   skips it) isn't shown, as `DESIGN.md` asks; adding one on such an install says where it shows
@@ -228,3 +228,5 @@ enabled ids and the game folder guard, a launch with `others_enabled` off placin
 old mods table reading it as on. The rest is in-app (MOD-3).
 
 [12-11-2026] On Windows the game starts through the elevated broker (`004`, "Elevated broker"); companions don't. Each still goes through `launch_elevated` with its own prompt, as above, and a launch with a wrapping companion asks for no broker.
+
+[12-11-2026] (23:45:00) The GM panel row's switch works now that autopatch serves the panel (`008`, item 7): see `004`, "GM panel download".

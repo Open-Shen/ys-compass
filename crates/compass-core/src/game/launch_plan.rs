@@ -9,6 +9,7 @@ use open_shen_install::astrolabe::{self, Note};
 use tracing::{debug, warn};
 
 use super::{GameError, Install};
+use crate::hyp::Region;
 use crate::mods::{self, InstallMods, Mod, ModsError, Placement, Plan, Target};
 use crate::openshen::patch_config::{self, Change, PatchConfigError};
 use crate::openshen::swap::PatchSwap;
@@ -33,6 +34,8 @@ pub struct LaunchPlan {
     pub args: Vec<String>,
     pub edition: Option<Edition>,
     pub mods: Plan,
+    /// Should a Global Open Shen launch place the GM panel, once it finds a 7.2 client?
+    pub gm_overlay: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -145,10 +148,15 @@ pub fn launch_plan(
         _ => Target::OpenShen,
     };
 
+    let gm_overlay = install.gm_overlay
+        && target == Target::OpenShen
+        && install.region.known() == Some(&Region::Global);
+
     Ok(LaunchPlan {
         args,
         edition: mode.patch_edition(),
         mods: mods::plan(&enabled, target)?,
+        gm_overlay,
     })
 }
 
@@ -174,6 +182,8 @@ pub fn stage(
         refuse_leftover_patch(game)?;
     }
 
+    let without_theirs = unrecorded_gm_overlay(game, mods);
+    let mods = without_theirs.as_ref().unwrap_or(mods);
     let staged = place(game, mods, client, backup_root, files, persist);
     if staged.is_err()
         && let Err(error) = settle(game, backup_root, files, persist)
@@ -182,6 +192,60 @@ pub fn stage(
     }
 
     staged
+}
+
+/// Takes out a GM panel no record names when it's the kept one; any other is the user's.
+///
+/// With the user's in the way, the launch places neither our panel nor our entry.
+fn unrecorded_gm_overlay(game: &Install, mods: &Plan) -> Option<Plan> {
+    let found = game.folder().join(patch_config::GM_OVERLAY);
+    if found.symlink_metadata().is_err() {
+        return None;
+    }
+
+    if is_kept_gm_overlay(&found, mods.kept_gm_overlay.as_deref()) {
+        warn!(
+            "taking out {}, Compass placed it but lost the record",
+            found.display()
+        );
+        let Err(error) = remove_gm_overlay(game, &found) else {
+            return None;
+        };
+        warn!("couldn't take out {}: {error}", found.display());
+    }
+
+    let planned = mods
+        .chainload
+        .iter()
+        .any(|entry| entry == patch_config::GM_OVERLAY);
+    if !planned {
+        return None;
+    }
+
+    warn!("leaving {} alone, Compass didn't place it", found.display());
+
+    Some(mods.without_gm_overlay())
+}
+
+/// Is `found` byte for byte the kept panel?
+fn is_kept_gm_overlay(found: &Path, kept: Option<&Path>) -> bool {
+    let hash = |path: &Path| astrolabe::sha256_file(path).ok();
+    kept.and_then(hash)
+        .is_some_and(|kept| hash(found) == Some(kept))
+}
+
+fn remove_gm_overlay(game: &Install, found: &Path) -> Result<(), LaunchFilesError> {
+    let config = game.folder().join(PATCH_CONFIG);
+    patch_config::set_chainload_in_file(&config, patch_config::GM_OVERLAY, Change::Remove)?;
+
+    fs::remove_file(found)?;
+
+    // Only an empty `mods` folder goes, so the next placement records it as its own.
+    if let Some(mods_dir) = found.parent() {
+        fs::remove_dir(mods_dir).ok();
+    }
+
+    Ok(())
 }
 
 fn place(
@@ -1498,5 +1562,134 @@ mod tests {
             fs::read_to_string(bench.path(PATCH_CONFIG)).expect("config"),
             theirs
         );
+    }
+
+    #[test]
+    fn the_gm_panel_is_planned_only_for_a_global_install_in_an_open_shen_mode() {
+        use ServerMode::{Hosted, LocalServer, Official, Offline};
+
+        let cases = [
+            (Official, Some(Region::Global), false, "official"),
+            (Offline, Some(Region::Global), true, "offline"),
+            (Hosted, Some(Region::Global), true, "hosted"),
+            (LocalServer, Some(Region::Global), true, "local"),
+            (LocalServer, Some(Region::Cn), false, "cn"),
+            (LocalServer, None, false, "an unread region"),
+        ];
+
+        for (mode, region, planned, case) in cases {
+            let mut install = settings::Install {
+                gm_overlay: true,
+                hosted_address: Some("play.example.org".to_owned()),
+                ..install(mode)
+            };
+
+            install.region = region.map_or_else(|| Lenient::Unknown("mars".into()), Lenient::Known);
+            let plan = launch_plan(&install, &[], LOCAL).expect("plans");
+            assert_eq!(plan.gm_overlay, planned, "{case}");
+
+            install.gm_overlay = false;
+            let plan = launch_plan(&install, &[], LOCAL).expect("plans");
+            assert!(!plan.gm_overlay, "{case}, switched off");
+        }
+    }
+
+    #[test]
+    fn a_gm_launch_places_the_panel_and_its_entry_then_takes_both_out() {
+        let bench = Bench::new();
+        let panel = bench.client.with_file_name("gm_overlay.dll");
+        fs::write(&panel, b"the GM panel").expect("panel");
+        let mut plan = bench.open_shen_plan();
+        plan.mods.add_gm_overlay(panel);
+        let mut files = LaunchFiles::default();
+
+        bench.stage(&plan, &mut files);
+
+        assert_eq!(
+            fs::read(bench.path(patch_config::GM_OVERLAY)).expect("placed"),
+            b"the GM panel"
+        );
+        let config = fs::read_to_string(bench.path(PATCH_CONFIG)).expect("config");
+        assert!(config.contains(patch_config::GM_OVERLAY), "{config}");
+
+        bench.settle(&mut files);
+
+        bench.assert_vanilla();
+        let config = fs::read_to_string(bench.path(PATCH_CONFIG)).unwrap_or_default();
+        assert!(!config.contains("gm_overlay"), "{config}");
+        assert!(files.is_clean(), "record cleared: {files:?}");
+    }
+
+    #[test]
+    fn a_gm_panel_already_in_the_game_folder_is_left_alone_and_the_launch_goes_on() {
+        let bench = Bench::new();
+        let panel = bench.client.with_file_name("gm_overlay.dll");
+        fs::write(&panel, b"the GM panel").expect("panel");
+        let theirs = bench.path(patch_config::GM_OVERLAY);
+        fs::create_dir_all(theirs.parent().expect("mods dir")).expect("mods dir");
+        fs::write(&theirs, b"their own GM panel").expect("theirs");
+        let config = bench.path(PATCH_CONFIG);
+        patch_config::set_chainload_in_file(&config, patch_config::GM_OVERLAY, Change::Add)
+            .expect("their entry");
+        let mut plan = bench.open_shen_plan();
+        plan.mods.add_gm_overlay(panel.clone());
+        plan.mods.kept_gm_overlay = Some(panel);
+        let mut files = LaunchFiles::default();
+
+        bench.stage(&plan, &mut files);
+
+        assert_eq!(bench.astrolabe(), CLIENT, "patched");
+        assert_eq!(fs::read(&theirs).expect("theirs"), b"their own GM panel");
+
+        bench.settle(&mut files);
+
+        assert_eq!(
+            fs::read(&theirs).expect("theirs"),
+            b"their own GM panel",
+            "kept"
+        );
+        let text = fs::read_to_string(&config).expect("config");
+        assert!(
+            text.contains(patch_config::GM_OVERLAY),
+            "their entry kept: {text}"
+        );
+        assert!(files.is_clean(), "record cleared: {files:?}");
+    }
+
+    #[test]
+    fn an_unrecorded_gm_panel_matching_the_kept_one_goes_with_its_entry_switch_on_or_off() {
+        for switched_on in [false, true] {
+            let bench = Bench::new();
+            let kept = bench.client.with_file_name("gm_overlay.dll");
+            fs::write(&kept, b"the GM panel").expect("kept");
+            let lost = bench.path(patch_config::GM_OVERLAY);
+            fs::create_dir_all(lost.parent().expect("mods dir")).expect("mods dir");
+            fs::write(&lost, b"the GM panel").expect("a lost record's panel");
+            let config = bench.path(PATCH_CONFIG);
+            patch_config::set_chainload_in_file(&config, patch_config::GM_OVERLAY, Change::Add)
+                .expect("a lost record's entry");
+            let mut plan = bench.open_shen_plan();
+            if switched_on {
+                plan.mods.add_gm_overlay(kept.clone());
+            }
+            plan.mods.kept_gm_overlay = Some(kept);
+            let mut files = LaunchFiles::default();
+
+            bench.stage(&plan, &mut files);
+
+            assert_eq!(lost.exists(), switched_on, "placed again only when on");
+            let text = fs::read_to_string(&config).expect("config");
+            assert_eq!(
+                text.contains(patch_config::GM_OVERLAY),
+                switched_on,
+                "listed only when on: {text}"
+            );
+
+            bench.settle(&mut files);
+
+            bench.assert_vanilla();
+            let text = fs::read_to_string(&config).unwrap_or_default();
+            assert!(!text.contains("gm_overlay"), "on {switched_on}: {text}");
+        }
     }
 }

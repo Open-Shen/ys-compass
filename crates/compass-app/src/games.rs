@@ -22,6 +22,7 @@ use compass_core::jobs::{Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::{self, WriteOutcome};
+use compass_core::openshen::gm::{self, GmError};
 use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, fetch_client};
@@ -104,6 +105,32 @@ pub(crate) enum RunnerDownload {
     /// Bytes done and total.
     Running(u64, u64),
     Failed,
+}
+
+/// The GM panel download either switch or a launch starts, one at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GmDownload {
+    Missing,
+    Kept,
+    /// Bytes done and total, 0 while the total is unknown.
+    Running(u64, u64),
+    /// Only with no panel kept, since a kept one stands in for a failed update.
+    Failed,
+}
+
+/// Does any install still want the GM panel, by its download's stop flag?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GmWanted {
+    Still,
+    NoLonger,
+}
+
+/// The GM panel download, held here so a rebuilt page doesn't drop it.
+struct GmTasks {
+    _run: RuntimeTask<()>,
+    _follow: Task<()>,
+    /// Set once no install wants the panel, so the download stops at its next chunk.
+    stop: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Debug)]
@@ -315,12 +342,14 @@ pub(crate) struct Games {
     runner_download: RunnerDownload,
     /// The download and the task that follows it, held here so a rebuilt page doesn't drop them.
     runner_tasks: Option<(RuntimeTask<()>, Task<()>)>,
+    gm_download: GmDownload,
+    gm_tasks: Option<GmTasks>,
 }
 
 impl EventEmitter<GamesEvent> for Games {}
 
 impl Games {
-    pub(crate) fn new(store: Entity<SettingsStore>) -> Self {
+    pub(crate) fn new(store: Entity<SettingsStore>, cx: &App) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(HTTP_CONNECT_TIMEOUT)
             .read_timeout(HTTP_READ_TIMEOUT)
@@ -329,6 +358,12 @@ impl Games {
                 warn!("can't set up the HTTP client, using one without timeouts: {error}");
                 reqwest::Client::new()
             });
+
+        let gm_download = if gm::gm_file(store.read(cx).data_dir()).is_file() {
+            GmDownload::Kept
+        } else {
+            GmDownload::Missing
+        };
 
         Self {
             client: HypClient::new(http.clone()),
@@ -344,6 +379,8 @@ impl Games {
             steamrt_lock: Arc::default(),
             runner_download: RunnerDownload::Idle,
             runner_tasks: None,
+            gm_download,
+            gm_tasks: None,
         }
     }
 
@@ -466,6 +503,108 @@ impl Games {
 
         self.runner_download = RunnerDownload::Running(0, 0);
         self.runner_tasks = Some((run, follow));
+        cx.notify();
+    }
+
+    pub(crate) fn gm_download(&self) -> GmDownload {
+        self.gm_download
+    }
+
+    /// Turns the install's GM panel on and fetches it, so the next launch finds it.
+    pub(crate) fn enable_gm_overlay(&mut self, id: &InstallId, cx: &mut Context<'_, Self>) {
+        self.change_install(id, |install| install.gm_overlay = true, cx);
+        self.fetch_gm(cx);
+    }
+
+    /// Turns the install's GM panel off, and stops its download once no install wants it.
+    pub(crate) fn disable_gm_overlay(&self, id: &InstallId, cx: &mut App) {
+        self.change_install(id, |install| install.gm_overlay = false, cx);
+
+        let installs = &self.store.read(cx).settings().installs;
+        let wanted = installs.iter().any(|install| install.gm_overlay);
+        if let Some(tasks) = &self.gm_tasks
+            && !wanted
+        {
+            tasks.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn change_install(&self, id: &InstallId, change: impl FnOnce(&mut Install), cx: &mut App) {
+        self.store.update(cx, |store, cx| {
+            store.update_installs(
+                |installs| {
+                    if let Some(install) = installs.iter_mut().find(|install| install.id == *id) {
+                        change(install);
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
+    /// Reads as running once the download starts, so finding the kept panel current stays quiet.
+    fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
+        // Turned back on before the stopped download noticed, so it carries on.
+        if let Some(tasks) = &self.gm_tasks {
+            tasks.stop.store(false, Ordering::Relaxed);
+            return;
+        }
+
+        let data_dir = self.data_dir(cx).to_owned();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let (progress_sender, mut progress) = watch::channel((0_u64, 0_u64));
+        let (done_sender, done) = oneshot::channel();
+        let run = runtime::spawn(cx, async move {
+            let report = move |current, total: Option<u64>| {
+                progress_sender.send_replace((current, total.unwrap_or(0)));
+                if stopped.load(Ordering::Relaxed) {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            };
+            done_sender.send(gm::fetch(&data_dir, report).await).ok();
+        });
+
+        let follow = cx.spawn(async move |this, cx| {
+            while progress.changed().await.is_ok() {
+                let (current, total) = *progress.borrow_and_update();
+                let updated = this.update(cx, |games, cx| {
+                    games.gm_download = GmDownload::Running(current, total);
+                    cx.notify();
+                });
+
+                if updated.is_err() {
+                    return;
+                }
+            }
+
+            let done = done.await.ok();
+            this.update(cx, |games, cx| {
+                let stopped = games
+                    .gm_tasks
+                    .take()
+                    .is_some_and(|tasks| tasks.stop.load(Ordering::Relaxed));
+                let wanted = if stopped {
+                    GmWanted::NoLonger
+                } else {
+                    GmWanted::Still
+                };
+                match gm_finished(done, wanted) {
+                    Some(download) => games.gm_download = download,
+                    None => games.fetch_gm(cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+
+        if self.gm_download == GmDownload::Failed {
+            self.gm_download = GmDownload::Missing;
+        }
+
+        self.gm_tasks = Some(GmTasks { _run: run, _follow: follow, stop });
         cx.notify();
     }
 
@@ -778,6 +917,7 @@ impl Games {
             progress: runtime_sender,
         };
         let (cancel, cancelled) = watch::channel(false);
+        let (gm_sender, gm_wanted) = oneshot::channel();
         let (done_sender, done) = oneshot::channel();
         let launched = install.clone();
         let run = runtime::spawn(cx, async move {
@@ -788,6 +928,7 @@ impl Games {
                 download,
                 cancelled,
                 state_sender,
+                gm_sender,
             );
             done_sender.send(ended.await).ok();
         });
@@ -795,6 +936,14 @@ impl Games {
         let session = Session { started: None, step: None, cancel, _run: run };
         self.sessions.insert(install.id.clone(), session);
         cx.notify();
+
+        // The launch places the kept panel, so an update it finds lands for the next one.
+        cx.spawn(async move |this, cx| {
+            if gm_wanted.await.is_ok() {
+                this.update(cx, Self::fetch_gm).ok();
+            }
+        })
+        .detach();
 
         let id = install.id.clone();
         cx.spawn(async move |this, cx| {
@@ -1386,6 +1535,7 @@ async fn run_launch(
     download: RuntimeDownload,
     mut cancelled: watch::Receiver<bool>,
     state: watch::Sender<GameState>,
+    gm_wanted: oneshot::Sender<()>,
 ) -> (Result<GameState, LaunchError>, Option<LaunchFilesError>) {
     let game = match open_or_prepare(launched.folder.clone(), None).await {
         Ok(game) => game,
@@ -1396,8 +1546,10 @@ async fn run_launch(
     let mut files = launch_files(&launched);
     let launch_step = download.progress.clone();
     let result = async {
+        let fetch_cancelled = cancelled.clone();
         let ready = async {
-            let (plan, client) = plan_and_fetch(&launched, &data_dir).await?;
+            let (plan, client) =
+                plan_and_fetch(&launched, &game, &data_dir, fetch_cancelled, gm_wanted).await?;
             let prepared = prepare(&launched, &data_dir, download).await?;
             Ok::<_, LaunchError>((plan, client, prepared))
         };
@@ -1447,15 +1599,37 @@ async fn run_launch(
     .await;
 
     let restored = settle_files(game, backup_root, files, persist).await.err();
+    gm::remove_launch_copy(&data_dir, &launched.id.0).await;
+
     (result, restored)
 }
 
-/// Plans the launch and fetches the client patch it needs.
+/// What a finished GM panel download leaves, or `None` when it should run again.
+///
+/// A download stopped by a switch that's since back on runs again.
+fn gm_finished(fetched: Option<Result<PathBuf, GmError>>, wanted: GmWanted) -> Option<GmDownload> {
+    match (fetched, wanted) {
+        (Some(Ok(_)), _) => Some(GmDownload::Kept),
+        (Some(Err(error)), GmWanted::Still) if error.is_cancelled() => None,
+        (Some(Err(error)), GmWanted::Still) => {
+            warn!("GM panel download failed: {error}");
+            Some(GmDownload::Failed)
+        }
+        (Some(Err(_)), GmWanted::NoLonger) | (None, _) => Some(GmDownload::Missing),
+    }
+}
+
+/// Plans the launch and fetches the client patch and GM panel it needs.
+///
+/// A GM panel it can't have leaves it out; the game starts without it.
 async fn plan_and_fetch(
     install: &Install,
+    game: &game::Install,
     data_dir: &Path,
+    cancelled: watch::Receiver<bool>,
+    gm_wanted: oneshot::Sender<()>,
 ) -> Result<(LaunchPlan, Option<PathBuf>), LaunchError> {
-    let plan = {
+    let mut plan = {
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
     };
@@ -1464,6 +1638,23 @@ async fn plan_and_fetch(
         Some(edition) => Some(fetch_client(data_dir, edition).await?),
         None => None,
     };
+
+    plan.mods.kept_gm_overlay = Some(gm::gm_file(data_dir));
+
+    let gm_fits = plan.gm_overlay && {
+        let game = game.clone();
+        let version = tokio::task::spawn_blocking(move || game.installed_version()).await;
+        gm::fits(
+            install.region.known(),
+            version.ok().and_then(Result::ok).flatten(),
+        )
+    };
+    if gm_fits {
+        gm_wanted.send(()).ok();
+        if let Some(panel) = gm::for_launch(data_dir, &install.id.0, cancelled).await {
+            plan.mods.add_gm_overlay(panel);
+        }
+    }
 
     Ok((plan, client))
 }
@@ -2859,5 +3050,35 @@ mod tests {
             next_install_id(&mut settings, Region::Bilibili).0,
             "bilibili-6"
         );
+    }
+
+    #[test]
+    fn a_gm_download_stopped_then_turned_back_on_runs_again() {
+        use GmWanted::{NoLonger, Still};
+
+        let cancelled = || {
+            Some(Err(GmError::Autopatch(AutopatchError::Install(
+                open_shen_install::Error::Cancelled,
+            ))))
+        };
+        let failed = || Some(Err(GmError::Schema(2)));
+        let kept = || Some(Ok(PathBuf::from("gm/gm_overlay.dll")));
+        let cases = [
+            (cancelled(), Still, None, "back on"),
+            (
+                cancelled(),
+                NoLonger,
+                Some(GmDownload::Missing),
+                "still off",
+            ),
+            (failed(), Still, Some(GmDownload::Failed), "failed"),
+            (failed(), NoLonger, Some(GmDownload::Missing), "off"),
+            (kept(), Still, Some(GmDownload::Kept), "kept"),
+            (None, Still, Some(GmDownload::Missing), "dropped"),
+        ];
+
+        for (fetched, wanted, left, case) in cases {
+            assert_eq!(gm_finished(fetched, wanted), left, "{case}");
+        }
     }
 }

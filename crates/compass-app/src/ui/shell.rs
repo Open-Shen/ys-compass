@@ -128,11 +128,12 @@ impl OpenShen {
     /// The pages for the install on show, and what redraws the shell as the server starts or stops.
     fn new(
         store: &Entity<SettingsStore>,
+        games: &Entity<Games>,
         window: &mut Window,
         cx: &mut Context<'_, Shell>,
     ) -> (Self, Subscription) {
         let shown = shown_install(store.read(cx).settings()).map(|install| install.id.clone());
-        let mods = cx.new(|cx| ModsPage::new(store.clone(), shown.clone(), cx));
+        let mods = cx.new(|cx| ModsPage::new(store.clone(), games.clone(), shown.clone(), cx));
         let server = cx.new(|cx| ServerPage::new(store.clone(), shown, cx));
         let network = cx.new(|cx| NetworkPage::new(store.clone(), server.clone(), window, cx));
         let observer = cx.observe(&server, |shell, server, cx| {
@@ -274,7 +275,7 @@ impl Shell {
             }
         });
 
-        let (open_shen, server_observer) = OpenShen::new(&store, window, cx);
+        let (open_shen, server_observer) = OpenShen::new(&store, &games, window, cx);
         subscriptions.push(server_observer);
 
         let applied = store.read(cx).settings().launcher.clone();
@@ -372,7 +373,7 @@ impl Shell {
         let id = install.as_ref().map(|install| install.id.clone());
         self.open_shen
             .mods
-            .update(cx, |mods, _| mods.select_install(id.clone()));
+            .update(cx, |mods, cx| mods.select_install(id.clone(), cx));
         self.open_shen
             .server
             .update(cx, |server, _| server.select_install(id));

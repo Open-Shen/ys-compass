@@ -224,6 +224,8 @@ pub struct Install {
     #[serde(deserialize_with = "server_mode")]
     pub server_mode: Lenient<ServerMode>,
     pub hosted_address: Option<String>,
+    /// Should an Open Shen launch of a Global install load the GM panel?
+    pub gm_overlay: bool,
     /// Should Compass stop offering updates for this install?
     pub version_hold: bool,
     pub launch_args: Vec<String>,
@@ -250,6 +252,7 @@ impl Default for Install {
             region: Lenient::Known(Region::Global),
             server_mode: Lenient::default(),
             hosted_address: None,
+            gm_overlay: false,
             version_hold: false,
             launch_args: Vec::new(),
             env: BTreeMap::new(),
@@ -589,6 +592,7 @@ mod tests {
                 region: Lenient::Known(Region::Cn),
                 server_mode: Lenient::Known(ServerMode::Hosted),
                 hosted_address: Some("play.example.net:443".to_owned()),
+                gm_overlay: true,
                 version_hold: true,
                 launch_args: vec!["-screen-fullscreen".to_owned(), "0".to_owned()],
                 env: BTreeMap::from([("DXVK_HUD".to_owned(), "fps".to_owned())]),

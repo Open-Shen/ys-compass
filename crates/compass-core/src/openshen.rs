@@ -2,6 +2,7 @@
 
 pub mod autopatch;
 pub mod config;
+pub mod gm;
 pub mod hosted;
 pub mod local;
 pub mod offline;
