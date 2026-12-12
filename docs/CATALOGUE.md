@@ -60,8 +60,8 @@ lists every check nobody has run yet.
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
     region isn't installed!", and Quick Settings hides Repair Game.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
-    with "Install Game"; Install Game opens the install flow and Quick Settings' Change Game
-    Location opens a folder picker.
+    with "Install/Locate Game"; Install/Locate Game opens the install flow and Quick Settings'
+    Change Game Location opens a folder picker.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's Start Game has focus.
   - [ ] **In-app (Linux):** on Home, Enter runs Start Game's action without a click first.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
@@ -80,8 +80,8 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** after a dismiss, Escape still closes the drawer.
   - [ ] **In-app (Linux):** after Tab to Clear All Notifications and Enter, Escape still closes
     the drawer.
-  - [ ] **In-app (Linux):** the bell also lists finished and cancelled jobs and launch failures,
-    newest first, each with the bold name, its age and text: finished and cancelled ones behind
+  - [ ] **In-app (Linux):** the bell also lists finished and canceled jobs and launch failures,
+    newest first, each with the bold name, its age and text: finished and canceled ones behind
     the accent info glyph, failures behind the red error glyph.
   - [x] **In-app (Linux):** with nothing to show, the drawer centres "No new notifications" in
     large faded type.
@@ -109,7 +109,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** turn High Contrast on; the band, rail, caption pill and smoke turn
     opaque with full-strength text, in dark and light, and keyboard focus shows a ring.
   - [ ] **In-app (Linux):** press Ctrl+Q while an install downloads into a scratch folder; a
-    dialog asks first, Keep Running leaves the job going, and Exit stops it, then exits.
+    dialog asks first, No, Cancel leaves the job going, and Yes stops it, then exits.
 - [x] **APP-2** Single instance: a second launch raises the running window and exits.
   - [ ] **In-app (Linux):** with Compass running, start it again; the second process exits and
     the first window is raised or marked urgent.
@@ -124,7 +124,7 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with "On Window Close" set to Minimize, the close button
     minimizes instead of quitting.
   - [ ] **In-app (Linux):** Ctrl+Q quits from any page, and so does "Exit YS Compass" under App
-    Behaviour.
+    Behavior.
   - [ ] **In-app (Windows):** same.
   - [ ] **In-app (Linux):** with the data folder read-only, toggle High Contrast; the theme
     follows and an "Unable to save settings" notification appears.
@@ -175,11 +175,11 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** two installs with the same name are told apart by their folder names.
   - [x] **In-app (Linux):** Ctrl+1 and Ctrl+2 show the first and second install; Ctrl+3 with two
     listed does nothing.
-  - [x] **In-app (Linux):** "Add an Install…" shows Install Game with the region combo in the
+  - [x] **In-app (Linux):** "Add an Install…" shows Install/Locate Game with the region combo in the
     second half; pick Mainland China and `compass.toml` reads `region = "cn"`. The install combo
     then picks a listed install again, back on its own region.
-  - [ ] **In-app (Linux):** after "Add an Install…", cancel the install flow; Install Game stays on
-    show.
+  - [ ] **In-app (Linux):** after "Add an Install…", cancel the install flow; Install/Locate Game
+    stays on show.
   - [x] **In-app (Linux):** open the server mode combo; Official, Offline, Hosted and Local server
     are listed, the install's own checked. Picking Local server writes
     `server_mode = "local_server"` for that install only, and Offline `server_mode = "offline"`.
@@ -192,7 +192,7 @@ lists every check nobody has run yet.
     aligned, the picked region filled with an accent pill at its left, in dark and light.
   - [ ] **In-app (Linux):** with Orca, the open region menu reads the picked region as checked.
   - [ ] **In-app (Linux):** start with a `compass.toml` that has only a Mainland China install and
-    no `region` under `[launcher]`; Home shows that install, not Install Game.
+    no `region` under `[launcher]`; Home shows that install, not Install/Locate Game.
   - [ ] **In-app (Linux):** with a Global install listed, pick "Add an Install…", then Mainland
     China, and locate a scratch CN game folder; Home shows it and both installs are listed.
   - [ ] **In-app (Linux):** switch to an install of a region whose art differs; the old art and
@@ -447,11 +447,11 @@ lists every check nobody has run yet.
 - [ ] **GAME-9** Detect installs: the install flow first looks for the installs other launchers
   know about, offers the shown region's and lists the rest in empty regions.
   - [ ] **In-app (Linux):** with no installs and another launcher's Global install on disk, Home's
-    Install Game offers it in "Existing Installation Detected!"; "Use Existing Installation" lists
-    it as "Genshin Impact (Global)" and Home shows Start Game.
+    Install/Locate Game offers it in "Existing Installation Detected!"; "Use Existing Installation"
+    lists it as "Genshin Impact (Global)" and Home shows Start Game.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
-  - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Install Game lists the
-    CN install, says "Added 1 detected installation." and Global stays on show.
+  - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Install/Locate Game lists
+    the CN install, says "Added 1 detected installation." and Global stays on show.
   - [ ] **In-app (Linux):** with Global listed in an empty folder, Quick Settings' Change Game
     Location on a game folder re-points the Global install with no detection, and Home shows
     Start Game; on a folder another install lists, or a CN game folder, it shows an error
@@ -1137,7 +1137,7 @@ lists every check nobody has run yet.
     Required" info bar.
   - [ ] **In-app (Linux):** with a runner picked, the same install shows "Start Game", and its
     tooltip names the version.
-  - [x] **In-app (Linux):** an empty folder listed for the region shows "Install Game" as one
+  - [x] **In-app (Linux):** an empty folder listed for the region shows "Install/Locate Game" as one
     full-width pill, with no chevron.
   - [ ] **In-app (Linux):** after a failed install, a red-tinted error info bar with the error
     glyph names the failure with Retry, and Retry runs the install again.
