@@ -747,7 +747,7 @@ fn note(id: impl Into<SharedString>, body: String, cx: &App) -> impl IntoElement
 fn builtin_row(
     id: &'static str,
     name: String,
-    detail: Option<String>,
+    detail: String,
     control: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
@@ -766,10 +766,7 @@ fn builtin_row(
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(Text::new_inaccessible(name.into())),
                 )
-                .children(
-                    detail
-                        .map(|detail| note(SharedString::from(format!("{id}-state")), detail, cx)),
-                ),
+                .child(note(SharedString::from(format!("{id}-state")), detail, cx)),
         )
         .children(control)
         .into_any_element()
@@ -794,25 +791,15 @@ fn open_shen_section(
     let gm_panel = target == Target::OpenShen && gm::fits(install.region.known(), version);
 
     section("mods-open-shen", t("nav.open_shen"))
-        .child(builtin_row(
-            "mods-patch",
-            t("mods.patch"),
-            Some(patch),
-            None,
-            cx,
-        ))
+        .child(builtin_row("mods-patch", t("mods.patch"), patch, None, cx))
         .when(gm_panel, |el| el.child(gm_row(install, games, cx)))
 }
 
 fn gm_row(install: &Install, games: &Entity<Games>, cx: &App) -> AnyElement {
-    let download = games.read(cx).gm_download();
-    let detail = gm_caption(download)
-        .or_else(|| (download == GmDownload::Missing).then(|| t("settings.ffmpeg_not_installed")));
-
     builtin_row(
         "mods-gm",
         t("mods.gm_panel"),
-        detail,
+        gm_caption(games.read(cx).gm_download(), install),
         Some(gm_switch(
             "mods-gm-toggle",
             t("mods.gm_panel"),
@@ -849,15 +836,16 @@ pub(super) fn gm_switch(
     .into_any_element()
 }
 
-/// What the GM panel download is doing, when there's anything to say.
-pub(super) fn gm_caption(download: GmDownload) -> Option<String> {
+/// Picks the GM panel's caption, showing a failed download only under a switch that's on.
+pub(super) fn gm_caption(download: GmDownload, install: &Install) -> String {
     match download {
-        GmDownload::Missing | GmDownload::Kept => None,
-        GmDownload::Running(current, total) => Some(tf(
+        GmDownload::Kept => t("mods.gm_installed"),
+        GmDownload::Running(current, total) => tf(
             "mods.gm_downloading",
             &[("percent", &i18n::percent(percent(current, total)))],
-        )),
-        GmDownload::Failed => Some(t("mods.gm_failed")),
+        ),
+        GmDownload::Failed if install.gm_overlay => t("mods.gm_failed"),
+        GmDownload::Missing | GmDownload::Failed => t("mods.gm_not_installed"),
     }
 }
 

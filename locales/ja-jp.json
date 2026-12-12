@@ -298,6 +298,8 @@
   "mods.error_title": "エラー",
   "mods.gm_downloading": "GM パネルをダウンロード中、{percent}",
   "mods.gm_failed": "GM パネルをダウンロードできませんでした。",
+  "mods.gm_installed": "インストール済み",
+  "mods.gm_not_installed": "未インストール",
   "mods.gm_panel": "Open Shen GM パネル",
   "mods.hidden_enabled": "オンですが、このサーバーモードでは読み込まれません。",
   "mods.kind_chainload": "チェーンロード DLL",

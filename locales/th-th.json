@@ -298,6 +298,8 @@
   "mods.error_title": "ข้อผิดพลาด",
   "mods.gm_downloading": "กำลังดาวน์โหลดแผง GM, {percent}",
   "mods.gm_failed": "ไม่สามารถดาวน์โหลดแผง GM ได้",
+  "mods.gm_installed": "ติดตั้งแล้ว",
+  "mods.gm_not_installed": "ยังไม่ได้ติดตั้ง",
   "mods.gm_panel": "แผง GM ของ Open Shen",
   "mods.hidden_enabled": "เปิดอยู่ แต่ไม่โหลดในโหมดเซิร์ฟเวอร์นี้",
   "mods.kind_chainload": "DLL แบบโหลดต่อกัน (chainload)",

@@ -298,6 +298,8 @@
   "mods.error_title": "Error",
   "mods.gm_downloading": "Descargando panel de GM, {percent}",
   "mods.gm_failed": "No se pudo descargar el panel de GM.",
+  "mods.gm_installed": "Instalado",
+  "mods.gm_not_installed": "No instalado",
   "mods.gm_panel": "Panel de GM de Open Shen",
   "mods.hidden_enabled": "Activado, pero no se carga en este modo de servidor.",
   "mods.kind_chainload": "DLL de carga encadenada",

@@ -298,6 +298,8 @@
   "mods.error_title": "Lỗi",
   "mods.gm_downloading": "Đang tải bảng GM, {percent}",
   "mods.gm_failed": "Không thể tải bảng GM.",
+  "mods.gm_installed": "Đã cài đặt",
+  "mods.gm_not_installed": "Chưa cài đặt",
   "mods.gm_panel": "Bảng GM của Open Shen",
   "mods.hidden_enabled": "Đang bật, nhưng không được nạp ở chế độ máy chủ này.",
   "mods.kind_chainload": "DLL nạp chuỗi",

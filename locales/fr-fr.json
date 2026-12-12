@@ -298,6 +298,8 @@
   "mods.error_title": "Erreur",
   "mods.gm_downloading": "Téléchargement du panneau GM, {percent}",
   "mods.gm_failed": "Impossible de télécharger le panneau GM.",
+  "mods.gm_installed": "Installé",
+  "mods.gm_not_installed": "Non installé",
   "mods.gm_panel": "Panneau GM Open Shen",
   "mods.hidden_enabled": "Activé, mais non chargé dans ce mode serveur.",
   "mods.kind_chainload": "DLL en chargement chaîné",

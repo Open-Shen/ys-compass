@@ -298,6 +298,8 @@
   "mods.error_title": "Hata",
   "mods.gm_downloading": "GM paneli indiriliyor, {percent}",
   "mods.gm_failed": "GM paneli indirilemedi.",
+  "mods.gm_installed": "Kurulu",
+  "mods.gm_not_installed": "Kurulu Değil",
   "mods.gm_panel": "Open Shen GM paneli",
   "mods.hidden_enabled": "Etkin, ancak bu sunucu modunda yüklenmiyor.",
   "mods.kind_chainload": "Zincirleme yüklenen DLL",

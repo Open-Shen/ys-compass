@@ -298,6 +298,8 @@
   "mods.error_title": "오류",
   "mods.gm_downloading": "GM 패널 다운로드 중, {percent}",
   "mods.gm_failed": "GM 패널을 다운로드하지 못했습니다.",
+  "mods.gm_installed": "설치됨",
+  "mods.gm_not_installed": "설치되지 않음",
   "mods.gm_panel": "Open Shen GM 패널",
   "mods.hidden_enabled": "켜져 있지만 이 서버 모드에서는 로드되지 않습니다.",
   "mods.kind_chainload": "체인로드 DLL",

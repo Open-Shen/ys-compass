@@ -298,6 +298,8 @@
   "mods.error_title": "Fehler",
   "mods.gm_downloading": "GM-Panel wird heruntergeladen, {percent}",
   "mods.gm_failed": "GM-Panel konnte nicht heruntergeladen werden.",
+  "mods.gm_installed": "Installiert",
+  "mods.gm_not_installed": "Nicht installiert",
   "mods.gm_panel": "Open Shen-GM-Panel",
   "mods.hidden_enabled": "Aktiviert, aber in diesem Servermodus nicht geladen.",
   "mods.kind_chainload": "Chainload-DLL",

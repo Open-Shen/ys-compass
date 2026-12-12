@@ -1587,12 +1587,12 @@ fn custom_server_rows(
 fn gm_ui_switch(install: &Install, games: &Entity<Games>, cx: &App) -> AnyElement {
     let label = t("home.enable_gm_ui");
     let switch = mods::gm_switch("quick-gm-ui", label.clone(), install, games);
-    let caption = mods::gm_caption(games.read(cx).gm_download());
+    let caption = mods::gm_caption(games.read(cx).gm_download(), install);
 
     v_flex()
         .gap(tokens::LABEL_GAP)
         .child(labelled(label, switch))
-        .children(caption.map(|caption| flyout_caption(caption, cx)))
+        .child(flyout_caption(caption, cx))
         .into_any_element()
 }
 

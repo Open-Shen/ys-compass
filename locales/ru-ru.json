@@ -298,6 +298,8 @@
   "mods.error_title": "Ошибка",
   "mods.gm_downloading": "Скачивание GM-панели, {percent}",
   "mods.gm_failed": "Не удалось скачать GM-панель.",
+  "mods.gm_installed": "Установлено",
+  "mods.gm_not_installed": "Не установлено",
   "mods.gm_panel": "GM-панель Open Shen",
   "mods.hidden_enabled": "Включён, но не загружается в этом режиме сервера.",
   "mods.kind_chainload": "DLL цепной загрузки",

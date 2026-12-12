@@ -298,6 +298,8 @@
   "mods.error_title": "Kesalahan",
   "mods.gm_downloading": "Mengunduh Panel GM, {percent}",
   "mods.gm_failed": "Tidak dapat mengunduh Panel GM.",
+  "mods.gm_installed": "Terinstall",
+  "mods.gm_not_installed": "Tidak Terinstall",
   "mods.gm_panel": "Panel GM Open Shen",
   "mods.hidden_enabled": "Aktif, tetapi tidak dimuat dalam mode server ini.",
   "mods.kind_chainload": "DLL chainload",

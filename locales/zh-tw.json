@@ -298,6 +298,8 @@
   "mods.error_title": "錯誤",
   "mods.gm_downloading": "正在下載 GM 面板，{percent}",
   "mods.gm_failed": "無法下載 GM 面板。",
+  "mods.gm_installed": "已安裝",
+  "mods.gm_not_installed": "未安裝",
   "mods.gm_panel": "Open Shen GM 面板",
   "mods.hidden_enabled": "已開啟，但在此伺服器模式中不會載入。",
   "mods.kind_chainload": "鏈式載入 DLL",
