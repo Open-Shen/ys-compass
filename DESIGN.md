@@ -86,7 +86,7 @@ overlays and popup menu.
   Server, Network, Game Settings and App Settings, each below. Game Repair and Game Settings
   cover themselves with Collapse's "isn't installed" overlay (a static 48px ring, the title, a
   SemiBold subtitle) while the region's folder is missing or doesn't hold the game, and with
-  "Game Currently Running" while it runs.
+  "Game is Currently Running!" while it runs.
 
 ## App Settings
 
@@ -314,7 +314,7 @@ how it loads as a caption, then its switch with Enabled or Disabled and a round 
 refused switch gets an Error bar under its row. Turning a mod on for the official servers, and
 removing one, open Collapse's Error dialog with Cancel as the accent default. Add a Mod is an
 Informational dialog: the preset combo, as Collapse's download settings dialog picks from a list,
-Other's Fluent text boxes for the name and the file the game loads, kind and start radios, Choose
+Other's Fluent text boxes for the name and the file the game loads, kind and start radios, Select
 File… beside the path, and "Copy Entire Folder" as a switch. The Warning bar takes WinUI's
 caution fill (`#433519` dark, `#FFF4CE` light) with its `!` glyph in `#FCE100` or `#9D5D00`.
 
@@ -336,8 +336,8 @@ text boxes; these are WinUI's.
 
 Install Game opens Collapse's dialog chain over the smoke. It first looks for installs other
 launchers left: one for the region on show offers "Existing Installation Detected!", the rest are
-listed in their empty regions. It then asks for the folder (Use default directory, Locate
-directory), the voice packs, and shows the size against the free space ("Insufficient Disk Space"
+listed in their empty regions. It then asks for the folder (Use Default Directory, Locate
+Directory), the voice packs, and shows the size against the free space ("Insufficient Disk Space"
 on the red strip when it won't fit). A second install of a region defaults to `games/<region>-2`
 and on. Quick Settings' Change Game Location is Collapse's plain folder picker: it re-points the
 install on show, or lists one, with no detection.
@@ -367,7 +367,7 @@ under the pointer with WinUI's subtle hover and pressed fills.
 | Mods | "No Mods Yet" under Add Mod…, or a note when none load on this mode | no rows until the library is read | Error info bar; a refused switch's reason under its row | every switch and Remove while a newer version's mods table is read only; the dialog's buttons while a copy runs |
 | Quick Settings | Open Game Folder disabled, Repair, Uninstall, Start-up and Custom Server hidden until the game is on disk | n/a | the Server Address error line under its box | Enable GM UI always, with the Mods page's caption; Enable Other Mods off on a newer version's mods table, with its note; Open to LAN while the server runs, with the lock note, or on a newer `[network]`, with the newer-version note |
 | Network | the stopped-server info bar | "Status: Starting…", "Downloading frpc…" | an Error info bar with the reason | methods, frp fields and the switch from Start until stopped; all of it on a newer `[network]` |
-| Server | "isn't running" panel, or the download column while files are missing | Starting, the bar while downloading | an Error info bar with the reason; the log stays on the panel | Start while it runs or files are missing; Stop and Restart while stopped; Settings while it runs |
+| Server | "Is Not Running" panel, or the download column while files are missing | Starting, the bar while downloading | an Error info bar with the reason; the log stays on the panel | Start while it runs or files are missing; Stop and Restart while stopped; Settings while it runs |
 
 ## Lexicon
 
