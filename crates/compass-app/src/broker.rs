@@ -212,6 +212,28 @@ impl Holds {
     }
 }
 
+/// A game file's place in its volume's change journal: the journal's id and the file's last USN.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    journal: u64,
+    usn: i64,
+}
+
+#[cfg(any(windows, test))]
+impl Stamp {
+    /// Was it read from a live journal? A failed read gives 0 for either.
+    fn is_journaled(self) -> bool {
+        self.journal != 0 && self.usn > 0
+    }
+}
+
+/// Is the held game untouched since its check, by the same journal's USN?
+#[cfg(any(windows, test))]
+fn untouched(held: Stamp, now: Stamp) -> bool {
+    held.is_journaled() && now == held
+}
+
 /// The broker's command line after the exe: `--broker <pipe> <compass pid>`.
 fn arguments(pipe: &str, parent: u32) -> String {
     format!("{SUBCOMMAND} {pipe} {parent}")
@@ -736,6 +758,31 @@ mod tests {
         holds.enter(game);
 
         assert!(holds.may_lock(game));
+    }
+
+    #[test]
+    fn a_held_game_is_untouched_only_while_its_journal_and_usn_hold() {
+        let held = Stamp { journal: 0x01DA_2B3C_4D5E_6F70, usn: 0x1234_5678 };
+
+        assert!(untouched(held, held));
+        assert!(held.is_journaled());
+
+        let later = Stamp { usn: held.usn + 0x60, ..held };
+        assert!(!untouched(held, later), "a later change");
+        let recreated = Stamp { journal: held.journal + 1, ..held };
+        assert!(!untouched(held, recreated), "a new journal");
+        let failed = Stamp { journal: 0, usn: 0 };
+        assert!(!untouched(held, failed), "a read that failed");
+
+        for unjournaled in [
+            failed,
+            Stamp { journal: 0, ..held },
+            Stamp { usn: 0, ..held },
+            Stamp { usn: -1, ..held },
+        ] {
+            assert!(!unjournaled.is_journaled(), "{unjournaled:?}");
+            assert!(!untouched(unjournaled, unjournaled), "{unjournaled:?}");
+        }
     }
 
     #[test]

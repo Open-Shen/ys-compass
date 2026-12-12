@@ -36,14 +36,19 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_NAME_NORMALIZED,
-    FILE_SHARE_READ, FileAttributeTagInfo, FileIdInfo, GetDriveTypeW, GetFileInformationByHandleEx,
-    GetFinalPathNameByHandleW, GetVolumePathNameW, SECURITY_IDENTIFICATION, VOLUME_NAME_DOS,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileAttributeTagInfo, FileIdInfo,
+    GetDriveTypeW, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
+    GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, SECURITY_IDENTIFICATION,
+    VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
-use windows_sys::Win32::System::Ioctl::{FSCTL_GET_EXTERNAL_BACKING, WOF_EXTERNAL_INFO};
+use windows_sys::Win32::System::Ioctl::{
+    FSCTL_GET_EXTERNAL_BACKING, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_FILE_USN_DATA,
+    USN_JOURNAL_DATA_V0, USN_RECORD_V2, WOF_EXTERNAL_INFO,
+};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
@@ -58,9 +63,9 @@ use windows_sys::core::BOOL;
 
 use super::{
     BrokerError, GameRequest, Holds, LaunchRequest, PIPE_PREFIX, RegisterRequest, ReleaseRequest,
-    Reply, Request, WOF_REPARSE_TAG, arguments, check_game, check_launch, check_register,
+    Reply, Request, Stamp, WOF_REPARSE_TAG, arguments, check_game, check_launch, check_register,
     encode_frame, is_device_path, is_plain_absolute, is_publisher, parse_arguments, read_frame,
-    send, unsettled, write_frame,
+    send, unsettled, untouched, write_frame,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -68,7 +73,13 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The broker's game exes that passed a full check, by canonical path, held deny-write as a lock.
-type Locks = HashMap<PathBuf, File>;
+type Locks = HashMap<PathBuf, Held>;
+
+/// A game exe's deny-write handle, and its journal stamp from before the checks ran.
+struct Held {
+    file: File,
+    stamp: Stamp,
+}
 
 static BROKER: Mutex<Broker> = Mutex::const_new(Broker { pipe: None, holds: Holds::new() });
 
@@ -693,7 +704,7 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
     let checked = check_launch(request).map_err(|refusal| refusal.to_string())?;
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
     // Held past the spawn, so the file that runs is the one we checked.
-    let file = checked_game(&program, &checked.program, locks)?;
+    let held = checked_game(&program, &checked.program, locks)?;
 
     let child = Command::new(&program)
         .args(&request.args)
@@ -706,8 +717,8 @@ fn start_game(request: &LaunchRequest, locks: &mut Locks) -> Result<u32, String>
     unsafe { AllowSetForegroundWindow(child.id()) };
 
     // A game that can't stay locked is just checked again at its next launch.
-    if lockable(&program).is_ok() {
-        locks.entry(checked.program).or_insert(file);
+    if lockable(&program).is_ok() && held.stamp.is_journaled() {
+        locks.entry(checked.program).or_insert(held);
     }
 
     Ok(child.id())
@@ -719,8 +730,15 @@ fn verify_game(request: &GameRequest, locks: &mut Locks) -> Result<(), String> {
     let program = PathBuf::from(without_verbatim_prefix(&checked.program));
     lockable(&program)?;
 
-    let file = checked_game(&program, &checked.program, locks)?;
-    locks.entry(checked.program).or_insert(file);
+    let held = checked_game(&program, &checked.program, locks)?;
+    if !held.stamp.is_journaled() {
+        return Err(format!(
+            "{} isn't in its drive's change journal, so it's checked at each launch",
+            program.display()
+        ));
+    }
+
+    locks.entry(checked.program).or_insert(held);
 
     Ok(())
 }
@@ -739,18 +757,19 @@ fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
 
 /// Opens the game and checks it's `canonical` and the publisher's, purging its image first.
 ///
-/// The signature and the purge are skipped when the handle held in `locks` is on the same file.
-fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<File, String> {
+/// Skips the signature and the purge while the file held in `locks` is untouched since.
+fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<Held, String> {
     if let Some(held) = locks.get(canonical) {
         let file = open_game(program, canonical)?;
-        if same_file(held, &file) {
+        let stamp = stamp(&file, program);
+        if same_file(&held.file, &file) && untouched(held.stamp, stamp) {
             // A cloud provider can rewrite a file it holds no write handle to.
             if let Err(error) = check_settled(&file, program) {
                 locks.remove(canonical);
                 return Err(error);
             }
 
-            return Ok(file);
+            return Ok(Held { file, stamp });
         }
     }
 
@@ -759,10 +778,12 @@ fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<F
     // A purge only fails while something maps the image, the very case it's for.
     purge_image(program)?;
     let file = open_game(program, canonical)?;
+    // Read first, so a change made during the checks shows at the next launch.
+    let stamp = stamp(&file, program);
     check_settled(&file, program)?;
     check_publisher(&file, program)?;
 
-    Ok(file)
+    Ok(Held { file, stamp })
 }
 
 /// Opens the game for writing and closes it, so NTFS drops an image cached from other bytes.
@@ -802,6 +823,14 @@ fn lockable(program: &Path) -> Result<(), String> {
 
 /// Gives the `GetDriveTypeW` kind of the volume `path` lies on, mounted folders included.
 fn drive_type(path: &Path) -> io::Result<u32> {
+    let root = volume_root(path)?;
+
+    // SAFETY: `root` came back NUL-terminated, with the trailing backslash the call needs.
+    Ok(unsafe { GetDriveTypeW(root.as_ptr()) })
+}
+
+/// The root folder of the volume `path` lies on, with a trailing backslash and a NUL.
+fn volume_root(path: &Path) -> io::Result<Vec<u16>> {
     let path = wide(path);
     let mut root = vec![0_u16; path.len() + 1];
     let capacity = u32::try_from(root.len()).expect("a path fits in u32 units");
@@ -811,8 +840,97 @@ fn drive_type(path: &Path) -> io::Result<u32> {
         return Err(io::Error::last_os_error());
     }
 
-    // SAFETY: `root` came back NUL-terminated, with the trailing backslash the call needs.
-    Ok(unsafe { GetDriveTypeW(root.as_ptr()) })
+    Ok(root)
+}
+
+/// The journal stamp of `file`, the game at `program`; a part it can't read is 0.
+fn stamp(file: &File, program: &Path) -> Stamp {
+    Stamp {
+        journal: journal_id(program).unwrap_or(0),
+        usn: file_usn(file).unwrap_or(0),
+    }
+}
+
+/// The id of the change journal on the volume `path` lies on, which changes if it's recreated.
+fn journal_id(path: &Path) -> io::Result<u64> {
+    let root = volume_root(path)?;
+    let mut name = [0_u16; 64];
+    let capacity = u32::try_from(name.len()).expect("64 fits");
+    // SAFETY: `root` ends in a backslash and a NUL, and `name` holds `capacity` units.
+    let found =
+        unsafe { GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), capacity) };
+    if found == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // With its trailing backslash, `\\?\Volume{GUID}\` opens the root folder, not the volume.
+    let length = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
+    let name = &name[..length];
+    let name = name.strip_suffix(&[u16::from(b'\\')]).unwrap_or(name);
+    let volume = OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(OsString::from_wide(name))?;
+
+    let mut data = USN_JOURNAL_DATA_V0::default();
+    let size = u32::try_from(size_of::<USN_JOURNAL_DATA_V0>()).expect("a few bytes");
+    let mut returned = 0;
+    // SAFETY: `volume` is open and `data` holds `size` bytes.
+    let read = unsafe {
+        DeviceIoControl(
+            volume.as_raw_handle(),
+            FSCTL_QUERY_USN_JOURNAL,
+            ptr::null(),
+            0,
+            (&raw mut data).cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(data.UsnJournalID)
+}
+
+/// The USN of the last change to `file` its volume's journal recorded.
+fn file_usn(file: &File) -> io::Result<i64> {
+    // A `USN_RECORD_V2` with the longest name NTFS allows fits in 1 KiB.
+    let mut buffer = [0_u64; 128];
+    let size = u32::try_from(size_of_val(&buffer)).expect("1 KiB");
+    let mut returned = 0;
+    // SAFETY: `file` is open and `buffer` holds `size` bytes.
+    let read = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_READ_FILE_USN_DATA,
+            ptr::null(),
+            0,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // SAFETY: the call wrote a record at the start of the 8-aligned buffer, V2 with no input.
+    let record = unsafe { buffer.as_ptr().cast::<USN_RECORD_V2>().read() };
+    if record.MajorVersion != 2 {
+        return Err(io::Error::other(
+            "the journal sent a record that isn't version 2",
+        ));
+    }
+
+    Ok(record.Usn)
 }
 
 /// Opens the game denying writes and deletes, then checks it's `canonical`.
