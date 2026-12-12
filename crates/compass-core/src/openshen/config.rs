@@ -18,6 +18,8 @@ pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 90_000;
 
 /// The client version every dispatch region accepts, the one Open Shen targets.
 const ACCEPT_VERSION: &str = "7.2";
+/// Older builds wrote the local-only config without this line.
+const GRANT_ALL: &str = "default_permissions = [\"*\"]\n";
 /// Behind frp or playit every player comes from 127.0.0.1, so per-address limits are shared.
 const TUNNEL_LOGIN_FAILURES: u32 = 1000;
 const TUNNEL_CUR_REGION_LIMIT: u32 = 1000;
@@ -122,6 +124,10 @@ pub fn open_shen_toml(
     // Open Shen's docs: never let untrusted players create accounts by logging in.
     let local_only = method == Method::LocalOnly;
     let auto_create = local_only || settings.allow_new_accounts;
+    // Nobody else reaches a local-only server, so every account on it is the player's.
+    if local_only {
+        sdk_extra = GRANT_ALL.to_owned();
+    }
     // frpc and playit reach the server on loopback, so only the direct methods bind wider.
     let bind = match method {
         Method::LocalOnly | Method::Frp | Method::Playit => "127.0.0.1",
@@ -220,7 +226,11 @@ pub fn hand_edited(
     };
 
     let sha256 = sha256_hex(&current);
-    if sha256 == sha256_hex(contents.as_bytes()) || Some(sha256.as_str()) == last_sha256 {
+    let older = contents.replacen(GRANT_ALL, "", 1);
+    if sha256 == sha256_hex(contents.as_bytes())
+        || sha256 == sha256_hex(older.as_bytes())
+        || Some(sha256.as_str()) == last_sha256
+    {
         return Ok(None);
     }
 
@@ -433,6 +443,13 @@ mod tests {
                     Some(allow_new_accounts),
                     "{method:?}"
                 );
+                assert!(
+                    !table["sdk"]
+                        .as_table()
+                        .unwrap()
+                        .contains_key("default_permissions"),
+                    "{method:?} grants nothing by default"
+                );
             }
         }
     }
@@ -468,6 +485,11 @@ mod tests {
         let text = generate(&settings(), "res.zip");
         let table: toml::Table = text.parse().expect("valid TOML");
         assert_eq!(table["sdk"]["auto_create"].as_bool(), Some(true));
+        assert_eq!(
+            table["sdk"]["default_permissions"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(table["sdk"]["default_permissions"][0].as_str(), Some("*"));
         assert_eq!(
             table["sdk"]["http"]["listen"].as_str(),
             Some("127.0.0.1:8080")
@@ -608,6 +630,19 @@ mod tests {
             write_guarded(&path, "a = 1\n", None).expect("guarded"),
             WriteOutcome::Written { sha256: sha256_hex(b"a = 1\n") }
         );
+    }
+
+    #[test]
+    fn a_local_only_config_from_before_the_grant_is_rewritten() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        let new = generate(&settings(), "res.zip");
+        assert!(new.contains(GRANT_ALL), "{new}");
+        fs::write(&path, new.replacen(GRANT_ALL, "", 1)).expect("older file");
+
+        assert!(hand_edited(&path, &new, None).expect("read").is_none());
+        fs::write(&path, new.replacen(GRANT_ALL, "# mine\n", 1)).expect("edited file");
+        assert!(hand_edited(&path, &new, None).expect("read").is_some());
     }
 
     #[test]

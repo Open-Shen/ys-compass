@@ -228,7 +228,8 @@ pub fn stage(
         refuse_leftover_patch(game, astrolabe)?;
     }
 
-    let without_theirs = unrecorded_gm_overlay(game, mods);
+    let without_theirs =
+        unrecorded_gm_overlay(game, mods).or_else(|| installers_gm_panel(game, mods));
     let mods = without_theirs.as_ref().unwrap_or(mods);
     let staged = place(game, others, mods, client, backup_root, files, persist);
     if staged.is_err()
@@ -269,6 +270,25 @@ fn unrecorded_gm_overlay(game: &Install, mods: &Plan) -> Option<Plan> {
     }
 
     warn!("leaving {} alone, Compass didn't place it", found.display());
+
+    Some(mods.without_gm_overlay())
+}
+
+/// Leaves ours out while the installer's panel is in the game, so it never loads two.
+fn installers_gm_panel(game: &Install, mods: &Plan) -> Option<Plan> {
+    let theirs = game.folder().join(open_shen_install::gm::ENTRY);
+    let planned = mods
+        .chainload
+        .iter()
+        .any(|entry| entry == patch_config::GM_OVERLAY);
+    if !planned || theirs.symlink_metadata().is_err() {
+        return None;
+    }
+
+    warn!(
+        "leaving out Compass's GM panel, {} is already in the game",
+        theirs.display()
+    );
 
     Some(mods.without_gm_overlay())
 }
@@ -2345,6 +2365,34 @@ mod tests {
             text.contains(patch_config::GM_OVERLAY),
             "their entry kept: {text}"
         );
+        assert!(files.is_clean(), "record cleared: {files:?}");
+    }
+
+    #[test]
+    fn the_installers_gm_panel_keeps_ours_out() {
+        let bench = Bench::new();
+        let panel = bench.client.with_file_name("gm_overlay.dll");
+        fs::write(&panel, b"the GM panel").expect("panel");
+        let installers = bench.path(open_shen_install::gm::ENTRY);
+        fs::create_dir_all(installers.parent().expect("mods dir")).expect("mods dir");
+        fs::write(&installers, b"the installer's GM panel").expect("installer's");
+        let mut plan = bench.open_shen_plan();
+        plan.mods.add_gm_overlay(panel);
+        let mut files = LaunchFiles::default();
+
+        bench.stage(&plan, &mut files);
+
+        assert_eq!(bench.astrolabe(), CLIENT, "patched");
+        assert!(
+            !bench.path(patch_config::GM_OVERLAY).exists(),
+            "ours left out"
+        );
+        let config = fs::read_to_string(bench.path(PATCH_CONFIG)).unwrap_or_default();
+        assert!(!config.contains("gm_overlay"), "{config}");
+
+        bench.settle(&mut files);
+
+        assert!(installers.exists(), "installer's kept");
         assert!(files.is_clean(), "record cleared: {files:?}");
     }
 
