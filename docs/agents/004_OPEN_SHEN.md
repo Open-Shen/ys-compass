@@ -1101,8 +1101,9 @@ do.
 - `ServerAddress::is_bare_host`: no scheme and no port typed.
 - `compass_core::openshen::hosted`: `candidates(&ServerAddress) -> Vec<ServerAddress>` (the three
   origins for a bare host, else the address itself), private `server_json_url` and
-  `answers_like_open_shen(status, body) -> bool`, and `async resolve(ServerAddress) ->
-  Option<ServerAddress>`, the first candidate online, on its own client.
+  `parse_server_json(status, body) -> Option<Vec<ServerSocial>>` (the body's socials, when the
+  patch takes it), and `async resolve(ServerAddress) -> Option<Resolved>`, the first candidate
+  online and its socials, on its own client.
 - `AddressBox` probes where it shows the status (Game Settings; Quick Settings' compact box
   doesn't), only while the install's mode is Hosted. It probes on commit of a valid, non-blank
   address and when the shell shows Game Settings, each only when the saved address has no answer
@@ -1115,5 +1116,5 @@ do.
   checking, success or critical colour after, the words carrying the state.
 - Launch: Hosted with a bare host saved waits on `resolve` like a Local launch waits on its
   server, saves the origin and plays, or refuses with the status line's error.
-- Unit tests: `candidates`, `server_json_url`, `answers_like_open_shen` (each body rule, the
-  status, the size cap). The probe, the fallback and the line are in-app checks under OS-9.
+- Unit tests: `candidates`, `server_json_url`, `parse_server_json` (each body rule, the status,
+  the size cap, socials only from a body the patch takes). The probe, the fallback and the line are in-app checks under OS-9.
