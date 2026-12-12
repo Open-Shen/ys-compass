@@ -172,6 +172,7 @@ impl RemoveInstall {
             Removal::DeleteFolder(linked) => linked,
             Removal::ListOnly => LinkedFiles::Keep,
         };
+
         // A linked folder is a link like any other, so its files follow the second box.
         let folder_fate = if scan.folder_linked {
             linked
@@ -292,6 +293,7 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
 
     let opened = game::Install::open(folder).and_then(|install| {
         install.check_deletable()?;
+
         // Removing only the link leaves the other install's files alone.
         if !folder_linked {
             game::refuse_listed(install.folder(), others)?;

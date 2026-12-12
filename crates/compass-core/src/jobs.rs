@@ -297,6 +297,7 @@ impl JobSlot {
         } else {
             Writes::InPlace
         };
+
         let run = Run { install, client, progress, cancel, links, writes };
 
         let branches = client.branches(install.region()).await?;
