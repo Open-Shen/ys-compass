@@ -35,7 +35,7 @@ use super::components::{
     ToggleSwitch, UnderlineTabs, commit_focused, glass_card, glass_pill, labelled, tooltip,
 };
 use super::errors::job_failure_text;
-use super::hosted_address::AddressBox;
+use super::hosted_address::{AddressBox, AddressLayout};
 use super::network::NetworkPage;
 use super::play::{
     Disk, Figures, Live, PlayInput, PlayState, gigabytes, hours_and_minutes, megabytes_per_second,
@@ -191,7 +191,9 @@ impl Home {
         let play_focus = cx.focus_handle().tab_stop(true);
         let address = install.map(|install| {
             let header = t("home.server_address");
-            cx.new(|cx| AddressBox::new(install, &store, header, None, None, window, cx))
+            cx.new(|cx| {
+                AddressBox::new(install, &store, header, AddressLayout::Compact, window, cx)
+            })
         });
 
         let mut home = Self {

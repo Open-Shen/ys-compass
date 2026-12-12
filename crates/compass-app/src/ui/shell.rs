@@ -572,6 +572,9 @@ impl Shell {
         while let Some(page) = self.history.pop() {
             if self.shows(page, cx) {
                 self.page = page;
+                if page == Page::GameSettings {
+                    self.game_settings_shown(cx);
+                }
                 cx.notify();
                 return;
             }

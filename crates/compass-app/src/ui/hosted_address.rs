@@ -1,18 +1,25 @@
 //! The Hosted server address box, its save, its error line and whether the server answers.
 
-use compass_core::openshen::{AddressError, ServerAddress, hosted};
-use compass_core::settings::{Install, InstallId};
+use compass_core::openshen::{AddressError, ServerAddress, ServerMode, hosted};
+use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::*;
-use gpui_kit::{Entity, Role, Subscription, Task, Window, div, text};
+use gpui_kit::{App, Entity, Role, Subscription, Task, Window, div, text};
 
 use super::components::TextBox;
 use super::tokens;
 use crate::i18n::{t, tf};
 use crate::runtime;
 use crate::store::SettingsStore;
+
+pub(crate) enum AddressLayout {
+    /// Game Settings: the help line, and whether the server answers.
+    Page { help: String },
+    /// Quick Settings: the box and its error line only.
+    Compact,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reachability {
@@ -26,14 +33,13 @@ pub(crate) struct AddressBox {
     store: Entity<SettingsStore>,
     input: Entity<InputState>,
     header: String,
-    /// Shown under the box while the address is valid.
-    help: Option<String>,
+    layout: AddressLayout,
     /// The saved address this box last saw, so a save from the other box refills it.
     saved: Option<String>,
     error: Option<String>,
-    /// When set, each saved address is probed.
-    http: Option<reqwest::Client>,
     reachability: Option<Reachability>,
+    /// The saved address whose answer is shown or on its way.
+    checked: Option<String>,
     /// Dropping it aborts the probe, so an older answer never lands after a newer save.
     probe: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -44,8 +50,7 @@ impl AddressBox {
         install: &Install,
         store: &Entity<SettingsStore>,
         header: String,
-        help: Option<String>,
-        http: Option<reqwest::Client>,
+        layout: AddressLayout,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -74,25 +79,24 @@ impl AddressBox {
             store: store.clone(),
             input,
             header,
-            help,
+            layout,
             saved: install.hosted_address.clone(),
             error,
-            http,
             reachability: None,
+            checked: None,
             probe: None,
             _subscriptions: subscriptions,
         }
     }
 
-    /// Saves the address as the launch sends it, or shows why it can't be one.
+    /// Saves the address as the patch reads it, or shows why it can't be one.
     fn save(&mut self, cx: &mut Context<'_, Self>) {
         let typed = self.input.read(cx).value();
         let address = match hosted_address(&typed) {
             Ok(address) => address,
             Err(error) => {
                 self.error = Some(error_text(&error));
-                self.reachability = None;
-                self.probe = None;
+                self.forget();
                 cx.notify();
                 return;
             }
@@ -101,7 +105,10 @@ impl AddressBox {
         self.error = None;
         self.saved.clone_from(&address);
         self.check(cx);
-        cx.notify();
+        self.store_address(address, cx);
+    }
+
+    fn store_address(&self, address: Option<String>, cx: &mut Context<'_, Self>) {
         let id = self.id.clone();
         self.store.update(cx, |store, cx| {
             store.update_installs(
@@ -117,45 +124,41 @@ impl AddressBox {
 
     /// Shows the address another box saved.
     fn refill(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let stored = self
-            .store
-            .read(cx)
-            .settings()
-            .installs
-            .iter()
-            .find(|install| install.id == self.id)
-            .and_then(|install| install.hosted_address.clone());
-        if stored == self.saved {
-            return;
+        let (stored, hosted) = self.install(cx).map_or((None, false), |install| {
+            (install.hosted_address.clone(), is_hosted(install))
+        });
+        if stored != self.saved {
+            let shown = stored.clone().unwrap_or_default();
+            self.input
+                .update(cx, |input, cx| input.set_value(shown, window, cx));
+            self.saved = stored;
+            self.error = None;
         }
 
-        let shown = stored.clone().unwrap_or_default();
-        self.input
-            .update(cx, |input, cx| input.set_value(shown, window, cx));
-        self.saved = stored;
-        self.error = None;
-        self.check(cx);
+        // A save elsewhere or a mode change only forgets; the page asks again when it shows.
+        if !hosted || self.checked != self.saved {
+            self.forget();
+        }
         cx.notify();
     }
 
-    /// Asks the saved address for its `server.json`, replacing any probe still running.
+    /// Asks the saved address for its `server.json` in Hosted mode, unless its answer is known.
     pub(crate) fn check(&mut self, cx: &mut Context<'_, Self>) {
-        self.probe = None;
-        self.reachability = None;
-        let address = self
-            .saved
-            .as_deref()
-            .and_then(|saved| ServerAddress::parse(saved).ok());
-        let (Some(_), Some(address)) = (&self.http, address) else {
+        let Some(address) = self.address_to_probe(cx) else {
+            self.forget();
+            cx.notify();
             return;
         };
+        if self.checked == self.saved {
+            return;
+        }
 
+        self.checked.clone_from(&self.saved);
         self.reachability = Some(Reachability::Checking);
         let probe = runtime::spawn(cx, hosted::is_online(address));
         self.probe = Some(cx.spawn(async move |this, cx| {
             // A probe that panicked reads as offline.
             let online = probe.await.unwrap_or_default();
-
             this.update(cx, |this, cx| {
                 this.reachability = Some(if online {
                     Reachability::Online
@@ -166,13 +169,43 @@ impl AddressBox {
             })
             .ok();
         }));
+
+        cx.notify();
+    }
+
+    fn address_to_probe(&self, cx: &App) -> Option<ServerAddress> {
+        let page = matches!(self.layout, AddressLayout::Page { .. });
+        if !page || !self.install(cx).is_some_and(is_hosted) {
+            return None;
+        }
+
+        ServerAddress::parse(self.saved.as_deref()?).ok()
+    }
+
+    fn forget(&mut self) {
+        self.probe = None;
+        self.reachability = None;
+        self.checked = None;
+    }
+
+    fn install<'a>(&self, cx: &'a App) -> Option<&'a Install> {
+        self.store
+            .read(cx)
+            .settings()
+            .installs
+            .iter()
+            .find(|install| install.id == self.id)
     }
 }
 
 impl Render for AddressBox {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let palette = tokens::palette(cx);
-        let note = match (self.error.clone(), self.help.clone()) {
+        let help = match &self.layout {
+            AddressLayout::Page { help } => Some(help.clone()),
+            AddressLayout::Compact => None,
+        };
+        let note = match (self.error.clone(), help) {
             (Some(error), _) => Some(
                 div()
                     .id("game-hosted-error")
@@ -191,13 +224,15 @@ impl Render for AddressBox {
         };
 
         let status = self.reachability.map(|reachability| {
-            let (key, colour) = match reachability {
-                Reachability::Checking => ("game_settings.hosted_checking", palette.text_secondary),
-                Reachability::Online => ("game_settings.hosted_online", palette.success),
-                Reachability::Offline => ("game_settings.hosted_offline", palette.critical),
+            let (status, colour) = match reachability {
+                Reachability::Checking => {
+                    (t("game_settings.hosted_checking"), palette.text_secondary)
+                }
+                Reachability::Online => (t("game_settings.hosted_online"), palette.success),
+                Reachability::Offline => (t("game_settings.hosted_offline"), palette.critical),
             };
 
-            LiveRegion::new("game-hosted-status", t(key))
+            LiveRegion::new("game-hosted-status", status)
                 .text_size(tokens::TEXT_CAPTION)
                 .text_color(colour)
         });
@@ -214,6 +249,10 @@ impl Render for AddressBox {
             .children(status)
             .children(note.map(|note| div().text_size(tokens::TEXT_CAPTION).child(note)))
     }
+}
+
+fn is_hosted(install: &Install) -> bool {
+    install.server_mode == Lenient::Known(ServerMode::Hosted)
 }
 
 /// Formats the typed address as the launch sends it.
