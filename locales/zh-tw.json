@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "每位玩家加入同一個 ZeroTier 網路，然後連線到這台電腦在該網路中的位址。",
   "network.methods": "玩家如何連線到此伺服器",
-  "network.not_offered": "不提供 ngrok、cloudflared 和 Tailscale Funnel：它們都無法傳送遊戲所需的 UDP 流量。",
   "network.playit_claim": "在瀏覽器中認領代理程式…",
   "network.playit_open": "開啟 playit.gg 通道",
   "network.playit_tunnels": "在 playit.gg 上，新增一條指向本機連接埠 {game} 的 UDP 通道，以及一條指向本機連接埠 {http} 的 TCP 通道。",

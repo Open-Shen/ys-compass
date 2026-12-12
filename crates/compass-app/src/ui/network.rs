@@ -1179,8 +1179,7 @@ impl Render for NetworkPage {
                     .children(self.render_share(cx))
                     .child(self.render_methods(&network, ports, cx))
                     .when(direct, |el| el.child(self.render_firewall(ports, cx)))
-                    .children(self.render_log())
-                    .child(note(t("network.not_offered"), cx)),
+                    .children(self.render_log()),
             )
     }
 }

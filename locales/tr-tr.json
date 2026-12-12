@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "Her oyuncu aynı ZeroTier ağına katılır, ardından bu bilgisayarın o ağdaki adresine bağlanır.",
   "network.methods": "Oyuncular bu sunucuya nasıl ulaşır",
-  "network.not_offered": "ngrok, cloudflared ve Tailscale Funnel sunulmuyor: hiçbiri oyunun ihtiyaç duyduğu UDP trafiğini taşımıyor.",
   "network.playit_claim": "Ajanı tarayıcıda sahiplen…",
   "network.playit_open": "playit.gg tünellerini aç",
   "network.playit_tunnels": "playit.gg'de yerel port {game} için bir UDP tüneli ve yerel port {http} için bir TCP tüneli ekleyin.",

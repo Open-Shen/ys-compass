@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "모든 플레이어가 같은 ZeroTier 네트워크에 참여한 뒤 그 네트워크에서 이 컴퓨터의 주소로 접속합니다.",
   "network.methods": "플레이어가 이 서버에 접속하는 방식",
-  "network.not_offered": "ngrok, cloudflared, Tailscale Funnel은 제공되지 않습니다. 모두 게임에 필요한 UDP 트래픽을 전달하지 못합니다.",
   "network.playit_claim": "브라우저에서 에이전트 등록…",
   "network.playit_open": "playit.gg 터널 열기",
   "network.playit_tunnels": "playit.gg에서 로컬 포트 {game}로 가는 UDP 터널과 로컬 포트 {http}로 가는 TCP 터널을 추가하세요.",

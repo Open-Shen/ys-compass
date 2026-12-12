@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "各プレイヤーが同じ ZeroTier ネットワークに参加し、そのネットワーク上のこのコンピューターのアドレスに接続します。",
   "network.methods": "プレイヤーがこのサーバーに接続する方法",
-  "network.not_offered": "ngrok、cloudflared、Tailscale Funnel は選択肢にありません。どれもゲームに必要な UDP 通信を通せないためです。",
   "network.playit_claim": "ブラウザーでエージェントを登録…",
   "network.playit_open": "playit.gg のトンネルを開く",
   "network.playit_tunnels": "playit.gg で、ローカルポート {game} への UDP トンネルと、ローカルポート {http} への TCP トンネルを追加してください。",

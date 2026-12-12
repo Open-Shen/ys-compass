@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "ผู้เล่นทุกคนเข้าร่วมเครือข่าย ZeroTier เดียวกัน แล้วเชื่อมต่อกับที่อยู่ของคอมพิวเตอร์เครื่องนี้ในเครือข่ายนั้น",
   "network.methods": "วิธีที่ผู้เล่นเชื่อมต่อกับเซิร์ฟเวอร์นี้",
-  "network.not_offered": "ไม่มีตัวเลือก ngrok, cloudflared และ Tailscale Funnel: ไม่มีตัวใดรองรับทราฟฟิก UDP ที่เกมต้องใช้",
   "network.playit_claim": "เคลมเอเจนต์ในเบราว์เซอร์…",
   "network.playit_open": "เปิดทันเนล playit.gg",
   "network.playit_tunnels": "บน playit.gg ให้เพิ่มทันเนล UDP ไปยังพอร์ตภายในเครื่อง {game} และทันเนล TCP ไปยังพอร์ตภายในเครื่อง {http}",

@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "Setiap pemain bergabung ke jaringan ZeroTier yang sama, lalu terhubung ke alamat komputer ini di jaringan itu.",
   "network.methods": "Cara pemain terhubung ke server ini",
-  "network.not_offered": "ngrok, cloudflared, dan Tailscale Funnel tidak tersedia: tidak satu pun membawa lalu lintas UDP yang dibutuhkan game.",
   "network.playit_claim": "Klaim agen di browser…",
   "network.playit_open": "Buka tunnel playit.gg",
   "network.playit_tunnels": "Di playit.gg, tambahkan tunnel UDP ke port lokal {game} dan tunnel TCP ke port lokal {http}.",

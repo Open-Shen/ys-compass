@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "Mỗi người chơi tham gia cùng một mạng ZeroTier, rồi kết nối tới địa chỉ của máy tính này trong mạng đó.",
   "network.methods": "Cách người chơi kết nối tới máy chủ này",
-  "network.not_offered": "ngrok, cloudflared và Tailscale Funnel không được hỗ trợ: không công cụ nào truyền được lưu lượng UDP mà trò chơi cần.",
   "network.playit_claim": "Nhận agent trong trình duyệt…",
   "network.playit_open": "Mở đường hầm playit.gg",
   "network.playit_tunnels": "Trên playit.gg, hãy thêm một đường hầm UDP tới cổng cục bộ {game} và một đường hầm TCP tới cổng cục bộ {http}.",

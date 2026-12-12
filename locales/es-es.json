@@ -382,7 +382,6 @@
   "network.method_zerotier": "ZeroTier",
   "network.method_zerotier_description": "Cada jugador se une a la misma red ZeroTier y luego se conecta a la dirección que este equipo tiene en ella.",
   "network.methods": "Cómo llegan los jugadores a este servidor",
-  "network.not_offered": "No se ofrecen ngrok, cloudflared ni Tailscale Funnel: ninguno transporta el tráfico UDP que necesita el juego.",
   "network.playit_claim": "Reclamar el agente en el navegador…",
   "network.playit_open": "Abrir los túneles de playit.gg",
   "network.playit_tunnels": "En playit.gg, añade un túnel UDP al puerto local {game} y un túnel TCP al puerto local {http}.",
