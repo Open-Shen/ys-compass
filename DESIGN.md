@@ -92,15 +92,15 @@ overlays and popup menu.
 
 One scrolling page with no cards, after Collapse's settings page: a left column of sections, each
 a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
-on the right. Sections, in Collapse's order: App Language (combo), App Behaviour (close combo,
+on the right. Sections, in Collapse's order: App Language (combo), App Behavior (close combo,
 Exit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
 App Background (Use Custom Background with a plain Select an Image button, Font Awesome's regular
 image glyph before the label, and the path beside it, then Video Background Settings:
 Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use FFmpeg for Video
 Decoding with its install status and Locate & Use Existing Install), Window Size (Normal/Small
-radios with Font Awesome's expand and compress glyphs), App Files (the App Data Folder's path,
-Open Folder and Save Logs), Additional Settings (Log Level), and on Linux, Linux Runners. About
-holds the name and version, the licence line and the not-affiliated disclaimer. Combos are 32
+radios with Font Awesome's expand and compress glyphs), App Files Management (the App Data Folder's
+path, Open Folder and Save Logs), Additional Settings (Log Level), and on Linux, Linux Runners.
+About holds the name and version, the licence line and the not-affiliated disclaimer. Combos are 32
 high, radius 14 and at least 256 wide, in WinUI's control fill with a 1px stroke; Game Settings and
 the runner picker use the same combo.
 
@@ -346,9 +346,9 @@ install on show, or lists one, with no detection.
 
 The bell's 608px drawer, with no title, close button or border: rows of Collapse's InfoBar
 (glyph, bold install name, age and close on one line, the text under them), finished and cancelled
-jobs Informational, failures Error; "Clear All" at the foot, and "No new notifications" centred in
-large faded type when empty. Each row's close is a transparent square with the 4px radius, filled
-under the pointer with WinUI's subtle hover and pressed fills.
+jobs Informational, failures Error; "Clear All Notifications" at the foot, and "No new
+notifications" centred in large faded type when empty. Each row's close is a transparent square with
+the 4px radius, filled under the pointer with WinUI's subtle hover and pressed fills.
 
 ## States
 
