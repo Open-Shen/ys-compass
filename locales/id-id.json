@@ -192,7 +192,7 @@
   "launch.hosted_https_port": "Port 443 memerlukan https. Ubah alamat server di Pengaturan Game menjadi {url}.",
   "launch.hosted_invalid": "Alamat server di Pengaturan Game tidak valid.",
   "launch.hosted_missing": "Atur alamat server di Pengaturan Game terlebih dahulu.",
-  "launch.launch_anyway": "Tetap Jalankan",
+  "launch.launch_anyway": "Tetap jalankan",
   "launch.leftover_patch": "Patch server kustom terdeteksi di instalasi game. Pulihkan file sebelum bermain dalam mode Resmi.",
   "launch.leftover_title": "Patch server kustom terdeteksi",
   "launch.mode_unknown": "Mode server berasal dari versi peluncur yang lebih baru. Pilih mode server sebelum bermain.",
