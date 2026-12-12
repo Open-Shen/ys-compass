@@ -1072,7 +1072,8 @@ do.
 - `AddressBox` probes where it shows the status (Game Settings; Quick Settings' compact box
   doesn't), only while the install's mode is Hosted. It probes on commit of a valid, non-blank
   address and when the shell shows Game Settings, each only when the saved address has no answer
-  shown or on its way, so Enter then blur is one probe. Another box's save or a mode change only
+  shown or on its way, so Enter then blur is one probe; Enter alone always asks again, which is
+  how a server that came up gets rechecked. Another box's save or a mode change only
   forgets the answer; a newer probe replaces the older task, whose drop aborts it. A probe that
   panics reads as offline. A bare host that resolves takes the winning origin in the box and the
   settings; one that doesn't stays saved, and the line names the three origins. Blank: no line.

@@ -63,7 +63,9 @@ impl AddressBox {
         });
         let subscriptions = vec![
             cx.subscribe(&input, |this, _, event, cx| {
+                // Enter asks again even when the address is unchanged; clicking away doesn't.
                 if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.checked = None;
                     this.save(cx);
                 }
             }),
