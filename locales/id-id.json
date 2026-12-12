@@ -302,7 +302,7 @@
   "mods.list_failed": "Tidak dapat membaca pustaka mod.",
   "mods.newer_version": "Mod berasal dari versi peluncur yang lebih baru. Perbarui untuk mengubahnya.",
   "mods.others_off": "Mod lain sedang dinonaktifkan di Pengaturan Cepat.",
-  "mods.others_off_title": "Mod dinonaktifkan",
+  "mods.others_off_title": "Mod lain dinonaktifkan",
   "mods.patch": "Patch klien Open Shen",
   "mods.patch_off": "Tidak dimuat dalam mode Resmi.",
   "mods.patch_on": "Dimuat untuk mode {mode}.",

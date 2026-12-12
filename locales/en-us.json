@@ -302,7 +302,7 @@
   "mods.list_failed": "Unable to read the Mod Library.",
   "mods.newer_version": "Mods are from a newer launcher version. Update to change them.",
   "mods.others_off": "Other mods are currently disabled in Quick Settings.",
-  "mods.others_off_title": "Mods Disabled",
+  "mods.others_off_title": "Other Mods Disabled",
   "mods.patch": "Open Shen Client Patch",
   "mods.patch_off": "Not loaded on Official.",
   "mods.patch_on": "Loaded for {mode}.",

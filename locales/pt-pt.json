@@ -302,7 +302,7 @@
   "mods.list_failed": "Não foi possível ler a Biblioteca de mods.",
   "mods.newer_version": "Os mods são de uma versão mais recente do launcher. Atualize para alterá-los.",
   "mods.others_off": "Os outros mods estão desativados em Definições rápidas.",
-  "mods.others_off_title": "Mods desativados",
+  "mods.others_off_title": "Outros mods desativados",
   "mods.patch": "Patch de cliente do Open Shen",
   "mods.patch_off": "Não carregado no modo Oficial.",
   "mods.patch_on": "Carregado para o modo {mode}.",

@@ -302,7 +302,7 @@
   "mods.list_failed": "모드 라이브러리를 읽지 못했습니다.",
   "mods.newer_version": "모드가 최신 버전의 런처에서 저장되었습니다. 변경하려면 업데이트하세요.",
   "mods.others_off": "현재 빠른 설정에서 기타 모드가 꺼져 있습니다.",
-  "mods.others_off_title": "모드 꺼짐",
+  "mods.others_off_title": "기타 모드 꺼짐",
   "mods.patch": "Open Shen 클라이언트 패치",
   "mods.patch_off": "공식 서버에서는 로드되지 않습니다.",
   "mods.patch_on": "{mode} 모드에서 로드됩니다.",

@@ -302,7 +302,7 @@
   "mods.list_failed": "无法读取模组库。",
   "mods.newer_version": "模组来自更新版本的启动器。请更新后再修改。",
   "mods.others_off": "快速设置中已关闭其他模组。",
-  "mods.others_off_title": "模组已关闭",
+  "mods.others_off_title": "其他模组已关闭",
   "mods.patch": "Open Shen 客户端补丁",
   "mods.patch_off": "官方模式下不加载。",
   "mods.patch_on": "已在 {mode} 模式下加载。",

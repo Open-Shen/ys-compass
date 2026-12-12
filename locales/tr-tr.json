@@ -302,7 +302,7 @@
   "mods.list_failed": "Mod kitaplığı okunamadı.",
   "mods.newer_version": "Modlar daha yeni bir başlatıcı sürümüne ait. Değiştirmek için güncelleyin.",
   "mods.others_off": "Diğer modlar şu anda Hızlı Ayarlar'da devre dışı.",
-  "mods.others_off_title": "Modlar devre dışı",
+  "mods.others_off_title": "Diğer modlar devre dışı",
   "mods.patch": "Open Shen istemci yaması",
   "mods.patch_off": "Resmî sunucu modunda yüklenmez.",
   "mods.patch_on": "Yüklendi, sunucu modu: {mode}.",

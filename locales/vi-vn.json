@@ -302,7 +302,7 @@
   "mods.list_failed": "Không thể đọc Thư viện mod.",
   "mods.newer_version": "Mod đến từ phiên bản trình khởi chạy mới hơn. Hãy cập nhật để thay đổi.",
   "mods.others_off": "Các mod khác hiện đang tắt trong Cài đặt nhanh.",
-  "mods.others_off_title": "Mod đã tắt",
+  "mods.others_off_title": "Các mod khác đã tắt",
   "mods.patch": "Bản vá máy khách Open Shen",
   "mods.patch_off": "Không được nạp ở chế độ Chính thức.",
   "mods.patch_on": "Đã nạp cho chế độ {mode}.",

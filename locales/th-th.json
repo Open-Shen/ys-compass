@@ -302,7 +302,7 @@
   "mods.list_failed": "ไม่สามารถอ่านคลังม็อดได้",
   "mods.newer_version": "ม็อดมาจากตัวเปิดเกมเวอร์ชันที่ใหม่กว่า อัปเดตเพื่อแก้ไข",
   "mods.others_off": "ม็อดอื่นปิดอยู่ในตั้งค่าด่วน",
-  "mods.others_off_title": "ม็อดปิดอยู่",
+  "mods.others_off_title": "ม็อดอื่นปิดอยู่",
   "mods.patch": "แพตช์ไคลเอนต์ Open Shen",
   "mods.patch_off": "ไม่โหลดในโหมดทางการ",
   "mods.patch_on": "โหลดแล้วสำหรับโหมด {mode}",

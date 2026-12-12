@@ -302,7 +302,7 @@
   "mods.list_failed": "Mod ライブラリを読み込めませんでした。",
   "mods.newer_version": "Mod は新しいバージョンのランチャーで保存されています。変更するには更新してください。",
   "mods.others_off": "現在、クイック設定でその他の Mod がオフになっています。",
-  "mods.others_off_title": "Mod オフ",
+  "mods.others_off_title": "その他の Mod オフ",
   "mods.patch": "Open Shen クライアントパッチ",
   "mods.patch_off": "公式サーバーでは読み込まれません。",
   "mods.patch_on": "{mode} モードで読み込まれています。",
