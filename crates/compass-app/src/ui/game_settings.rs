@@ -472,41 +472,47 @@ impl Render for GameSettingsPage {
             None
         };
 
-        v_flex()
-            .id("game-settings")
+        div()
             .size_full()
-            .overflow_y_scroll()
-            .pb(tokens::PAGE_MARGIN_X)
-            .gap(tokens::PAGE_MARGIN_X)
+            .pt(tokens::PAGE_MARGIN_TOP)
+            .px(tokens::PAGE_MARGIN_X)
             .child(
-                div()
-                    .id("game-settings-title")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
-                    .text_size(tokens::TEXT_TITLE_LARGE)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                v_flex()
+                    .id("game-settings")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .pb(tokens::PAGE_MARGIN_X)
+                    .gap(tokens::PAGE_MARGIN_X)
+                    .child(
+                        div()
+                            .id("game-settings-title")
+                            .role(Role::Heading)
+                            .aria_level(1)
+                            .aria_label(title.clone())
+                            .text_size(tokens::TEXT_TITLE_LARGE)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(self.render_load(cx))
+                    .when_some(status, |el, (id, role, colour, message)| {
+                        el.child(
+                            div()
+                                .id(id)
+                                .role(role)
+                                .text_size(tokens::TEXT_BODY)
+                                .text_color(colour)
+                                .child(text!(message)),
+                        )
+                    })
+                    .child(self.render_server())
+                    .child(self.render_advanced(cx))
+                    .when_some(self.runner.clone(), |el, runner| {
+                        el.child(
+                            section("game-runner", t("launch_options.title"))
+                                .child(div().w_full().child(runner)),
+                        )
+                    }),
             )
-            .child(self.render_load(cx))
-            .when_some(status, |el, (id, role, colour, message)| {
-                el.child(
-                    div()
-                        .id(id)
-                        .role(role)
-                        .text_size(tokens::TEXT_BODY)
-                        .text_color(colour)
-                        .child(text!(message)),
-                )
-            })
-            .child(self.render_server())
-            .child(self.render_advanced(cx))
-            .when_some(self.runner.clone(), |el, runner| {
-                el.child(
-                    section("game-runner", t("launch_options.title"))
-                        .child(div().w_full().child(runner)),
-                )
-            })
             .into_any_element()
     }
 }

@@ -66,6 +66,8 @@ lists every check nobody has run yet.
     Change Game Location opens a folder picker.
   - [ ] **In-app (Linux):** start with installs listed; the shown install's Start Game has focus.
   - [ ] **In-app (Linux):** on Home, Enter runs Start Game's action without a click first.
+  - [ ] **In-app (Linux):** start with an install that needs an update, or an empty folder; Update
+    Game and Install/Locate Game don't take focus, and Enter starts nothing.
   - [ ] **In-app (Linux):** after a failed install, the bell's badge counts it and the bell opens
     the notifications drawer under the band, listing it with the install's name and its age; Clear
     All empties the list and the empty text shows.
@@ -493,6 +495,8 @@ lists every check nobody has run yet.
     the game shows.
   - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"
     instead of its controls, and `user.reg` doesn't change.
+  - [ ] **In-app (Linux):** while the game runs, switching between Game Settings and Game Repair
+    leaves the ring and "Game is Currently Running!" in the same place.
   - [x] **In-app (Linux):** with no install in the region on show, Game Settings shows "You cannot
     use this feature as the selected region is not installed!" under a full accent ring, with the
     subtitle in SemiBold.

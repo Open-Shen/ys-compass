@@ -427,7 +427,7 @@ impl Shell {
 
         // Only a Home on screen takes focus, or a rebuild behind a sub-page loses the user's place.
         if self.page == Page::Launcher && !self.inbox_open {
-            home.update(cx, |home, cx| home.focus_start(window, cx));
+            home.update(cx, Home::focus_start);
         }
 
         self.home = Some(home);
@@ -1026,13 +1026,7 @@ impl Shell {
                 .children(self.home.clone())
                 .into_any_element(),
             (Page::GameSettings | Page::GameRepair, ..) if !installed => repair::not_installed(cx),
-            // The page draws its own title.
-            (Page::GameSettings, Some(page), _) => div()
-                .size_full()
-                .pt(tokens::PAGE_MARGIN_TOP)
-                .px(tokens::PAGE_MARGIN_X)
-                .child(page.clone())
-                .into_any_element(),
+            (Page::GameSettings, Some(page), _) => page.clone().into_any_element(),
             (Page::GameRepair, _, Some(page)) => page.clone().into_any_element(),
             (Page::GameSettings | Page::GameRepair, ..) => repair::not_installed(cx),
             (Page::AppSettings, ..) => div()
