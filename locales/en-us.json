@@ -297,7 +297,7 @@
   "mods.error_symlink": "Mods cannot contain links: {path}",
   "mods.error_title": "Error",
   "mods.gm_downloading": "Downloading GM Panel, {percent}",
-  "mods.gm_failed": "Unable to download the GM panel.",
+  "mods.gm_failed": "Unable to download the GM Panel.",
   "mods.gm_panel": "Open Shen GM Panel",
   "mods.hidden_enabled": "Enabled, but not loaded in this server mode.",
   "mods.kind_chainload": "Chainload DLL",
