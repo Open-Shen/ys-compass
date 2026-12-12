@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "Questa cartella è già nell'elenco delle installazioni.",
+  "add.already_listed": "Questa cartella è già nell'elenco.",
   "add.back": "Indietro",
   "add.cancel": "Annulla",
   "add.checking": "Controllo della cartella…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "Impossibile riparare 1 file.",
   "repair.files_failed.other": "Impossibile riparare {count} file.",
   "repair.full_check": "Controllo completo",
-  "repair.idle": "Fai clic su \"Controllo completo\" per verificare e riparare i file del gioco.",
+  "repair.idle": "Fai clic su \"Controllo completo\" per controllare e riparare i file del gioco.",
   "repair.none": "Nessuno",
   "repair.results": "File non riparati",
   "repair.speed": "Velocità: {speed} MB/s",

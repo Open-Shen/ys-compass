@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "このフォルダーはすでにインストール一覧にあります。",
+  "add.already_listed": "このフォルダーはすでに一覧にあります。",
   "add.back": "戻る",
   "add.cancel": "キャンセル",
   "add.checking": "フォルダーを確認しています…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "1 個のファイルを修復できませんでした。",
   "repair.files_failed.other": "{count} 個のファイルを修復できませんでした。",
   "repair.full_check": "フルチェック",
-  "repair.idle": "ゲームファイルを検証して修復するには、「フルチェック」をクリックしてください。",
+  "repair.idle": "ゲームファイルをチェックして修復するには、「フルチェック」をクリックしてください。",
   "repair.none": "なし",
   "repair.results": "修復できなかったファイル",
   "repair.speed": "速度: {speed} MB/s",

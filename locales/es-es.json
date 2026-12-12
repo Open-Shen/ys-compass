@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "Esa carpeta ya está en la lista de instalaciones.",
+  "add.already_listed": "Esta carpeta ya está en la lista.",
   "add.back": "Atrás",
   "add.cancel": "Cancelar",
   "add.checking": "Comprobando la carpeta…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "No se pudo reparar 1 archivo.",
   "repair.files_failed.other": "No se pudieron reparar {count} archivos.",
   "repair.full_check": "Comprobación completa",
-  "repair.idle": "Pulsa «Comprobación completa» para verificar y reparar los archivos del juego.",
+  "repair.idle": "Pulsa «Comprobación completa» para comprobar y reparar los archivos del juego.",
   "repair.none": "Ninguno",
   "repair.results": "Archivos sin reparar",
   "repair.speed": "Velocidad: {speed} MB/s",

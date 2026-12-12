@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "该文件夹已在安装列表中。",
+  "add.already_listed": "该文件夹已在列表中。",
   "add.back": "上一步",
   "add.cancel": "取消",
   "add.checking": "正在检查文件夹…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "无法修复 1 个文件。",
   "repair.files_failed.other": "无法修复 {count} 个文件。",
   "repair.full_check": "完整检查",
-  "repair.idle": "点击“完整检查”以校验并修复游戏文件。",
+  "repair.idle": "点击“完整检查”以检查并修复游戏文件。",
   "repair.none": "无",
   "repair.results": "未修复的文件",
   "repair.speed": "速度：{speed} MB/s",

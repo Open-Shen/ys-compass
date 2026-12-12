@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "Folder itu sudah ada di daftar instalasi.",
+  "add.already_listed": "Folder ini sudah terdaftar.",
   "add.back": "Kembali",
   "add.cancel": "Batal",
   "add.checking": "Memeriksa folder…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "Tidak dapat memperbaiki 1 file.",
   "repair.files_failed.other": "Tidak dapat memperbaiki {count} file.",
   "repair.full_check": "Pemeriksaan Penuh",
-  "repair.idle": "Klik \"Pemeriksaan Penuh\" untuk memverifikasi dan memperbaiki file game.",
+  "repair.idle": "Klik \"Pemeriksaan Penuh\" untuk memeriksa dan memperbaiki file game.",
   "repair.none": "Tidak ada",
   "repair.results": "File yang tidak diperbaiki",
   "repair.speed": "Kecepatan: {speed} MB/s",

@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "該資料夾已在安裝清單中。",
+  "add.already_listed": "該資料夾已在清單中。",
   "add.back": "上一步",
   "add.cancel": "取消",
   "add.checking": "正在檢查資料夾…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "無法修復 1 個檔案。",
   "repair.files_failed.other": "無法修復 {count} 個檔案。",
   "repair.full_check": "完整檢查",
-  "repair.idle": "點擊「完整檢查」以驗證並修復遊戲檔案。",
+  "repair.idle": "點擊「完整檢查」以檢查並修復遊戲檔案。",
   "repair.none": "無",
   "repair.results": "未修復的檔案",
   "repair.speed": "速度：{speed} MB/s",

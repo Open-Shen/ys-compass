@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "Bu klasör zaten kurulum listesinde.",
+  "add.already_listed": "Bu klasör zaten listede.",
   "add.back": "Geri",
   "add.cancel": "İptal",
   "add.checking": "Klasör denetleniyor…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "1 dosya onarılamadı.",
   "repair.files_failed.other": "{count} dosya onarılamadı.",
   "repair.full_check": "Tam Denetim",
-  "repair.idle": "Oyun dosyalarını doğrulamak ve onarmak için \"Tam Denetim\"e tıklayın.",
+  "repair.idle": "Oyun dosyalarını denetlemek ve onarmak için \"Tam Denetim\"e tıklayın.",
   "repair.none": "Yok",
   "repair.results": "Onarılamayan dosyalar",
   "repair.speed": "Hız: {speed} MB/sn",

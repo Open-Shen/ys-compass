@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "That folder is already in the install list.",
+  "add.already_listed": "This folder is already listed.",
   "add.back": "Back",
   "add.cancel": "Cancel",
   "add.checking": "Checking the folder…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "Unable to repair 1 file.",
   "repair.files_failed.other": "Unable to repair {count} files.",
   "repair.full_check": "Full Check",
-  "repair.idle": "Click \"Full Check\" to verify and repair the game files.",
+  "repair.idle": "Click \"Full Check\" to check and repair the game files.",
   "repair.none": "None",
   "repair.results": "Unrepaired Files",
   "repair.speed": "Speed: {speed} MB/s",

@@ -1,5 +1,5 @@
 {
-  "add.already_listed": "Thư mục này đã có trong danh sách cài đặt.",
+  "add.already_listed": "Thư mục này đã có trong danh sách.",
   "add.back": "Quay lại",
   "add.cancel": "Hủy",
   "add.checking": "Đang kiểm tra thư mục…",
@@ -453,7 +453,7 @@
   "repair.files_failed.one": "Không thể sửa 1 tệp.",
   "repair.files_failed.other": "Không thể sửa {count} tệp.",
   "repair.full_check": "Kiểm tra toàn bộ",
-  "repair.idle": "Nhấn \"Kiểm tra toàn bộ\" để xác minh và sửa chữa tệp trò chơi.",
+  "repair.idle": "Nhấn \"Kiểm tra toàn bộ\" để kiểm tra và sửa chữa tệp trò chơi.",
   "repair.none": "Không có",
   "repair.results": "Các tệp không thể sửa",
   "repair.speed": "Tốc độ: {speed} MB/s",
