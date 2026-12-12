@@ -669,6 +669,8 @@ lists every check nobody has run yet.
     says it was saved by a newer version and saving another install keeps the table unchanged.
   - [x] **In-app (Linux):** type a Wine prefix and Tab away; `compass.toml` saves it. Clear it and
     Tab away; the key is gone.
+  - [ ] **In-app (Linux):** an install detected with another launcher's `.../pfx` prefix starts
+    the game in that prefix, with no first run and no nested `pfx/pfx` folder.
   - [x] **In-app (Linux):** Browse… sits beside the Wine Prefix box and Tab from the box reaches it.
   - [ ] **In-app (Linux):** a screen reader names the button beside the Wine Prefix box "Browse…".
   - [ ] **In-app (Linux):** Browse… opens the system folder picker; the picked folder fills the
