@@ -57,8 +57,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "On Window Close"
     set to Minimize; close turns red under the pointer.
   - [x] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
-    nothing listed, Game Repair and Game Settings show "You cannot use this feature as the selected
-    region is not installed!", and Quick Settings hides Repair Game.
+    nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
+    region isn't installed!", and Quick Settings hides Repair Game.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
     with "Install Game"; Install Game opens the install flow and Quick Settings' Change Game
     Location opens a folder picker.
