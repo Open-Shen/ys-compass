@@ -53,7 +53,8 @@ overlays and popup menu.
   maximise. Back (disabled until a page has been left), the logo pill (text wordmark and version,
   a plain label, the version centred beside the name), the centred selector pill (the install combo joined to the server mode combo), the
   bell (a 32px square at radius 4, 18px glyph) with its unread badge, and the minimize and close
-  caption pill (2px round-capped glyphs; close turns red on hover).
+  caption pill (2px round-capped glyphs; close turns red on hover). Where the compositor can't
+  minimize (Hyprland), the pill holds close alone and App Settings leaves out On Window Close.
 - Selector pill: the first combo lists every install by name (with its folder's name when two
   share one), then "Add an Install…" after a separator, which leaves no install on show so Home
   offers Install Game; with no install listed it's the plain game name. The second is the

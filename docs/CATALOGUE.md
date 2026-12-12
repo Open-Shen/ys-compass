@@ -56,6 +56,8 @@ lists every check nobody has run yet.
     and Space press each control, and the focus ring shows on keyboard focus only.
   - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "On Window Close"
     set to Minimize; close turns red under the pointer.
+  - [ ] **In-app (Linux):** on Hyprland, the caption pill shows close only, App Settings has no On
+    Window Close choice, and close quits even with Minimize saved in `compass.toml`.
   - [x] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
     nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
     region isn't installed!", and Quick Settings hides Repair Game.
