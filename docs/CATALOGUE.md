@@ -57,8 +57,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** minimize minimizes; close quits, or minimizes with "On Window Close"
     set to Minimize; close turns red under the pointer.
   - [x] **In-app (Linux):** with the region's install listed in an empty or missing folder, or
-    nothing listed, Game Repair and Game Settings show "You can't use this feature as the selected
-    region isn't installed!", and Quick Settings hides Repair Game.
+    nothing listed, Game Repair and Game Settings show "You cannot use this feature as the selected
+    region is not installed!", and Quick Settings hides Repair Game.
   - [ ] **In-app (Linux):** start with no `compass.toml`; the Launcher shows Home for the region
     with "Install Game"; Install Game opens the install flow and Quick Settings' Change Game
     Location opens a folder picker.
@@ -484,8 +484,8 @@ lists every check nobody has run yet.
     the game shows.
   - [ ] **In-app (Linux):** while the game runs, the page shows "Game is Currently Running!"
     instead of its controls, and `user.reg` doesn't change.
-  - [x] **In-app (Linux):** with no install in the region on show, Game Settings shows "You can't
-    use this feature as the selected region isn't installed!" under a full accent ring, with the
+  - [x] **In-app (Linux):** with no install in the region on show, Game Settings shows "You cannot
+    use this feature as the selected region is not installed!" under a full accent ring, with the
     subtitle in SemiBold.
   - [ ] **In-app (Linux):** type `-screen-width 1280 -screen-height 720` under Start-up Arguments
     and press Enter; `compass.toml` lists both pairs in `launch_args` and the game opens at
@@ -952,7 +952,7 @@ lists every check nobody has run yet.
     to Home.
   - [ ] **In-app (Linux):** same, picking another install in the band.
   - [ ] **In-app (Linux):** with the server stopped the page says it isn't running; Start on the
-    Server page, and once Ready the state turns to "Only This Machine Can Join" for This Machine
+    Server page, and once Ready the state turns to "Only This Computer Can Join" for This Computer
     Only, with `127.0.0.1:8080` and Copy putting exactly that on the clipboard.
   - [ ] **In-app (Linux):** from the press of Start until the server has stopped, the method
     radios, frp fields and new-accounts switch are disabled with "Stop the server to change these
