@@ -126,7 +126,7 @@ pub fn open_shen_toml(
     let auto_create = local_only || settings.allow_new_accounts;
     // Nobody else reaches a local-only server, so every account on it is the player's.
     if local_only {
-        sdk_extra = GRANT_ALL.to_owned();
+        GRANT_ALL.clone_into(&mut sdk_extra);
     }
     // frpc and playit reach the server on loopback, so only the direct methods bind wider.
     let bind = match method {
