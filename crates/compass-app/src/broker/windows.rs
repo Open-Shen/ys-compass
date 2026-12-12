@@ -47,7 +47,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
     FSCTL_GET_EXTERNAL_BACKING, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_FILE_USN_DATA,
-    USN_JOURNAL_DATA_V0, USN_RECORD_V2, WOF_EXTERNAL_INFO,
+    FSCTL_WRITE_USN_CLOSE_RECORD, USN_JOURNAL_DATA_V0, USN_RECORD_V2, WOF_EXTERNAL_INFO,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
@@ -792,7 +792,7 @@ fn release_folder(request: &ReleaseRequest, locks: &mut Locks) {
 fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<Held, String> {
     if let Some(held) = locks.get(canonical) {
         let file = open_game(program, canonical)?;
-        let stamp = stamp(&file, program);
+        let stamp = stamp(program, file_usn(&file));
         if same_file(&held.file, &file) && untouched(held.stamp, stamp) {
             // A cloud provider can rewrite a file it holds no write handle to.
             if let Err(error) = check_settled(&file, program) {
@@ -809,8 +809,8 @@ fn checked_game(program: &Path, canonical: &Path, locks: &mut Locks) -> Result<H
     // A purge only fails while something maps the image, the very case it's for.
     purge_image(program)?;
     let file = open_game(program, canonical)?;
-    // Read first, so a change made during the checks shows at the next launch.
-    let stamp = stamp(&file, program);
+    // Before the checks, so a change made during them shows at the next launch.
+    let stamp = stamp(program, close_usn(&file));
     check_settled(&file, program)?;
     check_publisher(&file, program)?;
 
@@ -874,11 +874,11 @@ fn volume_root(path: &Path) -> io::Result<Vec<u16>> {
     Ok(root)
 }
 
-/// The journal stamp of `file`, the game at `program`; a part it can't read is 0.
-fn stamp(file: &File, program: &Path) -> Stamp {
+/// The journal stamp of the game at `program` with its `usn`; a part that failed is 0.
+fn stamp(program: &Path, usn: io::Result<i64>) -> Stamp {
     Stamp {
         journal: journal_id(program).unwrap_or(0),
-        usn: file_usn(file).unwrap_or(0),
+        usn: usn.unwrap_or(0),
     }
 }
 
@@ -928,6 +928,31 @@ fn journal_id(path: &Path) -> io::Result<u64> {
     }
 
     Ok(data.UsnJournalID)
+}
+
+/// Writes a close record for `file`, so NTFS forgets its reasons and any later change gets a USN.
+fn close_usn(file: &File) -> io::Result<i64> {
+    let mut usn = 0_i64;
+    let size = u32::try_from(size_of::<i64>()).expect("8 bytes");
+    let mut returned = 0;
+    // SAFETY: `file` is open and `usn` holds `size` bytes.
+    let written = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_WRITE_USN_CLOSE_RECORD,
+            ptr::null(),
+            0,
+            (&raw mut usn).cast(),
+            size,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if written == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(usn)
 }
 
 /// The USN of the last change to `file` its volume's journal recorded.
