@@ -34,7 +34,7 @@ enum Wrapper {
 }
 
 impl Wrapper {
-    const ALL: [Self; 3] = [Self::Gamemode, Self::Gamescope, Self::MangoHud];
+    const ALL: [Self; 3] = [Self::Gamescope, Self::MangoHud, Self::Gamemode];
 
     const fn binary(self) -> &'static str {
         match self {
@@ -517,8 +517,8 @@ impl Render for LaunchOptions {
         v_flex()
             .gap(tokens::CARD_PAD)
             .child(self.runner_section(cx))
-            .child(self.prefix_field(cx))
             .children(wrappers)
+            .child(self.prefix_field(cx))
             .child(self.env_section(cx))
             .into_any_element()
     }

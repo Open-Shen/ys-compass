@@ -634,9 +634,9 @@ mod tests {
     }
 
     #[test]
-    fn hosted_sends_its_address_with_the_port_written_out() {
+    fn hosted_sends_a_bare_address_with_its_port_as_typed() {
         let mut hosted = install(ServerMode::Hosted);
-        hosted.hosted_address = Some(" play.example.org ".to_owned());
+        hosted.hosted_address = Some(" play.example.org:8080 ".to_owned());
 
         let plan = launch_plan(&hosted, &[], LOCAL).expect("plans");
 

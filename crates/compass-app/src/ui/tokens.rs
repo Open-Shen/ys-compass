@@ -504,8 +504,6 @@ pub(crate) const BAND_INSET: Pixels = px(8.);
 pub(crate) const LOGO_HEIGHT: Pixels = px(33.);
 pub(crate) const LOGO_LEFT: Pixels = px(58.);
 pub(crate) const VERSION_PAD_X: Pixels = px(3.);
-/// Raises the version badge above the wordmark's centre line.
-pub(crate) const VERSION_RAISE: Pixels = px(-12.);
 pub(crate) const SELECTOR_HEIGHT: Pixels = px(32.);
 pub(crate) const GAME_COMBO_MIN: Pixels = px(167.);
 pub(crate) const REGION_COMBO_MIN: Pixels = px(148.);

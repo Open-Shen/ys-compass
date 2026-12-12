@@ -384,6 +384,9 @@ impl Shell {
         self.game_settings = install.as_ref().map(|install| {
             cx.new(|cx| GameSettingsPage::new(install, &store, games.clone(), window, cx))
         });
+        if self.page == Page::GameSettings {
+            self.game_settings_shown(cx);
+        }
         self.repair = install
             .as_ref()
             .map(|install| cx.new(|cx| RepairPage::new(install, store.clone(), games.clone(), cx)));
@@ -552,9 +555,16 @@ impl Shell {
                 .server
                 .update(cx, |server, cx| server.focus(window, cx)),
             Page::Network => self.open_shen.network.update(cx, NetworkPage::shown),
+            Page::GameSettings => self.game_settings_shown(cx),
             _ => {}
         }
         cx.notify();
+    }
+
+    fn game_settings_shown(&self, cx: &mut Context<'_, Self>) {
+        if let Some(page) = &self.game_settings {
+            page.update(cx, GameSettingsPage::shown);
+        }
     }
 
     /// Returns to the last page left that the rail still shows.
@@ -562,6 +572,9 @@ impl Shell {
         while let Some(page) = self.history.pop() {
             if self.shows(page, cx) {
                 self.page = page;
+                if page == Page::GameSettings {
+                    self.game_settings_shown(cx);
+                }
                 cx.notify();
                 return;
             }
@@ -614,19 +627,20 @@ impl Shell {
         ))
     }
 
-    /// Answers the close button, minimizing instead when the launcher is set to.
+    /// Answers the close button, minimizing instead when set to and the compositor can.
     pub(crate) fn should_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
-        match self.store.read(cx).settings().launcher.close {
-            CloseBehaviour::Quit if self.games.read(cx).has_jobs() || self.server_runs(cx) => {
-                self.request_quit(window, cx);
-                false
-            }
-            CloseBehaviour::Quit => true,
-            CloseBehaviour::Minimize => {
-                window.minimize_window();
-                false
-            }
+        let close = self.store.read(cx).settings().launcher.close;
+        if close == CloseBehaviour::Minimize && window.window_controls().minimize {
+            window.minimize_window();
+            return false;
         }
+
+        if self.games.read(cx).has_jobs() || self.server_runs(cx) {
+            self.request_quit(window, cx);
+            return false;
+        }
+
+        true
     }
 
     /// Quits, asking once first when a job would be cancelled or the Local server runs.
@@ -647,11 +661,6 @@ impl Shell {
         }
 
         let (games, server) = (self.games.clone(), self.open_shen.server.clone());
-        let description = if self.server_runs(cx) {
-            t("quit.description_server")
-        } else {
-            t("quit.description")
-        };
         window.open_dialog(cx, move |dialog, _, cx| {
             let (games, server) = (games.clone(), server.clone());
             let quit = PillButton::accent("quit-confirm", t("quit.confirm"))
@@ -673,7 +682,7 @@ impl Shell {
                 dialog,
                 DialogTheme::Informational,
                 t("quit.title"),
-                text!(description.clone()),
+                text!(t("quit.description")),
                 h_flex().gap(tokens::BUTTON_GAP).child(quit).child(keep),
                 cx,
             )
@@ -1275,7 +1284,6 @@ fn logo_pill(lift: Hsla, cx: &App) -> impl IntoElement {
         )
         .child(
             div()
-                .mt(tokens::VERSION_RAISE)
                 .px(tokens::VERSION_PAD_X)
                 .rounded(tokens::RADIUS_BADGE)
                 .bg(tokens::accent(cx))
@@ -1340,24 +1348,26 @@ fn caption_pill(
         .rounded(tokens::RADIUS_OVERLAY)
         .overflow_hidden()
         .bg(palette.caption.blend(lift))
-        .child(
-            button(
-                "minimize",
-                Glyph::Minimize,
-                t("titlebar.minimize"),
-                minimize,
-                Fills::text(palette),
-                WindowControlArea::Min,
-                window,
-                cx,
+        .when(window.window_controls().minimize, |pill| {
+            pill.child(
+                button(
+                    "minimize",
+                    Glyph::Minimize,
+                    t("titlebar.minimize"),
+                    minimize,
+                    Fills::text(palette),
+                    WindowControlArea::Min,
+                    window,
+                    cx,
+                )
+                .rounded_l(tokens::RADIUS_OVERLAY)
+                .on_click(|event, window, _| {
+                    if caption_click(event) {
+                        window.minimize_window();
+                    }
+                }),
             )
-            .rounded_l(tokens::RADIUS_OVERLAY)
-            .on_click(|event, window, _| {
-                if caption_click(event) {
-                    window.minimize_window();
-                }
-            }),
-        )
+        })
         .child(
             button(
                 "close",
