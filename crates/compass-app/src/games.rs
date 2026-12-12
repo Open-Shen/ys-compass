@@ -326,7 +326,8 @@ pub(crate) struct Games {
     /// The download and the task that follows it, held here so a rebuilt page doesn't drop them.
     runner_tasks: Option<(RuntimeTask<()>, Task<()>)>,
     gm_download: GmDownload,
-    gm_tasks: Option<(RuntimeTask<()>, Task<()>)>,
+    /// The download, the task that follows it and its stop flag.
+    gm_tasks: Option<(RuntimeTask<()>, Task<()>, Arc<AtomicBool>)>,
 }
 
 impl EventEmitter<GamesEvent> for Games {}
@@ -493,8 +494,12 @@ impl Games {
         self.fetch_gm(cx);
     }
 
+    /// Turns the install's GM panel off and stops a download of it.
     pub(crate) fn disable_gm_overlay(&self, id: &InstallId, cx: &mut App) {
         self.change_install(id, |install| install.gm_overlay = false, cx);
+        if let Some((_, _, stop)) = &self.gm_tasks {
+            stop.store(true, Ordering::Relaxed);
+        }
     }
 
     fn change_install(&self, id: &InstallId, change: impl FnOnce(&mut Install), cx: &mut App) {
@@ -512,17 +517,25 @@ impl Games {
 
     /// Reads as running once bytes flow, so finding the kept panel current stays quiet.
     fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
-        if self.gm_tasks.is_some() {
+        // Turned back on before the stopped download noticed, so it carries on.
+        if let Some((_, _, stop)) = &self.gm_tasks {
+            stop.store(false, Ordering::Relaxed);
             return;
         }
 
         let data_dir = self.data_dir(cx).to_owned();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
         let (progress_sender, mut progress) = watch::channel((0_u64, 0_u64));
         let (done_sender, done) = oneshot::channel();
         let run = runtime::spawn(cx, async move {
             let report = move |current, total: Option<u64>| {
                 progress_sender.send_replace((current, total.unwrap_or(0)));
-                ControlFlow::Continue(())
+                if stopped.load(Ordering::Relaxed) {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
             };
             done_sender.send(gm::fetch(&data_dir, report).await).ok();
         });
@@ -534,6 +547,7 @@ impl Games {
                     games.gm_download = GmDownload::Running(current, total);
                     cx.notify();
                 });
+
                 if updated.is_err() {
                     return;
                 }
@@ -541,21 +555,24 @@ impl Games {
 
             let done = done.await;
             this.update(cx, |games, cx| {
+                let stopped = games
+                    .gm_tasks
+                    .take()
+                    .is_some_and(|(_, _, stop)| stop.load(Ordering::Relaxed));
                 games.gm_download = match done {
-                    Ok(Err(error)) => {
+                    Ok(Err(error)) if !stopped => {
                         warn!("GM panel download failed: {error}");
                         GmDownload::Failed
                     }
-                    Ok(Ok(_)) | Err(_) => GmDownload::Idle,
+                    Ok(_) | Err(_) => GmDownload::Idle,
                 };
-                games.gm_tasks = None;
                 cx.notify();
             })
             .ok();
         });
 
         self.gm_download = GmDownload::Idle;
-        self.gm_tasks = Some((run, follow));
+        self.gm_tasks = Some((run, follow, stop));
         cx.notify();
     }
 
