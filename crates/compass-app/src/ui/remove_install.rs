@@ -297,8 +297,10 @@ fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
         }
 
         let entries = game::split_entries(install.folder(), install.region())?;
+
         Ok((install, entries))
     });
+
     let (install, entries) = match opened {
         Ok(opened) => opened,
         Err(error) => return refuse(error),

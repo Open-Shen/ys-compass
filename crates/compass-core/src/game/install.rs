@@ -520,6 +520,7 @@ impl Install {
                 if !linked.iter().any(|link| is_under(&file.name, link)) {
                     on_drive = on_drive.saturating_add(size);
                 }
+
                 files += 1;
             }
         }
@@ -774,6 +775,7 @@ fn remove_listed(dir: &Path, relative: &str, written: &Written) -> io::Result<bo
         if removed {
             remove_entry(&path)?;
         }
+
         emptied &= removed;
     }
 
@@ -1051,6 +1053,7 @@ impl Written {
                     read.insert(name.clone());
                 }
             }
+
             written.whole.insert(name);
         }
 
