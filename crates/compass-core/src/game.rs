@@ -14,7 +14,7 @@ mod voice;
 use std::io;
 use std::path::PathBuf;
 
-pub(crate) use install::remove_entry;
+pub(crate) use install::{DriveShare, remove_entry};
 pub use install::{
     Entries, FollowedLink, Install, LinkedFiles, PatchRecord, is_linked, refuse_linked_folder,
     refuse_listed, split_entries,

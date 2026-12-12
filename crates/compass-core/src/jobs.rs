@@ -15,8 +15,8 @@ use fischl::games::{FailedChunk, GameDownloadOptions, GameDownloader, Operation}
 use tokio::sync::watch;
 
 use crate::game::{
-    FollowedLink, GameError, Hold, Install, LinkedFiles, PatchRecord, UpdatePlan, Version,
-    VoicePack, check_space, is_linked, remove_entry, select_manifests, update_plan,
+    DriveShare, FollowedLink, GameError, Hold, Install, LinkedFiles, PatchRecord, UpdatePlan,
+    Version, VoicePack, check_space, is_linked, remove_entry, select_manifests, update_plan,
 };
 use crate::hyp::{Branch, BuildManifest, HypClient, HypError, PatchManifest, SophonBuild};
 
@@ -319,9 +319,10 @@ impl Run<'_> {
         stop_if_cancelled(&self.cancel)?;
         let manifests = select_manifests(&build.manifests, packs)?;
         let (uncompressed, compressed) = build_sizes(&manifests);
+        let share = self.drive_share().await?;
         check_space(
             self.install.folder(),
-            build_space(self.writes, uncompressed, compressed, None),
+            build_space(self.writes, uncompressed, compressed, None, share),
         )?;
 
         let (options, operation) = match self.writes {
@@ -498,9 +499,10 @@ impl Run<'_> {
         };
 
         let (uncompressed, compressed) = build_sizes(&manifests);
+        let share = self.drive_share().await?;
         check_space(
             self.install.folder(),
-            build_space(self.writes, uncompressed, compressed, present),
+            build_space(self.writes, uncompressed, compressed, present, share),
         )?;
 
         let options = self.repair_options();
@@ -539,6 +541,17 @@ impl Run<'_> {
             cancel_token: Arc::clone(&self.cancel),
             ..GameDownloadOptions::default()
         }
+    }
+
+    /// What the game's files take on the folder's own drive, read only when writing in place.
+    async fn drive_share(&self) -> Result<Option<DriveShare>, JobError> {
+        if self.writes == Writes::Staged {
+            return Ok(None);
+        }
+
+        let links = self.links.clone();
+        self.blocking(move |install| install.drive_share(&links))
+            .await
     }
 
     /// Options with an empty keep set, so fischl prunes nothing outside its manifest.
@@ -671,13 +684,27 @@ fn build_sizes(manifests: &[&BuildManifest]) -> (u64, u64) {
 
 /// Bytes the game folder's own drive needs free for a build, `present` of it reusable.
 ///
-/// In place only fischl's chunks land there, never more than the compressed download.
-fn build_space(writes: Writes, uncompressed: u64, compressed: u64, present: Option<u64>) -> u64 {
+/// In place, that's the listed files off the links, any growth, and fischl's chunks.
+/// Without per-file sizes it's everything missing.
+fn build_space(
+    writes: Writes,
+    uncompressed: u64,
+    compressed: u64,
+    present: Option<u64>,
+    share: Option<DriveShare>,
+) -> u64 {
     let missing = repair_space(uncompressed, present);
-    match writes {
-        Writes::Staged => missing,
-        Writes::InPlace => missing.min(compressed),
-    }
+    let (Writes::InPlace, Some(share)) = (writes, share) else {
+        return missing;
+    };
+
+    let growth = uncompressed.saturating_sub(share.listed);
+    let on_drive = share
+        .on_drive
+        .saturating_add(growth)
+        .saturating_sub(share.present);
+
+    on_drive.saturating_add(missing.min(compressed))
 }
 
 /// Picks what an update runs, picking up an unfinished patch first.
@@ -1091,23 +1118,33 @@ mod tests {
     }
 
     #[test]
-    fn in_place_the_folders_drive_needs_room_for_the_chunks_only() {
-        assert_eq!(build_space(Writes::Staged, 100, 40, None), 100, "staged");
+    fn in_place_the_folders_drive_needs_room_for_its_own_files_and_the_chunks() {
         assert_eq!(
-            build_space(Writes::Staged, 100, 40, Some(70)),
+            build_space(Writes::Staged, 100, 40, None, None),
+            100,
+            "staged"
+        );
+        assert_eq!(
+            build_space(Writes::Staged, 100, 40, Some(70), None),
             30,
             "staged, reused"
         );
-        assert_eq!(build_space(Writes::InPlace, 100, 40, None), 40, "in place");
         assert_eq!(
-            build_space(Writes::InPlace, 100, 40, Some(70)),
-            30,
-            "in place, reused"
+            build_space(Writes::InPlace, 100, 40, None, None),
+            100,
+            "in place, no sizes"
+        );
+
+        let share = DriveShare { listed: 90, on_drive: 30, present: 25 };
+        assert_eq!(
+            build_space(Writes::InPlace, 100, 40, None, Some(share)),
+            55,
+            "in place: its files, the growth and the chunks"
         );
         assert_eq!(
-            build_space(Writes::InPlace, 100, 40, Some(100)),
-            0,
-            "all there"
+            build_space(Writes::InPlace, 100, 40, Some(95), Some(share)),
+            20,
+            "in place, reused"
         );
     }
 

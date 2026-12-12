@@ -74,6 +74,17 @@ pub struct FollowedLink {
     pub target: PathBuf,
 }
 
+/// Bytes of the game's files, by the folder's file lists and on its own drive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DriveShare {
+    /// Every file the lists name.
+    pub listed: u64,
+    /// The listed files not behind a followed link.
+    pub on_drive: u64,
+    /// What those take now.
+    pub present: u64,
+}
+
 /// A patch from `from` to `tag`, and the manifests a preload or an update finished for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatchRecord {
@@ -464,6 +475,38 @@ impl Install {
         Ok(kept)
     }
 
+    /// What the game's files take on the folder's own drive, when every list gives sizes.
+    pub(crate) fn drive_share(
+        &self,
+        followed: &[FollowedLink],
+    ) -> Result<Option<DriveShare>, GameError> {
+        let linked: Vec<_> = followed
+            .iter()
+            .map(|link| relative_name(&self.folder, &link.link))
+            .collect();
+        let (mut listed, mut on_drive, mut files) = (0_u64, 0_u64, 0_usize);
+        for list in pkg_version_files(&self.folder) {
+            for file in listed_files(&list) {
+                let Some(size) = file.size else {
+                    return Ok(None);
+                };
+                listed = listed.saturating_add(size);
+                if !linked.iter().any(|link| is_under(&file.name, link)) {
+                    on_drive = on_drive.saturating_add(size);
+                }
+                files += 1;
+            }
+        }
+
+        if files == 0 {
+            return Ok(None);
+        }
+
+        let present = self.size_on_disk(&[])?;
+
+        Ok(Some(DriveShare { listed, on_drive, present }))
+    }
+
     fn check_writable(&self) -> Result<(), GameError> {
         probe_writable(&self.folder)
     }
@@ -531,20 +574,27 @@ pub fn split_entries(folder: &Path, region: Region) -> Result<Entries, GameError
 
 /// The lowercased first path part of each `remoteName` in a `pkg_version` file.
 fn listed_top_names(path: &Path) -> HashSet<String> {
-    listed_names(path)
+    listed_files(path)
         .into_iter()
-        .filter_map(|name| name.split('/').next().map(str::to_owned))
+        .filter_map(|file| file.name.split('/').next().map(str::to_owned))
         .collect()
 }
 
-/// The lowercased, `/`-joined `remoteName` of each file a `pkg_version` file lists.
-///
-/// One JSON object per line: `{"remoteName": "GenshinImpact_Data/a.dat", "md5": ...}`.
-fn listed_names(path: &Path) -> Vec<String> {
+/// A file a `pkg_version` file lists.
+struct ListedFile {
+    /// Lowercased and `/`-joined.
+    name: String,
+    size: Option<u64>,
+}
+
+/// One JSON object per line: `{"remoteName": "GenshinImpact_Data/a.dat", "fileSize": 1, ...}`.
+fn listed_files(path: &Path) -> Vec<ListedFile> {
     #[derive(serde::Deserialize)]
     struct Listed {
         #[serde(rename = "remoteName")]
         remote_name: String,
+        #[serde(rename = "fileSize")]
+        file_size: Option<u64>,
     }
 
     let text = fs::read_to_string(path).unwrap_or_default();
@@ -553,8 +603,24 @@ fn listed_names(path: &Path) -> Vec<String> {
         .filter_map(|listed| {
             let name = listed.remote_name.replace('\\', "/").to_ascii_lowercase();
             let safe = name.split('/').all(|part| !part.is_empty() && part != "..");
-            safe.then_some(name)
+            safe.then_some(ListedFile { name, size: listed.file_size })
         })
+        .collect()
+}
+
+/// The folder's `*pkg_version` files, plain files only.
+fn pkg_version_files(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            name.ends_with(PKG_VERSION) && entry.file_type().is_ok_and(|kind| kind.is_file())
+        })
+        .map(|entry| entry.path())
         .collect()
 }
 
@@ -852,8 +918,8 @@ impl Written {
             }
 
             if entry.file_type().is_ok_and(|kind| kind.is_file()) {
-                for listed in listed_names(&entry.path()) {
-                    written.add(&listed);
+                for file in listed_files(&entry.path()) {
+                    written.add(&file.name);
                     read.insert(name.clone());
                 }
             }
@@ -1995,6 +2061,52 @@ mod tests {
             Some(list),
             "only the list beside it"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_drive_share_counts_the_listed_files_off_the_followed_links() {
+        let (_root, folder, data) = linked_data_folder();
+        let list = concat!(
+            r#"{"remoteName": "GenshinImpact_Data/Managed/a.dat", "md5": "", "fileSize": 5}"#,
+            "\n",
+            r#"{"remoteName": "UnityPlayer.dll", "md5": "", "fileSize": 3}"#,
+            "\n",
+        );
+        fs::write(folder.join("pkg_version"), list).expect("list");
+        fs::write(folder.join("UnityPlayer.dll"), b"12").expect("dll");
+        fs::write(data.join("Managed/a.dat"), b"12345").expect("file");
+        let install = Install::open(&folder).expect("opens");
+        let links = install.check(&[]).expect("followed");
+        let list = fs::metadata(folder.join("pkg_version"))
+            .expect("list")
+            .len();
+
+        assert_eq!(
+            install.drive_share(&links).ok(),
+            Some(Some(DriveShare {
+                listed: 8,
+                on_drive: 3,
+                present: list + 2
+            })),
+            "linked"
+        );
+        assert_eq!(
+            install
+                .drive_share(&[])
+                .ok()
+                .flatten()
+                .map(|share| share.on_drive),
+            Some(8),
+            "nothing followed"
+        );
+
+        fs::write(
+            folder.join("pkg_version"),
+            r#"{"remoteName": "UnityPlayer.dll"}"#,
+        )
+        .expect("list");
+        assert_eq!(install.drive_share(&links).ok(), Some(None), "no sizes");
     }
 
     #[cfg(unix)]
