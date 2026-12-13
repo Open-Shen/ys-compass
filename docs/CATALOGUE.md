@@ -874,6 +874,9 @@ lists every check nobody has run yet.
     `--server https://<server>`; the patch log names the fetched `server.json` and the game logs in.
   - [x] **In-app (Linux):** Hosted with no address refuses with "Set a server address in Game
     Settings first." and touches no file.
+  - [ ] **In-app (Linux):** add an install and switch it to Hosted; Game Settings' Server Address
+    already shows `https://openshen.net`, and Start Game starts the game with
+    `--server https://openshen.net`.
   - [x] **In-app (Linux):** Hosted with `play.example.net:443` saved refuses with "Port 443
     requires https. Change the server address in Game Settings to https://play.example.net." and
     touches no file.
