@@ -9,6 +9,7 @@ use open_shen_install::server_config::{self, AdminToken, GRANT_ALL};
 pub use open_shen_install::server_config::{
     ADMIN_TOKEN_ENV, ConfigError as SettingsError, DEFAULT_SHUTDOWN_TIMEOUT_MS, is_region_name,
 };
+use open_shen_install::state;
 use sha2::{Digest, Sha256};
 
 use super::stop::Os;
@@ -52,8 +53,8 @@ pub fn open_shen_toml(
         AdminToken::Env,
     )?)
 }
-
-/// Writes `contents` unless the file on disk differs from the version Compass last wrote.
+/// Writes `contents` unless the file was edited since Compass or the installer wrote it.
+/// Writes `contents` unless the file on disk is neither Compass's last version nor the installer's.
 ///
 /// A missing file is always written. `last_sha256` is the hash a previous call returned.
 /// Store the new hash right away, or the next call takes Compass's own file as hand-edited.
@@ -84,15 +85,26 @@ pub fn hand_edited(
     };
 
     let sha256 = sha256_hex(&current);
-    let older = contents.replacen(GRANT_ALL, "", 1);
-    if sha256 == sha256_hex(contents.as_bytes())
-        || sha256 == sha256_hex(older.as_bytes())
-        || Some(sha256.as_str()) == last_sha256
-    {
+    let installer_sha256 = state::find_installed().and_then(|state| state.server_config_sha256);
+    if is_own(&sha256, contents, last_sha256, installer_sha256.as_deref()) {
         return Ok(None);
     }
 
     Ok(Some(String::from_utf8_lossy(&current).into_owned()))
+}
+
+/// Did Compass or the installer write the file hashed `sha256`, so Compass may rewrite it?
+fn is_own(
+    sha256: &str,
+    contents: &str,
+    last_sha256: Option<&str>,
+    installer_sha256: Option<&str>,
+) -> bool {
+    let older = contents.replacen(GRANT_ALL, "", 1);
+
+    sha256 == sha256_hex(contents.as_bytes())
+        || sha256 == sha256_hex(older.as_bytes())
+        || [last_sha256, installer_sha256].contains(&Some(sha256))
 }
 
 /// Writes a temp file beside `path` and renames it over, so a crash never leaves half a file.
@@ -338,6 +350,39 @@ mod tests {
         assert!(hand_edited(&path, &new, None).expect("read").is_none());
         fs::write(&path, new.replacen(GRANT_ALL, "# mine\n", 1)).expect("edited file");
         assert!(hand_edited(&path, &new, None).expect("read").is_some());
+    }
+
+    #[test]
+    fn the_installers_untouched_file_is_compass_to_rewrite() {
+        let installed = server_config::installer_default(Path::new("res.zip"));
+        let installed_sha256 = sha256_hex(installed.as_bytes());
+        let edited_sha256 =
+            sha256_hex(installed.replacen("[node]", "[node]\n# mine", 1).as_bytes());
+        let generated = generate(&settings(), "res.zip");
+
+        assert!(is_own(
+            &installed_sha256,
+            &generated,
+            None,
+            Some(&installed_sha256)
+        ));
+        assert!(
+            !is_own(&installed_sha256, &generated, None, None),
+            "no installer state"
+        );
+        assert!(
+            !is_own(&edited_sha256, &generated, None, Some(&installed_sha256)),
+            "edited after the install"
+        );
+        assert!(
+            is_own(
+                &edited_sha256,
+                &generated,
+                Some(&edited_sha256),
+                Some(&installed_sha256)
+            ),
+            "Compass's last write still counts"
+        );
     }
 
     #[test]
