@@ -23,7 +23,7 @@ use compass_core::openshen::offline::{self, Layout, Target};
 use compass_core::openshen::readiness::{self, NotReady};
 use compass_core::openshen::stop::{Os, StopPlan};
 use compass_core::openshen::{ServerMode, ServerSettings};
-use compass_core::settings::{Install, InstallId, Lenient};
+use compass_core::settings::{Install, InstallId, Lenient, Settings};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
@@ -714,10 +714,12 @@ impl ServerPage {
                 return;
             }
             AfterStop::Restart => {
-                let install = self
+                let session = self
                     .session
                     .as_ref()
                     .and_then(|session| session.install.clone());
+                let settings = self.store.read(cx).settings();
+                let install = restart_target(settings, session, self.install.clone());
                 self.start(install, cx);
             }
             AfterStop::Nothing => {}
@@ -1143,6 +1145,19 @@ pub(crate) fn describe_download_failure(error: &LocalError) -> String {
         DownloadFailure::Damaged => t("server.download_error_damaged"),
         DownloadFailure::NotExecutable => t("server.download_error_executable"),
         DownloadFailure::Other => t("server.download_error_other"),
+    }
+}
+
+/// What Restart starts on: the session's install, or what the pages show once it's removed.
+fn restart_target(
+    settings: &Settings,
+    session: Option<InstallId>,
+    shown: Option<InstallId>,
+) -> Option<InstallId> {
+    if settings.server_of(session.as_ref()).is_some() {
+        session
+    } else {
+        shown
     }
 }
 
@@ -1835,6 +1850,38 @@ mod tests {
             Err(StartFailure::Keys(KeysError::UserDir(_)))
         ));
         assert!(!user_dir.exists(), "nothing created");
+    }
+
+    #[test]
+    fn restart_follows_the_pages_once_the_session_install_is_removed() {
+        let listed = InstallId("global-1".to_owned());
+        let gone = InstallId("cn-2".to_owned());
+        let mut settings = Settings::default();
+        settings
+            .installs
+            .push(Install { id: listed.clone(), ..Install::default() });
+        let shown = Some(listed.clone());
+
+        assert_eq!(
+            restart_target(&settings, Some(listed.clone()), None),
+            Some(listed.clone()),
+            "listed"
+        );
+        assert_eq!(
+            restart_target(&settings, None, shown.clone()),
+            None,
+            "launcher table"
+        );
+        assert_eq!(
+            restart_target(&settings, Some(gone.clone()), shown.clone()),
+            shown,
+            "removed, an install on show"
+        );
+        assert_eq!(
+            restart_target(&settings, Some(gone), None),
+            None,
+            "removed, nothing on show"
+        );
     }
 
     #[test]
