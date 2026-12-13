@@ -174,6 +174,8 @@ Each one matches Collapse Launcher, the user's direction.
   group has its arguments switch: Collapse has no server modes or mods.
 - Launch Options' Environment Variables rows and the Wine Prefix's Browse…: Collapse has no Linux
   launch options, so they use its text box and plain button idioms.
+- Quick Settings' Install Preload and its Error dialog: Collapse only verifies a downloaded
+  preload, so it uses its flyout button and dialog idioms.
 
 ## Not copied
 
@@ -265,7 +267,10 @@ Each one matches Collapse Launcher, the user's direction.
   and of Game Installation in the accent, or Collapse's label-over-switch rows. Open Screenshot
   Folder shows only once the game has made `ScreenShot`, in any case, looked for each time the
   flyout opens. Game Installation holds Repair Game, Uninstall Game and Change Game Location (Font
-  Awesome's solid folder-open). Start-up holds the Enable Other Mods switch. Custom Server shows in
+  Awesome's solid folder-open). Install Preload sits under Repair Game only while a finished preload
+  waits for its version to come out, and asks first in Collapse's Error dialog, Cancel the accent
+  default. Until that version is out, Start Game on Official stays disabled under a blocker info
+  bar. Start-up holds the Enable Other Mods switch. Custom Server shows in
   an Open Shen mode: the GM UI switch on a Global 7.2 install, with the Mods page's caption,
   the Server Address text box in Hosted, and the Open to LAN checkbox with its caption in Local
   Server. Closing the flyout saves a half-typed address, as leaving the box does. Until the game is

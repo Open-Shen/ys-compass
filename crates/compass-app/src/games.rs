@@ -59,6 +59,8 @@ pub(crate) enum JobKind {
     Install,
     Update,
     Preload,
+    /// Installs a finished preload before its version is out.
+    ApplyPreload,
     Repair,
 }
 
@@ -66,7 +68,7 @@ impl JobKind {
     pub(crate) fn label(self) -> String {
         match self {
             Self::Install => t("job.install"),
-            Self::Update => t("job.update"),
+            Self::Update | Self::ApplyPreload => t("job.update"),
             Self::Preload => t("job.preload"),
             Self::Repair => t("job.repair"),
         }
@@ -767,6 +769,7 @@ impl Games {
                         JobKind::Install => Job::Install { voice_packs },
                         JobKind::Update => Job::Update,
                         JobKind::Preload => Job::Preload,
+                        JobKind::ApplyPreload => Job::ApplyPreload,
                         JobKind::Repair => Job::Repair,
                     };
                     slot.run(&client, job, &progress_sender, cancel, others)

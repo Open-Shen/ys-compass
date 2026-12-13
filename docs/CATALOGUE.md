@@ -657,6 +657,32 @@ lists every check nobody has run yet.
     of the installed version comes down, not the live one.
   - [ ] **In-app (Windows):** the first check.
 
+- [ ] **GAME-17** Install a preload early: Quick Settings' Install Preload, behind an Error
+  dialog, moves an install on the live version to its finished preload before that version is out;
+  Start Game on Official stays disabled until it is.
+  - [ ] **In-app (Linux):** on a scratch copy on the live version with a finished preload while
+    `pre_download` is up, Quick Settings shows Install Preload under Repair Game. With no finished
+    preload, with the game running, or once the version is out, it doesn't.
+  - [ ] **In-app (Linux):** press Install Preload; the "Install Preload Early?" dialog says the
+    game can't be played on Official until the version is released, and Cancel, the accent
+    default, closes it with nothing started.
+  - [ ] **In-app (Linux):** confirm it on the scratch copy; the job verifies the preload without
+    downloading it again, then patches without a download. `config.ini` reads the preload's
+    version, and `.patching` and `.compass_patching` are gone.
+  - [ ] **In-app (Linux):** after that, on Official, Start Game is disabled under a "Version Not
+    Yet Released" info bar; switched to Local server it starts. Repair Game is still offered.
+  - [ ] **In-app (Linux):** on that early install, Repair Game rolls it back to the live version;
+    `config.ini` reads it and the preload is offered again.
+  - [ ] **In-app (Linux):** cancel the install while it patches; Home shows Resume, which finishes
+    it against the preload instead of repairing back to the live version.
+  - [ ] **In-app (Linux):** once the version is out, the same install shows Start Game and Update
+    has nothing to download.
+  - [ ] **In-app (Linux):** with one staged blob in `.patching/chunk` truncated, Install Preload
+    downloads only that blob again before any game file changes.
+  - [ ] **In-app (Linux):** on a scratch copy with `GenshinImpact_Data/Plugins` linked out of the
+    folder, Install Preload refuses with "… is a link" and changes nothing.
+  - [ ] **In-app (Windows):** the third and fourth checks.
+
 ### LINUX: runners and launching
 
 - [ ] **LINUX-1** Runners: downloaded GE-Proton, Proton-CachyOS and Proton-EM, Steam's own Protons
