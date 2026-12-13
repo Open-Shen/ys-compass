@@ -34,6 +34,8 @@ pub enum JobError {
     NoPreload,
     #[error("update to {live} before preloading")]
     UpdateFirst { live: Version },
+    #[error("no finished preload of {version}")]
+    NotPreloaded { version: Version },
     #[error("{installed:?} can't patch to {target}")]
     NotPatchable {
         installed: Option<Version>,
@@ -94,6 +96,8 @@ pub enum Job {
     /// Patches when it can, repairs against the live build when it can't.
     Update,
     Preload,
+    /// Installs a finished preload before its version is live.
+    ApplyPreload,
     Repair,
 }
 
@@ -313,14 +317,13 @@ impl JobSlot {
         let branches = client.branches(install.region()).await?;
         stop_if_cancelled(&run.cancel)?;
 
+        let (live, preload) = (&branches.main, branches.pre_download.as_ref());
         match job {
-            Job::Install { voice_packs } => run.install(&branches.main, &voice_packs).await,
-            Job::Update => run.update(&branches.main).await,
-            Job::Preload => {
-                run.preload(&branches.main, branches.pre_download.as_ref())
-                    .await
-            }
-            Job::Repair => run.repair(&branches.main, OnDisk::Reused).await,
+            Job::Install { voice_packs } => run.install(live, &voice_packs).await,
+            Job::Update => run.update(live, preload).await,
+            Job::Preload => run.preload(live, preload).await,
+            Job::ApplyPreload => run.apply_preload(live, preload).await,
+            Job::Repair => run.repair(live, OnDisk::Reused).await,
         }
     }
 }
@@ -371,7 +374,7 @@ impl Run<'_> {
         .await
     }
 
-    async fn update(&self, live: &Branch) -> Result<(), JobError> {
+    async fn update(&self, live: &Branch, preload: Option<&Branch>) -> Result<(), JobError> {
         let (installed, written, unfinished) = self
             .blocking(|install| {
                 let installed = install.installed_version()?;
@@ -384,18 +387,23 @@ impl Run<'_> {
             .await?;
 
         let plan = update_plan(installed.as_ref(), live, Hold::Off);
-        let resumable = resumable(unfinished, written, live);
-        match update_step(plan, resumable, live.tag, self.writes) {
+        let resumed = resumable(unfinished, written, live, preload);
+        let target = resumed.as_ref().map_or(live, |(target, _)| *target);
+        let resumed = resumed.map(|(_, record)| record);
+        match update_step(plan, resumed, live.tag, self.writes) {
             UpdateStep::Nothing => Ok(()),
-            UpdateStep::Patch(record) => self.patch(live, record).await,
+            UpdateStep::Patch(record) => self.patch(target, record).await,
             UpdateStep::Repair => self.repair(live, OnDisk::Ignored).await,
         }
     }
 
     /// Patches every manifest `record` hasn't finished, recording each as it finishes.
-    async fn patch(&self, live: &Branch, mut record: PatchRecord) -> Result<(), JobError> {
+    async fn patch(&self, target: &Branch, mut record: PatchRecord) -> Result<(), JobError> {
         let from = record.from;
-        let patch = self.client.patch_build(self.install.region(), live).await?;
+        let patch = self
+            .client
+            .patch_build(self.install.region(), target)
+            .await?;
         let (packs, staged) = self
             .blocking(|install| Ok((install.voice_packs()?, install.staged_preload())))
             .await?;
@@ -411,7 +419,11 @@ impl Run<'_> {
             .iter()
             .any(|manifest| !manifest.stats.contains_key(&from))
         {
-            Some(self.client.build(self.install.region(), live, None).await?)
+            Some(
+                self.client
+                    .build(self.install.region(), target, None)
+                    .await?,
+            )
         } else {
             None
         };
@@ -500,6 +512,24 @@ impl Run<'_> {
 
         self.blocking(move |install| Ok(install.write_staged_preload(&staged)?))
             .await
+    }
+
+    async fn apply_preload(&self, live: &Branch, preload: Option<&Branch>) -> Result<(), JobError> {
+        let preload = preload.ok_or(JobError::NoPreload)?;
+        if let Some(followed) = self.links.first() {
+            return Err(GameError::Link(followed.link.clone()).into());
+        }
+
+        let (installed, staged) = self
+            .blocking(|install| Ok((install.installed_version()?, install.staged_preload())))
+            .await?;
+        let from = early_source(installed, staged.as_ref(), live, preload)?;
+
+        // A rerun preload rehashes its blobs and refetches a broken one, game files untouched.
+        self.preload(live, Some(preload)).await?;
+
+        let record = PatchRecord { tag: preload.tag, from, manifests: Vec::new() };
+        self.patch(preload, record).await
     }
 
     async fn repair(&self, live: &Branch, on_disk: OnDisk) -> Result<(), JobError> {
@@ -634,13 +664,21 @@ impl Run<'_> {
     }
 }
 
-/// The interrupted patch an update picks up: same source as `config.ini`, same target as live.
-pub fn resumable(
+/// The interrupted patch an update picks up, and the branch it patches to.
+///
+/// Same source as `config.ini`, and live or the preload as its target.
+pub fn resumable<'a>(
     unfinished: Option<PatchRecord>,
     written: Option<Version>,
-    live: &Branch,
-) -> Option<PatchRecord> {
-    unfinished.filter(|record| Some(record.from) == written && record.tag == live.tag)
+    live: &'a Branch,
+    preload: Option<&'a Branch>,
+) -> Option<(&'a Branch, PatchRecord)> {
+    let record = unfinished.filter(|record| Some(record.from) == written)?;
+    let target = iter::once(live)
+        .chain(preload)
+        .find(|branch| branch.tag == record.tag)?;
+
+    Some((target, record))
 }
 
 /// Did the staged preload cover this manifest of the `from` -> `tag` patch?
@@ -772,6 +810,24 @@ fn preload_source(
     }
 
     Ok(live.tag)
+}
+
+/// The version an early install of the preload patches from.
+///
+/// The preload has to have finished from the live version the install is on.
+fn early_source(
+    installed: Option<Version>,
+    staged: Option<&PatchRecord>,
+    live: &Branch,
+    preload: &Branch,
+) -> Result<Version, JobError> {
+    let from = preload_source(installed, live, preload)?;
+    let finished = staged.is_some_and(|staged| staged.tag == preload.tag && staged.from == from);
+    if !finished {
+        return Err(JobError::NotPreloaded { version: preload.tag });
+    }
+
+    Ok(from)
 }
 
 /// Downloads the game's own `Plugins/Astrolabe.dll` of `version` into `scratch`.
@@ -1195,25 +1251,52 @@ mod tests {
         assert!(jobs.claim(&first).is_ok(), "freed on drop");
     }
 
+    /// `resumable`, naming the branch it patches to by its tag.
+    fn resumed(
+        unfinished: Option<&PatchRecord>,
+        written: &str,
+        live: &Branch,
+        preload: Option<&Branch>,
+    ) -> Option<(Version, PatchRecord)> {
+        resumable(unfinished.cloned(), Some(version(written)), live, preload)
+            .map(|(target, record)| (target.tag, record))
+    }
+
     #[test]
     fn an_update_picks_up_a_patch_only_from_the_same_version_to_the_live_one() {
         let unfinished = record("7.3.0", "7.2.0", &["game"]);
         let live = branch("7.3.0", &["7.2.0"]);
-        let picked = resumable(Some(unfinished.clone()), Some(version("7.2.0")), &live);
-        assert_eq!(picked, Some(unfinished.clone()), "same patch");
+        let picked = resumed(Some(&unfinished), "7.2.0", &live, None);
+        assert_eq!(picked, Some((live.tag, unfinished.clone())), "same patch");
 
-        let older = resumable(Some(unfinished.clone()), Some(version("7.1.0")), &live);
+        let older = resumed(Some(&unfinished), "7.1.0", &live, None);
         assert_eq!(older, None, "config.ini disagrees");
-        let moved = resumable(
-            Some(unfinished),
-            Some(version("7.2.0")),
-            &branch("7.4.0", &[]),
-        );
+        let moved = resumed(Some(&unfinished), "7.2.0", &branch("7.4.0", &[]), None);
         assert_eq!(moved, None, "live moved on");
+        assert_eq!(resumed(None, "7.2.0", &live, None), None, "bare mark");
+    }
+
+    #[test]
+    fn an_update_picks_up_an_early_install_of_the_preload_against_the_preload() {
+        let unfinished = record("7.3.0", "7.2.0", &["game"]);
+        let (live, preload) = (branch("7.2.0", &[]), branch("7.3.0", &["7.2.0"]));
+
+        let picked = resumed(Some(&unfinished), "7.2.0", &live, Some(&preload));
         assert_eq!(
-            resumable(None, Some(version("7.2.0")), &live),
+            picked,
+            Some((preload.tag, unfinished.clone())),
+            "preload target"
+        );
+        assert_eq!(
+            resumed(Some(&unfinished), "7.2.0", &live, None),
             None,
-            "bare mark"
+            "preload gone"
+        );
+        let stray = record("7.4.0", "7.2.0", &["game"]);
+        assert_eq!(
+            resumed(Some(&stray), "7.2.0", &live, Some(&preload)),
+            None,
+            "neither live nor preload"
         );
     }
 
@@ -1347,6 +1430,37 @@ mod tests {
             error.chain(),
             "download engine: error reading a body from connection: connection reset",
             "the repeated engine message is skipped"
+        );
+    }
+
+    #[test]
+    fn an_early_install_needs_a_preload_finished_from_the_live_version() {
+        let (live, preload) = (branch("7.2.0", &[]), branch("7.3.0", &["7.2.0"]));
+        let on_live = Some(version("7.2.0"));
+        let staged = record("7.3.0", "7.2.0", &["game"]);
+
+        let source = early_source(on_live, Some(&staged), &live, &preload);
+        assert_eq!(source.ok(), Some(version("7.2.0")), "finished");
+
+        for staged in [None, Some(record("7.2.5", "7.2.0", &[]))] {
+            let refused = early_source(on_live, staged.as_ref(), &live, &preload);
+            assert!(
+                matches!(refused, Err(JobError::NotPreloaded { version }) if version == preload.tag),
+                "{staged:?}: {refused:?}"
+            );
+        }
+
+        let other_source = record("7.3.0", "7.1.0", &["game"]);
+        let refused = early_source(on_live, Some(&other_source), &live, &preload);
+        assert!(
+            matches!(refused, Err(JobError::NotPreloaded { .. })),
+            "{refused:?}"
+        );
+
+        let behind = early_source(Some(version("7.1.0")), Some(&staged), &live, &preload);
+        assert!(
+            matches!(behind, Err(JobError::UpdateFirst { .. })),
+            "{behind:?}"
         );
     }
 

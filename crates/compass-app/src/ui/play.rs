@@ -5,8 +5,9 @@ use std::time::Duration;
 use compass_core::game::{Hold, PatchRecord, UpdatePlan, Version, update_plan};
 use compass_core::hyp::GameBranches;
 use compass_core::jobs::{JobPhase, JobProgress, resumable};
+use compass_core::openshen::ServerMode;
 
-use crate::games::Activity;
+use crate::games::{Activity, JobKind};
 use crate::i18n::{self, t, tf};
 
 const SECS_PER_MINUTE: u64 = 60;
@@ -46,6 +47,8 @@ pub(crate) struct PlayInput<'a> {
     pub(crate) live: Live<'a>,
     pub(crate) activity: Activity,
     pub(crate) hold: Hold,
+    /// `None` when a newer launcher saved a mode this one doesn't know.
+    pub(crate) server_mode: Option<ServerMode>,
     /// Linux only: Play needs a runner first.
     pub(crate) runner_missing: bool,
 }
@@ -63,6 +66,10 @@ pub(crate) enum PlayState {
     Resume,
     Play {
         preload: Option<Version>,
+    },
+    /// An early install of the preload, which official servers refuse until it's out.
+    Unreleased {
+        version: Version,
     },
     NeedsRunner,
     Running,
@@ -97,9 +104,15 @@ pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
         return playable(input, None);
     };
 
+    let official = input.server_mode == Some(ServerMode::Official);
+    if let Some(&version) = version.filter(|version| official && **version > branches.main.tag) {
+        return PlayState::Unreleased { version };
+    }
+
     match update_plan(version, &branches.main, input.hold) {
         UpdatePlan::Patch { .. } | UpdatePlan::Repair => {
-            if resumable(unfinished.clone(), written, &branches.main).is_some() {
+            let preload = branches.pre_download.as_ref();
+            if resumable(unfinished.clone(), written, &branches.main, preload).is_some() {
                 PlayState::Resume
             } else {
                 PlayState::Update
@@ -114,8 +127,40 @@ pub(crate) fn play_state(input: &PlayInput<'_>) -> PlayState {
     }
 }
 
+/// The finished preload Quick Settings offers to install before its version is out.
+pub(crate) fn early_preload(input: &PlayInput<'_>) -> Option<Version> {
+    if input.hold == Hold::On {
+        return None;
+    }
+
+    if !matches!(
+        play_state(input),
+        PlayState::Play { .. } | PlayState::NeedsRunner
+    ) {
+        return None;
+    }
+
+    let (Disk::Installed { version, preloaded, .. }, Live::Known(branches)) =
+        (input.disk, input.live)
+    else {
+        return None;
+    };
+
+    let staged = branches
+        .pre_download
+        .as_ref()
+        .map(|preload| preload.tag)
+        .filter(|tag| *preloaded == Some(*tag))?;
+
+    (*version == Some(branches.main.tag)).then_some(staged)
+}
+
 /// Can a failed job run again from this state?
-pub(crate) fn offers_retry(state: PlayState) -> bool {
+pub(crate) fn offers_retry(kind: JobKind, state: PlayState) -> bool {
+    if kind == JobKind::ApplyPreload {
+        return false;
+    }
+
     matches!(
         state,
         PlayState::Install { available: true }
@@ -123,6 +168,7 @@ pub(crate) fn offers_retry(state: PlayState) -> bool {
             | PlayState::Resume
             | PlayState::Play { .. }
             | PlayState::NeedsRunner
+            | PlayState::Unreleased { .. }
     )
 }
 
@@ -304,7 +350,18 @@ mod tests {
             live,
             activity: Activity::Idle,
             hold: Hold::Off,
+            server_mode: Some(ServerMode::Official),
             runner_missing: false,
+        }
+    }
+
+    /// On the live 7.2.0 with the 7.3.0 preload finished.
+    fn preloaded() -> Disk {
+        Disk::Installed {
+            version: Some(version("7.2.0")),
+            preloaded: Some(version("7.3.0")),
+            unfinished: None,
+            written: Some(version("7.2.0")),
         }
     }
 
@@ -411,6 +468,162 @@ mod tests {
     }
 
     #[test]
+    fn an_early_install_blocks_play_on_official_until_its_version_is_out() {
+        let early = installed("7.3.0");
+        let before = branches(Some("7.3.0"));
+        let out = GameBranches {
+            main: branch("7.3.0", &["7.2.0"]),
+            ..branches(None)
+        };
+        let hosted = PlayInput {
+            server_mode: Some(ServerMode::Hosted),
+            ..input(&early, Live::Known(&before))
+        };
+        let offline = PlayInput {
+            server_mode: Some(ServerMode::Offline),
+            ..input(&early, Live::Known(&before))
+        };
+        let local = PlayInput {
+            server_mode: Some(ServerMode::LocalServer),
+            ..input(&early, Live::Known(&before))
+        };
+        let unknown = PlayInput {
+            server_mode: None,
+            ..input(&early, Live::Known(&before))
+        };
+        let held = PlayInput {
+            hold: Hold::On,
+            ..input(&early, Live::Known(&before))
+        };
+
+        assert_eq!(
+            play_state(&input(&early, Live::Known(&before))),
+            PlayState::Unreleased { version: version("7.3.0") },
+            "official"
+        );
+        assert_eq!(
+            play_state(&held),
+            PlayState::Unreleased { version: version("7.3.0") },
+            "held"
+        );
+        assert_eq!(
+            play_state(&hosted),
+            PlayState::Play { preload: None },
+            "hosted"
+        );
+        assert_eq!(
+            play_state(&offline),
+            PlayState::Play { preload: None },
+            "offline"
+        );
+        assert_eq!(
+            play_state(&local),
+            PlayState::Play { preload: None },
+            "local server"
+        );
+        assert_eq!(
+            play_state(&unknown),
+            PlayState::Play { preload: None },
+            "unknown mode"
+        );
+        assert_eq!(
+            play_state(&input(&early, Live::Known(&out))),
+            PlayState::Play { preload: None },
+            "out, nothing to download"
+        );
+        assert_eq!(
+            play_state(&input(&early, Live::Failed)),
+            PlayState::Play { preload: None },
+            "live unknown"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_early_install_offers_resume_while_the_preload_is_up() {
+        let record = PatchRecord {
+            tag: version("7.3.0"),
+            from: version("7.2.0"),
+            manifests: vec!["game".to_owned()],
+        };
+        let cancelled = Disk::Installed {
+            version: None,
+            preloaded: Some(version("7.3.0")),
+            unfinished: Some(record),
+            written: Some(version("7.2.0")),
+        };
+        let (preloading, gone) = (branches(Some("7.3.0")), branches(None));
+
+        assert_eq!(
+            play_state(&input(&cancelled, Live::Known(&preloading))),
+            PlayState::Resume,
+            "preload up"
+        );
+        assert_eq!(
+            play_state(&input(&cancelled, Live::Known(&gone))),
+            PlayState::Update,
+            "preload gone"
+        );
+    }
+
+    #[test]
+    fn an_early_install_is_offered_only_for_a_finished_preload_on_the_live_version() {
+        let live = branches(Some("7.3.0"));
+        let staged = preloaded();
+        let not_staged = installed("7.2.0");
+        let older = Disk::Installed {
+            version: Some(version("7.2.0")),
+            preloaded: Some(version("7.2.5")),
+            unfinished: None,
+            written: Some(version("7.2.0")),
+        };
+        let running = PlayInput {
+            activity: Activity::Playing,
+            ..input(&staged, Live::Known(&live))
+        };
+        let no_runner = PlayInput {
+            runner_missing: true,
+            ..input(&staged, Live::Known(&live))
+        };
+        let held = PlayInput {
+            hold: Hold::On,
+            ..input(&staged, Live::Known(&live))
+        };
+
+        assert_eq!(
+            early_preload(&input(&staged, Live::Known(&live))),
+            Some(version("7.3.0")),
+            "finished"
+        );
+        assert_eq!(
+            early_preload(&no_runner),
+            Some(version("7.3.0")),
+            "no runner yet"
+        );
+        assert_eq!(
+            early_preload(&input(&not_staged, Live::Known(&live))),
+            None,
+            "not preloaded"
+        );
+        assert_eq!(
+            early_preload(&input(&older, Live::Known(&live))),
+            None,
+            "another version staged"
+        );
+        assert_eq!(early_preload(&running), None, "game running");
+        assert_eq!(early_preload(&held), None, "held");
+        assert_eq!(
+            early_preload(&input(&staged, Live::Loading)),
+            None,
+            "live unknown"
+        );
+        assert_eq!(
+            early_preload(&input(&staged, Live::Known(&branches(None)))),
+            None,
+            "preload gone"
+        );
+    }
+
+    #[test]
     fn a_hold_plays_instead_of_updating() {
         let live = branches(Some("7.3.0"));
         let disk = installed("7.1.0");
@@ -493,6 +706,7 @@ mod tests {
             PlayState::Resume,
             PlayState::Play { preload: None },
             PlayState::NeedsRunner,
+            PlayState::Unreleased { version: version("7.3.0") },
         ];
         let refused = [
             PlayState::Checking,
@@ -505,11 +719,15 @@ mod tests {
         ];
 
         for state in offered {
-            assert!(offers_retry(state), "{state:?}");
+            assert!(offers_retry(JobKind::Update, state), "{state:?}");
         }
         for state in refused {
-            assert!(!offers_retry(state), "{state:?}");
+            assert!(!offers_retry(JobKind::Update, state), "{state:?}");
         }
+        assert!(!offers_retry(
+            JobKind::ApplyPreload,
+            PlayState::Play { preload: None }
+        ));
     }
 
     #[test]
@@ -586,6 +804,7 @@ mod tests {
             PlayState::Install { available: true },
             PlayState::Missing,
             PlayState::NeedsRunner,
+            PlayState::Unreleased { version: version("7.3.0") },
             PlayState::Running,
             PlayState::Job,
             PlayState::Removing,

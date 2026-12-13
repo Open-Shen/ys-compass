@@ -219,6 +219,9 @@ pub(crate) fn job_error_text(error: &JobError) -> String {
         JobError::GameRunning => t("job.error_game_running"),
         JobError::NoPreload => t("job.error_no_preload"),
         JobError::UpdateFirst { live } => tf("job.error_update_first", &[("version", live)]),
+        JobError::NotPreloaded { version } => {
+            tf("job.error_not_preloaded", &[("version", version)])
+        }
         JobError::NotPatchable { target, .. } => {
             tf("job.error_not_patchable", &[("version", target)])
         }

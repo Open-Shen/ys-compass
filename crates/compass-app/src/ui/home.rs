@@ -25,7 +25,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, AnyElement, App, ClickEvent, Div, Entity, EventEmitter, FocusHandle, FontWeight,
     ObjectFit, Pixels, Rems, Role, SharedString, Stateful, StyleRefinement, Subscription, Task,
-    Text, WeakEntity, Window, div, img, transparent_black,
+    Text, WeakEntity, Window, div, img, text, transparent_black,
 };
 use reqwest::Url;
 use tokio::sync::oneshot;
@@ -33,17 +33,18 @@ use tokio::sync::oneshot;
 use super::add_install;
 use super::backdrop::Backdrop;
 use super::components::{
-    Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar, Severity,
-    ToggleSwitch, UnderlineTabs, commit_focused, glass_card, glass_pill, labelled, tooltip,
+    DialogTheme, Fills, Glyph, InfoBar, MenuTrigger, PillButton, PipsPager, Press, ProgressBar,
+    Severity, ToggleSwitch, UnderlineTabs, commit_focused, dialog_shell, glass_card, glass_pill,
+    labelled, tooltip,
 };
 use super::errors::job_failure_text;
 use super::hosted_address::{AddressBox, AddressLayout};
 use super::mods;
 use super::network::NetworkPage;
 use super::play::{
-    Disk, Figures, Live, OpeningFocus, PlayInput, PlayState, gigabytes, hours_and_minutes,
-    megabytes_per_second, offers_retry, opening_focus, percent, phase_text, play_state,
-    remaining_text,
+    Disk, Figures, Live, OpeningFocus, PlayInput, PlayState, early_preload, gigabytes,
+    hours_and_minutes, megabytes_per_second, offers_retry, opening_focus, percent, phase_text,
+    play_state, remaining_text,
 };
 use super::remove_install;
 use super::server::megabytes;
@@ -576,6 +577,40 @@ impl Home {
             .update(cx, |games, cx| games.start_job(&install, kind, cx));
     }
 
+    /// Asks before installing the preload, which official servers refuse until it's out.
+    fn confirm_install_preload(version: Version, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+
+        let home = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let home = home.clone();
+            let install =
+                PillButton::standard("install-preload-confirm", t("home.install_preload"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        home.update(cx, |home, cx| home.start_job(JobKind::ApplyPreload, cx))
+                            .ok();
+                    });
+            let cancel = PillButton::accent("install-preload-cancel", t("home.cancel"))
+                .compact()
+                .on_click(|_, window, cx| window.close_dialog(cx));
+
+            dialog_shell(
+                dialog,
+                DialogTheme::Error,
+                t("home.install_preload_title"),
+                text!(tf("home.install_preload_confirm", &[("version", &version)])),
+                h_flex()
+                    .gap(tokens::BUTTON_GAP)
+                    .child(install)
+                    .child(cancel),
+                cx,
+            )
+        });
+    }
+
     fn play(&mut self, cx: &mut Context<'_, Self>) {
         if let Some(install) = self.install(cx) {
             cx.emit(HomeEvent::Play(Box::new(install)));
@@ -607,6 +642,10 @@ impl Home {
             return PlayState::Install { available: true };
         };
 
+        play_state(&self.play_input(install, cx))
+    }
+
+    fn play_input(&self, install: &Install, cx: &App) -> PlayInput<'_> {
         let activity = self.games.read(cx).activity(&install.id);
         let runner_missing = cfg!(not(windows)) && install.linux.get_or_default().runner.is_none();
         let live = match &self.branches {
@@ -615,7 +654,7 @@ impl Home {
             Remote::Ready(branches) => Live::Known(branches),
         };
 
-        play_state(&PlayInput {
+        PlayInput {
             disk: &self.disk,
             live,
             activity,
@@ -624,8 +663,9 @@ impl Home {
             } else {
                 Hold::Off
             },
+            server_mode: install.server_mode.known().copied(),
             runner_missing,
-        })
+        }
     }
 
     fn notice(&self, install: Option<&Install>, state: PlayState, cx: &App) -> Option<Notice> {
@@ -635,7 +675,7 @@ impl Home {
             return Some(Notice::Failed {
                 kind: failed.kind,
                 text: job_failure_text(&failed.failure),
-                retry: offers_retry(state),
+                retry: offers_retry(failed.kind, state),
             });
         }
 
@@ -1049,7 +1089,7 @@ impl Home {
                         this.open_add_install(window, cx);
                     }
                 })),
-            PlayState::Checking | PlayState::Missing => {
+            PlayState::Checking | PlayState::Missing | PlayState::Unreleased { .. } => {
                 button(t("home.start_game"), Glyph::ChevronDoubleRight).disabled()
             }
             PlayState::Update => button(t("home.update_game"), Glyph::Sync)
@@ -1174,15 +1214,21 @@ impl Home {
             Disk::Installed { version, .. } => *version,
             _ => None,
         };
+        let early_preload =
+            installed.and_then(|install| early_preload(&self.play_input(install, cx)));
         let actions = Rc::new(QuickActions {
             install: installed.cloned(),
             version,
+            early_preload,
             store: self.store.clone(),
             games: self.games.clone(),
             network: self.network.clone(),
             address: self.address.clone(),
             screenshots: installed.and(self.screenshots.clone()),
-            can_repair: matches!(state, PlayState::Play { .. } | PlayState::NeedsRunner),
+            can_repair: matches!(
+                state,
+                PlayState::Play { .. } | PlayState::NeedsRunner | PlayState::Unreleased { .. }
+            ),
             busy: matches!(
                 state,
                 PlayState::Job | PlayState::Running | PlayState::Settling | PlayState::Removing
@@ -1411,6 +1457,8 @@ struct QuickActions {
     /// The install, while its game is on disk.
     install: Option<Install>,
     version: Option<Version>,
+    /// The finished preload Install Preload offers, before its version is out.
+    early_preload: Option<Version>,
     screenshots: Option<PathBuf>,
     store: Entity<SettingsStore>,
     games: Entity<Games>,
@@ -1658,7 +1706,7 @@ fn flyout_title(text: String) -> Div {
         .child(text)
 }
 
-/// The Game Installation group; Repair and Uninstall stay hidden until the game is on disk.
+/// Game Installation group; Repair and Uninstall need the game, Install Preload a finished preload.
 fn installation_buttons(
     actions: &QuickActions,
     home: &WeakEntity<Home>,
@@ -1666,7 +1714,8 @@ fn installation_buttons(
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<AnyElement> {
-    let (repair, remove, relocate) = (home.clone(), home.clone(), home.clone());
+    let (repair, remove, relocate, early) =
+        (home.clone(), home.clone(), home.clone(), home.clone());
     let installed = actions.install.is_some();
     let relocate = flyout_button(
         "change-game-location",
@@ -1689,7 +1738,24 @@ fn installation_buttons(
         return vec![relocate];
     }
 
-    vec![
+    let install_preload = actions.early_preload.map(|version| {
+        flyout_button(
+            "install-preload",
+            Glyph::Download,
+            t("home.install_preload"),
+            Emphasis::Standard,
+            Some(dismissing(dismiss, move |window, cx| {
+                let _ = early.update(cx, |_, cx| {
+                    Home::confirm_install_preload(version, window, cx);
+                });
+            })),
+            window,
+            cx,
+        )
+        .into_any_element()
+    });
+
+    let mut buttons = vec![
         flyout_button(
             "repair-game",
             Glyph::Repair,
@@ -1719,7 +1785,12 @@ fn installation_buttons(
         )
         .into_any_element(),
         relocate,
-    ]
+    ];
+    if let Some(install_preload) = install_preload {
+        buttons.insert(1, install_preload);
+    }
+
+    buttons
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2031,6 +2102,10 @@ fn state_reason(state: PlayState, install: &Install) -> Option<(String, String)>
             Some((t("home.voice_pack_title"), t("home.voice_pack_unknown")))
         }
         PlayState::NeedsRunner => Some((t("home.runner_title"), t("home.needs_runner"))),
+        PlayState::Unreleased { version } => Some((
+            t("home.unreleased_title"),
+            tf("home.unreleased", &[("version", &version)]),
+        )),
         _ => None,
     }
 }
