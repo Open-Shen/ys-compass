@@ -11,7 +11,7 @@ use compass_core::settings::Lenient;
 use gpui_kit::{App, Context, Entity, EventEmitter, Task};
 use tracing::{info, warn};
 
-use super::server::ServerPage;
+use super::server::{Fetch, ServerPage};
 use crate::games::{self, Games};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
@@ -118,7 +118,7 @@ impl OpenShenUpdates {
         }
 
         if !server_files.is_empty() {
-            self.update_server(server_files, cx);
+            self.update_server(server_files, game, cx);
         }
 
         self.update_gm(cx);
@@ -130,16 +130,19 @@ impl OpenShenUpdates {
         games.has_games() || games.has_jobs() || games.has_removals()
     }
 
-    /// Runs the Server page's own download, its progress, claim and registry rehash included.
-    fn update_server(&self, files: Vec<ServerFile>, cx: &mut App) {
+    /// Runs the Server page's own download, its progress and registry rehash included.
+    ///
+    /// Its claim also refuses a lingering Offline server, and Start or a launch cancels it.
+    fn update_server(&self, files: Vec<ServerFile>, game: Option<Version>, cx: &mut App) {
         let server = self.server.read(cx);
         if server.busy() || server.has_downloads() || self.games_busy(cx) {
             info!("the server or a game is in use, so the server update waits for the next check");
             return;
         }
 
-        self.server
-            .update(cx, |page, cx| page.download_files(files, cx));
+        self.server.update(cx, |page, cx| {
+            page.download_files(files, Fetch::Update(game), cx);
+        });
     }
 
     fn update_client(&mut self, edition: Edition, game: Option<Version>, cx: &mut App) {

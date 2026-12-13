@@ -1,6 +1,7 @@
 //! What uses the Open Shen server's files and ports, so two uses that clash never overlap.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 #[cfg(any(not(windows), test))]
 use std::time::Duration;
 use std::time::Instant;
@@ -13,6 +14,8 @@ pub(crate) enum ServerUse {
     Offline,
     /// The Server page's download.
     Download,
+    /// A background update's download, which any other use cancels.
+    Update,
 }
 
 #[derive(Debug, Default)]
@@ -20,15 +23,18 @@ struct Users {
     local: bool,
     offline: bool,
     download: bool,
+    /// Set to cancel the background update under way.
+    update: Option<Arc<AtomicBool>>,
 }
 
 impl Users {
     /// The use already under way that `wanted` can't run beside, if any.
     fn clash(&self, wanted: ServerUse) -> Option<ServerUse> {
         match wanted {
-            ServerUse::Offline if self.local => Some(ServerUse::Local),
-            ServerUse::Offline if self.download => Some(ServerUse::Download),
-            ServerUse::Local | ServerUse::Download | ServerUse::Offline => {
+            ServerUse::Offline | ServerUse::Update if self.local => Some(ServerUse::Local),
+            ServerUse::Offline | ServerUse::Update if self.download => Some(ServerUse::Download),
+            ServerUse::Update if self.update.is_some() => Some(ServerUse::Update),
+            ServerUse::Local | ServerUse::Download | ServerUse::Offline | ServerUse::Update => {
                 self.offline.then_some(ServerUse::Offline)
             }
         }
@@ -39,10 +45,15 @@ impl Users {
             return Err(clash);
         }
 
+        if let Some(cancel) = &self.update {
+            cancel.store(true, Ordering::Relaxed);
+        }
+
         match wanted {
             ServerUse::Local => self.local = true,
             ServerUse::Offline => self.offline = true,
             ServerUse::Download => self.download = true,
+            ServerUse::Update => self.update = Some(Arc::default()),
         }
 
         Ok(())
@@ -53,11 +64,17 @@ impl Users {
             ServerUse::Local => self.local = false,
             ServerUse::Offline => self.offline = false,
             ServerUse::Download => self.download = false,
+            ServerUse::Update => self.update = None,
         }
     }
 }
 
-static USERS: Mutex<Users> = Mutex::new(Users { local: false, offline: false, download: false });
+static USERS: Mutex<Users> = Mutex::new(Users {
+    local: false,
+    offline: false,
+    download: false,
+    update: None,
+});
 
 /// A use under way, until it's dropped.
 #[derive(Debug)]
@@ -72,6 +89,20 @@ impl Drop for Claim {
 /// Starts a `wanted` use, or names the one under way it would clash with.
 pub(crate) fn claim(wanted: ServerUse) -> Result<Claim, ServerUse> {
     users().take(wanted).map(|()| Claim(wanted))
+}
+
+/// Starts a background update and gives its cancel flag, unless anything uses the server.
+pub(crate) fn claim_update() -> Option<(Claim, Arc<AtomicBool>)> {
+    #[cfg(not(windows))]
+    if offline_server_lingers() {
+        return None;
+    }
+
+    let mut users = users();
+    users.take(ServerUse::Update).ok()?;
+    let cancel = users.update.clone()?;
+
+    Some((Claim(ServerUse::Update), cancel))
 }
 
 fn users() -> MutexGuard<'static, Users> {
@@ -139,6 +170,39 @@ mod tests {
             Err(ServerUse::Offline),
             "download while Offline plays"
         );
+    }
+
+    #[test]
+    fn every_other_use_cancels_a_background_update_and_goes_ahead() {
+        for wanted in [ServerUse::Local, ServerUse::Offline, ServerUse::Download] {
+            let mut users = Users::default();
+            users.take(ServerUse::Update).unwrap();
+            let cancel = users.update.clone().expect("update flag");
+
+            let taken = users.take(wanted);
+
+            assert_eq!(taken, Ok(()), "{wanted:?} goes ahead");
+            assert!(cancel.load(Ordering::Relaxed), "{wanted:?} cancels");
+        }
+    }
+
+    #[test]
+    fn a_background_update_waits_for_every_other_use() {
+        for under_way in [
+            ServerUse::Local,
+            ServerUse::Offline,
+            ServerUse::Download,
+            ServerUse::Update,
+        ] {
+            let mut users = Users::default();
+            users.take(under_way).unwrap();
+
+            assert_eq!(
+                users.take(ServerUse::Update),
+                Err(under_way),
+                "{under_way:?}"
+            );
+        }
     }
 
     #[test]

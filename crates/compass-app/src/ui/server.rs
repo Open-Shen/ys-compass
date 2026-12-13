@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use compass_core::game::Version;
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
 use compass_core::openshen::local::{
@@ -319,6 +320,15 @@ struct Session {
     _ready: Task<()>,
     _readiness: RuntimeTask<()>,
     _events: Subscription,
+}
+
+/// Why the Server page downloads its files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fetch {
+    /// Download pressed for the files that aren't there, for the shown install's game.
+    Missing,
+    /// A background update for this game version, which Start or a launch cancels.
+    Update(Option<Version>),
 }
 
 struct Download {
@@ -902,11 +912,16 @@ impl ServerPage {
     fn start_download(&mut self, cx: &mut Context<'_, Self>) {
         // An Offline launch may have downloaded them since the page last looked.
         self.check_files();
-        self.download_files(self.missing.clone(), cx);
+        self.download_files(self.missing.clone(), Fetch::Missing, cx);
     }
 
-    /// Downloads `files` for the shown install's game version, replacing any already there.
-    pub(crate) fn download_files(&mut self, files: Vec<ServerFile>, cx: &mut Context<'_, Self>) {
+    /// Downloads `files`, replacing any already there.
+    pub(crate) fn download_files(
+        &mut self,
+        files: Vec<ServerFile>,
+        fetch: Fetch,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.download.is_some() || files.is_empty() {
             return;
         }
@@ -918,15 +933,22 @@ impl ServerPage {
             return;
         }
 
-        let Ok(claim) = server_use::claim(ServerUse::Download) else {
-            self.download_error = Some(t("server.offline_running"));
-            cx.notify();
+        let claimed = match fetch {
+            Fetch::Missing => server_use::claim(ServerUse::Download)
+                .ok()
+                .map(|claim| (claim, Arc::new(AtomicBool::new(false)))),
+            Fetch::Update(_) => server_use::claim_update(),
+        };
+        let Some((claim, cancel)) = claimed else {
+            if fetch == Fetch::Missing {
+                self.download_error = Some(t("server.offline_running"));
+                cx.notify();
+            }
             return;
         };
 
         let folder = self.install_folder(cx);
         let paths = self.paths.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
         let (progress, mut progress_watch) = watch::channel(DownloadProgress::default());
         let (done, done_receiver) = oneshot::channel();
 
@@ -941,13 +963,14 @@ impl ServerPage {
                         ControlFlow::Continue(())
                     }
                 };
-                let game = match folder {
-                    Some(folder) => {
+                let game = match (fetch, folder) {
+                    (Fetch::Update(game), _) => game,
+                    (Fetch::Missing, Some(folder)) => {
                         let read =
                             tokio::task::spawn_blocking(move || games::game_version(&folder));
                         read.await.ok().flatten()
                     }
-                    None => None,
+                    (Fetch::Missing, None) => None,
                 };
                 let _ = done.send(local::download_all(files, game, &paths, report).await);
             }
@@ -1417,7 +1440,7 @@ impl ServerPage {
 
     /// Start, Stop and Restart always, as Game Repair keeps its buttons, plus the stop offers.
     fn render_actions(&self, offers: StopOffers, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let can_start = !self.busy() && self.missing.is_empty() && self.download.is_none();
+        let can_start = !self.busy() && self.missing.is_empty();
         let can_stop = matches!(self.phase, Phase::Starting | Phase::Ready);
 
         let start = PillButton::accent("server-start", t("server.start")).compact();

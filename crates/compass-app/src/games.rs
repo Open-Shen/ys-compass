@@ -1803,7 +1803,7 @@ async fn prepare_offline(
     cancelled: &watch::Receiver<bool>,
 ) -> Result<Claim, LaunchError> {
     let claim = server_use::claim(ServerUse::Offline).map_err(|clash| match clash {
-        ServerUse::Download => OfflineError::ServerDownloading,
+        ServerUse::Download | ServerUse::Update => OfflineError::ServerDownloading,
         ServerUse::Local => OfflineError::LocalServerRunning,
         ServerUse::Offline => OfflineError::OfflineRunning,
     })?;
