@@ -517,3 +517,32 @@ every game module, so a broken fix upstream reaches Compass silently unless the 
 it.
 
 [12-11-2026] Windows launches no longer use `runas` per launch for the game: it starts through the elevated broker (`004`, "Elevated broker"), with the install's environment variables, after one UAC prompt at Compass's startup, and only when its publisher signed it. Companions keep `launch_elevated` and a prompt each (`006`).
+
+[12-13-2026] (02:28:49) Installing a preload early. Before this, a finished preload only waited in
+`.patching` (with `compass_preload` naming its tag, source and manifest ids) until its version went
+live; Update then patched with `preloaded = true`. Nothing let the user apply it before that.
+Design:
+
+- `Job::ApplyPreload`: refuses an install written through links (`GameError::Link`, the first
+  followed link), then `early_source` (pure, tested) checks the install is on the live version,
+  the preload patches from it, and `compass_preload` names the preload's tag and that source
+  (`JobError::NotPreloaded` otherwise). It then reruns `preload`, which rehashes every staged blob
+  and refetches only a broken one without touching the game's files, and finally `patch`es to the
+  preload's branch. `config.ini` reads the preload's version and `.patching` is gone.
+- `resumable` also matches the preload's tag, so a cancelled early install shows Resume and Update
+  finishes it against the preload's branch (tested), instead of repairing back to live.
+- Once the version is live, the install is up to date (`update_plan` never downgrades): nothing
+  downloads.
+- In between, Play on Official is blocked: `PlayState::Unreleased`, Start Game disabled and an
+  info bar saying the game can't be played on official servers until the version is released
+  (tested). Other server modes play as usual. Repair stays offered and rolls the install back to
+  the live version.
+- UI: Quick Settings' Game Installation group shows Install Preload only while a finished preload
+  waits, the install is on the live version and isn't held (`early_preload`, tested). It opens
+  Collapse's Error dialog with Cancel as the accent default; nothing changes for anyone who
+  doesn't press it. A failed early install offers no Retry (`offers_retry`, tested), since the
+  button and its dialog are the way back in.
+- Known limits: a failed (not cancelled) early install empties the marker, so Update repairs
+  back to the live version. A build HoYoverse reissues under the preload's tag isn't noticed once
+  installed; Repair fixes it after the release.
+- In-app only: the job against the real servers, the dialog and the blocked Start Game (GAME-17).
