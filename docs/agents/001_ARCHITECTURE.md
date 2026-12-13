@@ -40,7 +40,7 @@ Outside dependencies the plan commits to:
 |---|---|
 | `gpui-kit = "=0.12.0"` | The UI, pinned to match the installer and the skills; never `gpui-pre` directly |
 | `gpui-pre-linux` (patched, `vendor/gpui-pre-linux`) | GPUI's Linux backend, vendored so a non-resizable window gets a fixed size hint; see its `VENDORED.md` |
-| `fischl` (path, `vendor/fischl`) | Sophon download, patch, preload, repair; Steam Linux Runtime download |
+| `fischl` (git, TwintailTeam/fischl-rs `2.0.0`, pinned rev) | Sophon download, patch, preload, repair; Steam Linux Runtime download |
 | `open-shen-install` (git, installer repo) | Paths, game detection, autopatch client, install state, Astrolabe swap |
 | `tokio` | fischl needs it; so do the network and process code |
 | `reqwest` | Already pulled in by fischl; reuse it for the HoYoPlay API |
@@ -55,10 +55,8 @@ Outside dependencies the plan commits to:
 | `thiserror`, `anyhow` | Errors, per `rust.md` |
 | `self-replace` | Swapping the running binary during self-update |
 
-fischl v2 has no repository yet. Compass vendors the unreleased copy under `vendor/fischl` as a path
-dependency, keeps its GPL-3.0 `LICENSE` file, and records the sha256 of the zip it came from,
-`fischl-local.zip`: `a20a1c48f6c2ee3f75bfabe12cc40f9f10f1504e4f4caf0983e077e1d565eb88`. Once v2 is
-published, the vendored copy is replaced with the git dependency.
+fischl v2 (GPL-3.0) comes from its repository's `2.0.0` branch, pinned to a commit in the root
+`Cargo.toml`. Compass's changes to it went upstream (`008` item 20), so Compass keeps no copy.
 
 fischl builds OpenSSL from source (`native-tls-vendored`) and needs Rust 1.88 or newer, both fine
 under the installer's pinned toolchain (1.100.0, edition 2024), which Compass copies.

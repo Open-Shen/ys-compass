@@ -100,8 +100,8 @@ and the plan files build on them without reopening them.
 - Regions: Global, CN and Bilibili. Bilibili is its own HoYoPlay launcher (`umfgRO5gh5`) serving
   the `hk4e_cn` build under its own game id (`T2S0Gz4Dr2`), verified 12-09-2026.
 - Game downloads use Sophon only: HoYoPlay's zip packages for Genshin stopped at 5.5.0. The engine
-  is fischl v2 (the unreleased copy, GPL-3.0, compatible with AGPL-3.0), vendored under
-  `vendor/fischl` until v2 is published (`001`, "Dependencies").
+  is fischl v2 (GPL-3.0, compatible with AGPL-3.0), a git dependency on its `2.0.0` branch
+  (`001`, "Dependencies").
 - Older game versions stay downloadable: `getBuild` with `tag=6.0.0` still returns a manifest, and
   its manifest and chunks still download, verified 12-09-2026. Downgrades are a full Sophon build
   of the older tag, never a reverse patch.
