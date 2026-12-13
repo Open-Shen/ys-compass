@@ -62,18 +62,23 @@ impl OpenShenUpdates {
     /// Checks every kept file, unless checks are off, no install uses Open Shen or it's too soon.
     pub(crate) fn check(&mut self, why: Why, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
-        let open_shen = settings.installs.iter().any(|install| {
-            matches!(install.server_mode, Lenient::Known(mode) if mode != ServerMode::Official)
-        });
+        // Not the shown install: it may be Official.
+        let folders: Vec<PathBuf> = settings
+            .installs
+            .iter()
+            .filter(|install| {
+                matches!(install.server_mode, Lenient::Known(mode) if mode != ServerMode::Official)
+            })
+            .map(|install| install.folder.clone())
+            .collect();
 
-        let wanted = settings.launcher.check_for_updates && open_shen && self.check.is_none();
-        if !wanted || !self.throttle.take(Instant::now(), why) {
+        let wanted = settings.launcher.check_for_updates && !folders.is_empty();
+        if !wanted || self.check.is_some() || !self.throttle.take(Instant::now(), why) {
             return;
         }
 
         let data_dir = self.store.read(cx).data_dir().to_owned();
-        let folder = games::shown_install(settings).map(|install| install.folder.clone());
-        let run = runtime::spawn(cx, check_all(data_dir, folder));
+        let run = runtime::spawn(cx, check_all(data_dir, folders));
 
         self.check = Some(cx.spawn(async move |this, cx| {
             let checked = run.await;
@@ -194,18 +199,6 @@ impl OpenShenUpdates {
         self.reported.push((part, game));
         cx.emit(NoFit { part, game });
     }
-}
-
-/// Reads the shown install's game version, then checks each part kept in `data_dir`.
-async fn check_all(
-    data_dir: PathBuf,
-    folder: Option<PathBuf>,
-) -> (Option<Version>, Vec<(Part, Verdict)>) {
-    let game = match folder {
-        Some(folder) => tokio::task::spawn_blocking(move || games::game_version(&folder))
-            .await
-            .ok()
-            .flatten(),
 
     fn leave_foreign(&mut self, part: Part) {
         if !self.foreign.contains(&part) {
@@ -213,17 +206,42 @@ async fn check_all(
             self.foreign.push(part);
         }
     }
-        None => None,
-    };
+}
 
-    let mut verdicts = Vec::new();
+/// Reads the game version of each install in `folders`, then checks each part kept in `data_dir`.
+///
+/// Installs on different game versions leave the shared client patch to each launch.
+async fn check_all(
+    data_dir: PathBuf,
+    folders: Vec<PathBuf>,
+) -> (Option<Version>, Vec<(Part, Check)>) {
+    let read = tokio::task::spawn_blocking(move || {
+        let mut versions: Vec<Version> = folders
+            .iter()
+            .filter_map(|folder| games::game_version(folder))
+            .collect();
+        versions.sort();
+        versions.dedup();
+
+        versions
+    });
+    let versions = read.await.unwrap_or_default();
+    let game = versions.last().copied();
+    let mixed = versions.len() > 1;
+
+    let mut checks = Vec::new();
     for part in Part::ALL {
         match update::check(part, data_dir.clone(), game).await {
-            Ok(Some(verdict)) => verdicts.push((part, verdict)),
+            Ok(Some(check)) => checks.push((part, check)),
             Ok(None) => {}
             Err(error) => warn!("couldn't check {part:?} for an update: {error}"),
+        if mixed && matches!(part, Part::Client(_)) {
+            info!("the installs run games {versions:?}, so {part:?} waits for a launch");
+            continue;
+        }
+
         }
     }
 
-    (game, verdicts)
+    (game, checks)
 }
