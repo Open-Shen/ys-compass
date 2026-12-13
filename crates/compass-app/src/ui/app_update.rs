@@ -262,7 +262,6 @@ impl AppUpdate {
         }
     }
 
-    /// Downloads the offered update.
     fn update_now(&mut self, cx: &mut Context<'_, Self>) {
         let Status::Available { update, .. } = &self.status else {
             return;
