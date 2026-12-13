@@ -150,3 +150,5 @@ Unit (`openshen::update`): `pick` for each rule and fallback, `verdict`, `Thrott
 ## Progress
 
 - [12-13-2026] (12:40:00) Design written.
+- [12-13-2026] (13:10:00) Built on `feat/openshen-auto-update`: unit tests green, fmt, clippy and
+  workspace tests pass. OS-11's in-app checks are recorded and not run. Upstream items 31 and 32.
