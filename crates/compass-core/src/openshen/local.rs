@@ -229,22 +229,35 @@ pub async fn download(
     Ok(())
 }
 
-/// Downloads each of `files` in turn, stopping at the first failure or when `progress` breaks.
+/// Downloads each of `files` in turn, until `progress` breaks.
+///
+/// A failed file doesn't stop the rest. Each failure is logged and the first is returned.
 pub async fn download_all(
     files: Vec<ServerFile>,
     game: Option<Version>,
     paths: &ServerPaths,
     progress: impl Fn(DownloadProgress) -> ControlFlow<()> + Clone + Send + 'static,
 ) -> Result<(), LocalError> {
+    let mut first_failure = None;
     for file in files {
-        let progress = progress.clone();
-        download(file, game, paths, move |done, total| {
-            progress(DownloadProgress { file: Some(file), done, total })
+        let report = progress.clone();
+        let downloaded = download(file, game, paths, move |done, total| {
+            report(DownloadProgress { file: Some(file), done, total })
         })
-        .await?;
+        .await;
+        let Err(error) = downloaded else {
+            continue;
+        };
+
+        warn!("couldn't download the server's {file:?}: {error}");
+        first_failure.get_or_insert(error);
+        // Stop on a cancel, which fails the file too.
+        if progress(DownloadProgress::default()).is_break() {
+            break;
+        }
     }
 
-    Ok(())
+    first_failure.map_or(Ok(()), Err)
 }
 
 /// The folder `place_keys` writes to.
