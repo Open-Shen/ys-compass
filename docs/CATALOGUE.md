@@ -883,6 +883,15 @@ lists every check nobody has run yet.
     again; the original `Astrolabe.dll` is back and `patch_swap` is gone from `compass.toml`.
   - [x] **In-app (Linux):** a `patch_swap` record left in `compass.toml`, with the patch in
     `Plugins` and the original as `AstrolabeOrig.dll`, is put back when Compass starts.
+  - [ ] **In-app (Linux):** on a scratch copy the one-click installer patched (its offline patch
+    in `Plugins`, the game's own `AstrolabeOrig.dll` beside the exe), a Hosted Start Game swaps in
+    Compass's patch and starts; after the game exits the original is back and `AstrolabeOrig.dll`
+    is gone, and the next Start Game shows no "Custom Server Patch Detected".
+  - [ ] **In-app (Windows):** same, on a game the one-click installer patched.
+  - [ ] **In-app (Linux):** with another server's `Astrolabe.dll` in `Plugins` and an
+    `AstrolabeOrig.dll` that isn't the game's own, a Hosted Start Game says "Unable to apply the client
+    patch." and touches nothing; pressing it again says the same, never "Custom Server Patch
+    Detected".
   - [ ] **In-app (Linux):** with autopatch's client manifest unreachable, an Open Shen launch uses
     the kept patch; with no kept patch it refuses with the download error.
   - [x] **In-app (Linux):** an Official launch with no mods leaves the game folder as it was: no

@@ -363,7 +363,20 @@ fn place(
 
     let backup = backup_root.join(&game_version);
     fs::create_dir_all(&backup)?;
-    astrolabe::patch_game(game.folder(), client, &backup, None, &log_note)?;
+    let live = astrolabe_file(game);
+    let before = astrolabe::sha256_file(&live).ok();
+    // A patch the installer left over the game's own original is taken over, not refused.
+    let prior = before.clone().filter(|_| has_listed_original(game));
+    if let Err(error) =
+        astrolabe::patch_game(game.folder(), client, &backup, prior.as_deref(), &log_note)
+    {
+        // Refused before the swap: a kept record would make every later launch a leftover.
+        if astrolabe::sha256_file(&live).ok() == before {
+            files.swap = None;
+            save(files, persist)?;
+        }
+        return Err(error.into());
+    }
     astrolabe::back_up(game.folder(), &backup)?;
     for entry in &chainload {
         patch_config::set_chainload_in_file(&config, entry, Change::Add)?;
@@ -710,6 +723,17 @@ fn md5_file(path: &Path) -> io::Result<String> {
     io::copy(&mut fs::File::open(path)?, &mut hasher)?;
 
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Is an original beside the game the `Astrolabe.dll` the game's `pkg_version` lists?
+fn has_listed_original(game: &Install) -> bool {
+    let Some(listed) = game.listed_md5(&astrolabe_relative(game.region())) else {
+        return false;
+    };
+
+    leftover_originals(game)
+        .iter()
+        .any(|original| md5_file(original).is_ok_and(|md5| md5 == listed))
 }
 
 /// The originals an install or a launch left beside the game, in either installer's layout.
@@ -1468,6 +1492,52 @@ mod tests {
         assert!(staged.is_err(), "missing patch fails");
         bench.assert_vanilla();
         assert!(files.is_clean(), "nothing left recorded: {files:?}");
+    }
+
+    const INSTALLERS_PATCH: &[u8] = b"the installer's offline patch";
+
+    #[test]
+    fn a_game_the_installer_patched_takes_ours_and_settles_to_vanilla() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), INSTALLERS_PATCH).expect("installer's patch");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("installer's original");
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+
+        try_stage(&bench, &plan, &mut files).expect("stages");
+
+        assert_eq!(bench.astrolabe(), CLIENT, "ours in Plugins");
+        let original = fs::read(bench.path("AstrolabeOrig.dll")).expect("orig");
+        assert_eq!(original, ORIGINAL, "the original kept");
+
+        bench.settle(&mut files);
+
+        bench.assert_vanilla();
+        assert!(files.is_clean(), "record cleared: {files:?}");
+    }
+
+    #[test]
+    fn a_swap_refused_before_it_starts_leaves_no_record() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        fs::write(bench.path("AstrolabeOrig.dll"), b"someone else's original").expect("orig");
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+
+        let staged = try_stage(&bench, &plan, &mut files);
+
+        assert!(
+            matches!(staged, Err(LaunchFilesError::Patch(_))),
+            "{staged:?}"
+        );
+        assert!(files.is_clean(), "nothing left recorded: {files:?}");
+        assert_eq!(bench.astrolabe(), FOREIGN, "left as found");
+        assert!(
+            bench.path("AstrolabeOrig.dll").is_file(),
+            "their original stays"
+        );
     }
 
     #[test]
