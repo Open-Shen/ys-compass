@@ -10,7 +10,7 @@ use open_shen_install::{detect, paths};
 use tracing::debug;
 
 use super::voice::{audio_lang_text, parse_audio_lang};
-use super::{GameError, Version, VoicePack, config_ini};
+use super::{GameError, Version, VoicePack, config_ini, starts_with_plain};
 use crate::hyp::Region;
 
 const CONFIG_INI: &str = "config.ini";
@@ -902,17 +902,17 @@ pub fn refuse_linked_folder(folder: &Path) -> Result<(), GameError> {
 }
 
 fn canonical_folder(folder: &Path) -> Result<PathBuf, GameError> {
-    let folder = fs::canonicalize(folder)?;
+    let folder = dunce::canonicalize(folder)?;
     refuse_reserved(&folder, std::env::home_dir().as_deref())?;
 
     Ok(folder)
 }
 
 fn refuse_reserved(folder: &Path, home: Option<&Path>) -> Result<(), GameError> {
-    // Both canonical: Windows canonicalizes to `\\?\C:\...`, which no plain path prefixes.
-    let canonical = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-    let home = home.and_then(|home| fs::canonicalize(home).ok());
-    if folder.parent().is_none() || home.is_some_and(|home| home.starts_with(&canonical)) {
+    // Both canonical, so another spelling or a link to the same folder still matches.
+    let canonical = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let home = home.and_then(|home| dunce::canonicalize(home).ok());
+    if folder.parent().is_none() || home.is_some_and(|home| starts_with_plain(&home, &canonical)) {
         return Err(GameError::RefusedFolder(folder.to_path_buf()));
     }
 
@@ -1201,7 +1201,7 @@ fn listed_reach(folders: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The real paths of `folder`, its data folder and every link on its written paths.
 fn used_by(folder: &Path) -> Vec<PathBuf> {
-    let Ok(real) = fs::canonicalize(folder) else {
+    let Ok(real) = dunce::canonicalize(folder) else {
         return Vec::new();
     };
 
@@ -1220,7 +1220,9 @@ fn used_by(folder: &Path) -> Vec<PathBuf> {
     // A walk cut short by an unreadable folder still counts what it found.
     let _ = walk.visit(&real, "");
     let data = [Region::Global, Region::Cn].map(|region| real.join(region.data_folder()));
-    let data = data.iter().filter_map(|path| fs::canonicalize(path).ok());
+    let data = data
+        .iter()
+        .filter_map(|path| dunce::canonicalize(path).ok());
     let targets = walk.followed.into_iter().map(|link| link.target);
 
     iter::once(real).chain(data).chain(targets).collect()
@@ -1312,7 +1314,7 @@ impl LinkWalk<'_> {
             return skip(GameError::Link(link.to_path_buf()));
         }
 
-        let target = match fs::canonicalize(link) {
+        let target = match dunce::canonicalize(link) {
             Ok(target) => target,
             Err(error) if is_unreachable(&error) => {
                 return Err(GameError::LinkUnreachable(link.to_path_buf()));
@@ -1324,8 +1326,9 @@ impl LinkWalk<'_> {
             return skip(GameError::Link(link.to_path_buf()));
         }
 
-        let overlaps =
-            |claimed: &PathBuf| claimed.starts_with(&target) || target.starts_with(claimed);
+        let overlaps = |claimed: &PathBuf| {
+            starts_with_plain(claimed, &target) || starts_with_plain(&target, claimed)
+        };
         if self.others.reach().iter().any(overlaps) {
             return skip(GameError::Shared(link.to_path_buf()));
         }
@@ -1359,15 +1362,14 @@ impl LinkWalk<'_> {
 
     /// Notes where a link leads, returning whether to go on inside it.
     fn note(&mut self, link: &Path) -> bool {
-        let Ok(target) = fs::canonicalize(link) else {
+        let Ok(target) = dunce::canonicalize(link) else {
             return false;
         };
 
         let inside = target.is_dir()
-            && !self
-                .claimed
-                .iter()
-                .any(|claimed| claimed.starts_with(&target) || target.starts_with(claimed));
+            && !self.claimed.iter().any(|claimed| {
+                starts_with_plain(claimed, &target) || starts_with_plain(&target, claimed)
+            });
         if inside {
             self.claimed.push(target.clone());
         }
@@ -1401,8 +1403,12 @@ pub fn is_linked(folder: &Path) -> bool {
 
 /// Refuses deleting `folder` when it holds what another listed install uses.
 pub fn refuse_listed(folder: &Path, others: &OtherInstalls) -> Result<(), GameError> {
-    let real = fs::canonicalize(folder)?;
-    if others.reach().iter().any(|used| used.starts_with(&real)) {
+    let real = dunce::canonicalize(folder)?;
+    if others
+        .reach()
+        .iter()
+        .any(|used| starts_with_plain(used, &real))
+    {
         return Err(GameError::Shared(folder.to_path_buf()));
     }
 
@@ -1598,7 +1604,7 @@ mod tests {
     #[cfg(unix)]
     fn linked_data_folder() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let root = tempfile::tempdir().expect("temp dir");
-        let root_path = fs::canonicalize(root.path()).expect("canonical");
+        let root_path = dunce::canonicalize(root.path()).expect("canonical");
         let data = root_path.join("drive/GenshinImpact_Data");
         fs::create_dir_all(data.join("Managed")).expect("data");
         fs::write(data.join("Managed/a.dat"), b"").expect("file");
@@ -1709,7 +1715,7 @@ mod tests {
     #[test]
     fn a_link_another_listed_install_shares_deeper_down_is_refused_and_only_unlinked() {
         let root = tempfile::tempdir().expect("temp dir");
-        let root = fs::canonicalize(root.path()).expect("canonical");
+        let root = dunce::canonicalize(root.path()).expect("canonical");
         let shared = root.join("drive/StreamingAssets");
         fs::create_dir_all(&shared).expect("shared");
         fs::write(shared.join("a.blk"), b"").expect("file");
@@ -1984,7 +1990,7 @@ mod tests {
     #[test]
     fn deleting_a_folder_holding_what_another_listed_install_uses_is_refused() {
         let root = tempfile::tempdir().expect("temp dir");
-        let root = fs::canonicalize(root.path()).expect("canonical");
+        let root = dunce::canonicalize(root.path()).expect("canonical");
         let folder = root.join("game");
         fs::create_dir_all(folder.join("GenshinImpact_Data")).expect("game");
         let shared =
@@ -2066,7 +2072,7 @@ mod tests {
             "parent: {refused:?}"
         );
 
-        let plain = fs::canonicalize(dir.path()).expect("canonical");
+        let plain = dunce::canonicalize(dir.path()).expect("canonical");
         assert!(refuse_linked_folder(&plain).is_ok(), "plain path");
     }
 
@@ -2136,7 +2142,7 @@ mod tests {
     #[test]
     fn a_folder_holding_the_home_folder_is_refused() {
         let root = tempfile::tempdir().expect("temp dir");
-        let root = fs::canonicalize(root.path()).expect("canonical");
+        let root = dunce::canonicalize(root.path()).expect("canonical");
         let home = root.join("users/kobe");
         fs::create_dir_all(&home).expect("home");
         let refused = refuse_reserved(&root.join("users"), Some(&home));
@@ -2506,7 +2512,7 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = tempfile::tempdir().expect("temp dir");
-        let root = fs::canonicalize(root.path()).expect("canonical");
+        let root = dunce::canonicalize(root.path()).expect("canonical");
         let home = root.join("users/kobe");
         fs::create_dir_all(&home).expect("home");
         let dir = game_folder(Region::Global);

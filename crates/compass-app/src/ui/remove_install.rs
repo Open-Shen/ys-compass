@@ -264,9 +264,7 @@ fn own_prefix(install: &Install, data_dir: &Path) -> Option<PathBuf> {
 
 fn scan(folder: &Path, others: &[PathBuf]) -> Scan {
     let others = OtherInstalls::new(others.to_vec());
-    let canonical = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
+    let canonical = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     let folder_linked = game::is_linked(folder);
     let parent_linked = if folder_linked {
         None

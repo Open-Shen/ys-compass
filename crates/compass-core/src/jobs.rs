@@ -965,7 +965,7 @@ mod tests {
     /// What the dialog shows for `folder` with no links in it.
     #[cfg(unix)]
     fn shown(folder: &std::path::Path) -> Shown {
-        let folder = std::fs::canonicalize(folder).expect("canonical");
+        let folder = dunce::canonicalize(folder).expect("canonical");
         Shown { folder, links: Vec::new() }
     }
 

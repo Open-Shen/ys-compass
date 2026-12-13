@@ -14,6 +14,7 @@ anyhow = "1"
 base64 = "0.22"
 compass-core = { path = "crates/compass-core" }
 dirs = "6"
+dunce = "1"
 fischl = { git = "https://github.com/TwintailTeam/fischl-rs.git", rev = "5f2289d4832588ec27995460ba00dfe58446a2aa" }
 getrandom = "0.3"
 gpui-kit = "=0.12.0"

@@ -558,7 +558,7 @@ fn check_folder(
 
 /// The canonical folder Change Game Location saves, unless another install or region claims it.
 fn check_relocation(folder: &Path, region: Region, others: &[PathBuf]) -> Result<PathBuf, Refusal> {
-    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    let folder = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
     if is_listed(others, &folder) {
         return Err(Refusal::Listed);
     }
@@ -573,7 +573,7 @@ fn check_relocation(folder: &Path, region: Region, others: &[PathBuf]) -> Result
 fn default_folder(games_dir: &Path, region: Region, listed: &[PathBuf]) -> PathBuf {
     let code = region_code(region);
     let taken = |folder: &Path| {
-        let canonical = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+        let canonical = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
         is_listed(listed, &canonical)
     };
     let mut folder = games_dir.join(code);
@@ -813,11 +813,19 @@ mod tests {
         let empty = dir.path().join("empty");
         fs::create_dir(&empty).expect("empty");
         let moved = check_relocation(&empty, Region::Global, &[]).expect("an empty folder");
-        assert_eq!(moved, empty.canonicalize().expect("canonical"), "empty");
+        assert_eq!(
+            moved,
+            dunce::canonicalize(&empty).expect("canonical"),
+            "empty"
+        );
 
         let game = game_folder(dir.path());
         let moved = check_relocation(&game, Region::Global, &[]).expect("the region's game");
-        assert_eq!(moved, game.canonicalize().expect("canonical"), "game");
+        assert_eq!(
+            moved,
+            dunce::canonicalize(&game).expect("canonical"),
+            "game"
+        );
 
         let refused = check_relocation(&empty, Region::Global, std::slice::from_ref(&empty));
         assert!(matches!(refused, Err(Refusal::Listed)), "{refused:?}");
@@ -904,11 +912,19 @@ mod tests {
 
         let (saved, region) =
             check_folder(Mode::Existing, &spelled, Region::Cn, &[]).expect("adopts");
-        assert_eq!(saved, folder.canonicalize().expect("canonical"), "folder");
+        assert_eq!(
+            saved,
+            dunce::canonicalize(folder).expect("canonical"),
+            "folder"
+        );
         assert_eq!(region, Region::Global, "region read from the folder");
 
         let fresh = dir.path().join("fresh");
         let (saved, _) = check_folder(Mode::Download, &fresh, Region::Global, &[]).expect("ok");
-        assert_eq!(saved, fresh.canonicalize().expect("created"), "download");
+        assert_eq!(
+            saved,
+            dunce::canonicalize(&fresh).expect("created"),
+            "download"
+        );
     }
 }

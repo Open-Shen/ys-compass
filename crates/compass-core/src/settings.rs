@@ -363,7 +363,13 @@ impl Settings {
         };
 
         toml::from_str(&text)
-            .map(Some)
+            .map(|mut settings: Self| {
+                // Before dunce, Windows folders were saved verbatim, as `\\?\C:\...`.
+                for install in &mut settings.installs {
+                    install.folder = dunce::simplified(&install.folder).to_path_buf();
+                }
+                Some(settings)
+            })
             .map_err(|source| SettingsError::Parse {
                 path: path.to_owned(),
                 source: Box::new(source),
@@ -462,6 +468,22 @@ fn platform_data_home(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf>
 mod tests {
     use super::*;
     use crate::compat::{RunnerId, Wrappers};
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_saved_verbatim_loads_plain() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let text = "[[installs]]\nid = \"global-1\"\nfolder = '\\\\?\\B:\\Games\\Genshin Impact'\n";
+        fs::write(&path, text).unwrap();
+
+        let loaded = Settings::load(&path).unwrap().unwrap();
+
+        assert_eq!(
+            loaded.installs[0].folder,
+            PathBuf::from(r"B:\Games\Genshin Impact")
+        );
+    }
 
     fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |name| {

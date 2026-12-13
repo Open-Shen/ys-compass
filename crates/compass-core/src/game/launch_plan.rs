@@ -9,7 +9,7 @@ use md5::{Digest, Md5};
 use open_shen_install::astrolabe::{self, Note};
 use tracing::{debug, warn};
 
-use super::{GameError, Install, OtherInstalls, Version};
+use super::{GameError, Install, OtherInstalls, Version, starts_with_plain};
 use crate::hyp::Region;
 use crate::mods::{self, InstallMods, Mod, ModsError, Placement, Plan, Target};
 use crate::openshen::patch_config::{self, Change, PatchConfigError};
@@ -376,7 +376,7 @@ fn place(
 fn refuse_linked_plugins(game: &Install) -> Result<(), LaunchFilesError> {
     let data = game.data_dir();
     let plugins = data.join("Plugins");
-    if fs::canonicalize(&plugins).is_ok_and(|real| !real.starts_with(game.folder())) {
+    if dunce::canonicalize(&plugins).is_ok_and(|real| !starts_with_plain(&real, game.folder())) {
         let link = if data.is_symlink() { data } else { plugins };
         return Err(LaunchFilesError::PatchThroughLink(link));
     }

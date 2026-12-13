@@ -14,6 +14,7 @@ alacritty_terminal = { workspace = true }
 anyhow = { workspace = true }
 compass-core = { workspace = true }
 dirs = { workspace = true }
+dunce = { workspace = true }
 gpui-kit = { workspace = true }
 image = { workspace = true }
 interprocess = { workspace = true }

@@ -93,7 +93,7 @@ pub(super) fn steam_runners_for_user() -> Vec<Runner> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
         for root in STEAM_ROOTS {
-            if let Ok(root) = fs::canonicalize(home.join(root))
+            if let Ok(root) = dunce::canonicalize(home.join(root))
                 && !roots.contains(&root)
             {
                 roots.push(root);

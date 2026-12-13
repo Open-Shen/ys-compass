@@ -8,6 +8,7 @@ use tracing::warn;
 
 use super::ModsError;
 use super::placement::CHAINLOAD_DIR;
+use crate::game::starts_with_plain;
 
 const MANIFEST: &str = "mod.toml";
 
@@ -262,16 +263,18 @@ impl ModLibrary {
         enabled: &[ModId],
     ) -> Result<Mod, ModsError> {
         fs::create_dir_all(&self.root)?;
-        let canonical = fs::canonicalize(source)?;
-        if fs::canonicalize(&self.root)?.starts_with(&canonical) {
+        let canonical = dunce::canonicalize(source)?;
+        if starts_with_plain(&dunce::canonicalize(&self.root)?, &canonical) {
             return Err(ModsError::SourceHoldsLibrary(source.to_path_buf()));
         }
 
         if source.is_dir() {
             let overlapped = game_dirs
                 .iter()
-                .filter_map(|game| fs::canonicalize(game).ok())
-                .find(|game| canonical.starts_with(game) || game.starts_with(&canonical));
+                .filter_map(|game| dunce::canonicalize(game).ok())
+                .find(|game| {
+                    starts_with_plain(&canonical, game) || starts_with_plain(game, &canonical)
+                });
             if let Some(game) = overlapped {
                 return Err(ModsError::SourceOverlapsGame(game));
             }

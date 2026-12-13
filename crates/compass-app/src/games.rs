@@ -2300,7 +2300,7 @@ pub(crate) fn unlisted_games(listed: &[PathBuf]) -> Vec<(PathBuf, Region, Option
 pub(crate) fn is_listed(listed: &[PathBuf], canonical: &Path) -> bool {
     listed
         .iter()
-        .any(|folder| folder.canonicalize().as_deref().unwrap_or(folder) == canonical)
+        .any(|folder| dunce::canonicalize(folder).as_deref().unwrap_or(folder) == canonical)
 }
 
 /// `<region>-<n>` with an `n` no install ever had, since the prefix folder takes the id's name.
@@ -2806,7 +2806,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::create_dir_all(dir.path().join("game")).expect("game");
         std::fs::create_dir_all(dir.path().join("other")).expect("other");
-        let canonical = dir.path().join("game").canonicalize().expect("canonical");
+        let canonical = dunce::canonicalize(dir.path().join("game")).expect("canonical");
         let spelled = dir.path().join("other").join("..").join("game");
 
         assert!(is_listed(&[spelled], &canonical), "same folder");

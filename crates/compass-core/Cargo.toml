@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 base64 = { workspace = true }
+dunce = { workspace = true }
 fischl = { workspace = true }
 getrandom = { workspace = true }
 if-addrs = { workspace = true }
