@@ -5,7 +5,6 @@ use compass_core::game::{GameError, LaunchFilesError, LaunchRefusal};
 use compass_core::hyp::HypError;
 use compass_core::jobs::JobError;
 use compass_core::mods::ModsError;
-use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::ConfigError;
 use compass_core::openshen::local::KeysError;
 use compass_core::openshen::offline::OfflineError;
@@ -50,7 +49,6 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Refused(refusal) => refusal_text(refusal),
         LaunchError::Offline(error) => offline_error_text(error),
         LaunchError::Mods(_) => t("launch.files_failed"),
-        LaunchError::Client(AutopatchError::NoFit) => t("launch.client_no_fit"),
         LaunchError::Client(error) => match error.server_reason() {
             Some(reason) => tf("launch.client_refused", &[("reason", &reason)]),
             None => t("launch.client_failed"),

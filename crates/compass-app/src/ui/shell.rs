@@ -517,7 +517,7 @@ impl Shell {
         }
     }
 
-    /// Notes in the inbox that a kept Open Shen file stays, since nothing fits the game.
+    /// Notes in the inbox that no Open Shen release fits the game, so its latest stands in.
     fn no_fit(&mut self, _: Entity<OpenShenUpdates>, no_fit: &NoFit, cx: &mut Context<'_, Self>) {
         let name = match no_fit.part {
             Part::Client(_) => t("mods.patch"),

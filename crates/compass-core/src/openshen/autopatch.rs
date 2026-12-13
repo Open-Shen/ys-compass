@@ -21,8 +21,6 @@ pub enum AutopatchError {
     Task(#[from] JoinError),
     #[error("game versions in the manifest: {0}")]
     GameVersions(#[from] serde_json::Error),
-    #[error("no release fits the installed game version")]
-    NoFit,
 }
 
 impl From<open_shen_install::Error> for AutopatchError {

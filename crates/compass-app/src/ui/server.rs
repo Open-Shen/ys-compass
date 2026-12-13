@@ -1114,7 +1114,6 @@ pub(crate) fn describe_download_failure(error: &LocalError) -> String {
         DownloadFailure::Network => t("server.download_error_network"),
         DownloadFailure::Damaged => t("server.download_error_damaged"),
         DownloadFailure::NotExecutable => t("server.download_error_executable"),
-        DownloadFailure::NoFit => t("server.download_no_fit"),
         DownloadFailure::Other => t("server.download_error_other"),
     }
 }

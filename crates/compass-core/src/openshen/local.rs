@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use open_shen_install::{keys, locations, paths};
-use tracing::info;
+use tracing::{info, warn};
 
 use super::autopatch::{self, AutopatchError};
-use super::update::{self, Part};
+use super::update::{self, Match, Part};
 use crate::game::Version;
 use crate::settings;
 
@@ -50,8 +50,6 @@ pub enum DownloadFailure {
     Damaged,
     /// The binary landed but couldn't be made executable.
     NotExecutable,
-    /// No release fits the installed game version.
-    NoFit,
     Other,
 }
 
@@ -78,7 +76,6 @@ impl LocalError {
                 }
                 _ => DownloadFailure::Other,
             },
-            Self::Autopatch(AutopatchError::NoFit) => DownloadFailure::NoFit,
             Self::Autopatch(_) => DownloadFailure::Other,
         }
     }
@@ -191,7 +188,7 @@ fn is_executable(_: &Path) -> bool {
     true
 }
 
-/// Downloads the newest release of `file` that fits `game` to its place in `paths`.
+/// Downloads the release of `file` that `game` takes to its place in `paths`.
 ///
 /// `progress` gets the bytes so far and the total when known, and can cancel.
 pub async fn download(
@@ -204,8 +201,12 @@ pub async fn download(
     let dest = paths.path(file).to_owned();
 
     let listing = update::listing(part).await?;
-    let release = update::pick(&listing, game, part.fit()).ok_or(AutopatchError::NoFit)?;
-    let version = release.version.clone();
+    let picked = update::pick(&listing, game, part.fit());
+    if picked.matched == Match::Latest {
+        warn!("no {part:?} release names game {game:?}, so its latest stands in");
+    }
+
+    let version = picked.release.version.clone();
     autopatch::download(
         part.stream(),
         version,
@@ -402,11 +403,6 @@ mod tests {
             install(open_shen_install::Error::Cancelled).failure(),
             DownloadFailure::Other,
             "cancelled"
-        );
-        assert_eq!(
-            LocalError::Autopatch(AutopatchError::NoFit).failure(),
-            DownloadFailure::NoFit,
-            "no fit"
         );
         let executable = LocalError::Executable {
             path: PathBuf::from("open-shen"),
