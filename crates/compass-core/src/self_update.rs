@@ -158,14 +158,19 @@ fn newer<'m>(manifest: &'m Manifest, current: &Version) -> Option<(Version, &'m 
     (latest.cmp_precedence(current) == Ordering::Greater).then_some((latest, release))
 }
 
+fn stream(package: Package) -> Stream {
+    match package {
+        Package::AppImage => Stream::CompassAppImage,
+        Package::Exe | Package::Binary => Stream::Compass,
+    }
+}
+
 /// Asks autopatch for a newer Compass, after clearing what an earlier update left behind.
 pub async fn check(running: &Running) -> Result<Check, UpdateError> {
     let swap = Swap::beside(&running.path);
     autopatch::blocking(move || swap.clean_up()).await?;
-    let stream = match running.package {
-        Package::AppImage => Stream::CompassAppImage,
-        Package::Exe | Package::Binary => Stream::Compass,
-    };
+
+    let stream = stream(running.package);
     let manifest = autopatch::fetch_manifest(stream).await?;
 
     Ok(match newer(&manifest, &current_version()) {
@@ -376,6 +381,17 @@ mod tests {
             "no Windows arm64 stream"
         );
         assert_eq!(running("macos", "x86_64", None), None, "no macOS stream");
+    }
+
+    #[test]
+    fn an_appimage_updates_from_its_own_stream_and_the_rest_from_compass() {
+        assert_eq!(
+            stream(Package::AppImage),
+            Stream::CompassAppImage,
+            "AppImage"
+        );
+        assert_eq!(stream(Package::Exe), Stream::Compass, "exe");
+        assert_eq!(stream(Package::Binary), Stream::Compass, "bare binary");
     }
 
     #[test]
