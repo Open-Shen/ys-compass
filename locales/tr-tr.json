@@ -643,7 +643,6 @@
   "update.check_refused": "Güncellemeler denetlenemedi: {reason}",
   "update.current_version": "Geçerli Sürüm:",
   "update.done": "Sürüm {version} olarak güncellendi!",
-  "update.download": "Güncellemeyi İndir",
   "update.download_failed": "Güncelleme indirilemedi.",
   "update.download_refused": "Güncelleme indirilemedi: {reason}",
   "update.downloading": "Güncelleme indiriliyor",

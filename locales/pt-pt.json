@@ -643,7 +643,6 @@
   "update.check_refused": "Não foi possível verificar atualizações: {reason}",
   "update.current_version": "Versão Atual:",
   "update.done": "A versão foi atualizada para {version}!",
-  "update.download": "Baixar atualização",
   "update.download_failed": "Não foi possível baixar a atualização.",
   "update.download_refused": "Não foi possível baixar a atualização: {reason}",
   "update.downloading": "Baixando Atualização",

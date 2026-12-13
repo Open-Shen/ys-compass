@@ -643,7 +643,6 @@
   "update.check_refused": "Không thể kiểm tra cập nhật: {reason}",
   "update.current_version": "Phiên bản hiện tại:",
   "update.done": "Đã cập nhật lên phiên bản {version}!",
-  "update.download": "Tải bản cập nhật",
   "update.download_failed": "Không thể tải bản cập nhật.",
   "update.download_refused": "Không thể tải bản cập nhật: {reason}",
   "update.downloading": "Đang tải bản cập nhật",

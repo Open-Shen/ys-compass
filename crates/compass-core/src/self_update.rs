@@ -3,21 +3,15 @@
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use std::{fs, io};
 
-use open_shen_install::config::{DEFAULT_AUTOPATCH, LATEST};
-use open_shen_install::net::{self, Download, Manifest, Release, Stream};
+use open_shen_install::config::LATEST;
+use open_shen_install::net::{Manifest, Release, Stream};
 pub use semver::Version;
 use tokio::task::JoinError;
 use tracing::{debug, warn};
 
 use crate::openshen::autopatch::{self, AutopatchError};
-
-pub const RELEASES_URL: &str = "https://github.com/Open-Shen/ys-compass/releases/latest";
-const APPIMAGE_PLATFORM: &str = "linux-x86-appimage";
-const MANIFEST_TIMEOUT: Duration = Duration::from_secs(10);
-const MANIFEST_LIMIT: u64 = 64 * 1024;
 
 /// How this Compass was shipped, which picks the release asset that replaces it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,33 +32,20 @@ pub struct Running {
 pub enum Check {
     UpToDate,
     Available(Update),
-    /// Newer, but autopatch has no asset for this package yet.
-    ReleasePage(Version),
 }
 
 #[derive(Clone, Debug)]
 pub struct Update {
     pub version: Version,
     release: Release,
-    fetch: Fetch,
-}
-
-#[derive(Clone, Debug)]
-enum Fetch {
-    Stream(Manifest),
-    AppImage,
+    stream: Stream,
+    manifest: Manifest,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
     #[error(transparent)]
     Autopatch(#[from] AutopatchError),
-    #[error("AppImage manifest: {0}")]
-    Request(#[from] ureq::Error),
-    #[error("AppImage manifest: {0}")]
-    Parse(#[from] serde_json::Error),
-    #[error("AppImage manifest has schema {0}, not 1")]
-    Schema(u32),
     #[error("update task: {0}")]
     Task(#[from] JoinError),
 }
@@ -109,7 +90,7 @@ impl UpdateError {
     pub fn server_reason(&self) -> Option<&str> {
         match self {
             Self::Autopatch(error) => error.server_reason(),
-            _ => None,
+            Self::Task(_) => None,
         }
     }
 }
@@ -177,80 +158,23 @@ fn newer<'m>(manifest: &'m Manifest, current: &Version) -> Option<(Version, &'m 
     (latest.cmp_precedence(current) == Ordering::Greater).then_some((latest, release))
 }
 
-fn appimage_manifest_url(base: &str) -> String {
-    format!(
-        "{}/manifest/compass/{APPIMAGE_PLATFORM}",
-        base.trim_end_matches('/')
-    )
-}
-
-/// `version` must already pass the manifest's version check.
-fn appimage_download_url(base: &str, version: &str) -> String {
-    format!(
-        "{}/compass/{APPIMAGE_PLATFORM}/{version}",
-        base.trim_end_matches('/')
-    )
-}
-
-/// Through ureq, as the installer's own manifests are, so both see the same proxy.
-fn fetch_appimage_manifest() -> Result<Manifest, UpdateError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .timeout_global(Some(MANIFEST_TIMEOUT))
-        .user_agent(autopatch::user_agent())
-        .build()
-        .into();
-    let body = agent
-        .get(appimage_manifest_url(DEFAULT_AUTOPATCH))
-        .call()?
-        .body_mut()
-        .with_config()
-        .limit(MANIFEST_LIMIT)
-        .read_to_vec()?;
-
-    let manifest: Manifest = serde_json::from_slice(&body)?;
-    if manifest.schema != 1 {
-        return Err(UpdateError::Schema(manifest.schema));
-    }
-
-    autopatch::check_versions(&manifest)?;
-
-    Ok(manifest)
-}
-
-fn offer(manifest: &Manifest, fetch: Fetch) -> Check {
-    match newer(manifest, &current_version()) {
-        Some((version, release)) => {
-            Check::Available(Update { version, release: release.clone(), fetch })
-        }
-        None => Check::UpToDate,
-    }
-}
-
 /// Asks autopatch for a newer Compass, after clearing what an earlier update left behind.
 pub async fn check(running: &Running) -> Result<Check, UpdateError> {
     let swap = Swap::beside(&running.path);
     autopatch::blocking(move || swap.clean_up()).await?;
+    let stream = match running.package {
+        Package::AppImage => Stream::CompassAppImage,
+        Package::Exe | Package::Binary => Stream::Compass,
+    };
+    let manifest = autopatch::fetch_manifest(stream).await?;
 
-    if running.package == Package::AppImage {
-        match autopatch::blocking(fetch_appimage_manifest).await? {
-            Ok(manifest) => return Ok(offer(&manifest, Fetch::AppImage)),
-            Err(UpdateError::Request(ureq::Error::StatusCode(404))) => {
-                debug!("autopatch has no AppImage stream, checking the bare binary's");
-            }
-            Err(error) => return Err(error),
+    Ok(match newer(&manifest, &current_version()) {
+        Some((version, release)) => {
+            let release = release.clone();
+            Check::Available(Update { version, release, stream, manifest })
         }
-
-        let manifest = autopatch::fetch_manifest(Stream::Compass).await?;
-        return Ok(match newer(&manifest, &current_version()) {
-            Some((version, _)) => Check::ReleasePage(version),
-            None => Check::UpToDate,
-        });
-    }
-
-    let manifest = autopatch::fetch_manifest(Stream::Compass).await?;
-
-    Ok(offer(&manifest.clone(), Fetch::Stream(manifest)))
+        None => Check::UpToDate,
+    })
 }
 
 /// Downloads `update` beside the running file, checked against its manifest.
@@ -262,22 +186,15 @@ pub async fn download(
     progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<Swap, UpdateError> {
     let swap = Swap::beside(&running.path);
-    let (release, staged) = (update.release.clone(), swap.staged.clone());
-    match &update.fetch {
-        Fetch::Stream(manifest) => {
-            let version = release.version;
-            autopatch::download(Stream::Compass, version, manifest.clone(), staged, progress)
-                .await?;
-        }
-        Fetch::AppImage => {
-            let url = appimage_download_url(DEFAULT_AUTOPATCH, &release.version);
-            autopatch::blocking(move || {
-                let planned = Download { url, expect: Some(&release) };
-                net::download(&planned, &staged, progress).map_err(AutopatchError::from)
-            })
-            .await??;
-        }
-    }
+    let (version, manifest) = (update.release.version.clone(), update.manifest.clone());
+    autopatch::download(
+        update.stream,
+        version,
+        manifest,
+        swap.staged.clone(),
+        progress,
+    )
+    .await?;
 
     Ok(swap)
 }
@@ -529,25 +446,6 @@ mod tests {
         let (latest, release) = newer(&captured, &version("0.0.9")).expect("0.0.9 is behind");
         assert_eq!(latest, version("0.1.0"), "version");
         assert_eq!(release.size, 45_454_000, "the bare binary's size");
-    }
-
-    #[test]
-    fn the_appimage_urls_take_their_own_platform_key() {
-        for base in [
-            "https://autopatch.openshen.net",
-            "https://autopatch.openshen.net/",
-        ] {
-            assert_eq!(
-                appimage_manifest_url(base),
-                "https://autopatch.openshen.net/manifest/compass/linux-x86-appimage",
-                "{base}"
-            );
-            assert_eq!(
-                appimage_download_url(base, "0.2.0"),
-                "https://autopatch.openshen.net/compass/linux-x86-appimage/0.2.0",
-                "{base}"
-            );
-        }
     }
 
     #[test]

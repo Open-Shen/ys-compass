@@ -6,9 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use compass_core::self_update::{
-    self, Check, RELEASES_URL, Running, Swap, Update, UpdateError, Version,
-};
+use compass_core::self_update::{self, Check, Running, Swap, Update, UpdateError, Version};
 use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
@@ -42,29 +40,13 @@ enum Trigger {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) enum Offer {
-    Install(Update),
-    /// Autopatch has no asset for this package, so Download Update opens the release page.
-    ReleasePage(Version),
-}
-
-impl Offer {
-    fn version(&self) -> &Version {
-        match self {
-            Self::Install(update) => &update.version,
-            Self::ReleasePage(version) => version,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
 pub(crate) enum Status {
     Idle,
     Checking,
     UpToDate,
     CheckFailed(String),
     Available {
-        offer: Offer,
+        update: Update,
         /// Why the last Update Now didn't finish.
         failure: Option<String>,
     },
@@ -220,9 +202,8 @@ impl AppUpdate {
         trigger: Trigger,
         cx: &mut Context<'_, Self>,
     ) {
-        let offer = match checked {
-            Ok(Check::Available(update)) => Offer::Install(update),
-            Ok(Check::ReleasePage(version)) => Offer::ReleasePage(version),
+        let update = match checked {
+            Ok(Check::Available(update)) => update,
             Ok(Check::UpToDate) => {
                 // A quiet check doesn't take back an offer the user may be reading.
                 if trigger == Trigger::Manual || !matches!(self.status, Status::Available { .. }) {
@@ -241,19 +222,19 @@ impl AppUpdate {
             }
         };
 
-        let version = offer.version().clone();
+        let version = update.version.clone();
         info!("Compass {version} is available");
         let fresh = self.announced.as_ref() != Some(&version);
         self.announced = Some(version.clone());
         let failure = match &self.status {
-            Status::Available { offer, failure }
-                if trigger == Trigger::Automatic && *offer.version() == version =>
+            Status::Available { update, failure }
+                if trigger == Trigger::Automatic && update.version == version =>
             {
                 failure.clone()
             }
             _ => None,
         };
-        self.status = Status::Available { offer, failure };
+        self.status = Status::Available { update, failure };
         if trigger == Trigger::Manual || fresh {
             let automatic = trigger == Trigger::Automatic;
             cx.emit(Found { version, automatic });
@@ -281,18 +262,12 @@ impl AppUpdate {
         }
     }
 
-    /// Downloads the offered update, or opens the release page when it can't be installed here.
+    /// Downloads the offered update.
     fn update_now(&mut self, cx: &mut Context<'_, Self>) {
-        let Status::Available { offer, .. } = &self.status else {
+        let Status::Available { update, .. } = &self.status else {
             return;
         };
-        let update = match offer {
-            Offer::ReleasePage(_) => {
-                cx.open_url(RELEASES_URL);
-                return;
-            }
-            Offer::Install(update) => update.clone(),
-        };
+        let update = update.clone();
         let Some(running) = self.running.clone().filter(|_| self.blocker(cx).is_none()) else {
             return;
         };
@@ -442,7 +417,7 @@ impl AppUpdate {
     }
 
     fn offer_again(&mut self, update: Update, failure: Option<String>, cx: &mut Context<'_, Self>) {
-        self.status = Status::Available { offer: Offer::Install(update), failure };
+        self.status = Status::Available { update, failure };
         cx.notify();
     }
 }
@@ -503,13 +478,11 @@ impl Render for AppUpdate {
         let body = v_flex().gap(tokens::SECTION_GAP);
 
         match &self.status {
-            Status::Available { offer, failure } => {
-                // Download Update only opens the release page, so nothing blocks it.
-                let blocker = match offer {
-                    Offer::Install(_) => self.blocker(cx),
-                    Offer::ReleasePage(_) => None,
-                };
-                let reason = blocker.map(Blocker::text).or_else(|| failure.clone());
+            Status::Available { update, failure } => {
+                let reason = self
+                    .blocker(cx)
+                    .map(Blocker::text)
+                    .or_else(|| failure.clone());
                 body.child(
                     v_flex()
                         .child(version_line(
@@ -521,7 +494,7 @@ impl Render for AppUpdate {
                         .child(version_line(
                             "update-new",
                             t("update.new_version"),
-                            offer.version(),
+                            &update.version,
                             cx,
                         )),
                 )
@@ -584,22 +557,12 @@ pub(crate) fn open_dialog(update: Entity<AppUpdate>, window: &mut Window, cx: &m
             .on_click(|_, window, cx| window.close_dialog(cx));
         let buttons = h_flex().gap(tokens::BUTTON_GAP);
         let (buttons, closable) = match &status {
-            Status::Available { offer, .. } => {
-                let label = match offer {
-                    Offer::Install(_) => t("update.now"),
-                    Offer::ReleasePage(_) => t("update.download"),
-                };
-                let installing = matches!(offer, Offer::Install(_));
+            Status::Available { .. } => {
                 let starting = update.clone();
-                let now = PillButton::accent("update-now", label)
+                let now = PillButton::accent("update-now", t("update.now"))
                     .compact()
-                    .when(installing && blocked, PillButton::disabled)
-                    .on_click(move |_, window, cx| {
-                        starting.update(cx, AppUpdate::update_now);
-                        if !installing {
-                            window.close_dialog(cx);
-                        }
-                    });
+                    .when(blocked, PillButton::disabled)
+                    .on_click(move |_, _, cx| starting.update(cx, AppUpdate::update_now));
                 (buttons.child(now).child(later), true)
             }
             Status::Downloading { .. } => {
@@ -651,11 +614,7 @@ pub(crate) fn about_block(update: &Entity<AppUpdate>, cx: &App) -> Div {
         ),
         Status::UpToDate => Some(status_text(t("settings.update_latest"), palette.success)),
         Status::CheckFailed(failure) => Some(status_text(failure.clone(), palette.critical)),
-        Status::Available { offer, .. } => Some(status_text(
-            tf("settings.update_available", &[("version", offer.version())]),
-            tokens::accent(cx),
-        )),
-        Status::Downloading { update, .. } => Some(status_text(
+        Status::Available { update, .. } | Status::Downloading { update, .. } => Some(status_text(
             tf("settings.update_available", &[("version", &update.version)]),
             tokens::accent(cx),
         )),

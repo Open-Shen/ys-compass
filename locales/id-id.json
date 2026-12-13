@@ -643,7 +643,6 @@
   "update.check_refused": "Tidak dapat memeriksa pembaruan: {reason}",
   "update.current_version": "Versi Saat Ini:",
   "update.done": "Versi launcher telah diperbarui ke {version}!",
-  "update.download": "Unduh Pembaruan",
   "update.download_failed": "Tidak dapat mengunduh pembaruan.",
   "update.download_refused": "Tidak dapat mengunduh pembaruan: {reason}",
   "update.downloading": "Mengunduh Update",
