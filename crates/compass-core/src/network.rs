@@ -11,6 +11,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 
+pub use open_shen_install::server_config::Method;
 use serde::{Deserialize, Serialize};
 
 use crate::openshen::{ServerAddress, parse_host_port};
@@ -21,20 +22,6 @@ use self::playit::{PlayitTunnel, Protocol};
 /// Windows' process creation flag, or each tool we run flashes a console over the launcher.
 #[cfg(windows)]
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Method {
-    /// Only this machine can join.
-    #[default]
-    LocalOnly,
-    Lan,
-    Upnp,
-    Frp,
-    Playit,
-    Tailscale,
-    ZeroTier,
-}
 
 /// The Network page's settings, embedded in the app settings.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]

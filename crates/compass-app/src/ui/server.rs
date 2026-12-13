@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use compass_core::game::Version;
 use compass_core::network::{Method, Ports};
-use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
+use compass_core::openshen::config::{
+    self, ADMIN_TOKEN_ENV, ConfigError, Listener, SettingsError, WriteOutcome,
+};
 use compass_core::openshen::local::{
     self, DownloadFailure, DownloadProgress, KeysError, LocalError, ServerFile, ServerPaths,
 };
@@ -416,14 +418,14 @@ impl ServerPage {
         self.launching.is_some() || self.is_running()
     }
 
-    /// A port Start would bind that another program holds, read from the settings Start uses.
+    /// A port another program holds that Start would bind, or the `open-shen.toml` on disk binds.
     pub(crate) fn port_taken(&self, cx: &App) -> Option<(Listener, SocketAddr)> {
         let settings = self.store.read(cx).settings();
         let server = settings.server_of(self.install.as_ref())?;
         let method = settings.network.get_or_default().method;
         let text = config::open_shen_toml(server, &self.paths.resources, method).ok()?;
 
-        config::busy_listener(&config::listeners(&text))
+        config::busy_port(&self.paths.config(), &text)
     }
 
     /// Is the Local server downloading, or still placing its keys after one?
@@ -1105,13 +1107,15 @@ enum StartFailure {
 impl StartFailure {
     fn describe(&self) -> String {
         match self {
-            Self::Config(ConfigError::Region(region)) => {
+            Self::Config(ConfigError::Settings(SettingsError::Region(region))) => {
                 tf("server.error_region", &[("region", region)])
             }
-            Self::Config(ConfigError::AdvertiseHost(host)) => {
+            Self::Config(ConfigError::Settings(SettingsError::AdvertiseHost(host))) => {
                 tf("server.error_advertise_host", &[("host", host)])
             }
-            Self::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+            Self::Config(ConfigError::Settings(SettingsError::AdvertisePort)) => {
+                t("server.error_advertise_port")
+            }
             Self::Keys(error) => keys_error_text(error),
             Self::PortBusy(listener, port) => tf(
                 "server.port_busy",
@@ -1210,7 +1214,7 @@ async fn launch(
     Ok((prepared, spawned))
 }
 
-/// Places missing keys, writes `open-shen.toml` or reads the hand-edited one, then checks ports.
+/// Checks ports, places missing keys, then writes `open-shen.toml` or reads the hand-edited one.
 fn prepare(
     paths: &ServerPaths,
     server: &ServerSettings,
@@ -1220,7 +1224,16 @@ fn prepare(
     let config_path = paths.config();
     let generated =
         config::open_shen_toml(server, &paths.resources, method).map_err(StartFailure::Config)?;
-    // First, since it refuses a relative user folder before anything lands in Compass's own.
+    let kept =
+        config::hand_edited(&config_path, &generated, last_sha256).map_err(StartFailure::Config)?;
+
+    // Before any write, so a server already running on its own keeps its file.
+    let runs = kept.as_deref().unwrap_or(&generated);
+    if let Some((listener, addr)) = config::busy_port(&config_path, runs) {
+        return Err(StartFailure::PortBusy(listener, addr.port()));
+    }
+
+    // Ahead of `create_dir_all`, since it refuses a relative user folder.
     local::place_keys(paths).map_err(StartFailure::Keys)?;
     fs::create_dir_all(&paths.working_dir)
         .with_context(|| format!("create {}", paths.working_dir.display()))
@@ -1248,11 +1261,6 @@ fn prepare(
             }
         }
     };
-
-    if let Some((listener, addr)) = config::busy_listener(&config::listeners(&prepared.config_text))
-    {
-        return Err(StartFailure::PortBusy(listener, addr.port()));
-    }
 
     Ok(prepared)
 }
@@ -1842,14 +1850,43 @@ mod tests {
             resources: user_dir.join("resources.zip"),
             working_dir: user_dir.join("server"),
         };
+        // Port 0 always binds, so a server running on this machine can't refuse first.
+        let server = ServerSettings {
+            http_port: 0,
+            game_port: 0,
+            admin_port: 0,
+            ..ServerSettings::default()
+        };
 
-        let prepared = prepare(&paths, &ServerSettings::default(), Method::LocalOnly, None);
+        let prepared = prepare(&paths, &server, Method::LocalOnly, None);
 
         assert!(matches!(
             prepared,
             Err(StartFailure::Keys(KeysError::UserDir(_)))
         ));
         assert!(!user_dir.exists(), "nothing created");
+    }
+
+    #[test]
+    fn a_taken_port_refuses_start_before_anything_is_written() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let http_port = held.local_addr().expect("address").port();
+        let user_dir = tempfile::tempdir().expect("temp dir");
+        let paths = ServerPaths::from_dirs(user_dir.path(), user_dir.path());
+        let server = ServerSettings {
+            http_port,
+            game_port: 0,
+            admin_port: 0,
+            ..ServerSettings::default()
+        };
+
+        let prepared = prepare(&paths, &server, Method::LocalOnly, None);
+
+        assert!(
+            matches!(prepared, Err(StartFailure::PortBusy(Listener::Http, port)) if port == http_port),
+            "refused"
+        );
+        assert!(!paths.working_dir.exists(), "nothing written");
     }
 
     #[test]

@@ -141,7 +141,7 @@ pub fn check_files(paths: &ServerPaths) -> Result<(), OfflineError> {
 
 /// Writes `open-shen.toml` from the install's settings as Local only, unless it was hand-edited.
 ///
-/// Refuses first while another program holds a port the file that will run binds.
+/// Refuses first while another program holds a port of the file that will run or the one on disk.
 pub fn write_config(
     paths: &ServerPaths,
     settings: &ServerSettings,
@@ -150,7 +150,7 @@ pub fn write_config(
     let text = config::open_shen_toml(settings, &paths.resources, Method::LocalOnly)?;
     let kept = config::hand_edited(&paths.config(), &text, last_sha256)?;
     if let Some((listener, addr)) =
-        config::busy_listener(&config::listeners(kept.as_deref().unwrap_or(&text)))
+        config::busy_port(&paths.config(), kept.as_deref().unwrap_or(&text))
     {
         return Err(OfflineError::PortBusy(listener, addr.port()));
     }

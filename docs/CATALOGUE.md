@@ -819,6 +819,35 @@ lists every check nobody has run yet.
     reaches Ready.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
     unchanged afterwards.
+  - [ ] **In-app (Linux):** with the `open-shen.toml` installer v0.2.6 wrote (its sha256 in
+    `installer-state.toml` as `server_config_sha256`), set the region to `friends` and the HTTP port
+    to 18080 in Compass, then press Start; the file now has Compass's header, that region and port
+    and the admin token from `compass.toml` inline, and the server reaches Ready on 18080.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with the server started on its own from the installer's
+    `open-shen.toml`, press Start; the page names the busy port, nothing is spawned, the file keeps
+    its bytes and last-modified time, and the server still starts on its own once stopped.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with the server started on its own from the installer's
+    `open-shen.toml` and Compass's HTTP, game and admin ports set to 18080, 22202 and 22401, press
+    Start; the page names a port the running server holds, nothing is spawned, and the file keeps
+    its bytes and last-modified time.
+  - [ ] **In-app (Windows):** same.
+  - [x] **In-app (Linux):** with no installs, the server started on its own from Compass's
+    `open-shen.toml` on HTTP 18095 and Compass's ports moved to 18096, press Start; the page names
+    port 18095, nothing is spawned, and the file keeps its bytes and last-modified time.
+  - [ ] **In-app (Linux):** with the installer's untouched `open-shen.toml` and Offline mode, press
+    Play; the file now has Compass's header and the admin token from `compass.toml` inline, and
+    the game reaches the local server.
+  - [ ] **In-app (Windows):** same.
+  - [x] **In-app (Linux):** after Compass's Start, Stop it, then run `open-shen --config
+    open-shen.toml` from the server's folder with `OPEN_SHEN_ADMIN_TOKEN` unset; the server reaches
+    Ready, and `open-shen.toml` is mode 0600.
+  - [ ] **In-app (Windows):** same, with `open-shen.exe`, without the mode.
+  - [ ] **In-app (Linux):** with a newer server release out and the server started on its own from
+    an `open-shen.toml` on ports other than Compass's, wait for the background check; the log says
+    the update waits for the busy port, and nothing is downloaded until that server stops.
+  - [ ] **In-app (Windows):** same.
   - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
     `shutdown requested` and the server exits 0.
   - [ ] **In-app (Linux):** type Ctrl+C at an empty prompt; the page switches to Stopping, Stop
@@ -1278,7 +1307,7 @@ lists every check nobody has run yet.
     outside Compass on the `[server]` ports, then open Compass; nothing downloads, and the log says
     once that the port is in use, however often Compass is refocused.
   - [ ] **In-app (Windows):** same.
-  - [ ] **In-app (Linux):** with no installs, open Compass twice without changing anything; the
+  - [x] **In-app (Linux):** with no installs, open Compass twice without changing anything; the
     `[server]` admin token in `compass.toml` is the same both times and matches the one the server
     starts with.
   - [ ] **In-app (Linux):** with one install in Local Server mode and its HTTP port set to 21002,

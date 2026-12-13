@@ -14,15 +14,14 @@ pub mod swap;
 pub mod update;
 
 use std::fmt::{self, Write as _};
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{Ipv6Addr, SocketAddr};
 
 pub use open_shen_install::config::Edition;
+use open_shen_install::server_config::is_host_name;
+pub use open_shen_install::server_config::{
+    DEFAULT_ADMIN_PORT, DEFAULT_GAME_PORT, DEFAULT_HTTP_PORT, ServerSettings, generate_admin_token,
+};
 use serde::{Deserialize, Serialize};
-
-/// The port Open Shen's HTTP listener binds by default, and the patch's default.
-pub const DEFAULT_HTTP_PORT: u16 = 8080;
-pub const DEFAULT_GAME_PORT: u16 = 22102;
-pub const DEFAULT_ADMIN_PORT: u16 = 22400;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -295,26 +294,6 @@ fn hosted_host_port(text: &str, default_port: u16) -> Result<(String, u16), Addr
     Ok((host, port))
 }
 
-/// Labels of letters, digits, `_` and inner `-`, where dotted digits must be IPv4.
-fn is_host_name(host: &str) -> bool {
-    let valid_label = |label: &str| {
-        !label.is_empty()
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    };
-    if !host.split('.').all(valid_label) {
-        return false;
-    }
-
-    let numeric = host
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || byte == b'.');
-    !numeric || host.parse::<Ipv4Addr>().is_ok()
-}
-
 /// The game's extra arguments for a mode.
 ///
 /// Hosted without an address is `AddressError::Empty`.
@@ -330,76 +309,6 @@ pub fn launch_args(
     };
 
     Ok(vec!["--server".to_owned(), server])
-}
-
-/// The Local server settings Compass owns, one table per install and one for the launcher.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ServerSettings {
-    /// `[server] region`: lowercase letters, digits and `_`, starting with a letter.
-    pub region: String,
-    pub http_port: u16,
-    pub game_port: u16,
-    /// The admin gRPC API's port, always on loopback.
-    pub admin_port: u16,
-    /// A host name or IP: an IP goes to `[gate] advertise_host`, a name to `advertise_domain`.
-    pub advertise_host: Option<String>,
-    pub advertise_port: Option<u16>,
-    /// Should a login with an unknown name create the account? Always yes for `LocalOnly`.
-    pub allow_new_accounts: bool,
-    /// Handed to the server through `config::ADMIN_TOKEN_ENV`, never written to the file.
-    pub admin_token: String,
-}
-
-impl Default for ServerSettings {
-    fn default() -> Self {
-        Self {
-            region: "local".to_owned(),
-            http_port: DEFAULT_HTTP_PORT,
-            game_port: DEFAULT_GAME_PORT,
-            admin_port: DEFAULT_ADMIN_PORT,
-            advertise_host: None,
-            advertise_port: None,
-            allow_new_accounts: false,
-            admin_token: generate_admin_token(),
-        }
-    }
-}
-
-impl ServerSettings {
-    /// `[sdk] gate_address`: the advertised host and port, or loopback and the bound port.
-    pub fn gate_address(&self) -> String {
-        let host = self.advertise_host.as_deref().unwrap_or("127.0.0.1");
-        let port = self.advertise_port.unwrap_or(self.game_port);
-        if host.contains(':') {
-            return format!("[{host}]:{port}");
-        }
-
-        format!("{host}:{port}")
-    }
-}
-
-impl fmt::Debug for ServerSettings {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ServerSettings")
-            .field("region", &self.region)
-            .field("http_port", &self.http_port)
-            .field("game_port", &self.game_port)
-            .field("admin_port", &self.admin_port)
-            .field("advertise_host", &self.advertise_host)
-            .field("advertise_port", &self.advertise_port)
-            .field("allow_new_accounts", &self.allow_new_accounts)
-            .field("admin_token", &"<redacted>")
-            .finish()
-    }
-}
-
-/// Makes 32 random bytes as hex, the shortest token the admin API accepts.
-pub fn generate_admin_token() -> String {
-    let mut bytes = [0_u8; 32];
-    getrandom::fill(&mut bytes).expect("the OS random source is always available");
-
-    to_hex(&bytes)
 }
 
 pub(crate) fn to_hex(bytes: &[u8]) -> String {

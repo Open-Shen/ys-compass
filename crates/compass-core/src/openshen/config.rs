@@ -1,48 +1,27 @@
 //! The Local server's `open-shen.toml`, written from `ServerSettings`.
 
-use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 
+use open_shen_install::server_config::{self, AdminToken, GRANT_ALL};
+pub use open_shen_install::server_config::{
+    ADMIN_TOKEN_ENV, ConfigError as SettingsError, DEFAULT_SHUTDOWN_TIMEOUT_MS, is_region_name,
+};
+use open_shen_install::state;
 use sha2::{Digest, Sha256};
 
 use super::stop::Os;
-use super::{DEFAULT_GAME_PORT, ServerSettings, is_host_name, to_hex};
+use super::{DEFAULT_GAME_PORT, ServerSettings, to_hex};
 use crate::network::{Method, Ports};
-
-/// Read by `[[admin.tokens]] token_env`, and the server won't start while it's unset.
-pub const ADMIN_TOKEN_ENV: &str = "OPEN_SHEN_ADMIN_TOKEN";
-pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 90_000;
-
-/// The client version every dispatch region accepts, the one Open Shen targets.
-const ACCEPT_VERSION: &str = "7.2";
-/// Older builds wrote the local-only config without this line.
-const GRANT_ALL: &str = "default_permissions = [\"*\"]\n";
-/// Behind frp or playit every player comes from 127.0.0.1, so per-address limits are shared.
-const TUNNEL_LOGIN_FAILURES: u32 = 1000;
-const TUNNEL_CUR_REGION_LIMIT: u32 = 1000;
-const TUNNEL_CONNECTS_PER_SECOND: u32 = 500;
-const MULTI_SERVICES: [&str; 8] = [
-    "mail",
-    "social",
-    "offline",
-    "activity",
-    "blueprint",
-    "mp",
-    "match",
-    "gcg",
-];
+#[cfg(unix)]
+use crate::settings::OWNER_ONLY;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("region `{0}` must be 1 to 32 lowercase letters, digits or `_`, not `global`")]
-    Region(String),
-    #[error("advertised host `{0}` is not a host name or IP address players can reach")]
-    AdvertiseHost(String),
-    #[error("advertised port 0 would send every player to a port nobody listens on")]
-    AdvertisePort,
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
     #[error("config file: {0}")]
     Io(#[from] io::Error),
 }
@@ -63,141 +42,23 @@ pub enum WriteOutcome {
     HandEdited,
 }
 
-/// The complete `open-shen.toml` for the all-in-one, run from the server's working folder.
-///
-/// Databases and keys resolve from the working folder; `resources` is the pack or its zip.
+/// The installer's `open-shen.toml`, with the admin token inline so it runs without Compass.
 pub fn open_shen_toml(
     settings: &ServerSettings,
     resources: &Path,
     method: Method,
 ) -> Result<String, ConfigError> {
-    let local_only_settings;
-    let settings = if method == Method::LocalOnly {
-        local_only_settings = ServerSettings {
-            advertise_host: None,
-            advertise_port: None,
-            ..settings.clone()
-        };
-        &local_only_settings
-    } else {
-        settings
-    };
-
-    let region = &settings.region;
-    if !is_region_name(region) {
-        return Err(ConfigError::Region(region.clone()));
-    }
-
-    let mut gate_extra = String::new();
-    if let Some(host) = &settings.advertise_host {
-        let key = match host.parse::<IpAddr>() {
-            Ok(ip) if !ip.is_unspecified() => "advertise_host",
-            Err(_) if is_host_name(host) => "advertise_domain",
-            _ => return Err(ConfigError::AdvertiseHost(host.clone())),
-        };
-        let _ = writeln!(gate_extra, "{key} = {}", quote(host));
-    }
-    match settings.advertise_port {
-        Some(0) => return Err(ConfigError::AdvertisePort),
-        Some(port) => {
-            let _ = writeln!(gate_extra, "advertise_port = {port}");
-        }
-        None => {}
-    }
-
-    let (mut sdk_extra, mut dispatch_extra) = (String::new(), String::new());
-    if matches!(method, Method::Frp | Method::Playit) {
-        sdk_extra = format!("login_failures_per_address = {TUNNEL_LOGIN_FAILURES}\n");
-        dispatch_extra = format!("cur_region_limit_per_minute = {TUNNEL_CUR_REGION_LIMIT}\n");
-        let _ = write!(
-            gate_extra,
-            "\n[gate.kcp]\nconnects_per_second_per_ip = {TUNNEL_CONNECTS_PER_SECOND}\n"
-        );
-    }
-
-    let services = MULTI_SERVICES.map(quote).join(", ");
-    let resources = quote(&resources.to_string_lossy());
-    let gate_address = quote(&settings.gate_address());
-    let region_quoted = quote(region);
-    let (http_port, game_port, admin_port) =
-        (settings.http_port, settings.game_port, settings.admin_port);
-    // Open Shen's docs: never let untrusted players create accounts by logging in.
-    let local_only = method == Method::LocalOnly;
-    let auto_create = local_only || settings.allow_new_accounts;
-    // Nobody else reaches a local-only server, so every account on it is the player's.
-    if local_only {
-        GRANT_ALL.clone_into(&mut sdk_extra);
-    }
-    // frpc and playit reach the server on loopback, so only the direct methods bind wider.
-    let bind = match method {
-        Method::LocalOnly | Method::Frp | Method::Playit => "127.0.0.1",
-        Method::Lan | Method::Upnp | Method::Tailscale | Method::ZeroTier => "0.0.0.0",
-    };
-
-    Ok(format!(
-        r#"# Written by YS Compass. Edits made here stop Compass from rewriting this file.
-
-[server]
-region = {region_quoted}
-shutdown_timeout_ms = {DEFAULT_SHUTDOWN_TIMEOUT_MS}
-
-[metrics]
-enabled = false
-
-[broker]
-kind = "in_process"
-
-[resources]
-path = {resources}
-
-[crypto]
-keys_dir = "resources/keys"
-
-[sdk]
-regions = [{region_quoted}]
-auto_create = {auto_create}
-gate_address = {gate_address}
-{sdk_extra}
-[sdk.http]
-listen = "{bind}:{http_port}"
-
-[sdk.database]
-url = "sqlite://data/accounts.db"
-
-[dispatch]
-{dispatch_extra}
-[dispatch.regions.{region}]
-title = "Open Shen"
-accept_versions = ["{ACCEPT_VERSION}"]
-
-[gate]
-listen = "{bind}:{game_port}"
-{gate_extra}
-[node]
-
-[multi]
-services = [{services}]
-
-[admin]
-listen = "127.0.0.1:{admin_port}"
-
-[[admin.tokens]]
-name = "compass"
-token_env = "{ADMIN_TOKEN_ENV}"
-permissions = "*"
-
-[dbgate.database]
-url = "sqlite://data/region-{region}.db"
-
-[game.tunnel]
-listen = "mem"
-"#
-    ))
+    Ok(server_config::open_shen_toml(
+        settings,
+        resources,
+        method,
+        AdminToken::Inline,
+    )?)
 }
 
-/// Writes `contents` unless the file on disk differs from the version Compass last wrote.
+/// Writes `contents` unless the file holds edits neither Compass nor the installer made.
 ///
-/// A missing file is always written. `last_sha256` is the hash a previous call returned.
+/// `last_sha256` is the hash a previous call returned.
 /// Store the new hash right away, or the next call takes Compass's own file as hand-edited.
 pub fn write_guarded(
     path: &Path,
@@ -226,15 +87,26 @@ pub fn hand_edited(
     };
 
     let sha256 = sha256_hex(&current);
-    let older = contents.replacen(GRANT_ALL, "", 1);
-    if sha256 == sha256_hex(contents.as_bytes())
-        || sha256 == sha256_hex(older.as_bytes())
-        || Some(sha256.as_str()) == last_sha256
-    {
+    let installer_sha256 = state::find_installed().and_then(|state| state.server_config_sha256);
+    if is_own(&sha256, contents, last_sha256, installer_sha256.as_deref()) {
         return Ok(None);
     }
 
     Ok(Some(String::from_utf8_lossy(&current).into_owned()))
+}
+
+/// Did Compass or the installer write the file hashed `sha256`, so Compass may rewrite it?
+fn is_own(
+    sha256: &str,
+    contents: &str,
+    last_sha256: Option<&str>,
+    installer_sha256: Option<&str>,
+) -> bool {
+    let older = contents.replacen(GRANT_ALL, "", 1);
+
+    sha256 == sha256_hex(contents.as_bytes())
+        || sha256 == sha256_hex(older.as_bytes())
+        || [last_sha256, installer_sha256].contains(&Some(sha256))
 }
 
 /// Writes a temp file beside `path` and renames it over, so a crash never leaves half a file.
@@ -245,6 +117,12 @@ fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
 
     let written = File::create(&temp)
         .and_then(|mut file| {
+            // It holds the admin token.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                file.set_permissions(fs::Permissions::from_mode(OWNER_ONLY))?;
+            }
             file.write_all(contents)?;
             file.sync_all()
         })
@@ -326,38 +204,41 @@ pub fn busy_listener(listeners: &[(Listener, SocketAddr)]) -> Option<(Listener, 
     })
 }
 
+/// The first port another program holds, of those `runs` or the `open-shen.toml` at `path` binds.
+///
+/// A server the installer started may be running from the file on disk with other ports.
+pub fn busy_port(path: &Path, runs: &str) -> Option<(Listener, SocketAddr)> {
+    let mut all = listeners(runs);
+    if let Ok(on_disk) = fs::read_to_string(path) {
+        all.extend(listeners(&on_disk));
+    }
+
+    busy_listener(&all)
+}
+
 /// The addresses a probe binds for a listener on `addr`.
 ///
-/// Windows lets a loopback bind succeed beside another program's `0.0.0.0`, so it tries that too.
+/// Windows lets loopback and wildcard binds share a port, so it tries the other one too.
 fn probes(addr: SocketAddr, os: Os) -> Vec<SocketAddr> {
-    let unspecified = match addr.ip() {
-        IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
-        IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
-    };
-    let wildcard = SocketAddr::new(unspecified, addr.port());
-
-    if os == Os::Windows && wildcard != addr {
-        vec![addr, wildcard]
-    } else {
-        vec![addr]
+    if os != Os::Windows {
+        return vec![addr];
     }
+
+    let (unspecified, loopback) = match addr.ip() {
+        IpAddr::V4(_) => (Ipv4Addr::UNSPECIFIED.into(), Ipv4Addr::LOCALHOST.into()),
+        IpAddr::V6(_) => (Ipv6Addr::UNSPECIFIED.into(), Ipv6Addr::LOCALHOST.into()),
+    };
+    let other = if addr.ip().is_unspecified() {
+        loopback
+    } else {
+        unspecified
+    };
+
+    vec![addr, SocketAddr::new(other, addr.port())]
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     to_hex(&Sha256::digest(bytes))
-}
-
-/// Open Shen's region rule: a lowercase word of at most 32 bytes, and never `global`.
-pub fn is_region_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    name != "global"
-        && name.len() <= 32
-        && bytes.next().is_some_and(|first| first.is_ascii_lowercase())
-        && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-}
-
-fn quote(text: &str) -> String {
-    toml::Value::String(text.to_owned()).to_string()
 }
 
 #[cfg(test)]
@@ -418,66 +299,9 @@ mod tests {
             table.contains_key("dbgate") && table.contains_key("game"),
             "dbgate and game"
         );
-        assert!(
-            !text.contains("unused"),
-            "the admin token never reaches the file"
-        );
-    }
-
-    #[test]
-    fn a_reachable_server_creates_accounts_only_when_allowed() {
-        for method in [
-            Method::Lan,
-            Method::Upnp,
-            Method::Frp,
-            Method::Playit,
-            Method::Tailscale,
-            Method::ZeroTier,
-        ] {
-            for allow_new_accounts in [false, true] {
-                let settings = ServerSettings { allow_new_accounts, ..settings() };
-                let text = open_shen_toml(&settings, Path::new("res.zip"), method).expect("valid");
-                let table: toml::Table = text.parse().expect("valid TOML");
-                assert_eq!(
-                    table["sdk"]["auto_create"].as_bool(),
-                    Some(allow_new_accounts),
-                    "{method:?}"
-                );
-                assert!(
-                    !table["sdk"]
-                        .as_table()
-                        .unwrap()
-                        .contains_key("default_permissions"),
-                    "{method:?} grants nothing by default"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn only_the_direct_methods_bind_every_interface() {
-        for (method, bind) in [
-            (Method::LocalOnly, "127.0.0.1"),
-            (Method::Lan, "0.0.0.0"),
-            (Method::Upnp, "0.0.0.0"),
-            (Method::Frp, "127.0.0.1"),
-            (Method::Playit, "127.0.0.1"),
-            (Method::Tailscale, "0.0.0.0"),
-            (Method::ZeroTier, "0.0.0.0"),
-        ] {
-            let text = open_shen_toml(&settings(), Path::new("res.zip"), method).expect("valid");
-            let table: toml::Table = text.parse().expect("valid TOML");
-            assert_eq!(
-                table["sdk"]["http"]["listen"].as_str(),
-                Some(format!("{bind}:8080").as_str()),
-                "{method:?} HTTP"
-            );
-            assert_eq!(
-                table["gate"]["listen"].as_str(),
-                Some(format!("{bind}:22102").as_str()),
-                "{method:?} game"
-            );
-        }
+        let token = &table["admin"]["tokens"][0];
+        assert_eq!(token["token"].as_str(), Some("unused"), "the admin token");
+        assert!(token.get("token_env").is_none(), "set exactly one");
     }
 
     #[test]
@@ -495,100 +319,6 @@ mod tests {
             Some("127.0.0.1:8080")
         );
         assert_eq!(table["gate"]["listen"].as_str(), Some("127.0.0.1:22102"));
-    }
-
-    #[test]
-    fn an_advertised_ip_goes_to_advertise_host_and_a_name_to_advertise_domain() {
-        for (host, key, gate_address) in [
-            ("fd00::5", "advertise_host", "[fd00::5]:22102"),
-            ("203.0.113.9", "advertise_host", "203.0.113.9:22102"),
-            (
-                "play.example.org",
-                "advertise_domain",
-                "play.example.org:22102",
-            ),
-        ] {
-            let settings = ServerSettings {
-                advertise_host: Some(host.to_owned()),
-                ..settings()
-            };
-            let text = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan).expect("valid");
-            let table: toml::Table = text.parse().expect("valid TOML");
-            let gate = table["gate"].as_table().expect("[gate]");
-            assert_eq!(gate.get(key).and_then(|v| v.as_str()), Some(host), "{host}");
-            assert_eq!(gate.len(), 2, "{host}: listen and {key} only");
-            assert_eq!(table["sdk"]["gate_address"].as_str(), Some(gate_address));
-        }
-    }
-
-    #[test]
-    fn a_local_only_server_ignores_the_advertised_values() {
-        let settings = ServerSettings {
-            advertise_host: Some("play.example.org".to_owned()),
-            advertise_port: Some(41022),
-            ..settings()
-        };
-        let table: toml::Table = generate(&settings, "res.zip").parse().expect("valid TOML");
-        let gate = table["gate"].as_table().expect("[gate]");
-        assert_eq!(gate.len(), 1, "listen only: {gate:?}");
-        assert_eq!(
-            table["sdk"]["gate_address"].as_str(),
-            Some("127.0.0.1:22102")
-        );
-    }
-
-    #[test]
-    fn an_advertised_value_open_shen_would_refuse_is_an_error() {
-        for host in ["0.0.0.0", "::", "bad host", "-x.org", "[::1]", ""] {
-            let settings = ServerSettings {
-                advertise_host: Some(host.to_owned()),
-                ..settings()
-            };
-            let result = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan);
-            assert!(
-                matches!(result, Err(ConfigError::AdvertiseHost(_))),
-                "{host:?} accepted"
-            );
-        }
-
-        let settings = ServerSettings { advertise_port: Some(0), ..settings() };
-        let result = open_shen_toml(&settings, Path::new("res.zip"), Method::Lan);
-        assert!(
-            matches!(result, Err(ConfigError::AdvertisePort)),
-            "port 0 accepted"
-        );
-    }
-
-    #[test]
-    fn a_tunnelled_server_raises_the_per_address_limits_every_player_shares() {
-        for method in [Method::Frp, Method::Playit, Method::Lan] {
-            let text = open_shen_toml(&settings(), Path::new("res.zip"), method).expect("valid");
-            let table: toml::Table = text.parse().expect("valid TOML");
-            let failures = table["sdk"].get("login_failures_per_address");
-            let connects = table["gate"]
-                .get("kcp")
-                .and_then(|kcp| kcp.get("connects_per_second_per_ip"));
-            if method == Method::Lan {
-                assert_eq!((failures, connects), (None, None), "Open Shen's defaults");
-            } else {
-                assert_eq!(failures.and_then(toml::Value::as_integer), Some(1000));
-                assert_eq!(connects.and_then(toml::Value::as_integer), Some(500));
-                let per_minute = table["dispatch"].get("cur_region_limit_per_minute");
-                assert_eq!(per_minute.and_then(toml::Value::as_integer), Some(1000));
-            }
-        }
-    }
-
-    #[test]
-    fn a_region_open_shen_would_refuse_is_an_error() {
-        for region in ["", "global", "Dev", "1dev", "dev-1", &"a".repeat(33)] {
-            let settings = ServerSettings { region: region.to_owned(), ..settings() };
-            let result = open_shen_toml(&settings, Path::new("res.zip"), Method::LocalOnly);
-            assert!(
-                matches!(result, Err(ConfigError::Region(_))),
-                "{region:?} accepted"
-            );
-        }
     }
 
     #[test]
@@ -646,6 +376,63 @@ mod tests {
     }
 
     #[test]
+    fn the_installers_untouched_file_is_compass_to_rewrite() {
+        let installed = server_config::installer_default(Path::new("res.zip"));
+        let installed_sha256 = sha256_hex(installed.as_bytes());
+        let edited_sha256 =
+            sha256_hex(installed.replacen("[node]", "[node]\n# mine", 1).as_bytes());
+        let generated = generate(&settings(), "res.zip");
+
+        assert!(is_own(
+            &installed_sha256,
+            &generated,
+            None,
+            Some(&installed_sha256)
+        ));
+        assert!(
+            !is_own(&installed_sha256, &generated, None, None),
+            "no installer state"
+        );
+        assert!(
+            !is_own(&edited_sha256, &generated, None, Some(&installed_sha256)),
+            "edited after the install"
+        );
+        assert!(
+            is_own(
+                &edited_sha256,
+                &generated,
+                Some(&edited_sha256),
+                Some(&installed_sha256)
+            ),
+            "Compass's last write still counts"
+        );
+    }
+
+    #[test]
+    fn a_file_compass_wrote_with_the_token_in_the_environment_gets_it_inline() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        let resources = Path::new("res.zip");
+        let env = server_config::open_shen_toml(
+            &settings(),
+            resources,
+            Method::LocalOnly,
+            AdminToken::Env,
+        )
+        .expect("valid settings");
+        fs::write(&path, &env).expect("older file");
+
+        let inline = generate(&settings(), "res.zip");
+        let last_sha256 = sha256_hex(env.as_bytes());
+        let written = write_guarded(&path, &inline, Some(&last_sha256)).expect("write");
+        assert!(
+            matches!(written, WriteOutcome::Written { .. }),
+            "{written:?}"
+        );
+        assert_eq!(fs::read_to_string(&path).expect("readable"), inline);
+    }
+
+    #[test]
     fn write_guarded_replaces_the_file_instead_of_rewriting_it_in_place() {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("open-shen.toml");
@@ -662,6 +449,19 @@ mod tests {
         assert_eq!(fs::read_to_string(&old).expect("readable"), "a = 1\n");
         let names = fs::read_dir(dir.path()).expect("listable").count();
         assert_eq!(names, 2, "a temp file was left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_written_file_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        write_guarded(&path, "a = 1\n", None).expect("write");
+
+        let mode = fs::metadata(&path).expect("metadata").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
@@ -694,26 +494,29 @@ mod tests {
     }
 
     #[test]
-    fn windows_probes_the_wildcard_too_since_it_lets_loopback_bind_beside_it() {
+    fn windows_probes_loopback_and_the_wildcard_since_either_binds_beside_the_other() {
         let loopback: SocketAddr = "127.0.0.1:8080".parse().unwrap();
-        let v6: SocketAddr = "[::1]:8080".parse().unwrap();
         let wildcard: SocketAddr = "0.0.0.0:8080".parse().unwrap();
+        let v6: SocketAddr = "[::1]:8080".parse().unwrap();
+        let v6_wildcard: SocketAddr = "[::]:8080".parse().unwrap();
 
         assert_eq!(probes(loopback, Os::Unix), [loopback], "Unix");
+        assert_eq!(probes(wildcard, Os::Unix), [wildcard], "Unix wildcard");
         assert_eq!(
             probes(loopback, Os::Windows),
             [loopback, wildcard],
             "Windows"
         );
         assert_eq!(
-            probes(v6, Os::Windows),
-            [v6, "[::]:8080".parse().unwrap()],
-            "IPv6"
-        );
-        assert_eq!(
             probes(wildcard, Os::Windows),
-            [wildcard],
-            "already the wildcard"
+            [wildcard, loopback],
+            "Windows wildcard"
+        );
+        assert_eq!(probes(v6, Os::Windows), [v6, v6_wildcard], "IPv6");
+        assert_eq!(
+            probes(v6_wildcard, Os::Windows),
+            [v6_wildcard, v6],
+            "IPv6 wildcard"
         );
     }
 
@@ -739,6 +542,23 @@ mod tests {
             busy_listener(&[(Listener::Admin, held_tcp)]),
             None,
             "released"
+        );
+    }
+
+    #[test]
+    fn a_server_running_from_the_file_on_disk_holds_its_ports_too() {
+        let standalone = TcpListener::bind("127.0.0.1:0").expect("bind TCP");
+        let held = standalone.local_addr().expect("TCP address");
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        let runs = "[sdk.http]\nlisten = \"127.0.0.1:0\"\n";
+
+        assert_eq!(busy_port(&path, runs), None, "no file on disk");
+        fs::write(&path, format!("[sdk.http]\nlisten = \"{held}\"\n")).expect("file on disk");
+        assert_eq!(
+            busy_port(&path, runs),
+            Some((Listener::Http, held)),
+            "the file's own port"
         );
     }
 
