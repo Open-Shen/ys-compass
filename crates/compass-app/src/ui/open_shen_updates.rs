@@ -9,7 +9,7 @@ use compass_core::openshen::update::{self, Check, Match, Part, Throttle, Verdict
 use compass_core::openshen::{Edition, ServerMode, gm, swap};
 use compass_core::settings::Lenient;
 use gpui_kit::{App, Context, Entity, EventEmitter, Task};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::server::{Fetch, ServerPage};
 use crate::games::{self, Games};
@@ -76,6 +76,7 @@ impl OpenShenUpdates {
         if !wanted || self.check.is_some() || !self.throttle.take(Instant::now(), why) {
             return;
         }
+        debug!("checking the kept Open Shen files, {why:?}");
 
         let data_dir = self.store.read(cx).data_dir().to_owned();
         let run = runtime::spawn(cx, check_all(data_dir, folders));
