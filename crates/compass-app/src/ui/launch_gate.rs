@@ -107,7 +107,7 @@ fn accept_and_play(
 
 /// Plays, resolving a bare Hosted host or starting a Local Server that doesn't answer yet first.
 ///
-/// One server runs at a time, so a launch while it serves another install is refused.
+/// One server runs at a time, so a launch while it serves another install, or none, is refused.
 /// Offline's patch starts its own on the same ports, so it's refused while this one runs at all.
 fn start(install: &Install, games: &Entity<Games>, server: &Entity<ServerPage>, cx: &mut App) {
     let bare_host = install
@@ -124,21 +124,18 @@ fn start(install: &Install, games: &Entity<Games>, server: &Entity<ServerPage>, 
     }
 
     let offline = install.server_mode == Lenient::Known(ServerMode::Offline);
-    if offline && server.read(cx).serving().is_some() {
+    if offline && server.read(cx).busy() {
         let error = LaunchError::Offline(OfflineError::LocalServerRunning);
         games.update(cx, |_, cx| Games::refuse(install, error, cx));
         return;
     }
 
     let local = install.server_mode == Lenient::Known(ServerMode::LocalServer);
-    let other = server
-        .read(cx)
-        .serving()
-        .filter(|serving| **serving != install.id)
-        .cloned();
-    if local && let Some(other) = other {
+    let page = server.read(cx);
+    let serving = page.serving().cloned();
+    if local && page.busy() && serving.as_ref() != Some(&install.id) {
         games.update(cx, |games, cx| {
-            games.refuse_server_in_use(install, &other, cx);
+            games.refuse_server_in_use(install, serving.as_ref(), cx);
         });
         return;
     }
@@ -169,7 +166,9 @@ async fn server_ready(server: &Entity<ServerPage>, id: &InstallId, cx: &mut Asyn
         let (ready, failed) = server.read_with(cx, |server, _| {
             let ours = server.serving() == Some(id);
             (
-                server.ready().is_some_and(|(serving, _)| serving == id),
+                server
+                    .ready()
+                    .is_some_and(|(serving, _)| serving == Some(id)),
                 !ours || server.gave_up(),
             )
         });

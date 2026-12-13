@@ -306,8 +306,8 @@ pub(crate) fn megabytes(bytes: u64) -> String {
 
 /// One run of the server, kept after it exits so its last log lines stay on screen.
 struct Session {
-    /// The install that started it, which Restart starts again whichever is shown.
-    install: InstallId,
+    /// The install that started it, none for the launcher's, which Restart starts again.
+    install: Option<InstallId>,
     terminal: Entity<Terminal>,
     plan: StopPlan,
     ports: Ports,
@@ -351,7 +351,7 @@ pub(crate) struct ServerPage {
     phase: Phase,
     session: Option<Session>,
     /// The install a start is under way for, from the press of Start until it spawns or fails.
-    launching: Option<(InstallId, Task<()>)>,
+    launching: Option<(Option<InstallId>, Task<()>)>,
     /// Held from the press of Start until the server exits, so no Offline game starts beside it.
     claim: Option<Claim>,
     /// The window to focus the new console in, when a click started it.
@@ -407,7 +407,7 @@ impl ServerPage {
         self.install.as_ref()
     }
 
-    fn is_running(&self) -> bool {
+    pub(crate) fn is_running(&self) -> bool {
         self.phase.is_running()
     }
 
@@ -431,10 +431,17 @@ impl ServerPage {
     }
 
     /// The install the server starts or runs for, from the press of Start until it stops.
+    ///
+    /// None while it runs on the launcher's own settings too, so ask `busy` for "is it in use".
     pub(crate) fn serving(&self) -> Option<&InstallId> {
         match &self.launching {
-            Some((install, _)) => Some(install),
-            None => self.running_install(),
+            Some((install, _)) => install.as_ref(),
+            None => self
+                .session
+                .as_ref()
+                .filter(|_| self.is_running())?
+                .install
+                .as_ref(),
         }
     }
 
@@ -447,18 +454,13 @@ impl ServerPage {
                 .is_some_and(|session| session.not_answering)
     }
 
-    pub(crate) fn running_install(&self) -> Option<&InstallId> {
-        let session = self.session.as_ref().filter(|_| self.is_running())?;
-        Some(&session.install)
-    }
-
-    /// The running install and its bound ports, once `/healthz` answers and until a stop.
-    pub(crate) fn ready(&self) -> Option<(&InstallId, Ports)> {
+    /// The running install (none for the launcher's) and its ports, once `/healthz` answers.
+    pub(crate) fn ready(&self) -> Option<(Option<&InstallId>, Ports)> {
         let session = self
             .session
             .as_ref()
             .filter(|_| self.phase == Phase::Ready)?;
-        Some((&session.install, session.ports))
+        Some((session.install.as_ref(), session.ports))
     }
 
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -525,14 +527,8 @@ impl ServerPage {
         Some(found.folder.clone())
     }
 
-    fn server_settings(&self, install: &InstallId, cx: &App) -> Option<ServerSettings> {
-        let settings = self.store.read(cx).settings();
-        let found = settings
-            .installs
-            .iter()
-            .find(|candidate| &candidate.id == install)?;
-
-        Some(found.server.clone())
+    fn server_settings(&self, install: Option<&InstallId>, cx: &App) -> Option<ServerSettings> {
+        self.store.read(cx).settings().server_of(install).cloned()
     }
 
     pub(crate) fn start(&mut self, install: Option<InstallId>, cx: &mut Context<'_, Self>) {
@@ -547,9 +543,7 @@ impl ServerPage {
         };
 
         self.check_files();
-        let Some((install, server)) = install
-            .and_then(|install| Some((install.clone(), self.server_settings(&install, cx)?)))
-        else {
+        let Some(server) = self.server_settings(install.as_ref(), cx) else {
             self.phase = Phase::Failed(t("server.error_no_install"));
             cx.notify();
             return;
@@ -573,7 +567,7 @@ impl ServerPage {
 
     fn launched(
         &mut self,
-        install: InstallId,
+        install: Option<InstallId>,
         launched: Result<(Prepared, Spawned), StartFailure>,
         cx: &mut Context<'_, Self>,
     ) {
@@ -606,7 +600,7 @@ impl ServerPage {
 
     /// Shows the started server in its terminal and starts watching `/healthz`.
     fn watch(
-        install: InstallId,
+        install: Option<InstallId>,
         prepared: Prepared,
         spawned: Spawned,
         cx: &mut Context<'_, Self>,
@@ -710,7 +704,10 @@ impl ServerPage {
                 return;
             }
             AfterStop::Restart => {
-                let install = self.session.as_ref().map(|session| session.install.clone());
+                let install = self
+                    .session
+                    .as_ref()
+                    .and_then(|session| session.install.clone());
                 self.start(install, cx);
             }
             AfterStop::Nothing => {}
@@ -845,10 +842,7 @@ impl ServerPage {
             None => Fields::new(window, cx),
         };
 
-        let server = self
-            .install
-            .as_ref()
-            .and_then(|install| self.server_settings(install, cx));
+        let server = self.server_settings(self.install.as_ref(), cx);
         for field in Field::ALL {
             let shown = server
                 .as_ref()
@@ -864,7 +858,7 @@ impl ServerPage {
 
     /// Saves one box once it parses, or keeps the typed text and says why it can't.
     fn save_field(&mut self, field: Field, cx: &mut Context<'_, Self>) {
-        let (Some(install), Some(fields)) = (self.install.clone(), &self.fields) else {
+        let Some(fields) = &self.fields else {
             return;
         };
         if self.busy() {
@@ -875,7 +869,8 @@ impl ServerPage {
         }
 
         let typed = fields.of(field).read(cx).value();
-        let Some(saved) = self.server_settings(&install, cx) else {
+        let install = self.install.clone();
+        let Some(saved) = self.server_settings(install.as_ref(), cx) else {
             return;
         };
         let mut server = saved.clone();
@@ -892,10 +887,10 @@ impl ServerPage {
         }
 
         self.store.update(cx, |store, cx| {
-            store.update_installs(
-                |installs| {
-                    if let Some(found) = installs.iter_mut().find(|found| found.id == install) {
-                        found.server = server;
+            store.update_settings(
+                |settings| {
+                    if let Some(found) = settings.server_of_mut(install.as_ref()) {
+                        *found = server;
                     }
                 },
                 cx,
@@ -1333,7 +1328,7 @@ impl ServerPage {
             return Some(session.ports);
         }
 
-        let server = self.server_settings(self.install.as_ref()?, cx)?;
+        let server = self.server_settings(self.install.as_ref(), cx)?;
         Some(Ports { http: server.http_port, game: server.game_port })
     }
 
@@ -1720,7 +1715,7 @@ impl ServerPage {
         };
 
         let palette = tokens::palette(cx);
-        let locked = self.busy() || self.install.is_none();
+        let locked = self.busy();
         let error = |shown_for: &[Field]| {
             let (field, error) = self
                 .field_error

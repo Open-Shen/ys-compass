@@ -224,6 +224,7 @@
   "launch.runtime_failed": "無法下載 Steam Linux Runtime。",
   "launch.save_as_mod": "儲存為模組",
   "launch.server_in_use": "本機伺服器正在為 {name} 執行。",
+  "launch.server_in_use_alone": "本機伺服器正在執行，未關聯任何安裝。",
   "launch.server_not_ready": "本機伺服器未能啟動。",
   "launch.spawn_failed": "無法啟動執行器。",
   "launch.stale_backup": "遊戲更新使已備份的必要模組失效。捨棄即可建立新的備份。",

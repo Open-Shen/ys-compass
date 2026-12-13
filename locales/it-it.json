@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Impossibile scaricare Steam Linux Runtime.",
   "launch.save_as_mod": "Salva come mod",
   "launch.server_in_use": "Il Server locale è in esecuzione per {name}.",
+  "launch.server_in_use_alone": "Il Server locale è in esecuzione senza un'installazione.",
   "launch.server_not_ready": "Il Server locale non si è avviato.",
   "launch.spawn_failed": "Impossibile avviare il runner.",
   "launch.stale_backup": "Un aggiornamento del gioco ha invalidato il backup di un modulo necessario. Scarta il backup per crearne uno nuovo.",

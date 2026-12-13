@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Steam Linux Runtime をダウンロードできませんでした。",
   "launch.save_as_mod": "Mod として保存",
   "launch.server_in_use": "ローカルサーバーは {name} 用に実行中です。",
+  "launch.server_in_use_alone": "ローカルサーバーはインストールなしで実行中です。",
   "launch.server_not_ready": "ローカルサーバーが起動しませんでした。",
   "launch.spawn_failed": "ランナーを起動できませんでした。",
   "launch.stale_backup": "ゲームの更新により、必須モジュールのバックアップが無効になりました。破棄すると新しいバックアップが作成されます。",

@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Không thể tải Steam Linux Runtime.",
   "launch.save_as_mod": "Lưu thành mod",
   "launch.server_in_use": "Máy chủ cục bộ đang chạy cho {name}.",
+  "launch.server_in_use_alone": "Máy chủ cục bộ đang chạy mà không có bản cài đặt.",
   "launch.server_not_ready": "Máy chủ cục bộ không khởi động.",
   "launch.spawn_failed": "Không thể khởi động trình chạy.",
   "launch.stale_backup": "Một bản cập nhật trò chơi đã làm bản sao lưu của một mô-đun cần thiết không còn hợp lệ. Hãy bỏ nó để tạo bản sao lưu mới.",

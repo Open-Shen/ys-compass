@@ -141,9 +141,13 @@ impl OpenShen {
         let server = cx.new(|cx| ServerPage::new(store.clone(), shown, cx));
         let network = cx.new(|cx| NetworkPage::new(store.clone(), server.clone(), window, cx));
         let observer = cx.observe(&server, |shell, server, cx| {
-            let running = server.read(cx).running_install().cloned();
-            if running != shell.server_install {
-                shell.server_install = running;
+            let state = if server.read(cx).is_running() {
+                ServerState::Running
+            } else {
+                ServerState::Stopped
+            };
+            if state != shell.server_state {
+                shell.server_state = state;
                 cx.notify();
             }
         });
@@ -175,6 +179,12 @@ struct HomeKey {
     language: Language,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ServerState {
+    Stopped,
+    Running,
+}
+
 pub(crate) struct Shell {
     store: Entity<SettingsStore>,
     games: Entity<Games>,
@@ -187,8 +197,8 @@ pub(crate) struct Shell {
     launcher_settings: Option<Entity<LauncherSettings>>,
     app_update: Entity<AppUpdate>,
     open_shen: OpenShen,
-    /// The install whose server runs, kept so the shell redraws only when it changes.
-    server_install: Option<InstallId>,
+    /// Kept so the shell redraws only when the server starts or stops.
+    server_state: ServerState,
     /// The install on show and its server mode, last time the settings changed.
     mode_key: Option<(InstallId, Lenient<ServerMode>)>,
     page: Page,
@@ -306,7 +316,7 @@ impl Shell {
             launcher_settings: None,
             app_update,
             open_shen,
-            server_install: None,
+            server_state: ServerState::Stopped,
             mode_key: shown_mode,
             page: Page::Launcher,
             history: Vec::new(),
@@ -603,7 +613,7 @@ impl Shell {
         match page {
             Page::Server | Page::Network => shows_server(
                 shown_install(self.store.read(cx).settings()),
-                self.server_install.as_ref(),
+                self.server_state,
             ),
             _ => true,
         }
@@ -752,7 +762,7 @@ impl Shell {
                 .on_click(move |_, window, cx| {
                     window.close_dialog(cx);
                     // The server's exit quits, so a slow save isn't cut short by the job wait.
-                    if server.read(cx).running_install().is_some() {
+                    if server.read(cx).is_running() {
                         games.read(cx).cancel_all();
                         server.update(cx, ServerPage::stop_then_quit);
                     } else {
@@ -774,7 +784,7 @@ impl Shell {
     }
 
     fn server_runs(&self, cx: &App) -> bool {
-        self.open_shen.server.read(cx).running_install().is_some()
+        self.open_shen.server.read(cx).is_running()
     }
 
     /// Shows the install, from the band or Ctrl+number.
@@ -1046,7 +1056,7 @@ impl Shell {
 
     fn render_rail(&self, cx: &mut Context<'_, Self>) -> NavRail {
         let open = self.nav_open;
-        let running = self.server_install.is_some();
+        let running = self.server_state == ServerState::Running;
         let item = |page: Page, cx: &mut Context<'_, Self>| {
             NavItem::new(("nav", page as usize), page.glyph(), page.label())
                 .when(self.page == page, NavItem::selected)
@@ -1592,11 +1602,11 @@ fn mode_key(settings: &Settings) -> Option<(InstallId, Lenient<ServerMode>)> {
     shown_install(settings).map(|install| (install.id.clone(), install.server_mode.clone()))
 }
 
-/// Server and Network show while the install on show is in Local server mode, or the server runs.
-fn shows_server(install: Option<&Install>, running: Option<&InstallId>) -> bool {
-    running.is_some()
+/// Server and Network show with no install on show, in Local server mode, or while it runs.
+fn shows_server(install: Option<&Install>, server: ServerState) -> bool {
+    server == ServerState::Running
         || install
-            .is_some_and(|install| install.server_mode == Lenient::Known(ServerMode::LocalServer))
+            .is_none_or(|install| install.server_mode == Lenient::Known(ServerMode::LocalServer))
 }
 
 #[cfg(test)]
@@ -1675,20 +1685,25 @@ mod tests {
     }
 
     #[test]
-    fn server_and_network_show_for_the_local_server_mode_or_a_running_server() {
+    fn server_and_network_show_without_an_install_in_local_server_mode_or_while_it_runs() {
         let local = install(ServerMode::LocalServer);
         let official = install(ServerMode::Official);
-        let running = InstallId("global-1".to_owned());
 
-        assert!(shows_server(Some(&local), None), "local server");
-        assert!(!shows_server(Some(&official), None), "official");
-        assert!(!shows_server(None, None), "no install");
+        assert!(shows_server(None, ServerState::Stopped), "no install");
         assert!(
-            shows_server(Some(&official), Some(&running)),
+            shows_server(Some(&local), ServerState::Stopped),
+            "local server"
+        );
+        assert!(
+            !shows_server(Some(&official), ServerState::Stopped),
+            "official"
+        );
+        assert!(
+            shows_server(Some(&official), ServerState::Running),
             "the server runs"
         );
         assert!(
-            shows_server(None, Some(&running)),
+            shows_server(None, ServerState::Running),
             "the server runs, adding an install"
         );
     }
