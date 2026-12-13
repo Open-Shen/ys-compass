@@ -36,6 +36,8 @@ pub(crate) struct OpenShenUpdates {
     reported: Vec<(Part, Version)>,
     /// Kept files that match no release, logged once a session.
     foreign: Vec<Part>,
+    /// Was a server outside Compass holding back an update logged this session?
+    told_port_taken: bool,
 }
 
 impl EventEmitter<NoFit> for OpenShenUpdates {}
@@ -56,6 +58,7 @@ impl OpenShenUpdates {
             clients: Vec::new(),
             reported: Vec::new(),
             foreign: Vec::new(),
+            told_port_taken: false,
         };
         updates.check(Why::Opened, cx);
 
@@ -141,10 +144,22 @@ impl OpenShenUpdates {
     /// Runs the Server page's own download, its progress and registry rehash included.
     ///
     /// Its claim also refuses a lingering Offline server, and Start or a launch cancels it.
-    fn update_server(&self, files: Vec<ServerFile>, game: Option<Version>, cx: &mut App) {
+    fn update_server(&mut self, files: Vec<ServerFile>, game: Option<Version>, cx: &mut App) {
         let server = self.server.read(cx);
         if server.busy() || server.has_downloads() || self.games_busy(cx) {
             info!("the server or a game is in use, so the server update waits for the next check");
+            return;
+        }
+
+        // The installer may run its own server from these files, outside Compass.
+        if let Some((listener, address)) = server.port_taken(cx) {
+            if !self.told_port_taken {
+                info!(
+                    "{listener:?} port {} is in use, so the server update waits until it's free",
+                    address.port()
+                );
+                self.told_port_taken = true;
+            }
             return;
         }
 

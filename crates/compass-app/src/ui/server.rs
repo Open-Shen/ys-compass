@@ -416,6 +416,16 @@ impl ServerPage {
         self.launching.is_some() || self.is_running()
     }
 
+    /// A port Start would bind that another program holds, read from the settings Start uses.
+    pub(crate) fn port_taken(&self, cx: &App) -> Option<(Listener, SocketAddr)> {
+        let settings = self.store.read(cx).settings();
+        let server = settings.server_of(self.install.as_ref())?;
+        let method = settings.network.get_or_default().method;
+        let text = config::open_shen_toml(server, &self.paths.resources, method).ok()?;
+
+        config::busy_listener(&config::listeners(&text))
+    }
+
     /// Is the Local server downloading, or still placing its keys after one?
     pub(crate) fn has_downloads(&self) -> bool {
         self.download.is_some()
