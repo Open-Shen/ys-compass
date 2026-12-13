@@ -60,26 +60,35 @@ refusal reasons are unchanged.
 
 ## Picking a release
 
-`openshen::update::pick(listing, game, fit) -> Option<&Release>`, pure:
+Matching is best effort: it never blocks a download or a launch.
 
-- `Fit::Any` (resources): the manifest's `latest`.
+`openshen::update::listing(part)` refuses a manifest whose `latest` it doesn't list. A version
+table that can't be fetched (or parsed, or is over the 64 KiB cap) logs a warning and counts as
+empty, so the stream takes `latest` as if it named no game versions.
+
+`openshen::update::pick(listing, game, fit) -> Picked { release, matched }`, pure:
+
+- `Fit::Any` (resources): the manifest's `latest`, `Match::Fits`.
 - `Fit::Game` (server, client patch):
-  - If no release in the manifest carries `game_version`, the stream doesn't pin a game version
-    yet: take `latest`. This is today's `bin`, so the server keeps updating; once its releases
-    gain the line, matching starts on its own.
-  - Otherwise, walk the releases from `latest` towards older ones (autopatch lists newest first,
-    and anything above `latest` is a pre-release) and skip any whose version looks like a
-    pre-release (`-` before any `+`, autopatch's own rule). The first whose `game_version`
-    parses as a game `Version` equal to the installed one wins. Equality is on the whole
-    `x.y.z`: the client patch hooks a binary, and a different patch level is a different binary.
-  - An unknown installed version, or no match, is `None`.
+  - The stable releases are those from `latest` towards older ones (autopatch lists newest
+    first, and anything above `latest` is a pre-release) whose version doesn't look like a
+    pre-release (`-` before any `+`, autopatch's own rule).
+  - If none of them carries `game_version`, the stream doesn't pin a game version yet: `latest`,
+    `Match::Fits`. This is today's `bin`. A tagged pre-release doesn't switch matching on.
+  - Otherwise the first stable release whose `game_version` equals the installed game wins,
+    `Match::Fits`. `game_version` is read leniently (`7.3` is `7.3.0`), and equality is on the
+    whole `x.y.z`: the client patch hooks a binary, and a different patch level is a different
+    binary.
+  - An unread game version, or no match, is `latest` with `Match::Latest`. It logs a warning, and
+    the notifications sheet says so once a session per part and game version, both client
+    patch editions as one (only when the game version was read).
 
-`openshen::update::verdict(listing, kept_sha256, game, fit) -> Verdict`:
+`openshen::update::verdict(listing, picked, kept_sha256) -> Verdict`:
 
 - `Current` when the kept file's sha256 is the picked release's.
-- `Due(version)` when a release was picked and the kept file differs, older or newer.
-- `NoFit` when nothing was picked. The kept file stays, and the notifications sheet says so once
-  a session per part and game version (only when the game version was read).
+- `Due(version)` when the kept file is another release of the manifest, older or newer.
+- `Foreign` when it matches no release: a dev or installer-placed build. It's left alone, by the
+  background check (logged once a session) and by a launch's client patch fetch alike.
 
 ## When a check runs
 
@@ -96,24 +105,34 @@ without touching the network, when:
 - no install is in an Open Shen mode (every update is skippable with Open Shen off), or
 - a check is already under way.
 
-The game version is the shown install's (`shown_install`), read off the UI thread. The server and
-resource pack are shared by every install and the client patch editions are shared too, so one
-install has to decide; the shown one is the one about to be played. A launch re-picks for its own
-install anyway (below).
+The game version comes from the installs in an Open Shen mode only, read off the UI thread; an
+Official install says nothing about the Open Shen files. Unreadable ones are left out. When the
+rest disagree, the client patch editions aren't checked (each launch picks for its own install),
+and the server picks for the newest of their versions.
+
+`update::check` fetches the listing first and hashes the kept file only once it came, so an
+offline check never reads the 258 MB binary. Hashes are cached in memory by path, size and mtime
+(`update::kept_sha256`, also used by a launch's client patch fetch).
 
 ## Applying an update
 
-The check fetches the listing and hashes the kept file of each part that exists. For each `Due`:
+For each `Due`:
 
 - **Server binary, resource pack.** Only when the Local server isn't starting or running, the
   Server page isn't downloading, no game is starting, running or settling (an Offline game runs
-  the server) and no job or removal runs. Then `ServerPage::download_files` runs the Server page's
-  own download for those files: its progress column (titled Updating the Open Shen Server), its
-  Cancel, its `ServerUse::Download` claim and its `after_download` keys and registry rehash. Start
-  is disabled while it runs.
+  the server), no job or removal runs and no Offline server lingers after its game. Then
+  `ServerPage::download_files(files, Fetch::Update(game))` runs the Server page's own download:
+  its progress column (titled Updating the Open Shen Server), its Cancel and its `after_download`
+  keys and registry rehash. It holds `ServerUse::Update`, never `ServerUse::Download`: taking
+  any other use (Start, Play on a Local server install, an Offline launch) cancels it and goes
+  ahead with the files on disk, which only change by rename. Start stays enabled meanwhile. A
+  user's Download keeps `ServerUse::Download` and refuses an Offline launch as before.
 - **Client patch editions.** Only when no game is starting, running or settling and no job or
-  removal runs. Then `swap::fetch_client` for that edition runs on the runtime, behind its own
-  lock, so a launch that starts meanwhile waits for it and finds the new file kept.
+  removal runs. Then `swap::update_client` runs on the runtime. It takes the client patch lock
+  with `try_lock` and skips when a launch holds it; while it downloads, a launch that starts
+  waiting on the lock cancels it, so a launch never waits out a background download. A launch's
+  `swap::fetch_client` returns a `KeptClient` that holds the lock until the patch is staged into
+  the game, so the hash it records and the file it copies are the same.
 - **GM panel.** When it's kept and an install has it on, under the client patch's conditions,
   `Games::fetch_gm` runs as the Mods page's switch does. The `gm` stream has no `game_version`
   and `gm::fits` already pins the Global 7.2 client, so the panel keeps taking the newest release.
@@ -124,31 +143,40 @@ go through `net::download`: sha256 and size checked, written to `.part` and rena
 ## Every download picks the same way
 
 - `local::download` and `download_all` take the game version and pick with `Fit::Game` for the
-  binary, `Fit::Any` for resources. The Server page passes the shown install's version, an
-  Offline launch its own. No fitting release fails with `AutopatchError::NoFit`:
-  "No server release supports this game version."
-- `swap::fetch_client` takes the launching install's version. No fitting release keeps the kept
-  patch (with a warning) or, with none kept, fails the launch: "No client patch release supports
-  this game version."
+  binary, `Fit::Any` for resources. The Server page's Download passes the shown install's
+  version, a background update the checked one, an Offline launch its own. `download_all` carries
+  on past a failed file, logs each failure and returns the first.
+- `swap::fetch_client` takes the launching install's version.
 
 ## Defaults chosen
 
-- Installed game newer than every tagged release: nothing installs; the kept file stays and the
-  notifications sheet says no release supports that game version yet.
-- Stream with no tagged release: newest (`latest`), as above.
-- Game version unreadable on a tagged stream: treated as no match.
+- Installed game newer than every tagged release: `latest`, with the notification above.
+- Stream with no tagged stable release: `latest`, silently.
+- Game version unreadable on a tagged stream: `latest`, logged only.
 - A GitHub-flagged pre-release with a plain version listed below `latest` can't be told apart in
   the manifest, and could be picked. Autopatch would need to send the flag.
-- An Offline launch while a background server update downloads is refused with the existing
-  "Wait for the Open Shen server download to finish."; Official launches are never touched.
+- A kept file whose release was withdrawn from the manifest reads as `Foreign` and stops
+  updating until it's removed by hand.
+
+## Open items
+
+- A background server update with no elevated helper running leaves HKLM's `ServerSha256`
+  stale until the next Offline launch rewrites it, as the Server page's Download does today.
+- Automatically Check for Updates covers both Compass and the Open Shen files; there's no switch
+  for one without the other.
 
 ## Tests
 
-Unit (`openshen::update`): `pick` for each rule and fallback, `verdict`, `Throttle`, and
-`Part::manifest_url` against the installer's paths. In-app: OS-11 in `docs/CATALOGUE.md`.
+Unit (`openshen::update`): `pick` for each rule and fallback, lenient game versions, tagged
+pre-releases, `verdict`, the hash cache, `Throttle`, and `Part::manifest_url` against the
+installer's paths. Unit (`server_use`): a background update gives way to every other use and
+waits for them. In-app: OS-11 in `docs/CATALOGUE.md`.
 
 ## Progress
 
 - [12-13-2026] (12:40:00) Design written.
 - [12-13-2026] (13:10:00) Built on `feat/openshen-auto-update`: unit tests green, fmt, clippy and
   workspace tests pass. OS-11's in-app checks are recorded and not run. Upstream items 31 and 32.
+- [12-13-2026] (13:08:20) Review fixes: best-effort matching with a `latest` fallback, `Foreign`
+  kept files left alone, game version from Open Shen installs only, background server updates
+  cancelled by Start and launches, the client patch held from fetch to copy, hashes cached.

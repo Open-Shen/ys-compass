@@ -1195,13 +1195,26 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** the first four.
 - [ ] **OS-11** Open Shen auto-update: on opening and on refocus (at most every 15 minutes),
   Compass replaces a kept server binary, resource pack, client patch or GM panel with the newest
-  release that fits the shown install's game version, and keeps it when none fits.
+  release that fits the game version of the installs using Open Shen, or the latest when none
+  fits.
   - [ ] **In-app (Linux):** with an older server binary kept, an Open Shen install shown and the
     server stopped, open Compass; the Server page shows Updating the Open Shen Server with a
-    progress bar, Start stays disabled until it ends, then the server starts on the new binary.
+    progress bar, then the server starts on the new binary.
   - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** while that background server update downloads, press Start; the
+    download stops, no error shows and the server starts on the binary already on disk.
+  - [ ] **In-app (Linux):** while a background server update downloads, press Play on a Local
+    server install; the download stops and the server starts, then the game.
+  - [ ] **In-app (Linux):** while a background server update downloads, press Play on an Offline
+    install; the download stops and the game starts, with no "Wait for the Open Shen server
+    download to finish."
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with an older server binary kept, exit an Offline game and refocus
+    Compass within 15 seconds of it ending, with the throttle past; no server download starts.
   - [ ] **In-app (Linux):** with an older `client/patch/Astrolabe.dll` kept, open Compass; the
     kept file becomes the newest release for 7.2.0 and its sha256 lands in `fetched.sha256`.
+  - [ ] **In-app (Linux):** while a background client patch download runs, press Play on a
+    Hosted install; the background download stops, and the launch fetches and starts as usual.
   - [ ] **In-app (Linux):** with the Local server running, refocus Compass after 15 minutes; no
     server download starts, and one starts on the first check after the server stops.
   - [ ] **In-app (Linux):** with a game running, refocus Compass after 15 minutes; no client
@@ -1210,11 +1223,24 @@ lists every check nobody has run yet.
     one check, from opening.
   - [ ] **In-app (Linux):** with every install on Official, or Automatically Check for Updates
     off, open Compass; the log shows no autopatch request and nothing is downloaded.
+  - [ ] **In-app (Linux):** with the network down, open Compass; the log shows the manifest
+    failing and no kept file is hashed (no pause while the binary is read).
+  - [ ] **In-app (Linux):** with a hand-built server binary kept (matching no release), open
+    Compass; the log says it's no release we know once, and the binary stays.
   - [ ] **In-app (Linux):** on a scratch install whose `config.ini` reads `game_version=7.3.0`,
-    open Compass; the kept client patch stays, and the notifications sheet reads "No release
-    supports game version 7.3.0 yet. The installed version is kept." once a session.
-  - [ ] **In-app (Linux):** on that 7.3.0 install with no client patch kept, Start Game in
-    Hosted reads "No client patch release supports this game version." and nothing is swapped.
+    in Hosted, with both client patch editions kept and older, open Compass; both become the
+    latest release, and the notifications sheet reads "No release supports game version 7.3.0
+    yet. Using the latest release instead." once, under Open Shen Client Patch.
+  - [ ] **In-app (Linux):** on that 7.3.0 install with no client patch kept, Start Game; the
+    latest client patch downloads and the game starts.
+  - [ ] **In-app (Linux):** with that 7.3.0 install in Hosted and a 7.2.0 install in Offline, an
+    Official install shown, open Compass; the log says the client patch waits for a launch and
+    no client patch download starts.
+  - [ ] **In-app (Linux):** with neither server file kept and the download server refusing the
+    binary, press Download on the Server page; the resource pack still lands, and the page shows
+    the binary's error.
+  - [ ] **In-app (Linux):** press Download on the Server page; the progress reads Checking
+    Releases until the first file starts.
   - [ ] **In-app (Linux):** start an Official launch while a background server update downloads;
     the game starts as usual.
 
