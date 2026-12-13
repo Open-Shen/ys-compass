@@ -229,3 +229,71 @@ when it quits. A failed save raises a notification. The speed limit saves on blu
 shows an error under the field for anything but a whole number. Ctrl+Q and a button in launcher
 settings quit, since Minimize on close leaves no other way out without a tray. In-app checks go in
 `docs/CATALOGUE.md` under APP.
+
+## Self-update
+
+[12-13-2026] (02:40:00) Design for `feat/app-self-update`, replacing the plan's `self-replace`: the
+installer's `net::download` already verifies into a `.part` file and renames, so a few renames in
+Compass do the rest without a new dependency.
+
+What runs, and the file an update replaces (`compass_core::self_update::running`):
+
+| Runs as | Replaced file | Autopatch platform | Swap |
+|---|---|---|---|
+| Windows exe | `current_exe()` | `windows-x86` (`Stream::Compass`) | rename the running exe aside, rename the new one in |
+| Linux binary | `current_exe()` | `linux-x86` (`Stream::Compass`) | same; the running inode lives on |
+| Linux AppImage (`$APPIMAGE` set, `current_exe()` inside `$APPDIR`) | `$APPIMAGE`, never the read-only mount | `linux-x86-appimage` (`008` item 28) | same, on the AppImage file |
+
+An `$APPIMAGE` without a matching `$APPDIR` leaked from another AppImage app that started the bare
+binary, so that runs as the Linux binary. Anything else (another OS or arch) has no stream, and the
+updater stays off. The AppImage's
+manifest and download URLs are built in Compass, as the GM panel's were, until the installer's
+`Stream` can name them (`008` item 29). While autopatch answers 404 for that platform, the check
+falls back on the `linux-x86` manifest and offers Download Update, which opens the GitHub release
+page, instead of Update Now.
+
+- Versions: `semver`, never strings. An update is offered only when the manifest's `latest`
+  parses, is listed in `versions`, and is greater than `CARGO_PKG_VERSION`
+  (`self_update::newer`). Unparsable versions are no update.
+- Trust: the sha256 and size come from the same autopatch server as the file, over HTTPS. There's
+  no signature, so a compromised autopatch or GitHub release reaches every Compass that updates.
+- Swap (`self_update::Swap`), all beside the replaced file so every rename stays on one file
+  system: download to `<file>.new` (the installer writes `<file>.new.part` and checks size and
+  sha256 before renaming it in), copy the old file's permissions onto it (a file system that
+  refuses chmod only logs it), rename the old file to `<file>.old`, rename the new one into place.
+  A failed second rename puts `<file>.old` back. A discard never deletes `<file>.new` while
+  `<file>` is missing.
+- Restart: once the swap is done the app exits through the normal exit path (settings saved,
+  ports unmapped). `main`, after letting go of the instance lock, starts the new file and waits,
+  with no time limit, for it to write its own name into `compass.socket` or exit, then watches it
+  10 s more, since it takes the lock before its window exists. If it can't start or exits with an
+  error in that time, `Swap::roll_back` (tried up to 10 times, 200 ms apart) puts the old file
+  back and starts that instead. `<file>.old`, `<file>.new` and `<file>.new.part` are deleted
+  before each check, and on each scheduled tick while automatic checks are off. Quitting
+  mid-download stops the download.
+- When: 30 s after start (the old Compass waits 10 s on the new one before it exits), then every 6
+  hours, while App Behavior's Automatically Check for Updates (`launcher.check_for_updates`, on by
+  default) is on; turning it on runs one right away. Debug builds never check on their own. App
+  Settings' About column has Collapse's Check for Updates block (Current Version, Check for Update,
+  the result) for a check by hand.
+- Gate (`AppUpdate::blocker`): Update Now is disabled, with the reason, while a game
+  Compass launched runs or is starting, waiting on its server or being put back, while a job, an
+  uninstall, the GE-Proton, GM panel or Local server download (or the key placing after it) runs,
+  or while the Local server runs. The same rule is checked again after the download, right before
+  the swap; a refusal there discards the download. It's checked once more after "Version has been
+  updated", right before the exit; a refusal there rolls the swap back and takes back the restart.
+  A running game is never stopped. Download Update (the release page) is never gated.
+- UI: an automatic check that finds a new version opens Collapse's "Update is Available!" dialog
+  once per version per session (Current Version, New Version, Update Now, Remind Me Later) and
+  adds an inbox row. Update Now turns the dialog into the download's progress with Cancel, then
+  "Version has been updated to X!" before the exit. A failed or refused download, or a failed
+  swap, goes back to the offer with the reason under it, once the download is deleted. Cancel
+  pressed after the last chunk still counts as a cancel. An automatic check that finds the
+  version already offered keeps the reason.
+
+Unit tests (`compass-core`): the run mode and platform for each OS, arch, `$APPIMAGE` and
+`$APPDIR`, a leaked pair included; `newer`
+for newer, equal, older, pre-release and two-digit versions and a bad `latest`; the AppImage URLs;
+the swap's file names; a swap that keeps the old file and the old permissions; a failed swap that
+leaves the old file in place; a roll back; the clean up; a discard that keeps the only download. The gate is three `if`s and gets in-app checks only. In-app checks:
+APP-10.
