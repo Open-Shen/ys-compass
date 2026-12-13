@@ -2,15 +2,16 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use open_shen_install::astrolabe::sha256_file;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 use tracing::{info, warn};
 
 use super::Edition;
 use super::autopatch::{self, AutopatchError};
-use super::update::{self, Fit, Part};
+use super::update::{self, Fit, Match, Part, Verdict};
 use crate::game::Version;
 
 const CLIENT_DIR: &str = "client";
@@ -21,6 +22,8 @@ const FETCHED: &str = "fetched.sha256";
 
 /// Two launches downloading at once would write one `.part` file between them.
 static FETCHING: Mutex<()> = Mutex::const_new(());
+/// Launches waiting on `FETCHING`, which a background update gives way to.
+static LAUNCHES_WAITING: AtomicUsize = AtomicUsize::new(0);
 
 /// The patch Compass put in a game folder, saved before any file moves.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,15 +69,77 @@ pub fn known_clients(data_dir: &Path) -> Vec<String> {
     known
 }
 
-/// Downloads the newest patch of `edition` that fits `game`, unless the kept one is it.
+/// The kept patch, which no update replaces while a launch holds this.
+#[derive(Debug)]
+pub struct KeptClient {
+    pub path: PathBuf,
+    _held: MutexGuard<'static, ()>,
+}
+
+struct Waiting;
+
+impl Waiting {
+    fn new() -> Self {
+        LAUNCHES_WAITING.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        LAUNCHES_WAITING.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Brings the kept patch of `edition` up to the release `game` takes, for a launch.
 ///
-/// With autopatch unreachable or no release fitting, the kept one is used.
+/// With autopatch unreachable, the kept one is used.
 pub async fn fetch_client(
     data_dir: &Path,
     edition: Edition,
     game: Option<Version>,
+) -> Result<KeptClient, AutopatchError> {
+    let held = {
+        let _waiting = Waiting::new();
+        FETCHING.lock().await
+    };
+    let path = refresh(data_dir, edition, game, |_, _| ControlFlow::Continue(())).await?;
+
+    Ok(KeptClient { path, _held: held })
+}
+
+/// Brings an already kept patch up to date, unless a launch holds or waits for it.
+pub async fn update_client(
+    data_dir: &Path,
+    edition: Edition,
+    game: Option<Version>,
+) -> Result<(), AutopatchError> {
+    let Ok(_held) = FETCHING.try_lock() else {
+        info!("a launch holds the kept client patch, so its update waits for the next check");
+        return Ok(());
+    };
+    if !client_file(data_dir, edition).is_file() {
+        return Ok(());
+    }
+
+    // A launch waiting on the lock would otherwise wait out the whole download.
+    let give_way = |_, _| {
+        if LAUNCHES_WAITING.load(Ordering::Relaxed) > 0 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+
+    refresh(data_dir, edition, game, give_way).await.map(drop)
+}
+
+async fn refresh(
+    data_dir: &Path,
+    edition: Edition,
+    game: Option<Version>,
+    progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<PathBuf, AutopatchError> {
-    let _one_at_a_time = FETCHING.lock().await;
     let path = client_file(data_dir, edition);
     let part = Part::Client(edition);
     let listing = match update::listing(part).await {
@@ -86,20 +151,24 @@ pub async fn fetch_client(
         Err(error) => return Err(error),
     };
 
-    let Some(release) = update::pick(&listing, game, Fit::Game).cloned() else {
-        if path.is_file() {
-            warn!("using the kept client patch, no release fits game {game:?}");
-            return Ok(path);
-        }
-        return Err(AutopatchError::NoFit);
-    };
-
-    let kept = path.clone();
-    let kept_sha = autopatch::blocking(move || sha256_file(&kept).ok()).await?;
-    if kept_sha.is_some_and(|kept| release.sha256.eq_ignore_ascii_case(&kept)) {
-        return Ok(path);
+    let picked = update::pick(&listing, game, Fit::Game);
+    if picked.matched == Match::Latest {
+        warn!("no client patch release names game {game:?}, so its latest stands in");
     }
 
+    let kept = path.clone();
+    let kept_sha256 = autopatch::blocking(move || update::kept_sha256(&kept)).await?;
+    let verdict = kept_sha256.map(|kept| update::verdict(&listing, picked.release, &kept));
+    match verdict {
+        Some(Verdict::Current) => return Ok(path),
+        Some(Verdict::Foreign) => {
+            info!("the kept client patch is no release we know, so it stays");
+            return Ok(path);
+        }
+        Some(Verdict::Due(_)) | None => {}
+    }
+
+    let release = picked.release.clone();
     info!(
         "downloading the {} client patch {}",
         edition.as_str(),
@@ -111,7 +180,7 @@ pub async fn fetch_client(
         release.version,
         listing.manifest,
         dest,
-        |_, _| ControlFlow::Continue(()),
+        progress,
     )
     .await?;
     remember(data_dir, &release.sha256).await;

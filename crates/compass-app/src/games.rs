@@ -25,7 +25,7 @@ use compass_core::openshen::config::{self, WriteOutcome};
 use compass_core::openshen::gm::{self, GmError};
 use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
-use compass_core::openshen::swap::{self, fetch_client};
+use compass_core::openshen::swap::{self, KeptClient, fetch_client};
 use compass_core::openshen::{Edition, ServerAddress, ServerMode, hosted};
 use compass_core::settings::{Install, InstallId, Launcher, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
@@ -1682,8 +1682,8 @@ async fn run_launch(
             _ => None,
         };
 
-        let wanted = match (client, foreign) {
-            (Some(client), _) => Wanted::Client(client),
+        let wanted = match (&client, foreign) {
+            (Some(client), _) => Wanted::Client(client.path.clone()),
             (None, Foreign::LaunchAnyway) => Wanted::AsFound,
             (None, Foreign::Refuse) => {
                 let data_dir = data_dir.clone();
@@ -1701,6 +1701,9 @@ async fn run_launch(
             &others,
         )
         .await?;
+        // Copied into the game, so a background update may replace the kept patch now.
+        drop(client);
+
         let stop = launch(
             &launched,
             &game,
@@ -1751,6 +1754,7 @@ fn gm_finished(fetched: Option<Result<PathBuf, GmError>>, wanted: GmWanted) -> O
 
 /// Plans the launch and fetches the client patch and GM panel it needs.
 ///
+/// The client patch comes held, so no update replaces it before it's copied.
 /// A GM panel it can't have leaves it out; the game starts without it.
 async fn plan_and_fetch(
     install: &Install,
@@ -1758,7 +1762,7 @@ async fn plan_and_fetch(
     data_dir: &Path,
     cancelled: watch::Receiver<bool>,
     gm_wanted: oneshot::Sender<()>,
-) -> Result<(LaunchPlan, Option<PathBuf>), LaunchError> {
+) -> Result<(LaunchPlan, Option<KeptClient>), LaunchError> {
     let mut plan = {
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
