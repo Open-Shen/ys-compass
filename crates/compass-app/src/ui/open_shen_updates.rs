@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use compass_core::game::Version;
 use compass_core::openshen::local::ServerFile;
-use compass_core::openshen::update::{self, Part, Throttle, Verdict, Why};
+use compass_core::openshen::update::{self, Check, Match, Part, Throttle, Verdict, Why};
 use compass_core::openshen::{Edition, ServerMode, gm, swap};
 use compass_core::settings::Lenient;
 use gpui_kit::{App, Context, Entity, EventEmitter, Task};
@@ -16,7 +16,7 @@ use crate::games::{self, Games};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
 
-/// No release of `part` fits the shown install's game, so its kept file stays.
+/// No release of `part` names the game's version, so its latest stands in.
 pub(crate) struct NoFit {
     pub(crate) part: Part,
     pub(crate) game: Version,
@@ -31,6 +31,8 @@ pub(crate) struct OpenShenUpdates {
     clients: Vec<RuntimeTask<()>>,
     /// Each part and game told about once a session.
     reported: Vec<(Part, Version)>,
+    /// Kept files that match no release, logged once a session.
+    foreign: Vec<Part>,
 }
 
 impl EventEmitter<NoFit> for OpenShenUpdates {}
@@ -50,6 +52,7 @@ impl OpenShenUpdates {
             check: None,
             clients: Vec::new(),
             reported: Vec::new(),
+            foreign: Vec::new(),
         };
         updates.check(Why::Opened, cx);
 
@@ -76,8 +79,8 @@ impl OpenShenUpdates {
             let checked = run.await;
             this.update(cx, |this, cx| {
                 this.check = None;
-                if let Ok((game, verdicts)) = checked {
-                    this.apply(game, verdicts, cx);
+                if let Ok((game, checks)) = checked {
+                    this.apply(game, checks, cx);
                 }
             })
             .ok();
@@ -87,14 +90,18 @@ impl OpenShenUpdates {
     fn apply(
         &mut self,
         game: Option<Version>,
-        verdicts: Vec<(Part, Verdict)>,
+        checks: Vec<(Part, Check)>,
         cx: &mut Context<'_, Self>,
     ) {
         let mut server_files = Vec::new();
-        for (part, verdict) in verdicts {
-            match (verdict, part) {
+        for (part, check) in checks {
+            if check.matched == Match::Latest {
+                self.report(part, game, cx);
+            }
+
+            match (check.verdict, part) {
                 (Verdict::Current, _) => {}
-                (Verdict::NoFit, _) => self.report(part, game, cx),
+                (Verdict::Foreign, _) => self.leave_foreign(part),
                 (Verdict::Due(version), Part::Server) => {
                     info!("{part:?} {version} is out");
                     server_files.push(ServerFile::Binary);
@@ -145,7 +152,7 @@ impl OpenShenUpdates {
 
         let data_dir = self.store.read(cx).data_dir().to_owned();
         self.clients.push(runtime::spawn(cx, async move {
-            if let Err(error) = swap::fetch_client(&data_dir, edition, game).await {
+            if let Err(error) = swap::update_client(&data_dir, edition, game).await {
                 warn!(
                     "couldn't update the {} client patch: {error}",
                     edition.as_str()
@@ -172,7 +179,7 @@ impl OpenShenUpdates {
 
     fn report(&mut self, part: Part, game: Option<Version>, cx: &mut Context<'_, Self>) {
         let Some(game) = game else {
-            warn!("the game version is unreadable, so {part:?} keeps its file");
+            warn!("the game version is unreadable, so {part:?} takes its latest");
             return;
         };
 
@@ -196,6 +203,13 @@ async fn check_all(
             .await
             .ok()
             .flatten(),
+
+    fn leave_foreign(&mut self, part: Part) {
+        if !self.foreign.contains(&part) {
+            info!("the kept {part:?} is no release we know, so updates leave it alone");
+            self.foreign.push(part);
+        }
+    }
         None => None,
     };
 
