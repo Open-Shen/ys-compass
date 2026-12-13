@@ -1,4 +1,4 @@
-//! Updates Compass itself from autopatch's `compass` stream.
+//! Updates Compass itself from the autopatch stream that matches how it was shipped.
 
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
