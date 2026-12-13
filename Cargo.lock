@@ -2941,6 +2941,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-linux"
 version = "0.3.15"
+source = "git+https://github.com/Open-Shen/gpui-pre-linux.git?rev=31a3625e1ecbe44210100a7f8eb5a4e9203ccbf9#31a3625e1ecbe44210100a7f8eb5a4e9203ccbf9"
 dependencies = [
  "accesskit 0.25.2",
  "accesskit_unix 0.24.2",

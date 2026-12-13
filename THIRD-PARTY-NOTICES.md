@@ -277,11 +277,10 @@ limitations under the License.
 
 ## gpui-pre-linux
 
-The Linux windowing backend is a vendored copy of `gpui-pre-linux` 0.3.15, the gpui-pre snapshot of
-Zed Industries' `gpui_linux`, under the Apache License 2.0, whose text is above under
-`alacritty_terminal`. YS Compass modified it; the changes are listed in
-`vendor/gpui-pre-linux/VENDORED.md`, and the licence sits beside it in
-`vendor/gpui-pre-linux/LICENSE-APACHE`.
+The Linux windowing backend is `gpui-pre-linux` 0.3.15, the gpui-pre snapshot of Zed Industries'
+`gpui_linux`, under the Apache License 2.0, whose text is above under `alacritty_terminal`. YS
+Compass builds a modified copy from https://github.com/Open-Shen/gpui-pre-linux, whose `README.md`
+lists the changes and whose `LICENSE-APACHE` holds the licence.
 
 ## Selawik
 
