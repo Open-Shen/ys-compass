@@ -153,11 +153,10 @@ async fn refresh(
 
     let picked = update::pick(&listing, game, Fit::Game);
     if picked.matched == Match::Latest {
-        match game {
-            Some(game) => {
-                warn!("no client patch release names game {game}, so its latest stands in")
-            }
-            None => warn!("the game version is unreadable, so the client patch takes its latest"),
+        if let Some(game) = game {
+            warn!("no client patch release names game {game}, so its latest stands in");
+        } else {
+            warn!("the game version is unreadable, so the client patch takes its latest");
         }
     }
 
