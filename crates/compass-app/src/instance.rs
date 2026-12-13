@@ -117,7 +117,17 @@ async fn read_show(stream: AsyncStream) -> bool {
     }
 }
 
+/// Has process `pid` taken the data folder, writing its socket name?
+pub(crate) fn held_by(data_dir: &Path, pid: u32) -> bool {
+    fs::read_to_string(data_dir.join(SOCKET_FILE))
+        .is_ok_and(|name| name.trim() == socket_name_of(pid))
+}
+
 /// Unique among running processes, which is all a name read from `compass.socket` needs.
 fn socket_name() -> String {
-    format!("ys-compass-{}.sock", process::id())
+    socket_name_of(process::id())
+}
+
+fn socket_name_of(pid: u32) -> String {
+    format!("ys-compass-{pid}.sock")
 }

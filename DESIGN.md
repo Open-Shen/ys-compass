@@ -94,14 +94,16 @@ overlays and popup menu.
 One scrolling page with no cards, after Collapse's settings page: a left column of sections, each
 a 20px SemiBold header 16 above bare controls (labels 10 above theirs), and a 360px About column
 on the right. Sections, in Collapse's order: App Language (combo), App Behavior (close combo,
-Exit), App Themes (Default/Light/Dark radios, then High Contrast and Reduce Motion switches),
-App Background (Use Custom Background with a plain Select an Image button, Font Awesome's regular
+Automatically Check for Updates, Exit), App Themes (Default/Light/Dark radios, then High
+Contrast and Reduce Motion switches), App Background (Use Custom Background with a plain
+Select an Image button, Font Awesome's regular
 image glyph before the label, and the path beside it, then Video Background Settings:
 Force Static Image over Dynamic Background, Keep Play Video When Unfocused, Use FFmpeg for Video
 Decoding with its install status and Locate & Use Existing Install), Window Size (Normal/Small
 radios with Font Awesome's expand and compress glyphs), App Files Management (the App Data Folder's
 path, Open Folder and Save Logs), Additional Settings (Log Level), and on Linux, Linux Runners.
-About holds the name and version, the license line and the not-affiliated disclaimer. Combos are 32
+About holds the name and version, the license line and the not-affiliated disclaimer, then
+Collapse's Check for Updates block (Current Version, Check for Update, the result). Combos are 32
 high, radius 14 and at least 256 wide, in WinUI's control fill with a 1px stroke; Game Settings and
 the runner picker use the same combo.
 

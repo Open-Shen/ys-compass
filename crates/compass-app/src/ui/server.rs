@@ -406,6 +406,15 @@ impl ServerPage {
         self.launching.is_some() || self.is_running()
     }
 
+    /// Is the Local server downloading, or still placing its keys after one?
+    pub(crate) fn has_downloads(&self) -> bool {
+        self.download.is_some()
+            || self
+                .reregistering
+                .as_ref()
+                .is_some_and(|task| !task.is_finished())
+    }
+
     #[cfg(windows)]
     pub(crate) fn binary(&self) -> &Path {
         &self.paths.binary

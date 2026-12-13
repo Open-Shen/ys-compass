@@ -8,6 +8,7 @@ mod i18n;
 mod instance;
 mod logging;
 mod news;
+mod restart;
 mod runtime;
 mod server_use;
 mod store;
@@ -83,12 +84,13 @@ fn run() -> Result<()> {
     ));
 
     ui::run(
-        SettingsStore::new(data_dir, settings_path, settings),
+        SettingsStore::new(data_dir.clone(), settings_path, settings),
         Runtime(runtime.handle().clone()),
     );
 
     // Let go first: dropping the runtime waits on a startup UAC prompt still open.
     drop(lock);
+    restart::run_requested(&data_dir);
 
     Ok(())
 }

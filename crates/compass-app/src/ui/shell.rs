@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 
 use super::accent::{self, ArtColour};
+use super::app_update::{self, AppUpdate, Found};
 use super::backdrop::{self, Backdrop, FfmpegStatus, Layer};
 use super::components::{
     DialogTheme, Fills, Glyph, NavHeader, NavItem, NavRail, PillButton, Press, Segment,
@@ -177,6 +178,7 @@ pub(crate) struct Shell {
     game_settings: Option<Entity<GameSettingsPage>>,
     repair: Option<Entity<RepairPage>>,
     launcher_settings: Option<Entity<LauncherSettings>>,
+    app_update: Entity<AppUpdate>,
     open_shen: OpenShen,
     /// The install whose server runs, kept so the shell redraws only when it changes.
     server_install: Option<InstallId>,
@@ -278,6 +280,10 @@ impl Shell {
         let (open_shen, server_observer) = OpenShen::new(&store, &games, window, cx);
         subscriptions.push(server_observer);
 
+        let server = open_shen.server.clone();
+        let app_update = cx.new(|cx| AppUpdate::new(store.clone(), games.clone(), server, cx));
+        subscriptions.push(cx.subscribe_in(&app_update, window, Self::update_found));
+
         let applied = store.read(cx).settings().launcher.clone();
         let client = games.read(cx).client().clone();
         let language = applied.language.parse().unwrap_or_default();
@@ -291,6 +297,7 @@ impl Shell {
             game_settings: None,
             repair: None,
             launcher_settings: None,
+            app_update,
             open_shen,
             server_install: None,
             mode_key: shown_mode,
@@ -468,6 +475,36 @@ impl Shell {
         }
     }
 
+    /// Asks about a newer Compass, noting one a background check found in the inbox too.
+    fn update_found(
+        &mut self,
+        update: &Entity<AppUpdate>,
+        found: &Found,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if found.automatic {
+            let text = tf("settings.update_available", &[("version", &found.version)]);
+            if !self.inbox_open {
+                self.unread += 1;
+            }
+            self.inbox.update(cx, |inbox, cx| {
+                inbox.push(
+                    Instant::now(),
+                    t("update.title"),
+                    text,
+                    Severity::Informational,
+                );
+                cx.notify();
+            });
+        }
+
+        // Never over another dialog; App Settings still offers it.
+        if !window.has_active_dialog(cx) {
+            app_update::open_dialog(update.clone(), window, cx);
+        }
+    }
+
     /// Tells the backdrop what to show: the custom background or Home's art, as a still or video.
     fn sync_art(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let settings = self
@@ -555,8 +592,9 @@ impl Shell {
         }
         match page {
             Page::AppSettings if self.launcher_settings.is_none() => {
-                let store = self.store.clone();
-                self.launcher_settings = Some(cx.new(|cx| LauncherSettings::new(store, cx)));
+                let (store, update) = (self.store.clone(), self.app_update.clone());
+                self.launcher_settings =
+                    Some(cx.new(|cx| LauncherSettings::new(store, update, cx)));
             }
             Page::Server => self
                 .open_shen

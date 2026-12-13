@@ -91,6 +91,8 @@ pub struct Launcher {
     pub background: Lenient<BackgroundSettings>,
     #[serde(deserialize_with = "or_default")]
     pub log_level: LogLevel,
+    /// Should Compass look for a newer version of itself at startup and every few hours?
+    pub check_for_updates: bool,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -111,6 +113,7 @@ impl Default for Launcher {
             window_size: WindowSize::default(),
             background: Lenient::default(),
             log_level: LogLevel::default(),
+            check_for_updates: true,
             extra: toml::Table::new(),
         }
     }
@@ -583,6 +586,7 @@ mod tests {
                     extra: toml::Table::new(),
                 }),
                 log_level: LogLevel::Debug,
+                check_for_updates: false,
                 extra: toml::Table::new(),
             },
             installs: vec![Install {

@@ -16,6 +16,7 @@ use gpui_kit::{
     Subscription, Task, Text, Window, div, text,
 };
 
+use super::app_update::{self, AppUpdate};
 use super::backdrop::{self, FfmpegStatus};
 use super::components::{
     ComboBox, Glyph, PillButton, RadioGroup, ToggleSwitch, heading, labelled, section,
@@ -45,6 +46,7 @@ const COLLAPSE_URL: &str = "https://github.com/CollapseLauncher/Collapse";
 
 pub(crate) struct LauncherSettings {
     store: Entity<SettingsStore>,
+    update: Entity<AppUpdate>,
     /// `None` until the runners folder and Steam have been read, and always off Linux.
     runners: Option<Vec<Runner>>,
     _subscriptions: Vec<Subscription>,
@@ -56,9 +58,14 @@ pub(crate) struct LauncherSettings {
 }
 
 impl LauncherSettings {
-    pub(crate) fn new(store: Entity<SettingsStore>, cx: &mut Context<'_, Self>) -> Self {
+    pub(crate) fn new(
+        store: Entity<SettingsStore>,
+        update: Entity<AppUpdate>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe(&update, |_, _, cx| cx.notify()),
             cx.observe_global::<FfmpegStatus>(|_, cx| cx.notify()),
         ];
 
@@ -77,6 +84,7 @@ impl LauncherSettings {
 
         Self {
             store,
+            update,
             runners: None,
             _subscriptions: subscriptions,
             _list: list,
@@ -139,11 +147,18 @@ impl LauncherSettings {
         );
         let quit = PillButton::standard("quit", t("settings.quit"))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx));
+        let check_for_updates = self.switch(
+            "check-for-updates",
+            t("settings.check_for_updates"),
+            launcher,
+            |launcher| &mut launcher.check_for_updates,
+        );
 
         section("section-behaviour", t("settings.app_behaviour"))
             .when(window.window_controls().minimize, |section| {
                 section.child(labelled(t("settings.close"), close))
             })
+            .child(check_for_updates)
             .child(h_flex().child(quit))
     }
 
@@ -520,7 +535,7 @@ impl LauncherSettings {
             .child(h_flex().child(open))
     }
 
-    fn about(cx: &App) -> Div {
+    fn about(&self, cx: &App) -> Div {
         let palette = tokens::palette(cx);
         let licence = PillButton::accent("licence", t("settings.about_license_link"))
             .width(tokens::ABOUT_COLUMN)
@@ -555,6 +570,8 @@ impl LauncherSettings {
             .child(text!(t("settings.disclaimer_text")))
             .child(licence)
             .child(collapse)
+            .child(div().h_px().bg(palette.stroke))
+            .child(app_update::about_block(&self.update, cx))
     }
 }
 
@@ -595,7 +612,7 @@ impl Render for LauncherSettings {
                     .px(tokens::PAGE_MARGIN_X)
                     .pb(tokens::PAGE_MARGIN_X)
                     .child(settings)
-                    .child(Self::about(cx)),
+                    .child(self.about(cx)),
             )
     }
 }

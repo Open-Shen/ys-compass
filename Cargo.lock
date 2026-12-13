@@ -1082,6 +1082,7 @@ dependencies = [
  "md-5 0.10.6",
  "open-shen-install",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5299,7 +5300,7 @@ dependencies = [
 
 [[package]]
 name = "open-shen-install"
-version = "0.2.2"
+version = "0.2.4"
 dependencies = [
  "aws-lc-rs",
  "rusqlite",
