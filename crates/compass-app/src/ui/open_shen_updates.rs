@@ -99,6 +99,7 @@ impl OpenShenUpdates {
         cx: &mut Context<'_, Self>,
     ) {
         let mut server_files = Vec::new();
+        let mut editions = Vec::new();
         for (part, check) in checks {
             if check.matched == Match::Latest {
                 self.report(part, game, cx);
@@ -117,13 +118,16 @@ impl OpenShenUpdates {
                 }
                 (Verdict::Due(version), Part::Client(edition)) => {
                     info!("{part:?} {version} is out");
-                    self.update_client(edition, game, cx);
+                    editions.push(edition);
                 }
             }
         }
 
         if !server_files.is_empty() {
             self.update_server(server_files, game, cx);
+        }
+        if !editions.is_empty() {
+            self.update_clients(editions, game, cx);
         }
 
         self.update_gm(cx);
@@ -150,7 +154,8 @@ impl OpenShenUpdates {
         });
     }
 
-    fn update_client(&mut self, edition: Edition, game: Option<Version>, cx: &mut App) {
+    /// One after another: both editions share the lock a launch takes.
+    fn update_clients(&mut self, editions: Vec<Edition>, game: Option<Version>, cx: &mut App) {
         if self.games_busy(cx) {
             info!("a game or job is running, so the client patch update waits for the next check");
             return;
@@ -160,11 +165,13 @@ impl OpenShenUpdates {
 
         let data_dir = self.store.read(cx).data_dir().to_owned();
         self.clients.push(runtime::spawn(cx, async move {
-            if let Err(error) = swap::update_client(&data_dir, edition, game).await {
-                warn!(
-                    "couldn't update the {} client patch: {error}",
-                    edition.as_str()
-                );
+            for edition in editions {
+                if let Err(error) = swap::update_client(&data_dir, edition, game).await {
+                    warn!(
+                        "couldn't update the {} client patch: {error}",
+                        edition.as_str()
+                    );
+                }
             }
         }));
     }
