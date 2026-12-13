@@ -1243,6 +1243,28 @@ lists every check nobody has run yet.
     Releases until the first file starts.
   - [ ] **In-app (Linux):** start an Official launch while a background server update downloads;
     the game starts as usual.
+- [x] **OS-12** Server without a game: with no install on show, the rail shows Server and Network,
+  which run on the launcher's own `[server]` settings, and the background update keeps the kept
+  server binary and resources current while there are no installs.
+  - [ ] **In-app (Linux):** with no installs, open Compass; the rail shows Server and Network.
+    Download the server files, set the HTTP port to 21001 in Settings and press Start; the server
+    starts on 21001 and `compass.toml` gains a `[server]` table holding it.
+  - [ ] **In-app (Windows):** same, on a machine with no game installed.
+  - [ ] **In-app (Linux):** with an Official install shown, the rail has no Server or Network; pick
+    Add an install; they show, with the `[server]` settings. Show the Official install again; they
+    hide.
+  - [ ] **In-app (Linux):** with no installs and Same network picked, start the server; the Network
+    page shares this machine's address on the `[server]` ports, and Allow New Accounts saves to
+    `[server]`.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with the server running and no installs, add an install in Local Server
+    mode and press Play; the launch is refused with "The Local Server is currently running without
+    an installation." and the rail keeps Server and Network. Restart starts it again on `[server]`.
+  - [ ] **In-app (Linux):** with no installs and an older server binary kept, open Compass; the
+    Server page shows Updating the Open Shen Server, and the log checks no client patch or GM.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with no installs and no server files kept, open Compass; the log shows
+    no autopatch request.
 
 ### NET: network
 
