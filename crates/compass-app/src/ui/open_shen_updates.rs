@@ -208,7 +208,9 @@ impl OpenShenUpdates {
 
     fn report(&mut self, part: Part, game: Option<Version>, cx: &mut Context<'_, Self>) {
         let Some(game) = game else {
-            warn!("the game version is unreadable, so {part:?} takes its latest");
+            if !self.store.read(cx).settings().installs.is_empty() {
+                warn!("the game version is unreadable, so {part:?} takes its latest");
+            }
             return;
         };
 
