@@ -16,7 +16,7 @@ compass-core = { path = "crates/compass-core" }
 dirs = "6"
 dunce = "1"
 embed-resource = "3"
-fischl = { git = "https://github.com/TwintailTeam/fischl-rs.git", rev = "5f2289d4832588ec27995460ba00dfe58446a2aa" }
+fischl = { git = "https://github.com/TwintailTeam/fischl-rs.git", rev = "1c5570ffdeb61ac1a2b3e2cc102623ce1fb8f910" }
 getrandom = "0.3"
 gpui-kit = "=0.12.0"
 if-addrs = "0.15"
