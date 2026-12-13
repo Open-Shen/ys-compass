@@ -611,10 +611,9 @@ impl Shell {
     /// Is the page in the rail for the install on show?
     fn shows(&self, page: Page, cx: &App) -> bool {
         match page {
-            Page::Server | Page::Network => shows_server(
-                shown_install(self.store.read(cx).settings()),
-                self.server_state,
-            ),
+            Page::Server | Page::Network => {
+                shows_server(self.store.read(cx).settings(), self.server_state)
+            }
             _ => true,
         }
     }
@@ -1602,11 +1601,12 @@ fn mode_key(settings: &Settings) -> Option<(InstallId, Lenient<ServerMode>)> {
     shown_install(settings).map(|install| (install.id.clone(), install.server_mode.clone()))
 }
 
-/// Server and Network show with no install on show, in Local server mode, or while it runs.
-fn shows_server(install: Option<&Install>, server: ServerState) -> bool {
+/// Server and Network show with no installs, in Local server mode, or while the server runs.
+fn shows_server(settings: &Settings, server: ServerState) -> bool {
     server == ServerState::Running
-        || install
-            .is_none_or(|install| install.server_mode == Lenient::Known(ServerMode::LocalServer))
+        || settings.installs.is_empty()
+        || shown_install(settings)
+            .is_some_and(|install| install.server_mode == Lenient::Known(ServerMode::LocalServer))
 }
 
 #[cfg(test)]
@@ -1685,25 +1685,34 @@ mod tests {
     }
 
     #[test]
-    fn server_and_network_show_without_an_install_in_local_server_mode_or_while_it_runs() {
-        let local = install(ServerMode::LocalServer);
-        let official = install(ServerMode::Official);
+    fn server_and_network_show_with_no_installs_in_local_server_mode_or_while_it_runs() {
+        let showing = |mode: ServerMode, shown: bool| {
+            let install = install(mode);
+            let mut settings = Settings::default();
+            if shown {
+                settings.launcher.install = Some(install.id.clone());
+            }
+            settings.installs.push(install);
+            settings
+        };
+        let none = Settings::default();
+        let local = showing(ServerMode::LocalServer, true);
+        let official = showing(ServerMode::Official, true);
+        let adding = showing(ServerMode::LocalServer, false);
 
-        assert!(shows_server(None, ServerState::Stopped), "no install");
+        assert!(shows_server(&none, ServerState::Stopped), "no installs");
+        assert!(shows_server(&local, ServerState::Stopped), "local server");
+        assert!(!shows_server(&official, ServerState::Stopped), "official");
         assert!(
-            shows_server(Some(&local), ServerState::Stopped),
-            "local server"
+            !shows_server(&adding, ServerState::Stopped),
+            "installs listed, adding another"
         );
         assert!(
-            !shows_server(Some(&official), ServerState::Stopped),
-            "official"
-        );
-        assert!(
-            shows_server(Some(&official), ServerState::Running),
+            shows_server(&official, ServerState::Running),
             "the server runs"
         );
         assert!(
-            shows_server(None, ServerState::Running),
+            shows_server(&adding, ServerState::Running),
             "the server runs, adding an install"
         );
     }
