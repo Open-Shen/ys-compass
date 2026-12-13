@@ -123,7 +123,7 @@ bound to `127.0.0.1` while the network method (`005`) is Local only, frp or play
 reach it on loopback) and to `0.0.0.0` for the direct methods,
 metrics off, the admin gRPC API on `127.0.0.1` at the install's admin port (22400 by default)
 with a 32-byte random token Compass keeps in
-its settings and passes through the environment. `[sdk] auto_create` is on only for Local only;
+its settings and writes inline. `[sdk] auto_create` is on only for Local only;
 any other method takes it from the install's "Allow new accounts" setting, off by default, since
 Open Shen's `ADMINISTRATION.md` says never to enable it on a server untrusted users can reach.
 Behind frp or playit every player arrives from `127.0.0.1`, so Compass raises the per-address
@@ -137,8 +137,10 @@ and `--server`.
 The installer (v0.2.6 on) writes its own `open-shen.toml` at install time, with the admin token
 inline so the server runs without Compass, and keeps its sha256 as `server_config_sha256` in its
 state. Compass takes a file with that hash as its own, as if it had written it, and rewrites it
-from its settings on Start. Start checks the ports the file that will run binds before it writes
-or places anything, so a server already running on its own keeps its file.
+from its settings on Start or an Offline launch. Compass writes the token inline and the file
+owner-only (0600 on Unix), so every file it writes, the adopted one included, also runs on its
+own. Start and an Offline launch check the ports of both the file that will run and the one on
+disk before they write or place anything, so a server already running on its own keeps its file.
 
 **Keys.** The Open Shen release archive ships the stock `resources/keys/`, but autopatch's `/bin`
 serves only the bare binary, so a Compass download has no keys. Compass places them itself with
@@ -287,20 +289,22 @@ as the `gm` stream since 12-11-2026 (`008`, item 7); "GM panel download" below h
   `allow_new_accounts`, admin token (32 random bytes as hex, never in `Debug`). The integration task embeds it in the
   install settings.
 - `config::open_shen_toml(settings, resources, method)` is the one function that writes the file,
-  the installer's `server_config::open_shen_toml` with `AdminToken::Env`. `ServerSettings`,
+  the installer's `server_config::open_shen_toml` with `AdminToken::Inline`. `ServerSettings`,
   `Method` and the region and host rules are that crate's too.
   An advertised IP goes to `[gate] advertise_host`, a host name to `advertise_domain`; an
   unspecified IP, a bad name or port 0 is a `ConfigError`; Local only ignores both advertise
   fields. `config::listeners(text)` lists each listener's address from the file and
   `config::busy_listener` returns the first one another program holds; on Windows it also binds
-  the port's wildcard address, since Windows lets a loopback bind succeed beside another
-  program's `0.0.0.0` (`probes`). `config::write_guarded` writes it only
+  the port's wildcard address for a loopback listener and loopback for a wildcard one, since
+  Windows lets the two bind side by side (`probes`). `config::busy_port` probes the listeners of
+  the file that will run and of the `open-shen.toml` on disk, for Start, an Offline launch and the
+  background server update. `config::write_guarded` writes it only
   over a file whose sha256 is the last one Compass wrote, through a temp file and a rename, and
   returns the new hash, which the caller stores at once. A file whose hash is the installer's
   `server_config_sha256` counts as Compass's own (`is_own`, unit tested; the state lookup isn't). `config::bound_ports` reads the HTTP and
-  game ports back from a hand-edited file. The admin token goes in through
-  `OPEN_SHEN_ADMIN_TOKEN`, which the server refuses to start without, so the spawn must always
-  set it.
+  game ports back from a hand-edited file. Start still sets `OPEN_SHEN_ADMIN_TOKEN` to the same
+  token, for a hand-edited file that names `token_env`, which the server refuses to start
+  without.
 - `stop::StopPlan::new(os, config_text)`: the bytes to send once (Ctrl+U then Ctrl+C on Unix,
   Ctrl+C alone on Windows, where a first Ctrl+C at a typed line only clears it), `key_gap` (150 ms)
   between them so the line editor reads each key on its own, the 2 s after

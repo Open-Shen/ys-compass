@@ -822,11 +822,28 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with the `open-shen.toml` installer v0.2.6 wrote (its sha256 in
     `installer-state.toml` as `server_config_sha256`), set the region to `friends` and the HTTP port
     to 18080 in Compass, then press Start; the file now has Compass's header, that region and port
-    and `token_env` instead of the inline token, and the server reaches Ready on 18080.
+    and the admin token from `compass.toml` inline, and the server reaches Ready on 18080.
   - [ ] **In-app (Windows):** same.
   - [ ] **In-app (Linux):** with the server started on its own from the installer's
     `open-shen.toml`, press Start; the page names the busy port, nothing is spawned, the file keeps
     its bytes and last-modified time, and the server still starts on its own once stopped.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with the server started on its own from the installer's
+    `open-shen.toml` and Compass's HTTP, game and admin ports set to 18080, 22202 and 22401, press
+    Start; the page names a port the running server holds, nothing is spawned, and the file keeps
+    its bytes and last-modified time.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with the installer's untouched `open-shen.toml` and Offline mode, press
+    Play; the file now has Compass's header and the admin token from `compass.toml` inline, and
+    the game reaches the local server.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** after Compass's Start, Stop it, then run `open-shen --config
+    open-shen.toml` from the server's folder with `OPEN_SHEN_ADMIN_TOKEN` unset; the server reaches
+    Ready, and `open-shen.toml` is mode 0600.
+  - [ ] **In-app (Windows):** same, with `open-shen.exe`, without the mode.
+  - [ ] **In-app (Linux):** with a newer server release out and the server started on its own from
+    an `open-shen.toml` on ports other than Compass's, wait for the background check; the log says
+    the update waits for the busy port, and nothing is downloaded until that server stops.
   - [ ] **In-app (Windows):** same.
   - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
     `shutdown requested` and the server exits 0.
