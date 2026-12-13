@@ -1864,7 +1864,7 @@ mod tests {
 
         assert_eq!(
             restart_target(&settings, Some(listed.clone()), None),
-            Some(listed.clone()),
+            Some(listed),
             "listed"
         );
         assert_eq!(
