@@ -17,6 +17,7 @@ Type=Application
 Name=YS Compass
 Exec=ys-compass
 Icon=ys-compass
+StartupWMClass=ys-compass
 Categories=Game;
 DESKTOP
 

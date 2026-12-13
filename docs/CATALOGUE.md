@@ -371,6 +371,13 @@ lists every check nobody has run yet.
     combo with Orca's review keys (Tab skips it); Orca reads the `RUST_LOG` note after the level.
   - [ ] **In-app (Windows):** Save Logs saves to the Downloads known folder, a second press adds
     ` (2)`, and picking Debug logs DEBUG lines without a restart.
+- [ ] **APP-10** App icon: the Open Shen logo marks the exe, the window and the desktop entry.
+  - [ ] **In-app (Windows):** Explorer shows the logo on `ys-compass.exe`, and the running window
+    shows it in its taskbar button and Alt+Tab.
+  - [ ] **In-app (Linux):** integrate the AppImage with Gear Lever; the app menu entry shows the
+    logo, and under Wayland the running window's taskbar entry shows it too.
+  - [ ] **In-app (Linux):** under an X11 session, the running window's taskbar entry shows the
+    logo.
 
 ### GAME: installs and jobs
 

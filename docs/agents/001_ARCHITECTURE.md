@@ -159,8 +159,9 @@ instance starts it only once it holds the lock, so a second launch never prompts
   replaces the assets of the existing release. No signing; `appimagetool` is a pinned release
   checked against its sha256.
 - Release builds: `x86_64-pc-windows-msvc` with `windows_subsystem = "windows"` in release;
-  `x86_64-unknown-linux-gnu` as a bare binary plus an AppImage. The Windows icon and manifest
-  through `winresource` and the AppImage both wait on `assets/icon/`. The installer's
+  `x86_64-unknown-linux-gnu` as a bare binary plus an AppImage. `compass-app`'s `build.rs`
+  embeds `windows/ys-compass.ico` as icon 1 through `embed-resource`, which gpui loads for the
+  window; the AppImage and the X11 window use `assets/icon/ys-compass.png`. The installer's
   `scripts/appimage.sh` hardcodes the installer's name, so Compass keeps its own copy with its own
   name. Assets are named for the autopatch stream (`000`, "Decisions").
 - Self-update (phase 7): read `/manifest/compass/<platform>` from autopatch, compare, download
