@@ -23,6 +23,9 @@ mod shell;
 mod theme;
 pub(crate) mod tokens;
 
+#[cfg(target_os = "linux")]
+use std::sync::Arc;
+
 use compass_core::settings::Launcher;
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::*;
@@ -139,8 +142,19 @@ fn window_options(store: &Entity<SettingsStore>, cx: &App) -> WindowOptions {
         is_resizable: false,
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some(APP_ID.to_owned()),
+        #[cfg(target_os = "linux")]
+        icon: Some(window_icon()),
         ..TitleBar::window_options()
     }
+}
+
+/// The icon X11 reads; Wayland matches `APP_ID` to the desktop file's `StartupWMClass`.
+#[cfg(target_os = "linux")]
+fn window_icon() -> Arc<image::RgbaImage> {
+    let png = include_bytes!("../../../../assets/icon/ys-compass.png");
+    let icon = image::load_from_memory(png).expect("the bundled icon is a PNG");
+
+    Arc::new(icon.to_rgba8())
 }
 
 /// The saved profile when the work area holds it, else Small, shrunk to the work area if needed.
@@ -158,6 +172,12 @@ mod tests {
     use gpui_kit::{px, size};
 
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_bundled_icon_decodes_at_256_px() {
+        assert_eq!(window_icon().dimensions(), (256, 256));
+    }
 
     #[test]
     fn the_window_opens_at_the_saved_profile_if_the_work_area_holds_it() {

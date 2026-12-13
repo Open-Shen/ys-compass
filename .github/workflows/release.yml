@@ -51,12 +51,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: cp THIRD-PARTY-NOTICES.md ys-compass-THIRD-PARTY-NOTICES.md
       - if: runner.os == 'Linux'
-        run: |
-          if [[ -f assets/icon/ys-compass.png ]]; then
-            scripts/appimage.sh "target/release/${{ matrix.bin }}" "${{ matrix.asset }}.AppImage"
-          else
-            echo "::warning::No assets/icon/ys-compass.png, so no AppImage in this release."
-          fi
+        run: scripts/appimage.sh "target/release/${{ matrix.bin }}" "${{ matrix.asset }}.AppImage"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.asset }}

@@ -22,7 +22,7 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
   `alacritty_terminal` and `gpui-pre-linux` (Apache-2.0), Selawik and Space Mono (OFL), Fluent UI
   System Icons (MIT) and Font Awesome Free (CC BY 4.0).
 - `assets/fonts/`: Selawik and Space Mono, with their OFL licences, for embedding.
-- `assets/icon/`: The app icon, `ys-compass.svg` and its 512 px `ys-compass.png` for the AppImage.
+- `assets/icon/`: The app icon, `ys-compass.png` at 256 px, for the AppImage and the X11 window.
 - `assets/icons/`: The Fluent and Font Awesome SVG glyphs the UI uses, with their licences, and
   `caption/`, the minimize and close glyphs drawn for Compass.
 - `docs/CATALOGUE.md`: Features and their in-app checks.

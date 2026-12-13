@@ -152,15 +152,15 @@ instance starts it only once it holds the lock, so a second launch never prompts
   action by commit; only the release job can write.
 - Release (`.github/workflows/release.yml`, on a `v*` tag): runs the `compass-core` and
   `compass-app` tests, builds both targets on their own runners and attaches
-  `ys-compass-windows-x86.exe`, `ys-compass-linux-x86` and `ys-compass-THIRD-PARTY-NOTICES.md` to
-  a GitHub release, plus `ys-compass-linux-x86.AppImage` when `assets/icon/ys-compass.png` exists
-  (`scripts/appimage.sh` needs the icon; the job warns when it's missing), which carries the
-  notices in `usr/share/doc/ys-compass/`. A tag with a `-` is a pre-release, and a re-run
+  `ys-compass-windows-x86.exe`, `ys-compass-linux-x86`, `ys-compass-linux-x86.AppImage` and
+  `ys-compass-THIRD-PARTY-NOTICES.md` to a GitHub release; the AppImage carries the notices in
+  `usr/share/doc/ys-compass/`. A tag with a `-` is a pre-release, and a re-run
   replaces the assets of the existing release. No signing; `appimagetool` is a pinned release
   checked against its sha256.
 - Release builds: `x86_64-pc-windows-msvc` with `windows_subsystem = "windows"` in release;
-  `x86_64-unknown-linux-gnu` as a bare binary plus an AppImage. The Windows icon and manifest
-  through `winresource` and the AppImage both wait on `assets/icon/`. The installer's
+  `x86_64-unknown-linux-gnu` as a bare binary plus an AppImage. `compass-app`'s `build.rs`
+  embeds `windows/ys-compass.ico` as icon 1 through `embed-resource`, which gpui loads for the
+  window; the AppImage and the X11 window use `assets/icon/ys-compass.png`. The installer's
   `scripts/appimage.sh` hardcodes the installer's name, so Compass keeps its own copy with its own
   name. Assets are named for the autopatch stream (`000`, "Decisions").
 - Self-update (phase 7): read `/manifest/compass/<platform>` from autopatch, compare, download
