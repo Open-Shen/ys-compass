@@ -1853,6 +1853,7 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 [[package]]
 name = "fischl"
 version = "2.0.0"
+source = "git+https://github.com/TwintailTeam/fischl-rs.git?rev=5f2289d4832588ec27995460ba00dfe58446a2aa#5f2289d4832588ec27995460ba00dfe58446a2aa"
 dependencies = [
  "hdiffpatch-rs",
  "prost",
@@ -1860,7 +1861,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tracing",
  "ttarchive",
 ]
 
@@ -3387,7 +3387,7 @@ dependencies = [
 [[package]]
 name = "hdiffpatch-rs"
 version = "2.0.0"
-source = "git+https://github.com/TwintailTeam/hdiffpatch-rs.git?rev=d58f4553b7d45acccd0b8e3b57badc26b9b04b6e#d58f4553b7d45acccd0b8e3b57badc26b9b04b6e"
+source = "git+https://github.com/TwintailTeam/hdiffpatch-rs.git?branch=master#d58f4553b7d45acccd0b8e3b57badc26b9b04b6e"
 dependencies = [
  "blake3",
  "bzip2",
@@ -7713,7 +7713,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 [[package]]
 name = "ttarchive"
 version = "1.0.0"
-source = "git+https://github.com/TwintailTeam/ttarchive.git?rev=4d9d864664885522a2f529c02e0d5a46c204424c#4d9d864664885522a2f529c02e0d5a46c204424c"
+source = "git+https://github.com/TwintailTeam/ttarchive.git?branch=main#0ffad84efd1151852d59f82d6ff477909a268461"
 
 [[package]]
 name = "ttf-parser"

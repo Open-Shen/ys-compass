@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["vendor/fischl", "vendor/gpui-pre-linux"]
+exclude = ["vendor/gpui-pre-linux"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,7 +15,7 @@ anyhow = "1"
 base64 = "0.22"
 compass-core = { path = "crates/compass-core" }
 dirs = "6"
-fischl = { path = "vendor/fischl" }
+fischl = { git = "https://github.com/TwintailTeam/fischl-rs.git", rev = "5f2289d4832588ec27995460ba00dfe58446a2aa" }
 getrandom = "0.3"
 gpui-kit = "=0.12.0"
 if-addrs = "0.15"
