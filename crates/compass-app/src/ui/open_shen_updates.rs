@@ -29,7 +29,7 @@ pub(crate) struct OpenShenUpdates {
     throttle: Throttle,
     check: Option<Task<()>>,
     clients: Vec<RuntimeTask<()>>,
-    /// Each part and game told about once a session.
+    /// Each part and game told about once a session, both client editions as one.
     reported: Vec<(Part, Version)>,
     /// Kept files that match no release, logged once a session.
     foreign: Vec<Part>,
@@ -191,12 +191,16 @@ impl OpenShenUpdates {
             return;
         };
 
-        warn!("no {part:?} release fits game {game}, so the kept one stays");
-        if self.reported.contains(&(part, game)) {
+        warn!("no {part:?} release names game {game}, so its latest stands in");
+        let key = match part {
+            Part::Client(_) => Part::Client(Edition::Patch),
+            other => other,
+        };
+        if self.reported.contains(&(key, game)) {
             return;
         }
 
-        self.reported.push((part, game));
+        self.reported.push((key, game));
         cx.emit(NoFit { part, game });
     }
 
@@ -231,15 +235,15 @@ async fn check_all(
 
     let mut checks = Vec::new();
     for part in Part::ALL {
-        match update::check(part, data_dir.clone(), game).await {
-            Ok(Some(check)) => checks.push((part, check)),
-            Ok(None) => {}
-            Err(error) => warn!("couldn't check {part:?} for an update: {error}"),
         if mixed && matches!(part, Part::Client(_)) {
             info!("the installs run games {versions:?}, so {part:?} waits for a launch");
             continue;
         }
 
+        match update::check(part, data_dir.clone(), game).await {
+            Ok(Some(check)) => checks.push((part, check)),
+            Ok(None) => {}
+            Err(error) => warn!("couldn't check {part:?} for an update: {error}"),
         }
     }
 
