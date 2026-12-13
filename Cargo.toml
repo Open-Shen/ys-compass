@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["vendor/gpui-pre-linux"]
 
 [workspace.package]
 version = "0.1.0"
@@ -46,7 +45,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shel
 winreg = "0.56"
 
 [patch.crates-io]
-gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
+gpui-pre-linux = { git = "https://github.com/Open-Shen/gpui-pre-linux.git", rev = "31a3625e1ecbe44210100a7f8eb5a4e9203ccbf9" }
 
 # BeautifulRust's lints/lints.toml, minus the [lib] doc lints that fight comments.md and the
 # casts lint that GPUI pixel maths trips on every line.
