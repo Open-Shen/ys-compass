@@ -819,6 +819,15 @@ lists every check nobody has run yet.
     reaches Ready.
   - [ ] **In-app (Linux):** hand-edit `open-shen.toml`, then start the server; the file is
     unchanged afterwards.
+  - [ ] **In-app (Linux):** with the `open-shen.toml` installer v0.2.6 wrote (its sha256 in
+    `installer-state.toml` as `server_config_sha256`), set the region to `friends` and the HTTP port
+    to 18080 in Compass, then press Start; the file now has Compass's header, that region and port
+    and `token_env` instead of the inline token, and the server reaches Ready on 18080.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with the server started on its own from the installer's
+    `open-shen.toml`, press Start; the page names the busy port, nothing is spawned, the file keeps
+    its bytes and last-modified time, and the server still starts on its own once stopped.
+  - [ ] **In-app (Windows):** same.
   - [x] **In-app (Linux):** with text typed at the prompt, press Stop; the log shows
     `shutdown requested` and the server exits 0.
   - [ ] **In-app (Linux):** type Ctrl+C at an empty prompt; the page switches to Stopping, Stop
