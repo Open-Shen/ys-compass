@@ -354,6 +354,15 @@ fn place(
     let game_version = version_folder(game);
     let config = game.folder().join(PATCH_CONFIG);
     let chainload = patch_config::unlisted_chainload(&config, &mods.chainload)?;
+
+    // A patch over the game's own original is taken over, with a copy kept aside.
+    let prior = astrolabe::sha256_file(&astrolabe_file(game))
+        .ok()
+        .filter(|_| has_listed_original(game));
+    if prior.is_some() {
+        copy_foreign_aside(game)?;
+    }
+
     files.swap = Some(PatchSwap {
         client_sha256: astrolabe::sha256_file(client)?,
         game_version: game_version.clone(),
@@ -363,20 +372,24 @@ fn place(
 
     let backup = backup_root.join(&game_version);
     fs::create_dir_all(&backup)?;
-    let live = astrolabe_file(game);
-    let before = astrolabe::sha256_file(&live).ok();
-    // A patch the installer left over the game's own original is taken over, not refused.
-    let prior = before.clone().filter(|_| has_listed_original(game));
     if let Err(error) =
         astrolabe::patch_game(game.folder(), client, &backup, prior.as_deref(), &log_note)
     {
-        // Refused before the swap: a kept record would make every later launch a leftover.
-        if astrolabe::sha256_file(&live).ok() == before {
+        // Refused before any write: a kept record would make every later launch a leftover.
+        if matches!(
+            error,
+            open_shen_install::Error::NotAGame
+                | open_shen_install::Error::OutsideGame(_)
+                | open_shen_install::Error::ForeignBackup(_)
+                | open_shen_install::Error::TwoOriginals(..)
+        ) {
             files.swap = None;
             save(files, persist)?;
         }
+
         return Err(error.into());
     }
+
     astrolabe::back_up(game.folder(), &backup)?;
     for entry in &chainload {
         patch_config::set_chainload_in_file(&config, entry, Change::Add)?;
@@ -1538,6 +1551,49 @@ mod tests {
             bench.path("AstrolabeOrig.dll").is_file(),
             "their original stays"
         );
+    }
+
+    #[test]
+    fn a_foreign_dll_taken_over_is_kept_aside() {
+        let bench = Bench::new();
+        bench.list_astrolabe(ORIGINAL);
+        fs::write(bench.path(PLUGINS_ASTROLABE), FOREIGN).expect("foreign");
+        fs::write(bench.path("AstrolabeOrig.dll"), ORIGINAL).expect("the game's original");
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+
+        try_stage(&bench, &plan, &mut files).expect("stages");
+        bench.settle(&mut files);
+
+        bench.assert_vanilla();
+        assert_eq!(bench.aside(PLUGINS_ASTROLABE), FOREIGN, "never deleted");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_swap_that_fails_after_writing_the_original_keeps_its_record() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let bench = Bench::new();
+        let plugins = bench.path("GenshinImpact_Data/Plugins");
+        let mode = |mode| fs::set_permissions(&plugins, fs::Permissions::from_mode(mode));
+        let plan = bench.open_shen_plan();
+        let mut files = LaunchFiles::default();
+
+        mode(0o555).expect("read-only Plugins");
+        let staged = try_stage(&bench, &plan, &mut files);
+        mode(0o755).expect("writable Plugins");
+
+        assert!(
+            matches!(staged, Err(LaunchFilesError::Patch(_))),
+            "{staged:?}"
+        );
+        assert!(files.swap.is_some(), "record kept: {files:?}");
+
+        bench.settle(&mut files);
+
+        bench.assert_vanilla();
+        assert!(files.is_clean(), "record cleared: {files:?}");
     }
 
     #[test]
