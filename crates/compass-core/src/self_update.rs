@@ -319,21 +319,9 @@ mod tests {
     fn each_os_and_arch_runs_as_its_own_package() {
         let exe = PathBuf::from("/opt/ys-compass/ys-compass");
         let appimage = PathBuf::from("/home/me/AppImages/ys_compass.appimage");
-        let mount = PathBuf::from("/tmp/.mount_ys_comAbCd");
-        let mounted = mount.join("usr/bin/ys-compass");
         let running = |os, arch, appimage: Option<&PathBuf>| {
             running_from(os, arch, exe.clone(), appimage.cloned(), None)
         };
-        let from_mount = |appimage: &Path, appdir: &Path, exe: &Path| {
-            running_from(
-                "linux",
-                "x86_64",
-                exe.to_owned(),
-                Some(appimage.to_owned()),
-                Some(appdir.to_owned()),
-            )
-        };
-
         assert_eq!(
             running("windows", "x86_64", None),
             Some(Running { package: Package::Exe, path: exe.clone() }),
@@ -344,6 +332,38 @@ mod tests {
             Some(Running { package: Package::Binary, path: exe.clone() }),
             "a bare binary"
         );
+        assert_eq!(
+            running("linux", "x86_64", Some(&appimage)),
+            Some(Running { package: Package::Binary, path: exe.clone() }),
+            "an APPIMAGE leaked with no APPDIR"
+        );
+        assert_eq!(running("linux", "aarch64", None), None, "no arm64 stream");
+        assert_eq!(
+            running("windows", "aarch64", None),
+            None,
+            "no Windows arm64 stream"
+        );
+        assert_eq!(running("macos", "x86_64", None), None, "no macOS stream");
+    }
+
+    // The paths are Unix ones, which Windows doesn't call absolute.
+    #[cfg(unix)]
+    #[test]
+    fn an_appimage_runs_as_its_own_package_only_from_its_mount() {
+        let exe = PathBuf::from("/opt/ys-compass/ys-compass");
+        let appimage = PathBuf::from("/home/me/AppImages/ys_compass.appimage");
+        let mount = PathBuf::from("/tmp/.mount_ys_comAbCd");
+        let mounted = mount.join("usr/bin/ys-compass");
+        let from_mount = |appimage: &Path, appdir: &Path, exe: &Path| {
+            running_from(
+                "linux",
+                "x86_64",
+                exe.to_owned(),
+                Some(appimage.to_owned()),
+                Some(appdir.to_owned()),
+            )
+        };
+
         assert_eq!(
             from_mount(&appimage, &mount, &mounted),
             Some(Running { package: Package::AppImage, path: appimage.clone() }),
@@ -360,11 +380,6 @@ mod tests {
             "an empty APPIMAGE"
         );
         assert_eq!(
-            running("linux", "x86_64", Some(&appimage)),
-            Some(Running { package: Package::Binary, path: exe.clone() }),
-            "an APPIMAGE leaked with no APPDIR"
-        );
-        assert_eq!(
             from_mount(&appimage, Path::new("/tmp/.mount_HeroicXyZ"), &exe),
             Some(Running { package: Package::Binary, path: exe.clone() }),
             "another AppImage's APPIMAGE and APPDIR leaked to a bare binary"
@@ -374,13 +389,6 @@ mod tests {
             Some(Running { package: Package::Binary, path: exe.clone() }),
             "an empty APPDIR"
         );
-        assert_eq!(running("linux", "aarch64", None), None, "no arm64 stream");
-        assert_eq!(
-            running("windows", "aarch64", None),
-            None,
-            "no Windows arm64 stream"
-        );
-        assert_eq!(running("macos", "x86_64", None), None, "no macOS stream");
     }
 
     #[test]
