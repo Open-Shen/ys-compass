@@ -47,7 +47,7 @@ listen = "127.0.0.1:22400"
 
 [[admin.tokens]]
 name = "compass"
-token_env = "OPEN_SHEN_ADMIN_TOKEN"
+token = "unused"
 permissions = "*"
 
 [dbgate.database]

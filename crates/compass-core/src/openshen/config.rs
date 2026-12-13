@@ -42,7 +42,7 @@ pub enum WriteOutcome {
     HandEdited,
 }
 
-/// The installer's `open-shen.toml`, with the admin token left to `ADMIN_TOKEN_ENV`.
+/// The installer's `open-shen.toml`, with the admin token inline so it runs without Compass.
 pub fn open_shen_toml(
     settings: &ServerSettings,
     resources: &Path,
@@ -52,7 +52,7 @@ pub fn open_shen_toml(
         settings,
         resources,
         method,
-        AdminToken::Env,
+        AdminToken::Inline,
     )?)
 }
 
@@ -299,10 +299,9 @@ mod tests {
             table.contains_key("dbgate") && table.contains_key("game"),
             "dbgate and game"
         );
-        assert!(
-            !text.contains("unused"),
-            "the admin token never reaches the file"
-        );
+        let token = &table["admin"]["tokens"][0];
+        assert_eq!(token["token"].as_str(), Some("unused"), "the admin token");
+        assert!(token.get("token_env").is_none(), "set exactly one");
     }
 
     #[test]
@@ -407,6 +406,30 @@ mod tests {
             ),
             "Compass's last write still counts"
         );
+    }
+
+    #[test]
+    fn a_file_compass_wrote_with_the_token_in_the_environment_gets_it_inline() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        let resources = Path::new("res.zip");
+        let env = server_config::open_shen_toml(
+            &settings(),
+            resources,
+            Method::LocalOnly,
+            AdminToken::Env,
+        )
+        .expect("valid settings");
+        fs::write(&path, &env).expect("older file");
+
+        let inline = generate(&settings(), "res.zip");
+        let last_sha256 = sha256_hex(env.as_bytes());
+        let written = write_guarded(&path, &inline, Some(&last_sha256)).expect("write");
+        assert!(
+            matches!(written, WriteOutcome::Written { .. }),
+            "{written:?}"
+        );
+        assert_eq!(fs::read_to_string(&path).expect("readable"), inline);
     }
 
     #[test]
