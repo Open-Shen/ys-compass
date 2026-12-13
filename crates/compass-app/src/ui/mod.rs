@@ -23,6 +23,7 @@ mod shell;
 mod theme;
 pub(crate) mod tokens;
 
+#[cfg(target_os = "linux")]
 use std::sync::Arc;
 
 use compass_core::settings::Launcher;
@@ -141,15 +142,14 @@ fn window_options(store: &Entity<SettingsStore>, cx: &App) -> WindowOptions {
         is_resizable: false,
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some(APP_ID.to_owned()),
+        #[cfg(target_os = "linux")]
         icon: Some(window_icon()),
         ..TitleBar::window_options()
     }
 }
 
-/// The window icon, which only X11 reads.
-///
-/// Wayland matches `APP_ID` to the desktop entry.
-/// Windows takes icon 1 from the exe.
+/// The icon X11 reads; Wayland matches `APP_ID` to the desktop file's `StartupWMClass`.
+#[cfg(target_os = "linux")]
 fn window_icon() -> Arc<image::RgbaImage> {
     let png = include_bytes!("../../../../assets/icon/ys-compass.png");
     let icon = image::load_from_memory(png).expect("the bundled icon is a PNG");
@@ -174,7 +174,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_bundled_icon_decodes() {
+    #[cfg(target_os = "linux")]
+    fn the_bundled_icon_decodes_at_256_px() {
         assert_eq!(window_icon().dimensions(), (256, 256));
     }
 

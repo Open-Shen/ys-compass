@@ -152,10 +152,9 @@ instance starts it only once it holds the lock, so a second launch never prompts
   action by commit; only the release job can write.
 - Release (`.github/workflows/release.yml`, on a `v*` tag): runs the `compass-core` and
   `compass-app` tests, builds both targets on their own runners and attaches
-  `ys-compass-windows-x86.exe`, `ys-compass-linux-x86` and `ys-compass-THIRD-PARTY-NOTICES.md` to
-  a GitHub release, plus `ys-compass-linux-x86.AppImage` when `assets/icon/ys-compass.png` exists
-  (`scripts/appimage.sh` needs the icon; the job warns when it's missing), which carries the
-  notices in `usr/share/doc/ys-compass/`. A tag with a `-` is a pre-release, and a re-run
+  `ys-compass-windows-x86.exe`, `ys-compass-linux-x86`, `ys-compass-linux-x86.AppImage` and
+  `ys-compass-THIRD-PARTY-NOTICES.md` to a GitHub release; the AppImage carries the notices in
+  `usr/share/doc/ys-compass/`. A tag with a `-` is a pre-release, and a re-run
   replaces the assets of the existing release. No signing; `appimagetool` is a pinned release
   checked against its sha256.
 - Release builds: `x86_64-pc-windows-msvc` with `windows_subsystem = "windows"` in release;
