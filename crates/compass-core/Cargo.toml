@@ -9,7 +9,6 @@ publish.workspace = true
 base64 = { workspace = true }
 dunce = { workspace = true }
 fischl = { workspace = true }
-getrandom = { workspace = true }
 if-addrs = { workspace = true }
 igd-next = { workspace = true }
 md-5 = { workspace = true }

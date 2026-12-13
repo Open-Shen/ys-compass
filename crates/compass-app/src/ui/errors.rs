@@ -5,7 +5,7 @@ use compass_core::game::{GameError, LaunchFilesError, LaunchRefusal};
 use compass_core::hyp::HypError;
 use compass_core::jobs::JobError;
 use compass_core::mods::ModsError;
-use compass_core::openshen::config::ConfigError;
+use compass_core::openshen::config::{ConfigError, SettingsError};
 use compass_core::openshen::local::KeysError;
 use compass_core::openshen::offline::OfflineError;
 use compass_core::openshen::{AddressError, ServerAddress, hosted};
@@ -152,13 +152,15 @@ fn offline_error_text(error: &OfflineError) -> String {
         }
         #[cfg(not(windows))]
         OfflineError::WineserverRunning(_) => t("game_settings.wineserver_running"),
-        OfflineError::Config(ConfigError::Region(region)) => {
+        OfflineError::Config(ConfigError::Settings(SettingsError::Region(region))) => {
             tf("server.error_region", &[("region", region)])
         }
-        OfflineError::Config(ConfigError::AdvertiseHost(host)) => {
+        OfflineError::Config(ConfigError::Settings(SettingsError::AdvertiseHost(host))) => {
             tf("server.error_advertise_host", &[("host", host)])
         }
-        OfflineError::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+        OfflineError::Config(ConfigError::Settings(SettingsError::AdvertisePort)) => {
+            t("server.error_advertise_port")
+        }
         OfflineError::Config(ConfigError::Io(_)) => t("server.error_files"),
         OfflineError::Registry(_) => t("launch.offline_failed"),
         OfflineError::Keys(error) => keys_error_text(error),

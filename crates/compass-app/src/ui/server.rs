@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use compass_core::game::Version;
 use compass_core::network::{Method, Ports};
-use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
+use compass_core::openshen::config::{
+    self, ADMIN_TOKEN_ENV, ConfigError, Listener, SettingsError, WriteOutcome,
+};
 use compass_core::openshen::local::{
     self, DownloadFailure, DownloadProgress, KeysError, LocalError, ServerFile, ServerPaths,
 };
@@ -1105,13 +1107,15 @@ enum StartFailure {
 impl StartFailure {
     fn describe(&self) -> String {
         match self {
-            Self::Config(ConfigError::Region(region)) => {
+            Self::Config(ConfigError::Settings(SettingsError::Region(region))) => {
                 tf("server.error_region", &[("region", region)])
             }
-            Self::Config(ConfigError::AdvertiseHost(host)) => {
+            Self::Config(ConfigError::Settings(SettingsError::AdvertiseHost(host))) => {
                 tf("server.error_advertise_host", &[("host", host)])
             }
-            Self::Config(ConfigError::AdvertisePort) => t("server.error_advertise_port"),
+            Self::Config(ConfigError::Settings(SettingsError::AdvertisePort)) => {
+                t("server.error_advertise_port")
+            }
             Self::Keys(error) => keys_error_text(error),
             Self::PortBusy(listener, port) => tf(
                 "server.port_busy",
