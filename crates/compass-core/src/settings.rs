@@ -24,7 +24,7 @@ pub const SETTINGS_FILE: &str = "compass.toml";
 const PORTABLE_MARKER: &str = "portable";
 
 #[cfg(unix)]
-const OWNER_ONLY: u32 = 0o600;
+pub(crate) const OWNER_ONLY: u32 = 0o600;
 
 const PORTABLE_DATA_DIR: &str = "ys-compass-data";
 const APP_DIR: &str = "ys-compass";

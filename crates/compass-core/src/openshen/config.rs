@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use super::stop::Os;
 use super::{DEFAULT_GAME_PORT, ServerSettings, to_hex};
 use crate::network::{Method, Ports};
+#[cfg(unix)]
+use crate::settings::OWNER_ONLY;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -115,6 +117,12 @@ fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
 
     let written = File::create(&temp)
         .and_then(|mut file| {
+            // It holds the admin token.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                file.set_permissions(fs::Permissions::from_mode(OWNER_ONLY))?;
+            }
             file.write_all(contents)?;
             file.sync_all()
         })
@@ -418,6 +426,19 @@ mod tests {
         assert_eq!(fs::read_to_string(&old).expect("readable"), "a = 1\n");
         let names = fs::read_dir(dir.path()).expect("listable").count();
         assert_eq!(names, 2, "a temp file was left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_written_file_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        write_guarded(&path, "a = 1\n", None).expect("write");
+
+        let mode = fs::metadata(&path).expect("metadata").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
