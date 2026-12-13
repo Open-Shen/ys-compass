@@ -504,6 +504,17 @@ impl ServerPage {
         self.config_exists = self.paths.config().is_file();
     }
 
+    fn install_folder(&self, cx: &App) -> Option<PathBuf> {
+        let install = self.install.as_ref()?;
+        let settings = self.store.read(cx).settings();
+        let found = settings
+            .installs
+            .iter()
+            .find(|found| &found.id == install)?;
+
+        Some(found.folder.clone())
+    }
+
     fn server_settings(&self, install: &InstallId, cx: &App) -> Option<ServerSettings> {
         let settings = self.store.read(cx).settings();
         let found = settings
@@ -889,7 +900,14 @@ impl ServerPage {
     }
 
     fn start_download(&mut self, cx: &mut Context<'_, Self>) {
-        if self.download.is_some() {
+        // An Offline launch may have downloaded them since the page last looked.
+        self.check_files();
+        self.download_files(self.missing.clone(), cx);
+    }
+
+    /// Downloads `files` for the shown install's game version, replacing any already there.
+    pub(crate) fn download_files(&mut self, files: Vec<ServerFile>, cx: &mut Context<'_, Self>) {
+        if self.download.is_some() || files.is_empty() {
             return;
         }
 
@@ -906,9 +924,7 @@ impl ServerPage {
             return;
         };
 
-        // An Offline launch may have downloaded them since the page last looked.
-        self.check_files();
-        let files = self.missing.clone();
+        let folder = self.install_folder(cx);
         let paths = self.paths.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let (progress, mut progress_watch) = watch::channel(DownloadProgress::default());
@@ -925,7 +941,15 @@ impl ServerPage {
                         ControlFlow::Continue(())
                     }
                 };
-                let _ = done.send(local::download_all(files, &paths, report).await);
+                let game = match folder {
+                    Some(folder) => {
+                        let read =
+                            tokio::task::spawn_blocking(move || games::game_version(&folder));
+                        read.await.ok().flatten()
+                    }
+                    None => None,
+                };
+                let _ = done.send(local::download_all(files, game, &paths, report).await);
             }
         });
         let watch_progress = cx.spawn(async move |page, cx| {
@@ -1090,6 +1114,7 @@ pub(crate) fn describe_download_failure(error: &LocalError) -> String {
         DownloadFailure::Network => t("server.download_error_network"),
         DownloadFailure::Damaged => t("server.download_error_damaged"),
         DownloadFailure::NotExecutable => t("server.download_error_executable"),
+        DownloadFailure::NoFit => t("server.download_no_fit"),
         DownloadFailure::Other => t("server.download_error_other"),
     }
 }

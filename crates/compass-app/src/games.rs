@@ -1764,21 +1764,22 @@ async fn plan_and_fetch(
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
     };
 
+    let version = if plan.edition.is_some() || plan.gm_overlay {
+        let game = game.clone();
+        let version = tokio::task::spawn_blocking(move || game.installed_version()).await;
+        version.ok().and_then(Result::ok).flatten()
+    } else {
+        None
+    };
+
     let client = match plan.edition {
-        Some(edition) => Some(fetch_client(data_dir, edition).await?),
+        Some(edition) => Some(fetch_client(data_dir, edition, version).await?),
         None => None,
     };
 
     plan.mods.kept_gm_overlay = Some(gm::gm_file(data_dir));
 
-    let gm_fits = plan.gm_overlay && {
-        let game = game.clone();
-        let version = tokio::task::spawn_blocking(move || game.installed_version()).await;
-        gm::fits(
-            install.region.known(),
-            version.ok().and_then(Result::ok).flatten(),
-        )
-    };
+    let gm_fits = plan.gm_overlay && gm::fits(install.region.known(), version);
     if gm_fits {
         gm_wanted.send(()).ok();
         if let Some(panel) = gm::for_launch(data_dir, &install.id.0, cancelled).await {
@@ -1816,7 +1817,9 @@ async fn prepare_offline(
     };
 
     if !missing.is_empty() {
-        let downloaded = download_server(&paths, missing.clone(), step, cancelled).await;
+        let folder = install.folder.clone();
+        let game = tokio::task::spawn_blocking(move || game_version(&folder)).await?;
+        let downloaded = download_server(&paths, missing.clone(), game, step, cancelled).await;
         reregister_installer(install, data_dir, &paths, missing).await;
         downloaded?;
     }
@@ -1858,6 +1861,7 @@ async fn prepare_offline(
 async fn download_server(
     paths: &ServerPaths,
     files: Vec<ServerFile>,
+    game: Option<Version>,
     step: &watch::Sender<Option<LaunchStep>>,
     cancelled: &watch::Receiver<bool>,
 ) -> Result<(), LaunchError> {
@@ -1876,7 +1880,7 @@ async fn download_server(
     };
 
     step.send_replace(Some(LaunchStep::Server(DownloadProgress::default())));
-    let downloaded = local::download_all(files, paths, report).await;
+    let downloaded = local::download_all(files, game, paths, report).await;
     step.send_replace(None);
 
     if *cancelled.borrow() {
@@ -2364,6 +2368,15 @@ pub(crate) fn region_install(installs: &[Install], region: Region) -> Option<&In
     installs
         .iter()
         .find(|install| install.region.known() == Some(&region))
+}
+
+/// The game version of the install in `folder`, none when it can't be read.
+pub(crate) fn game_version(folder: &Path) -> Option<Version> {
+    game::Install::open(folder)
+        .ok()?
+        .installed_version()
+        .ok()
+        .flatten()
 }
 
 /// The install on show: the picked one while it's listed, the region's first once it's removed.

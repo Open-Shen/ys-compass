@@ -5,12 +5,12 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use open_shen_install::config::LATEST;
-use open_shen_install::net::Stream;
 use open_shen_install::{keys, locations, paths};
 use tracing::info;
 
 use super::autopatch::{self, AutopatchError};
+use super::update::{self, Part};
+use crate::game::Version;
 use crate::settings;
 
 const CONFIG_FILE: &str = "open-shen.toml";
@@ -50,6 +50,8 @@ pub enum DownloadFailure {
     Damaged,
     /// The binary landed but couldn't be made executable.
     NotExecutable,
+    /// No release fits the installed game version.
+    NoFit,
     Other,
 }
 
@@ -76,6 +78,7 @@ impl LocalError {
                 }
                 _ => DownloadFailure::Other,
             },
+            Self::Autopatch(AutopatchError::NoFit) => DownloadFailure::NoFit,
             Self::Autopatch(_) => DownloadFailure::Other,
         }
     }
@@ -85,6 +88,15 @@ impl LocalError {
 pub enum ServerFile {
     Binary,
     Resources,
+}
+
+impl ServerFile {
+    pub const fn part(self) -> Part {
+        match self {
+            Self::Binary => Part::Server,
+            Self::Resources => Part::Resources,
+        }
+    }
 }
 
 /// How far a `download_all` has come: the file under way, none while the manifest loads.
@@ -179,22 +191,29 @@ fn is_executable(_: &Path) -> bool {
     true
 }
 
-/// Downloads the latest release of `file` to its place in `paths`.
+/// Downloads the newest release of `file` that fits `game` to its place in `paths`.
 ///
 /// `progress` gets the bytes so far and the total when known, and can cancel.
 pub async fn download(
     file: ServerFile,
+    game: Option<Version>,
     paths: &ServerPaths,
     progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<(), LocalError> {
-    let stream = match file {
-        ServerFile::Binary => Stream::Bin,
-        ServerFile::Resources => Stream::Resources,
-    };
+    let part = file.part();
     let dest = paths.path(file).to_owned();
 
-    let manifest = autopatch::fetch_manifest(stream).await?;
-    autopatch::download(stream, LATEST.to_owned(), manifest, dest.clone(), progress).await?;
+    let listing = update::listing(part).await?;
+    let release = update::pick(&listing, game, part.fit()).ok_or(AutopatchError::NoFit)?;
+    let version = release.version.clone();
+    autopatch::download(
+        part.stream(),
+        version,
+        listing.manifest,
+        dest.clone(),
+        progress,
+    )
+    .await?;
 
     // Autopatch serves the bare binary, without the execute bit a release archive keeps.
     #[cfg(unix)]
@@ -212,12 +231,13 @@ pub async fn download(
 /// Downloads each of `files` in turn, stopping at the first failure or when `progress` breaks.
 pub async fn download_all(
     files: Vec<ServerFile>,
+    game: Option<Version>,
     paths: &ServerPaths,
     progress: impl Fn(DownloadProgress) -> ControlFlow<()> + Clone + Send + 'static,
 ) -> Result<(), LocalError> {
     for file in files {
         let progress = progress.clone();
-        download(file, paths, move |done, total| {
+        download(file, game, paths, move |done, total| {
             progress(DownloadProgress { file: Some(file), done, total })
         })
         .await?;
@@ -382,6 +402,11 @@ mod tests {
             install(open_shen_install::Error::Cancelled).failure(),
             DownloadFailure::Other,
             "cancelled"
+        );
+        assert_eq!(
+            LocalError::Autopatch(AutopatchError::NoFit).failure(),
+            DownloadFailure::NoFit,
+            "no fit"
         );
         let executable = LocalError::Executable {
             path: PathBuf::from("open-shen"),

@@ -4,14 +4,14 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use open_shen_install::astrolabe::sha256_file;
-use open_shen_install::config::LATEST;
-use open_shen_install::net::Stream;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 use super::Edition;
 use super::autopatch::{self, AutopatchError};
+use super::update::{self, Fit, Part};
+use crate::game::Version;
 
 const CLIENT_DIR: &str = "client";
 const BACKUP_DIR: &str = "astrolabe";
@@ -66,15 +66,19 @@ pub fn known_clients(data_dir: &Path) -> Vec<String> {
     known
 }
 
-/// Downloads the latest patch of `edition` unless the kept one is it.
+/// Downloads the newest patch of `edition` that fits `game`, unless the kept one is it.
 ///
-/// With autopatch unreachable, the kept one is used.
-pub async fn fetch_client(data_dir: &Path, edition: Edition) -> Result<PathBuf, AutopatchError> {
+/// With autopatch unreachable or no release fitting, the kept one is used.
+pub async fn fetch_client(
+    data_dir: &Path,
+    edition: Edition,
+    game: Option<Version>,
+) -> Result<PathBuf, AutopatchError> {
     let _one_at_a_time = FETCHING.lock().await;
     let path = client_file(data_dir, edition);
-    let stream = Stream::Client(edition);
-    let manifest = match autopatch::fetch_manifest(stream).await {
-        Ok(manifest) => manifest,
+    let part = Part::Client(edition);
+    let listing = match update::listing(part).await {
+        Ok(listing) => listing,
         Err(error) if path.is_file() => {
             warn!("using the kept client patch, the manifest didn't come: {error}");
             return Ok(path);
@@ -82,26 +86,35 @@ pub async fn fetch_client(data_dir: &Path, edition: Edition) -> Result<PathBuf, 
         Err(error) => return Err(error),
     };
 
-    let latest = manifest
-        .release(LATEST)
-        .map(|release| release.sha256.clone());
+    let Some(release) = update::pick(&listing, game, Fit::Game).cloned() else {
+        if path.is_file() {
+            warn!("using the kept client patch, no release fits game {game:?}");
+            return Ok(path);
+        }
+        return Err(AutopatchError::NoFit);
+    };
+
     let kept = path.clone();
     let kept_sha = autopatch::blocking(move || sha256_file(&kept).ok()).await?;
-    if let (Some(latest), Some(kept)) = (&latest, &kept_sha)
-        && latest.eq_ignore_ascii_case(kept)
-    {
+    if kept_sha.is_some_and(|kept| release.sha256.eq_ignore_ascii_case(&kept)) {
         return Ok(path);
     }
 
-    info!("downloading the {} client patch", edition.as_str());
+    info!(
+        "downloading the {} client patch {}",
+        edition.as_str(),
+        release.version
+    );
     let dest = path.clone();
-    autopatch::download(stream, LATEST.to_owned(), manifest, dest, |_, _| {
-        ControlFlow::Continue(())
-    })
+    autopatch::download(
+        part.stream(),
+        release.version,
+        listing.manifest,
+        dest,
+        |_, _| ControlFlow::Continue(()),
+    )
     .await?;
-    if let Some(latest) = latest {
-        remember(data_dir, &latest).await;
-    }
+    remember(data_dir, &release.sha256).await;
 
     Ok(path)
 }
