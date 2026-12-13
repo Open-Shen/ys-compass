@@ -378,6 +378,37 @@ lists every check nobody has run yet.
     logo, and under Wayland the running window's taskbar entry shows it too.
   - [ ] **In-app (Linux):** under an X11 session, the running window's taskbar entry shows the
     logo.
+- [ ] **APP-11** Self-update: a release build checks autopatch 30 s after start and every 6 hours,
+  offers a newer version in Collapse's "Update is Available!" dialog, downloads and verifies it,
+  swaps it in beside the running file and restarts into it.
+  - [ ] **In-app (Linux):** run an older release binary from a scratch folder; about 30 s in the
+    dialog shows Current Version and New Version, and the inbox gets an "Update to X is available!"
+    row. Remind Me Later closes it, and it doesn't open again this session.
+  - [ ] **In-app (Linux):** press Update Now; the dialog shows the progress and sizes, then "Version
+    has been updated to X!", and Compass exits and comes back as the new version. Only the new
+    binary is left beside it after the next check, with the old one's permissions.
+  - [ ] **In-app (Linux):** press Cancel mid-download; the dialog offers the update again and no
+    `.new` or `.new.part` file is left beside the binary.
+  - [ ] **In-app (Linux):** with a game started from Compass, a job running, or the Local server up,
+    Update Now is disabled and the reason shows under it; stopping that enables it again. A game
+    started during the download makes the swap refuse, and the game keeps running.
+  - [ ] **In-app (Linux):** from the AppImage while autopatch has no `linux-x86-appimage` platform,
+    the dialog offers Download Update, which opens the GitHub release page and replaces nothing.
+  - [ ] **In-app (Linux):** with the binary's folder read-only, Update Now says the folder can't be
+    written to and the running binary is untouched.
+  - [ ] **In-app (Linux):** turn off Automatically Check for Updates; a restart checks nothing. App
+    Settings' Check for Update still checks, and says "You are using the latest version." when it
+    is.
+  - [ ] **In-app (Linux):** swap in a new binary that exits with an error at once, or within 10 s
+    of starting; the old one is put back and started instead.
+  - [ ] **In-app (Linux):** start the bare binary from another AppImage app (its `APPIMAGE` set);
+    Compass updates its own binary and leaves the other app's file alone.
+  - [ ] **In-app (Linux):** with automatic checks off, turn them on; a check runs at once. With
+    them off, a leftover `.old` beside the binary is still deleted.
+  - [ ] **In-app (Linux):** press Play while "Version has been updated" shows (after Ctrl+Q closed
+    the dialog); the old binary is put back and the update is offered again with the reason.
+  - [ ] **In-app (Windows):** run an older release exe and press Update Now; the running exe is
+    renamed to `.old`, the new one starts, and the next check deletes the `.old` file.
 
 ### GAME: installs and jobs
 

@@ -3,6 +3,7 @@
 mod accent;
 mod add_install;
 mod add_mod;
+mod app_update;
 mod backdrop;
 pub(crate) mod components;
 mod errors;

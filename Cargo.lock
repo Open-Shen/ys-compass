@@ -1085,6 +1085,7 @@ dependencies = [
  "md-5 0.10.6",
  "open-shen-install",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",

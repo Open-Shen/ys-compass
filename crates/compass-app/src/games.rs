@@ -661,6 +661,20 @@ impl Games {
         !self.active.is_empty()
     }
 
+    /// Is any game starting, running or having its folder put back?
+    pub(crate) fn has_games(&self) -> bool {
+        !self.sessions.is_empty() || !self.settling.is_empty() || !self.waiting.is_empty()
+    }
+
+    pub(crate) fn has_removals(&self) -> bool {
+        !self.removing.is_empty()
+    }
+
+    /// Is GE-Proton or the GM panel downloading?
+    pub(crate) fn has_downloads(&self) -> bool {
+        self.runner_tasks.is_some() || self.gm_tasks.is_some()
+    }
+
     pub(crate) fn cancel_all(&self) {
         for job in self.active.values() {
             job.cancel.store(true, Ordering::Relaxed);

@@ -7,4 +7,5 @@ pub mod jobs;
 pub mod mods;
 pub mod network;
 pub mod openshen;
+pub mod self_update;
 pub mod settings;
