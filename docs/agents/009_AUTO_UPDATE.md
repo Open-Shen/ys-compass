@@ -180,3 +180,6 @@ waits for them. In-app: OS-11 in `docs/CATALOGUE.md`.
 - [12-13-2026] (13:08:20) Review fixes: best-effort matching with a `latest` fallback, `Foreign`
   kept files left alone, game version from Open Shen installs only, background server updates
   cancelled by Start and launches, the client patch held from fetch to copy, hashes cached.
+- [12-13-2026] (14:17:00) With no installs at all, the background check covers the kept server
+  binary and resources with no game version, and skips the client patch and GM (`to_check`;
+  design in `007_UI.md`, "Server without a game").

@@ -170,6 +170,8 @@ pub(crate) enum LaunchError {
     ServerNotReady,
     #[error("the Local server is running for {0}")]
     ServerInUse(String),
+    #[error("the Local server is running without an install")]
+    ServerInUseAlone,
     #[error("no origin tried for {0} answered with a server.json")]
     HostedUnreachable(ServerAddress),
     #[error("the game didn't start in time")]
@@ -917,21 +919,22 @@ impl Games {
         self.play_when_ready(install, ready, cx);
     }
 
-    /// Says a Local launch can't join the server another install started.
+    /// Says a Local launch can't join the server another install, or none, started.
     pub(crate) fn refuse_server_in_use(
         &mut self,
         install: &Install,
-        other: &InstallId,
+        other: Option<&InstallId>,
         cx: &mut Context<'_, Self>,
     ) {
-        let other = self
-            .listed(other, cx)
-            .map_or_else(|| other.0.clone(), |other| other.name);
-        warn!(
-            "not launching {}, the Local server runs for {other}",
-            install.name
-        );
-        let (name, error) = (install.name.clone(), LaunchError::ServerInUse(other));
+        let error = match other {
+            Some(other) => LaunchError::ServerInUse(
+                self.listed(other, cx)
+                    .map_or_else(|| other.0.clone(), |other| other.name),
+            ),
+            None => LaunchError::ServerInUseAlone,
+        };
+        warn!("not launching {}: {error}", install.name);
+        let name = install.name.clone();
         cx.emit(GamesEvent::LaunchFailed { name, error });
     }
 
@@ -1543,7 +1546,7 @@ impl Games {
 
     fn forget(&self, id: &InstallId, cx: &mut App) {
         self.store.update(cx, |store, cx| {
-            store.update_installs(|installs| installs.retain(|install| install.id != *id), cx);
+            store.update_settings(|settings| drop_install(settings, id), cx);
         });
     }
 }
@@ -2418,6 +2421,26 @@ pub(crate) fn settle_install(settings: &mut Settings) {
         region_install(&settings.installs, region).map(|install| install.id.clone());
 }
 
+/// Takes the install off the list.
+///
+/// The last one, on Local Server, leaves the launcher its server settings.
+pub(crate) fn drop_install(settings: &mut Settings, id: &InstallId) {
+    let Some(index) = settings
+        .installs
+        .iter()
+        .position(|install| install.id == *id)
+    else {
+        return;
+    };
+
+    let removed = settings.installs.remove(index);
+    if settings.installs.is_empty()
+        && removed.server_mode == Lenient::Known(ServerMode::LocalServer)
+    {
+        settings.server = removed.server;
+    }
+}
+
 /// Lists a new install of `region` in `folder` and shows it.
 pub(crate) fn add_install(
     settings: &mut Settings,
@@ -3041,6 +3064,37 @@ mod tests {
 
         settings.installs.retain(|install| install.id.0 != "cn-2");
         assert_eq!(shown(&settings), None, "the region has none left");
+    }
+
+    #[test]
+    fn the_last_local_server_install_leaves_the_launcher_its_server_settings() {
+        let local = |id: &str, http_port: u16| {
+            let mut install = listed_in(id, Region::Global);
+            install.server_mode = Lenient::Known(ServerMode::LocalServer);
+            install.server.http_port = http_port;
+            install
+        };
+        let mut settings = Settings {
+            installs: vec![local("global-1", 1), local("global-2", 2)],
+            ..Settings::default()
+        };
+        let launcher = settings.server.clone();
+
+        drop_install(&mut settings, &InstallId("global-1".to_owned()));
+        assert_eq!(settings.installs.len(), 1, "removed");
+        assert_eq!(settings.server, launcher, "one left keeps the launcher's");
+
+        drop_install(&mut settings, &InstallId("global-2".to_owned()));
+        assert!(settings.installs.is_empty(), "the last removed");
+        assert_eq!(settings.server.http_port, 2, "the last one's carried over");
+
+        let mut official = Settings {
+            installs: vec![listed_in("cn-3", Region::Cn)],
+            ..Settings::default()
+        };
+        let launcher = official.server.clone();
+        drop_install(&mut official, &InstallId("cn-3".to_owned()));
+        assert_eq!(official.server, launcher, "an Official one leaves it alone");
     }
 
     #[test]

@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Не удалось скачать Steam Linux Runtime.",
   "launch.save_as_mod": "Сохранить как мод",
   "launch.server_in_use": "Локальный сервер сейчас работает для {name}.",
+  "launch.server_in_use_alone": "Локальный сервер сейчас работает без установки.",
   "launch.server_not_ready": "Локальный сервер не запустился.",
   "launch.spawn_failed": "Не удалось запустить раннер.",
   "launch.stale_backup": "Обновление игры сделало недействительной резервную копию необходимого модуля. Удалите её, чтобы создать новую.",

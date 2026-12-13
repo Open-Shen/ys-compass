@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Steam Linux Runtime indirilemedi.",
   "launch.save_as_mod": "Mod olarak kaydet",
   "launch.server_in_use": "Yerel sunucu şu anda {name} için çalışıyor.",
+  "launch.server_in_use_alone": "Yerel sunucu şu anda bir kurulum olmadan çalışıyor.",
   "launch.server_not_ready": "Yerel sunucu başlamadı.",
   "launch.spawn_failed": "Çalıştırıcı başlatılamadı.",
   "launch.stale_backup": "Bir oyun güncellemesi, yedeklenmiş gerekli bir modülü geçersiz kıldı. Yeni bir yedek oluşturmak için eskisini atın.",

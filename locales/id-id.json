@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Tidak dapat mengunduh Steam Linux Runtime.",
   "launch.save_as_mod": "Simpan sebagai mod",
   "launch.server_in_use": "Server lokal sedang berjalan untuk {name}.",
+  "launch.server_in_use_alone": "Server lokal sedang berjalan tanpa instalasi.",
   "launch.server_not_ready": "Server lokal tidak dimulai.",
   "launch.spawn_failed": "Tidak dapat memulai runner.",
   "launch.stale_backup": "Pembaruan game membuat cadangan modul wajib tidak valid. Buang cadangan untuk membuat yang baru.",

@@ -29,6 +29,7 @@ pub(crate) fn launch_error_text(error: &LaunchError) -> String {
         LaunchError::Cancelled => t("job.cancelled"),
         LaunchError::ServerNotReady => t("launch.server_not_ready"),
         LaunchError::ServerInUse(other) => tf("launch.server_in_use", &[("name", other)]),
+        LaunchError::ServerInUseAlone => t("launch.server_in_use_alone"),
         LaunchError::HostedUnreachable(address) => hosted_unreachable_text(address),
         LaunchError::NeverStarted => t("launch.never_started"),
         LaunchError::NoRunner => t("launch.no_runner"),

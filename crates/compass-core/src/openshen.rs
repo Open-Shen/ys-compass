@@ -332,7 +332,7 @@ pub fn launch_args(
     Ok(vec!["--server".to_owned(), server])
 }
 
-/// The Local server settings Compass owns, embedded in an install's settings.
+/// The Local server settings Compass owns, one table per install and one for the launcher.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServerSettings {

@@ -444,3 +444,8 @@ Every locale needs native review.
 - launch.client_refused: new. launch.client_failed with the reason autopatch sent after a colon, in each locale's colon style (fr-fr " : ", ja-jp and zh-* full-width "："). `{reason}` is autopatch's own text, in English, such as "No release yet.", so it isn't translated and brings its own full stop.
 - server.download_refused: new, the Server page's and Offline's download error when autopatch sends a reason; "the server" is the Open Shen server program, as in server.download_error_executable.
 - Every locale needs native review.
+
+## Every locale: the Local Server without an installation
+
+- launch.server_in_use_alone: new. A Local Server launch is refused because the server is running on the launcher's own settings, started while no installation was listed. Worded like launch.server_in_use with "without an installation" in place of "for {name}". zh-cn and zh-tw reword it as "running, not linked to any installation" (正在运行，未关联任何安装 / 正在執行，未關聯任何安裝) instead of a literal "without"; check every locale reads as the server having no installation, not as one missing.
+- Every locale needs native review.

@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Steam Linux Runtime을 다운로드하지 못했습니다.",
   "launch.save_as_mod": "모드로 저장",
   "launch.server_in_use": "로컬 서버가 {name}용으로 실행 중입니다.",
+  "launch.server_in_use_alone": "로컬 서버가 설치 없이 실행 중입니다.",
   "launch.server_not_ready": "로컬 서버가 시작되지 않았습니다.",
   "launch.spawn_failed": "러너를 시작하지 못했습니다.",
   "launch.stale_backup": "게임 업데이트로 필수 모듈의 백업이 무효화되었습니다. 버리면 새 백업이 만들어집니다.",

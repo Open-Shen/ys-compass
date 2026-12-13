@@ -224,6 +224,7 @@
   "launch.runtime_failed": "Impossible de télécharger le Steam Linux Runtime.",
   "launch.save_as_mod": "Enregistrer comme mod",
   "launch.server_in_use": "Le serveur local est en cours d'exécution pour {name}.",
+  "launch.server_in_use_alone": "Le serveur local est en cours d'exécution sans installation.",
   "launch.server_not_ready": "Le serveur local n'a pas démarré.",
   "launch.spawn_failed": "Impossible de démarrer le runner.",
   "launch.stale_backup": "Une mise à jour du jeu a invalidé la sauvegarde d'un module requis. Supprimez-la pour en créer une nouvelle.",

@@ -22,7 +22,7 @@ use compass_core::network::{
 use compass_core::openshen::{
     DEFAULT_GAME_PORT, DEFAULT_HTTP_PORT, ServerSettings, generate_admin_token,
 };
-use compass_core::settings::{Install, InstallId, Lenient};
+use compass_core::settings::{InstallId, Lenient};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -343,7 +343,8 @@ struct Agent {
 
 /// The method running beside one Ready server.
 struct Run {
-    install: InstallId,
+    /// None while the server runs on the launcher's own settings.
+    install: Option<InstallId>,
     ports: Ports,
     method: Method,
     state: RunState,
@@ -530,19 +531,16 @@ impl NetworkPage {
         });
     }
 
-    /// The running install, or the one selected while it's stopped.
-    fn install<'a>(&'a self, cx: &'a App) -> Option<&'a Install> {
-        let id = match &self.run {
-            Some(run) => Some(&run.install),
+    /// The running install, or the one selected while it's stopped, none meaning the launcher's.
+    fn install<'a>(&'a self, cx: &'a App) -> Option<&'a InstallId> {
+        match &self.run {
+            Some(run) => run.install.as_ref(),
             None => self.server.read(cx).install(),
-        }?;
+        }
+    }
 
-        self.store
-            .read(cx)
-            .settings()
-            .installs
-            .iter()
-            .find(|install| &install.id == id)
+    fn server_settings<'a>(&'a self, cx: &'a App) -> Option<&'a ServerSettings> {
+        self.store.read(cx).settings().server_of(self.install(cx))
     }
 
     /// The running server's ports, or the selected install's while it's stopped.
@@ -551,12 +549,9 @@ impl NetworkPage {
             return run.ports;
         }
 
-        self.install(cx).map_or(
+        self.server_settings(cx).map_or(
             Ports { http: DEFAULT_HTTP_PORT, game: DEFAULT_GAME_PORT },
-            |install| Ports {
-                http: install.server.http_port,
-                game: install.server.game_port,
-            },
+            |server| Ports { http: server.http_port, game: server.game_port },
         )
     }
 
@@ -565,18 +560,16 @@ impl NetworkPage {
         change: impl FnOnce(&mut ServerSettings),
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(id) = self.install(cx).map(|install| install.id.clone()) else {
-            return;
-        };
         if self.server.read(cx).busy() {
             return;
         }
 
+        let install = self.install(cx).cloned();
         self.store.update(cx, |store, cx| {
-            store.update_installs(
-                |installs| {
-                    if let Some(found) = installs.iter_mut().find(|install| install.id == id) {
-                        change(&mut found.server);
+            store.update_settings(
+                |settings| {
+                    if let Some(server) = settings.server_of_mut(install.as_ref()) {
+                        change(server);
                     }
                 },
                 cx,
@@ -669,7 +662,7 @@ impl NetworkPage {
         let server = server.read(cx);
         let ready = server
             .ready()
-            .map(|(install, ports)| (install.clone(), ports));
+            .map(|(install, ports)| (install.cloned(), ports));
         let locked = server.busy();
         if locked != self.locked {
             self.locked = locked;
@@ -690,7 +683,7 @@ impl NetworkPage {
         }
     }
 
-    fn start_run(&mut self, install: InstallId, ports: Ports, cx: &mut Context<'_, Self>) {
+    fn start_run(&mut self, install: Option<InstallId>, ports: Ports, cx: &mut Context<'_, Self>) {
         let network = self.network(cx);
         let method = network.method;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -833,10 +826,8 @@ impl NetworkPage {
             .store
             .read(cx)
             .settings()
-            .installs
-            .iter()
-            .find(|candidate| candidate.id == install)
-            .is_some_and(|found| needs_restart(&found.server, &advertised));
+            .server_of(install.as_ref())
+            .is_some_and(|server| needs_restart(server, &advertised));
         if !stale {
             return;
         }
@@ -844,14 +835,11 @@ impl NetworkPage {
         info!("advertising {} from the next start", reach.game);
         run.restart_for = Some(reach.http.to_string());
         self.store.update(cx, |store, cx| {
-            store.update_installs(
-                |installs| {
-                    let found = installs
-                        .iter_mut()
-                        .find(|candidate| candidate.id == install);
-                    if let Some(found) = found {
-                        found.server.advertise_host = Some(advertised.advertise_host);
-                        found.server.advertise_port = advertised.advertise_port;
+            store.update_settings(
+                |settings| {
+                    if let Some(server) = settings.server_of_mut(install.as_ref()) {
+                        server.advertise_host = Some(advertised.advertise_host);
+                        server.advertise_port = advertised.advertise_port;
                     }
                 },
                 cx,
@@ -1340,9 +1328,9 @@ impl NetworkPage {
             .into_any_element()
     }
 
-    /// The switch for the running or selected install, off for anyone not yet known.
+    /// The switch for the running or selected install's server, off for anyone not yet known.
     fn render_accounts(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
-        let allowed = self.install(cx)?.server.allow_new_accounts;
+        let allowed = self.server_settings(cx)?.allow_new_accounts;
         let label = t("network.allow_new_accounts");
         let page = cx.weak_entity();
         let switch = ToggleSwitch::new(

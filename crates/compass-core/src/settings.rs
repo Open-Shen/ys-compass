@@ -54,6 +54,8 @@ pub struct Settings {
     pub launcher: Launcher,
     pub installs: Vec<Install>,
     pub network: Lenient<NetworkSettings>,
+    /// The Local server's settings while no install is on show, for a machine that only hosts.
+    pub server: ServerSettings,
     /// Keys this version doesn't know, written back so a downgrade doesn't lose them.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -355,7 +357,7 @@ where
 }
 
 impl Settings {
-    /// Reads the settings file.
+    /// Reads the settings file, writing back a `[server]` table it lacks.
     ///
     /// `None` when it doesn't exist yet.
     pub fn load(path: &Path) -> Result<Option<Self>, SettingsError> {
@@ -365,18 +367,25 @@ impl Settings {
             Err(source) => return Err(SettingsError::Io { path: path.to_owned(), source }),
         };
 
-        toml::from_str(&text)
-            .map(|mut settings: Self| {
-                // Before dunce, Windows folders were saved verbatim, as `\\?\C:\...`.
-                for install in &mut settings.installs {
-                    install.folder = dunce::simplified(&install.folder).to_path_buf();
-                }
-                Some(settings)
-            })
-            .map_err(|source| SettingsError::Parse {
-                path: path.to_owned(),
-                source: Box::new(source),
-            })
+        let mut settings: Self = toml::from_str(&text).map_err(|source| SettingsError::Parse {
+            path: path.to_owned(),
+            source: Box::new(source),
+        })?;
+
+        // Before dunce, Windows folders were saved verbatim, as `\\?\C:\...`.
+        for install in &mut settings.installs {
+            install.folder = dunce::simplified(&install.folder).to_path_buf();
+        }
+
+        // Its default draws a new admin token on every load until one is saved.
+        let lacks_server = text
+            .parse::<toml::Table>()
+            .is_ok_and(|table| !table.contains_key("server"));
+        if lacks_server && let Err(error) = settings.save(path) {
+            warn!("couldn't save the new [server] table: {error}");
+        }
+
+        Ok(Some(settings))
     }
 
     /// Writes the settings to a temp file beside `path`, then renames it over `path`.
@@ -406,6 +415,25 @@ impl Settings {
         sync_parent(path).map_err(io_error)?;
 
         Ok(())
+    }
+
+    /// The server settings of `install`, or the launcher's own for none.
+    pub fn server_of(&self, install: Option<&InstallId>) -> Option<&ServerSettings> {
+        let Some(id) = install else {
+            return Some(&self.server);
+        };
+
+        let found = self.installs.iter().find(|install| install.id == *id)?;
+        Some(&found.server)
+    }
+
+    pub fn server_of_mut(&mut self, install: Option<&InstallId>) -> Option<&mut ServerSettings> {
+        let Some(id) = install else {
+            return Some(&mut self.server);
+        };
+
+        let found = self.installs.iter_mut().find(|install| install.id == *id)?;
+        Some(&mut found.server)
     }
 }
 
@@ -651,6 +679,7 @@ mod tests {
                 frps_address: "frps.example.org".to_owned(),
                 ..NetworkSettings::default()
             }),
+            server: ServerSettings { game_port: 22102, ..ServerSettings::default() },
             extra: toml::Table::new(),
         };
 
@@ -935,14 +964,31 @@ mod tests {
 
         let missing = Settings::load(&path).unwrap();
         fs::write(&path, "").unwrap();
-        let empty = Settings::load(&path).unwrap();
+        let empty = Settings::load(&path).unwrap().expect("an empty file loads");
+        // Each default draws its own admin token.
+        let defaults = Settings {
+            server: ServerSettings {
+                admin_token: empty.server.admin_token.clone(),
+                ..ServerSettings::default()
+            },
+            ..Settings::default()
+        };
 
         assert_eq!(missing, None, "no file is the first start");
-        assert_eq!(
-            empty,
-            Some(Settings::default()),
-            "an empty file is all defaults"
-        );
+        assert_eq!(empty, defaults, "an empty file is all defaults");
+    }
+
+    #[test]
+    fn a_file_without_the_server_table_keeps_one_admin_token_across_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher]\nlanguage = \"ja-jp\"\n").unwrap();
+
+        let first = Settings::load(&path).unwrap().unwrap();
+        let second = Settings::load(&path).unwrap().unwrap();
+
+        assert_eq!(first.server.admin_token, second.server.admin_token);
+        assert_eq!(second.launcher.language, "ja-jp", "the rest kept");
     }
 
     #[test]
@@ -1161,6 +1207,52 @@ mod tests {
             Launcher::default().region,
             Lenient::Known(Region::Global),
             "first start"
+        );
+    }
+
+    #[test]
+    fn the_server_table_is_optional_and_survives_a_save() {
+        let missing: Settings = toml::from_str("[launcher]\n").unwrap();
+        assert_eq!(
+            missing.server.http_port,
+            ServerSettings::default().http_port,
+            "no table"
+        );
+
+        let loaded: Settings = toml::from_str("[server]\nhttp_port = 8080\n").unwrap();
+        assert_eq!(loaded.server.http_port, 8080, "loaded");
+        let saved: Settings = toml::from_str(&toml::to_string(&loaded).unwrap()).unwrap();
+        assert_eq!(saved.server, loaded.server, "saved");
+    }
+
+    #[test]
+    fn server_of_reads_the_install_or_the_launchers_own_for_none() {
+        let id = InstallId("global-1".to_owned());
+        let mut settings = Settings::default();
+        settings.server.http_port = 1;
+        settings
+            .installs
+            .push(Install { id: id.clone(), ..Install::default() });
+        settings.installs[0].server.http_port = 2;
+
+        let port = |settings: &Settings, install| {
+            settings.server_of(install).map(|server| server.http_port)
+        };
+        assert_eq!(port(&settings, None), Some(1), "launcher");
+        assert_eq!(port(&settings, Some(&id)), Some(2), "install");
+        let gone = InstallId("global-2".to_owned());
+        assert_eq!(port(&settings, Some(&gone)), None, "removed install");
+
+        settings.server_of_mut(None).expect("launcher").http_port = 3;
+        settings
+            .server_of_mut(Some(&id))
+            .expect("install")
+            .http_port = 4;
+        assert_eq!(settings.server.http_port, 3, "launcher, saved");
+        assert_eq!(settings.installs[0].server.http_port, 4, "install, saved");
+        assert!(
+            settings.server_of_mut(Some(&gone)).is_none(),
+            "removed install, mutably"
         );
     }
 }
