@@ -16,6 +16,7 @@ mod launcher_settings;
 mod mods;
 mod network;
 mod notifications;
+mod open_shen_updates;
 mod play;
 mod remove_install;
 mod repair;

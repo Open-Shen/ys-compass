@@ -576,7 +576,7 @@ impl Games {
     }
 
     /// Reads as running once the download starts, so finding the kept panel current stays quiet.
-    fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
         // Turned back on before the stopped download noticed, so it carries on.
         if let Some(tasks) = &self.gm_tasks {
             tasks.stop.store(false, Ordering::Relaxed);

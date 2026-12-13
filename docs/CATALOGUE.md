@@ -1193,6 +1193,30 @@ lists every check nobody has run yet.
   - [x] **In-app (Linux):** with `Plugins/Astrolabe.dll` deleted after the dialog opened, Save
     as Mod shows "Unable to add the mod." and opens nothing.
   - [ ] **In-app (Windows):** the first four.
+- [ ] **OS-11** Open Shen auto-update: on opening and on refocus (at most every 15 minutes),
+  Compass replaces a kept server binary, resource pack, client patch or GM panel with the newest
+  release that fits the shown install's game version, and keeps it when none fits.
+  - [ ] **In-app (Linux):** with an older server binary kept, an Open Shen install shown and the
+    server stopped, open Compass; the Server page shows Updating the Open Shen Server with a
+    progress bar, Start stays disabled until it ends, then the server starts on the new binary.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** with an older `client/patch/Astrolabe.dll` kept, open Compass; the
+    kept file becomes the newest release for 7.2.0 and its sha256 lands in `fetched.sha256`.
+  - [ ] **In-app (Linux):** with the Local server running, refocus Compass after 15 minutes; no
+    server download starts, and one starts on the first check after the server stops.
+  - [ ] **In-app (Linux):** with a game running, refocus Compass after 15 minutes; no client
+    patch download starts.
+  - [ ] **In-app (Linux):** alt-tab away and back several times within a minute; the log shows
+    one check, from opening.
+  - [ ] **In-app (Linux):** with every install on Official, or Automatically Check for Updates
+    off, open Compass; the log shows no autopatch request and nothing is downloaded.
+  - [ ] **In-app (Linux):** on a scratch install whose `config.ini` reads `game_version=7.3.0`,
+    open Compass; the kept client patch stays, and the notifications sheet reads "No release
+    supports game version 7.3.0 yet. The installed version is kept." once a session.
+  - [ ] **In-app (Linux):** on that 7.3.0 install with no client patch kept, Start Game in
+    Hosted reads "No client patch release supports this game version." and nothing is swapped.
+  - [ ] **In-app (Linux):** start an Official launch while a background server update downloads;
+    the game starts as usual.
 
 ### NET: network
 

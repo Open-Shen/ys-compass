@@ -1,0 +1,212 @@
+//! Keeps the Open Shen files Compass holds current, checked on opening and on refocus.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use compass_core::game::Version;
+use compass_core::openshen::local::ServerFile;
+use compass_core::openshen::update::{self, Part, Throttle, Verdict, Why};
+use compass_core::openshen::{Edition, ServerMode, gm, swap};
+use compass_core::settings::Lenient;
+use gpui_kit::{App, Context, Entity, EventEmitter, Task};
+use tracing::{info, warn};
+
+use super::server::ServerPage;
+use crate::games::{self, Games};
+use crate::runtime::{self, RuntimeTask};
+use crate::store::SettingsStore;
+
+/// No release of `part` fits the shown install's game, so its kept file stays.
+pub(crate) struct NoFit {
+    pub(crate) part: Part,
+    pub(crate) game: Version,
+}
+
+pub(crate) struct OpenShenUpdates {
+    store: Entity<SettingsStore>,
+    games: Entity<Games>,
+    server: Entity<ServerPage>,
+    throttle: Throttle,
+    check: Option<Task<()>>,
+    clients: Vec<RuntimeTask<()>>,
+    /// Each part and game told about once a session.
+    reported: Vec<(Part, Version)>,
+}
+
+impl EventEmitter<NoFit> for OpenShenUpdates {}
+
+impl OpenShenUpdates {
+    pub(crate) fn new(
+        store: Entity<SettingsStore>,
+        games: Entity<Games>,
+        server: Entity<ServerPage>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let mut updates = Self {
+            store,
+            games,
+            server,
+            throttle: Throttle::default(),
+            check: None,
+            clients: Vec::new(),
+            reported: Vec::new(),
+        };
+        updates.check(Why::Opened, cx);
+
+        updates
+    }
+
+    /// Checks every kept file, unless checks are off, no install uses Open Shen or it's too soon.
+    pub(crate) fn check(&mut self, why: Why, cx: &mut Context<'_, Self>) {
+        let settings = self.store.read(cx).settings();
+        let open_shen = settings.installs.iter().any(|install| {
+            matches!(install.server_mode, Lenient::Known(mode) if mode != ServerMode::Official)
+        });
+
+        let wanted = settings.launcher.check_for_updates && open_shen && self.check.is_none();
+        if !wanted || !self.throttle.take(Instant::now(), why) {
+            return;
+        }
+
+        let data_dir = self.store.read(cx).data_dir().to_owned();
+        let folder = games::shown_install(settings).map(|install| install.folder.clone());
+        let run = runtime::spawn(cx, check_all(data_dir, folder));
+
+        self.check = Some(cx.spawn(async move |this, cx| {
+            let checked = run.await;
+            this.update(cx, |this, cx| {
+                this.check = None;
+                if let Ok((game, verdicts)) = checked {
+                    this.apply(game, verdicts, cx);
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn apply(
+        &mut self,
+        game: Option<Version>,
+        verdicts: Vec<(Part, Verdict)>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let mut server_files = Vec::new();
+        for (part, verdict) in verdicts {
+            match (verdict, part) {
+                (Verdict::Current, _) => {}
+                (Verdict::NoFit, _) => self.report(part, game, cx),
+                (Verdict::Due(version), Part::Server) => {
+                    info!("{part:?} {version} is out");
+                    server_files.push(ServerFile::Binary);
+                }
+                (Verdict::Due(version), Part::Resources) => {
+                    info!("{part:?} {version} is out");
+                    server_files.push(ServerFile::Resources);
+                }
+                (Verdict::Due(version), Part::Client(edition)) => {
+                    info!("{part:?} {version} is out");
+                    self.update_client(edition, game, cx);
+                }
+            }
+        }
+
+        if !server_files.is_empty() {
+            self.update_server(server_files, cx);
+        }
+
+        self.update_gm(cx);
+    }
+
+    /// Is a game starting, running or settling, or a job or removal under way?
+    fn games_busy(&self, cx: &App) -> bool {
+        let games = self.games.read(cx);
+        games.has_games() || games.has_jobs() || games.has_removals()
+    }
+
+    /// Runs the Server page's own download, its progress, claim and registry rehash included.
+    fn update_server(&self, files: Vec<ServerFile>, cx: &mut App) {
+        let server = self.server.read(cx);
+        if server.busy() || server.has_downloads() || self.games_busy(cx) {
+            info!("the server or a game is in use, so the server update waits for the next check");
+            return;
+        }
+
+        self.server
+            .update(cx, |page, cx| page.download_files(files, cx));
+    }
+
+    fn update_client(&mut self, edition: Edition, game: Option<Version>, cx: &mut App) {
+        if self.games_busy(cx) {
+            info!("a game or job is running, so the client patch update waits for the next check");
+            return;
+        }
+
+        self.clients.retain(|task| !task.is_finished());
+
+        let data_dir = self.store.read(cx).data_dir().to_owned();
+        self.clients.push(runtime::spawn(cx, async move {
+            if let Err(error) = swap::fetch_client(&data_dir, edition, game).await {
+                warn!(
+                    "couldn't update the {} client patch: {error}",
+                    edition.as_str()
+                );
+            }
+        }));
+    }
+
+    /// Refreshes a kept GM panel some install has on, as its switch does.
+    fn update_gm(&self, cx: &mut App) {
+        let store = self.store.read(cx);
+        let wanted = store
+            .settings()
+            .installs
+            .iter()
+            .any(|install| install.gm_overlay);
+        let kept = gm::gm_file(store.data_dir()).is_file();
+        if !wanted || !kept || self.games_busy(cx) || self.games.read(cx).has_downloads() {
+            return;
+        }
+
+        self.games.update(cx, Games::fetch_gm);
+    }
+
+    fn report(&mut self, part: Part, game: Option<Version>, cx: &mut Context<'_, Self>) {
+        let Some(game) = game else {
+            warn!("the game version is unreadable, so {part:?} keeps its file");
+            return;
+        };
+
+        warn!("no {part:?} release fits game {game}, so the kept one stays");
+        if self.reported.contains(&(part, game)) {
+            return;
+        }
+
+        self.reported.push((part, game));
+        cx.emit(NoFit { part, game });
+    }
+}
+
+/// Reads the shown install's game version, then checks each part kept in `data_dir`.
+async fn check_all(
+    data_dir: PathBuf,
+    folder: Option<PathBuf>,
+) -> (Option<Version>, Vec<(Part, Verdict)>) {
+    let game = match folder {
+        Some(folder) => tokio::task::spawn_blocking(move || games::game_version(&folder))
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+
+    let mut verdicts = Vec::new();
+    for part in Part::ALL {
+        match update::check(part, data_dir.clone(), game).await {
+            Ok(Some(verdict)) => verdicts.push((part, verdict)),
+            Ok(None) => {}
+            Err(error) => warn!("couldn't check {part:?} for an update: {error}"),
+        }
+    }
+
+    (game, verdicts)
+}

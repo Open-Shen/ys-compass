@@ -91,7 +91,7 @@ pub struct Launcher {
     pub background: Lenient<BackgroundSettings>,
     #[serde(deserialize_with = "or_default")]
     pub log_level: LogLevel,
-    /// Should Compass look for a newer version of itself at startup and every few hours?
+    /// Should Compass look for newer versions of itself and of the Open Shen files it keeps?
     pub check_for_updates: bool,
     #[serde(flatten)]
     pub extra: toml::Table,

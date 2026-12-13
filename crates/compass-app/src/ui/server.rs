@@ -1418,7 +1418,7 @@ impl ServerPage {
 
     /// Start, Stop and Restart always, as Game Repair keeps its buttons, plus the stop offers.
     fn render_actions(&self, offers: StopOffers, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let can_start = !self.busy() && self.missing.is_empty();
+        let can_start = !self.busy() && self.missing.is_empty() && self.download.is_none();
         let can_stop = matches!(self.phase, Phase::Starting | Phase::Ready);
 
         let start = PillButton::accent("server-start", t("server.start")).compact();
@@ -1552,7 +1552,7 @@ impl ServerPage {
     }
 
     fn render_console(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        if !self.missing.is_empty() && !self.is_running() {
+        if (!self.missing.is_empty() || self.download.is_some()) && !self.is_running() {
             return self.render_download(cx);
         }
 
@@ -1606,10 +1606,16 @@ impl ServerPage {
 
     fn render_download(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let palette = tokens::palette(cx);
+        let updating = self.missing.is_empty();
+        let title = if updating {
+            t("server.updating_title")
+        } else {
+            t("server.missing_title")
+        };
         let column = v_flex()
             .id("server-missing")
             .role(Role::Group)
-            .aria_label(t("server.missing_title"))
+            .aria_label(title.clone())
             .w_full()
             .max_w(tokens::DIALOG_MAX)
             .items_start()
@@ -1618,14 +1624,14 @@ impl ServerPage {
                 div()
                     .text_size(tokens::TEXT_SUBTITLE)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(text!(t("server.missing_title"))),
+                    .child(text!(title)),
             )
-            .child(
+            .children((!updating).then(|| {
                 div()
                     .text_size(tokens::TEXT_BODY)
                     .text_color(palette.text_secondary)
-                    .child(text!(t("server.missing_description"))),
-            );
+                    .child(text!(t("server.missing_description")))
+            }));
 
         let Some(download) = &self.download else {
             let start = PillButton::accent("server-download", t("server.download"))
