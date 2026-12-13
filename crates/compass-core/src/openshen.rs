@@ -11,6 +11,7 @@ pub mod readiness;
 pub mod socials;
 pub mod stop;
 pub mod swap;
+pub mod update;
 
 use std::fmt::{self, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};

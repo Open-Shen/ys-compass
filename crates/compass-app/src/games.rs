@@ -25,7 +25,7 @@ use compass_core::openshen::config::{self, WriteOutcome};
 use compass_core::openshen::gm::{self, GmError};
 use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
-use compass_core::openshen::swap::{self, fetch_client};
+use compass_core::openshen::swap::{self, KeptClient, fetch_client};
 use compass_core::openshen::{Edition, ServerAddress, ServerMode, hosted};
 use compass_core::settings::{Install, InstallId, Launcher, Lenient, Settings};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
@@ -576,7 +576,7 @@ impl Games {
     }
 
     /// Reads as running once the download starts, so finding the kept panel current stays quiet.
-    fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn fetch_gm(&mut self, cx: &mut Context<'_, Self>) {
         // Turned back on before the stopped download noticed, so it carries on.
         if let Some(tasks) = &self.gm_tasks {
             tasks.stop.store(false, Ordering::Relaxed);
@@ -1682,8 +1682,8 @@ async fn run_launch(
             _ => None,
         };
 
-        let wanted = match (client, foreign) {
-            (Some(client), _) => Wanted::Client(client),
+        let wanted = match (&client, foreign) {
+            (Some(client), _) => Wanted::Client(client.path.clone()),
             (None, Foreign::LaunchAnyway) => Wanted::AsFound,
             (None, Foreign::Refuse) => {
                 let data_dir = data_dir.clone();
@@ -1701,6 +1701,9 @@ async fn run_launch(
             &others,
         )
         .await?;
+        // Copied into the game, so a background update may replace the kept patch now.
+        drop(client);
+
         let stop = launch(
             &launched,
             &game,
@@ -1751,6 +1754,7 @@ fn gm_finished(fetched: Option<Result<PathBuf, GmError>>, wanted: GmWanted) -> O
 
 /// Plans the launch and fetches the client patch and GM panel it needs.
 ///
+/// The client patch comes held, so no update replaces it before it's copied.
 /// A GM panel it can't have leaves it out; the game starts without it.
 async fn plan_and_fetch(
     install: &Install,
@@ -1758,27 +1762,28 @@ async fn plan_and_fetch(
     data_dir: &Path,
     cancelled: watch::Receiver<bool>,
     gm_wanted: oneshot::Sender<()>,
-) -> Result<(LaunchPlan, Option<PathBuf>), LaunchError> {
+) -> Result<(LaunchPlan, Option<KeptClient>), LaunchError> {
     let mut plan = {
         let (install, data_dir) = (install.clone(), data_dir.to_owned());
         tokio::task::spawn_blocking(move || plan_launch(&install, &data_dir)).await??
     };
 
+    let version = if plan.edition.is_some() || plan.gm_overlay {
+        let game = game.clone();
+        let version = tokio::task::spawn_blocking(move || game.installed_version()).await;
+        version.ok().and_then(Result::ok).flatten()
+    } else {
+        None
+    };
+
     let client = match plan.edition {
-        Some(edition) => Some(fetch_client(data_dir, edition).await?),
+        Some(edition) => Some(fetch_client(data_dir, edition, version).await?),
         None => None,
     };
 
     plan.mods.kept_gm_overlay = Some(gm::gm_file(data_dir));
 
-    let gm_fits = plan.gm_overlay && {
-        let game = game.clone();
-        let version = tokio::task::spawn_blocking(move || game.installed_version()).await;
-        gm::fits(
-            install.region.known(),
-            version.ok().and_then(Result::ok).flatten(),
-        )
-    };
+    let gm_fits = plan.gm_overlay && gm::fits(install.region.known(), version);
     if gm_fits {
         gm_wanted.send(()).ok();
         if let Some(panel) = gm::for_launch(data_dir, &install.id.0, cancelled).await {
@@ -1798,7 +1803,7 @@ async fn prepare_offline(
     cancelled: &watch::Receiver<bool>,
 ) -> Result<Claim, LaunchError> {
     let claim = server_use::claim(ServerUse::Offline).map_err(|clash| match clash {
-        ServerUse::Download => OfflineError::ServerDownloading,
+        ServerUse::Download | ServerUse::Update => OfflineError::ServerDownloading,
         ServerUse::Local => OfflineError::LocalServerRunning,
         ServerUse::Offline => OfflineError::OfflineRunning,
     })?;
@@ -1816,7 +1821,9 @@ async fn prepare_offline(
     };
 
     if !missing.is_empty() {
-        let downloaded = download_server(&paths, missing.clone(), step, cancelled).await;
+        let folder = install.folder.clone();
+        let game = tokio::task::spawn_blocking(move || game_version(&folder)).await?;
+        let downloaded = download_server(&paths, missing.clone(), game, step, cancelled).await;
         reregister_installer(install, data_dir, &paths, missing).await;
         downloaded?;
     }
@@ -1858,6 +1865,7 @@ async fn prepare_offline(
 async fn download_server(
     paths: &ServerPaths,
     files: Vec<ServerFile>,
+    game: Option<Version>,
     step: &watch::Sender<Option<LaunchStep>>,
     cancelled: &watch::Receiver<bool>,
 ) -> Result<(), LaunchError> {
@@ -1876,7 +1884,7 @@ async fn download_server(
     };
 
     step.send_replace(Some(LaunchStep::Server(DownloadProgress::default())));
-    let downloaded = local::download_all(files, paths, report).await;
+    let downloaded = local::download_all(files, game, paths, report).await;
     step.send_replace(None);
 
     if *cancelled.borrow() {
@@ -2364,6 +2372,15 @@ pub(crate) fn region_install(installs: &[Install], region: Region) -> Option<&In
     installs
         .iter()
         .find(|install| install.region.known() == Some(&region))
+}
+
+/// The game version of the install in `folder`, none when it can't be read.
+pub(crate) fn game_version(folder: &Path) -> Option<Version> {
+    game::Install::open(folder)
+        .ok()?
+        .installed_version()
+        .ok()
+        .flatten()
 }
 
 /// The install on show: the picked one while it's listed, the region's first once it's removed.

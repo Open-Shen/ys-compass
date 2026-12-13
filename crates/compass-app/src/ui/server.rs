@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use compass_core::game::Version;
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::config::{self, ADMIN_TOKEN_ENV, ConfigError, Listener, WriteOutcome};
 use compass_core::openshen::local::{
@@ -321,6 +322,15 @@ struct Session {
     _events: Subscription,
 }
 
+/// Why the Server page downloads its files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fetch {
+    /// Download pressed for the files that aren't there, for the shown install's game.
+    Missing,
+    /// A background update for this game version, which Start or a launch cancels.
+    Update(Option<Version>),
+}
+
 struct Download {
     progress: DownloadProgress,
     cancel: Arc<AtomicBool>,
@@ -502,6 +512,17 @@ impl ServerPage {
     fn check_files(&mut self) {
         self.missing = self.paths.missing();
         self.config_exists = self.paths.config().is_file();
+    }
+
+    fn install_folder(&self, cx: &App) -> Option<PathBuf> {
+        let install = self.install.as_ref()?;
+        let settings = self.store.read(cx).settings();
+        let found = settings
+            .installs
+            .iter()
+            .find(|found| &found.id == install)?;
+
+        Some(found.folder.clone())
     }
 
     fn server_settings(&self, install: &InstallId, cx: &App) -> Option<ServerSettings> {
@@ -889,7 +910,19 @@ impl ServerPage {
     }
 
     fn start_download(&mut self, cx: &mut Context<'_, Self>) {
-        if self.download.is_some() {
+        // An Offline launch may have downloaded them since the page last looked.
+        self.check_files();
+        self.download_files(self.missing.clone(), Fetch::Missing, cx);
+    }
+
+    /// Downloads `files`, replacing any already there.
+    pub(crate) fn download_files(
+        &mut self,
+        files: Vec<ServerFile>,
+        fetch: Fetch,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.download.is_some() || files.is_empty() {
             return;
         }
 
@@ -900,17 +933,22 @@ impl ServerPage {
             return;
         }
 
-        let Ok(claim) = server_use::claim(ServerUse::Download) else {
-            self.download_error = Some(t("server.offline_running"));
-            cx.notify();
+        let claimed = match fetch {
+            Fetch::Missing => server_use::claim(ServerUse::Download)
+                .ok()
+                .map(|claim| (claim, Arc::new(AtomicBool::new(false)))),
+            Fetch::Update(_) => server_use::claim_update(),
+        };
+        let Some((claim, cancel)) = claimed else {
+            if fetch == Fetch::Missing {
+                self.download_error = Some(t("server.offline_running"));
+                cx.notify();
+            }
             return;
         };
 
-        // An Offline launch may have downloaded them since the page last looked.
-        self.check_files();
-        let files = self.missing.clone();
+        let folder = self.install_folder(cx);
         let paths = self.paths.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
         let (progress, mut progress_watch) = watch::channel(DownloadProgress::default());
         let (done, done_receiver) = oneshot::channel();
 
@@ -925,7 +963,16 @@ impl ServerPage {
                         ControlFlow::Continue(())
                     }
                 };
-                let _ = done.send(local::download_all(files, &paths, report).await);
+                let game = match (fetch, folder) {
+                    (Fetch::Update(game), _) => game,
+                    (Fetch::Missing, Some(folder)) => {
+                        let read =
+                            tokio::task::spawn_blocking(move || games::game_version(&folder));
+                        read.await.ok().flatten()
+                    }
+                    (Fetch::Missing, None) => None,
+                };
+                let _ = done.send(local::download_all(files, game, &paths, report).await);
             }
         });
         let watch_progress = cx.spawn(async move |page, cx| {
@@ -1527,7 +1574,7 @@ impl ServerPage {
     }
 
     fn render_console(&self, cx: &mut Context<'_, Self>) -> AnyElement {
-        if !self.missing.is_empty() && !self.is_running() {
+        if (!self.missing.is_empty() || self.download.is_some()) && !self.is_running() {
             return self.render_download(cx);
         }
 
@@ -1581,10 +1628,16 @@ impl ServerPage {
 
     fn render_download(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let palette = tokens::palette(cx);
+        let updating = self.missing.is_empty();
+        let title = if updating {
+            t("server.updating_title")
+        } else {
+            t("server.missing_title")
+        };
         let column = v_flex()
             .id("server-missing")
             .role(Role::Group)
-            .aria_label(t("server.missing_title"))
+            .aria_label(title.clone())
             .w_full()
             .max_w(tokens::DIALOG_MAX)
             .items_start()
@@ -1593,14 +1646,14 @@ impl ServerPage {
                 div()
                     .text_size(tokens::TEXT_SUBTITLE)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(text!(t("server.missing_title"))),
+                    .child(text!(title)),
             )
-            .child(
+            .children((!updating).then(|| {
                 div()
                     .text_size(tokens::TEXT_BODY)
                     .text_color(palette.text_secondary)
-                    .child(text!(t("server.missing_description"))),
-            );
+                    .child(text!(t("server.missing_description")))
+            }));
 
         let Some(download) = &self.download else {
             let start = PillButton::accent("server-download", t("server.download"))

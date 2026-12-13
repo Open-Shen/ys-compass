@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use compass_core::hyp::{Language, Region};
 use compass_core::openshen::ServerMode;
+use compass_core::openshen::update::{Part, Why};
 use compass_core::settings::{
     Appearance, BackgroundSettings, CloseBehaviour, Install, InstallId, Launcher, Lenient, Settings,
 };
@@ -39,6 +40,7 @@ use super::launcher_settings::LauncherSettings;
 use super::mods::ModsPage;
 use super::network::{self, NetworkPage};
 use super::notifications::{self, Inbox};
+use super::open_shen_updates::{NoFit, OpenShenUpdates};
 use super::repair::{self, RepairPage};
 use super::server::ServerPage;
 use super::{theme, tokens};
@@ -123,16 +125,17 @@ struct OpenShen {
     server: Entity<ServerPage>,
     mods: Entity<ModsPage>,
     network: Entity<NetworkPage>,
+    updates: Entity<OpenShenUpdates>,
 }
 
 impl OpenShen {
-    /// The pages for the install on show, and what redraws the shell as the server starts or stops.
+    /// The pages for the install on show and the updater, with what the shell follows of them.
     fn new(
         store: &Entity<SettingsStore>,
         games: &Entity<Games>,
         window: &mut Window,
         cx: &mut Context<'_, Shell>,
-    ) -> (Self, Subscription) {
+    ) -> (Self, [Subscription; 2]) {
         let shown = shown_install(store.read(cx).settings()).map(|install| install.id.clone());
         let mods = cx.new(|cx| ModsPage::new(store.clone(), games.clone(), shown.clone(), cx));
         let server = cx.new(|cx| ServerPage::new(store.clone(), shown, cx));
@@ -145,7 +148,11 @@ impl OpenShen {
             }
         });
 
-        (Self { server, mods, network }, observer)
+        let updates =
+            cx.new(|cx| OpenShenUpdates::new(store.clone(), games.clone(), server.clone(), cx));
+        let no_fit = cx.subscribe(&updates, Shell::no_fit);
+
+        (Self { server, mods, network, updates }, [observer, no_fit])
     }
 }
 
@@ -277,8 +284,8 @@ impl Shell {
             }
         });
 
-        let (open_shen, server_observer) = OpenShen::new(&store, &games, window, cx);
-        subscriptions.push(server_observer);
+        let (open_shen, observers) = OpenShen::new(&store, &games, window, cx);
+        subscriptions.extend(observers);
 
         let server = open_shen.server.clone();
         let app_update = cx.new(|cx| AppUpdate::new(store.clone(), games.clone(), server, cx));
@@ -345,6 +352,11 @@ impl Shell {
                 }));
             }),
             cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.open_shen
+                        .updates
+                        .update(cx, |updates, cx| updates.check(Why::Refocused, cx));
+                }
                 gpui_kit::base::apply_system_reduce_motion(cx);
                 // FFmpeg may have been installed while the window was away.
                 this.ffmpeg_stale = true;
@@ -503,6 +515,22 @@ impl Shell {
         if !window.has_active_dialog(cx) {
             app_update::open_dialog(update.clone(), window, cx);
         }
+    }
+
+    /// Notes in the inbox that no Open Shen release fits the game, so its latest stands in.
+    fn no_fit(&mut self, _: Entity<OpenShenUpdates>, no_fit: &NoFit, cx: &mut Context<'_, Self>) {
+        let name = match no_fit.part {
+            Part::Client(_) => t("mods.patch"),
+            Part::Server | Part::Resources => t("update.server"),
+        };
+        let text = tf("update.no_fit", &[("version", &no_fit.game)]);
+        if !self.inbox_open {
+            self.unread += 1;
+        }
+        self.inbox.update(cx, |inbox, cx| {
+            inbox.push(Instant::now(), name, text, Severity::Warning);
+            cx.notify();
+        });
     }
 
     /// Tells the backdrop what to show: the custom background or Home's art, as a still or video.

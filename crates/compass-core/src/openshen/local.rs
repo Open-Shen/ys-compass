@@ -5,12 +5,12 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use open_shen_install::config::LATEST;
-use open_shen_install::net::Stream;
 use open_shen_install::{keys, locations, paths};
-use tracing::info;
+use tracing::{info, warn};
 
 use super::autopatch::{self, AutopatchError};
+use super::update::{self, Match, Part};
+use crate::game::Version;
 use crate::settings;
 
 const CONFIG_FILE: &str = "open-shen.toml";
@@ -85,6 +85,15 @@ impl LocalError {
 pub enum ServerFile {
     Binary,
     Resources,
+}
+
+impl ServerFile {
+    pub const fn part(self) -> Part {
+        match self {
+            Self::Binary => Part::Server,
+            Self::Resources => Part::Resources,
+        }
+    }
 }
 
 /// How far a `download_all` has come: the file under way, none while the manifest loads.
@@ -179,22 +188,33 @@ fn is_executable(_: &Path) -> bool {
     true
 }
 
-/// Downloads the latest release of `file` to its place in `paths`.
+/// Downloads the release of `file` that `game` takes to its place in `paths`.
 ///
 /// `progress` gets the bytes so far and the total when known, and can cancel.
 pub async fn download(
     file: ServerFile,
+    game: Option<Version>,
     paths: &ServerPaths,
     progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<(), LocalError> {
-    let stream = match file {
-        ServerFile::Binary => Stream::Bin,
-        ServerFile::Resources => Stream::Resources,
-    };
+    let part = file.part();
     let dest = paths.path(file).to_owned();
 
-    let manifest = autopatch::fetch_manifest(stream).await?;
-    autopatch::download(stream, LATEST.to_owned(), manifest, dest.clone(), progress).await?;
+    let listing = update::listing(part).await?;
+    let picked = update::pick(&listing, game, part.fit());
+    if picked.matched == Match::Latest {
+        warn!("no {part:?} release names game {game:?}, so its latest stands in");
+    }
+
+    let version = picked.release.version.clone();
+    autopatch::download(
+        part.stream(),
+        version,
+        listing.manifest,
+        dest.clone(),
+        progress,
+    )
+    .await?;
 
     // Autopatch serves the bare binary, without the execute bit a release archive keeps.
     #[cfg(unix)]
@@ -209,21 +229,35 @@ pub async fn download(
     Ok(())
 }
 
-/// Downloads each of `files` in turn, stopping at the first failure or when `progress` breaks.
+/// Downloads each of `files` in turn, until `progress` breaks.
+///
+/// A failed file doesn't stop the rest. Each failure is logged and the first is returned.
 pub async fn download_all(
     files: Vec<ServerFile>,
+    game: Option<Version>,
     paths: &ServerPaths,
     progress: impl Fn(DownloadProgress) -> ControlFlow<()> + Clone + Send + 'static,
 ) -> Result<(), LocalError> {
+    let mut first_failure = None;
     for file in files {
-        let progress = progress.clone();
-        download(file, paths, move |done, total| {
-            progress(DownloadProgress { file: Some(file), done, total })
+        let report = progress.clone();
+        let downloaded = download(file, game, paths, move |done, total| {
+            report(DownloadProgress { file: Some(file), done, total })
         })
-        .await?;
+        .await;
+        let Err(error) = downloaded else {
+            continue;
+        };
+
+        warn!("couldn't download the server's {file:?}: {error}");
+        first_failure.get_or_insert(error);
+        // Stop on a cancel, which fails the file too.
+        if progress(DownloadProgress::default()).is_break() {
+            break;
+        }
     }
 
-    Ok(())
+    first_failure.map_or(Ok(()), Err)
 }
 
 /// The folder `place_keys` writes to.
