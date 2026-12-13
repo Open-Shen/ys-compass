@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+check="$(dirname "$0")/../scripts/check-local-paths.sh"
+zero=0000000000000000000000000000000000000000
+while read -r _ local _ remote; do
+  [ "$local" = "$zero" ] && continue
+  # If we never fetched the remote tip, we check everything the remote doesn't have.
+  if [ "$remote" = "$zero" ] || ! git cat-file -e "$remote" 2>/dev/null; then
+    "$check" "$local" --not --remotes="$1"
+  else
+    "$check" "$remote..$local"
+  fi
+done

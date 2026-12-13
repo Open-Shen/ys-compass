@@ -47,6 +47,8 @@ jobs:
         with:
           workspaces: ys-compass
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - if: runner.os == 'Linux'
+        run: scripts/check-local-paths.sh
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked

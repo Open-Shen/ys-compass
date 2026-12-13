@@ -10,6 +10,7 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 
 - `.claude/`: Rules copied from Open Shen and adapted (`rules/`), and the `agent-index` skill.
 - `.gitattributes`: Checks out every text file with LF, which rustfmt needs on Windows too.
+- `.githooks/pre-push`: Runs `scripts/check-local-paths.sh` on the commits a push sends.
 - `.github/installer-rev`: The installer commit both workflows build against.
 - `.github/workflows/`: `ci.yml`, the fmt, clippy and test gate on both OSes; `release.yml`,
   the tagged release.
@@ -31,4 +32,6 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 - `locales/`: UI strings, one flat JSON map per language; `en-us.json` is the fallback.
 - `scripts/appimage.sh`: Packs the Linux binary into an AppImage for the release workflow, with
   appimagetool and the type2 runtime each checked against a sha256.
+- `scripts/check-local-paths.sh`: Fails when a plan file in `docs/agents/` names a path on
+  someone's machine; the pre-push hook and CI run it.
 - `themes/`: Kit `ThemeSet` files: `theme.json` and the high-contrast `theme-contrast.json`.
