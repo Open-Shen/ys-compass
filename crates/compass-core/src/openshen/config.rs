@@ -210,19 +210,23 @@ pub fn busy_port(path: &Path, runs: &str) -> Option<(Listener, SocketAddr)> {
 
 /// The addresses a probe binds for a listener on `addr`.
 ///
-/// Windows lets a loopback bind succeed beside another program's `0.0.0.0`, so it tries that too.
+/// Windows lets loopback and wildcard binds share a port, so it tries the other one too.
 fn probes(addr: SocketAddr, os: Os) -> Vec<SocketAddr> {
-    let unspecified = match addr.ip() {
-        IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
-        IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
-    };
-    let wildcard = SocketAddr::new(unspecified, addr.port());
-
-    if os == Os::Windows && wildcard != addr {
-        vec![addr, wildcard]
-    } else {
-        vec![addr]
+    if os != Os::Windows {
+        return vec![addr];
     }
+
+    let (unspecified, loopback) = match addr.ip() {
+        IpAddr::V4(_) => (Ipv4Addr::UNSPECIFIED.into(), Ipv4Addr::LOCALHOST.into()),
+        IpAddr::V6(_) => (Ipv6Addr::UNSPECIFIED.into(), Ipv6Addr::LOCALHOST.into()),
+    };
+    let other = if addr.ip().is_unspecified() {
+        loopback
+    } else {
+        unspecified
+    };
+
+    vec![addr, SocketAddr::new(other, addr.port())]
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -446,26 +450,29 @@ mod tests {
     }
 
     #[test]
-    fn windows_probes_the_wildcard_too_since_it_lets_loopback_bind_beside_it() {
+    fn windows_probes_loopback_and_the_wildcard_since_either_binds_beside_the_other() {
         let loopback: SocketAddr = "127.0.0.1:8080".parse().unwrap();
-        let v6: SocketAddr = "[::1]:8080".parse().unwrap();
         let wildcard: SocketAddr = "0.0.0.0:8080".parse().unwrap();
+        let v6: SocketAddr = "[::1]:8080".parse().unwrap();
+        let v6_wildcard: SocketAddr = "[::]:8080".parse().unwrap();
 
         assert_eq!(probes(loopback, Os::Unix), [loopback], "Unix");
+        assert_eq!(probes(wildcard, Os::Unix), [wildcard], "Unix wildcard");
         assert_eq!(
             probes(loopback, Os::Windows),
             [loopback, wildcard],
             "Windows"
         );
         assert_eq!(
-            probes(v6, Os::Windows),
-            [v6, "[::]:8080".parse().unwrap()],
-            "IPv6"
-        );
-        assert_eq!(
             probes(wildcard, Os::Windows),
-            [wildcard],
-            "already the wildcard"
+            [wildcard, loopback],
+            "Windows wildcard"
+        );
+        assert_eq!(probes(v6, Os::Windows), [v6, v6_wildcard], "IPv6");
+        assert_eq!(
+            probes(v6_wildcard, Os::Windows),
+            [v6_wildcard, v6],
+            "IPv6 wildcard"
         );
     }
 
