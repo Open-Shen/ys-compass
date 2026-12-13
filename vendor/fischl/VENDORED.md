@@ -1,8 +1,9 @@
 # Vendored fischl v2
 
-An unreleased copy of [fischl-rs](https://github.com/TwintailTeam/fischl-rs) v2.0.0 by TwintailTeam,
-GPL-3.0 (`LICENSE`). It's vendored because v2 has no published repository yet; YS Compass replaces
-this folder with a git dependency once it does.
+A copy of [fischl-rs](https://github.com/TwintailTeam/fischl-rs) v2.0.0 by TwintailTeam, GPL-3.0
+(`LICENSE`). Apart from the changes below it matches the repository's `2.0.0` branch at `26b26b9`.
+It stays vendored until upstream takes them (pull requests #6 to #9, opened 12-12-2026); YS Compass
+then replaces this folder with a git dependency.
 
 - Source: `fischl-local.zip`, sha256
   `a20a1c48f6c2ee3f75bfabe12cc40f9f10f1504e4f4caf0983e077e1d565eb88`, received 12-09-2026.
