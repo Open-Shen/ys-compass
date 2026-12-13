@@ -140,16 +140,21 @@ impl OpenShen {
         let mods = cx.new(|cx| ModsPage::new(store.clone(), games.clone(), shown.clone(), cx));
         let server = cx.new(|cx| ServerPage::new(store.clone(), shown, cx));
         let network = cx.new(|cx| NetworkPage::new(store.clone(), server.clone(), window, cx));
-        let observer = cx.observe(&server, |shell, server, cx| {
+        let observer = cx.observe_in(&server, window, |shell, server, window, cx| {
             let state = if server.read(cx).is_running() {
                 ServerState::Running
             } else {
                 ServerState::Stopped
             };
-            if state != shell.server_state {
-                shell.server_state = state;
-                cx.notify();
+            if state == shell.server_state {
+                return;
             }
+
+            shell.server_state = state;
+            if !shell.shows(shell.page, cx) {
+                shell.navigate(Page::Launcher, window, cx);
+            }
+            cx.notify();
         });
 
         let updates =
