@@ -196,6 +196,18 @@ pub fn busy_listener(listeners: &[(Listener, SocketAddr)]) -> Option<(Listener, 
     })
 }
 
+/// The first port another program holds, of those `runs` or the `open-shen.toml` at `path` binds.
+///
+/// A server the installer started may be running from the file on disk with other ports.
+pub fn busy_port(path: &Path, runs: &str) -> Option<(Listener, SocketAddr)> {
+    let mut all = listeners(runs);
+    if let Ok(on_disk) = fs::read_to_string(path) {
+        all.extend(listeners(&on_disk));
+    }
+
+    busy_listener(&all)
+}
+
 /// The addresses a probe binds for a listener on `addr`.
 ///
 /// Windows lets a loopback bind succeed beside another program's `0.0.0.0`, so it tries that too.
@@ -479,6 +491,23 @@ mod tests {
             busy_listener(&[(Listener::Admin, held_tcp)]),
             None,
             "released"
+        );
+    }
+
+    #[test]
+    fn a_server_running_from_the_file_on_disk_holds_its_ports_too() {
+        let standalone = TcpListener::bind("127.0.0.1:0").expect("bind TCP");
+        let held = standalone.local_addr().expect("TCP address");
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("open-shen.toml");
+        let runs = "[sdk.http]\nlisten = \"127.0.0.1:0\"\n";
+
+        assert_eq!(busy_port(&path, runs), None, "no file on disk");
+        fs::write(&path, format!("[sdk.http]\nlisten = \"{held}\"\n")).expect("file on disk");
+        assert_eq!(
+            busy_port(&path, runs),
+            Some((Listener::Http, held)),
+            "the file's own port"
         );
     }
 

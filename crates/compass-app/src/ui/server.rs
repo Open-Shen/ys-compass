@@ -418,14 +418,14 @@ impl ServerPage {
         self.launching.is_some() || self.is_running()
     }
 
-    /// A port Start would bind that another program holds, read from the settings Start uses.
+    /// A port another program holds that Start would bind, or the `open-shen.toml` on disk binds.
     pub(crate) fn port_taken(&self, cx: &App) -> Option<(Listener, SocketAddr)> {
         let settings = self.store.read(cx).settings();
         let server = settings.server_of(self.install.as_ref())?;
         let method = settings.network.get_or_default().method;
         let text = config::open_shen_toml(server, &self.paths.resources, method).ok()?;
 
-        config::busy_listener(&config::listeners(&text))
+        config::busy_port(&self.paths.config(), &text)
     }
 
     /// Is the Local server downloading, or still placing its keys after one?
@@ -1229,7 +1229,7 @@ fn prepare(
 
     // Before any write, so a server already running on its own keeps its file.
     let runs = kept.as_deref().unwrap_or(&generated);
-    if let Some((listener, addr)) = config::busy_listener(&config::listeners(runs)) {
+    if let Some((listener, addr)) = config::busy_port(&config_path, runs) {
         return Err(StartFailure::PortBusy(listener, addr.port()));
     }
 
