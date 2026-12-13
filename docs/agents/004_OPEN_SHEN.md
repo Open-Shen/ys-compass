@@ -134,6 +134,11 @@ the rest, and Compass never overwrites a file the user edited by hand: it writes
 only when the file still matches the hash of the last version it wrote, through a temp file
 renamed over it. For a hand-edited file Compass reads the bound ports back from it for `/healthz`
 and `--server`.
+The installer (v0.2.6 on) writes its own `open-shen.toml` at install time, with the admin token
+inline so the server runs without Compass, and keeps its sha256 as `server_config_sha256` in its
+state. Compass takes a file with that hash as its own, as if it had written it, and rewrites it
+from its settings on Start. Start checks the ports the file that will run binds before it writes
+or places anything, so a server already running on its own keeps its file.
 
 **Keys.** The Open Shen release archive ships the stock `resources/keys/`, but autopatch's `/bin`
 serves only the bare binary, so a Compass download has no keys. Compass places them itself with
@@ -281,7 +286,9 @@ as the `gm` stream since 12-11-2026 (`008`, item 7); "GM panel download" below h
 - `ServerSettings`: region, HTTP, game and admin ports, advertised host and port,
   `allow_new_accounts`, admin token (32 random bytes as hex, never in `Debug`). The integration task embeds it in the
   install settings.
-- `config::open_shen_toml(settings, resources, method)` is the one function that writes the file.
+- `config::open_shen_toml(settings, resources, method)` is the one function that writes the file,
+  the installer's `server_config::open_shen_toml` with `AdminToken::Env`. `ServerSettings`,
+  `Method` and the region and host rules are that crate's too.
   An advertised IP goes to `[gate] advertise_host`, a host name to `advertise_domain`; an
   unspecified IP, a bad name or port 0 is a `ConfigError`; Local only ignores both advertise
   fields. `config::listeners(text)` lists each listener's address from the file and
@@ -289,7 +296,8 @@ as the `gm` stream since 12-11-2026 (`008`, item 7); "GM panel download" below h
   the port's wildcard address, since Windows lets a loopback bind succeed beside another
   program's `0.0.0.0` (`probes`). `config::write_guarded` writes it only
   over a file whose sha256 is the last one Compass wrote, through a temp file and a rename, and
-  returns the new hash, which the caller stores at once. `config::bound_ports` reads the HTTP and
+  returns the new hash, which the caller stores at once. A file whose hash is the installer's
+  `server_config_sha256` counts as Compass's own (`is_own`, unit tested; the state lookup isn't). `config::bound_ports` reads the HTTP and
   game ports back from a hand-edited file. The admin token goes in through
   `OPEN_SHEN_ADMIN_TOKEN`, which the server refuses to start without, so the spawn must always
   set it.
