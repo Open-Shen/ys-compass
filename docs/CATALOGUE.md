@@ -462,9 +462,10 @@ lists every check nobody has run yet.
     Install/Locate Game offers it in "Existing Installation Detected!"; "Use Existing Installation"
     lists it as "Genshin Impact (Global)" and Home shows Start Game.
   - [ ] **In-app (Windows):** same, with HoYoPlay installed.
-  - [ ] **In-app (Windows):** the detected install's folder shows as `B:\GameLibrary\...` in the
-    dialog and Game Settings, never `\\?\B:\...`; an install saved as `\\?\B:\...` by an older
-    Compass shows plainly after a restart and still starts.
+  - [ ] **In-app (Windows):** with the install on a local drive, its folder shows as
+    `B:\GameLibrary\...` in the dialog and Game Settings, never `\\?\B:\...`; an install saved as
+    `\\?\B:\...` by an older Compass shows plainly after a restart and still starts. On a mapped
+    or network drive the folder may still show as `\\?\UNC\...`.
   - [ ] **In-app (Linux):** with a CN install on disk and Global on show, Install/Locate Game lists
     the CN install, says "Added 1 detected installation." and Global stays on show.
   - [ ] **In-app (Linux):** with Global listed in an empty folder, Quick Settings' Change Game

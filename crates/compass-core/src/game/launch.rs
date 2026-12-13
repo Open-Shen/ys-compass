@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tokio::sync::watch;
@@ -100,6 +100,17 @@ pub fn without_verbatim_prefix(path: &std::path::Path) -> std::ffi::OsString {
     text.strip_prefix(r"\\?\")
         .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
         .map_or_else(|| OsString::from(text), OsString::from)
+}
+
+/// Checks `Path::starts_with` without the `\\?\` dunce keeps on long or oddly named paths.
+pub(crate) fn starts_with_plain(path: &Path, base: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        Path::new(&without_verbatim_prefix(path)).starts_with(without_verbatim_prefix(base))
+    }
+
+    #[cfg(not(windows))]
+    path.starts_with(base)
 }
 
 /// Quotes one argument the way `CommandLineToArgvW` splits it back.
@@ -214,6 +225,31 @@ mod tests {
             "volume guid kept"
         );
         assert_eq!(strip(r"C:\games"), r"C:\games", "plain");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_verbatim_path_starts_with_its_plain_parent() {
+        let games = Path::new(r"B:\Games");
+        assert!(
+            starts_with_plain(Path::new(r"\\?\B:\Games\Genshin Impact"), games),
+            "verbatim child"
+        );
+        assert!(
+            starts_with_plain(Path::new(r"B:\Games\Genshin Impact"), Path::new(r"\\?\B:\")),
+            "verbatim parent"
+        );
+        assert!(
+            starts_with_plain(
+                Path::new(r"\\?\UNC\host\share\Games"),
+                Path::new(r"\\host\share")
+            ),
+            "share"
+        );
+        assert!(
+            !starts_with_plain(Path::new(r"\\?\B:\Other"), games),
+            "other folder"
+        );
     }
 
     #[tokio::test(start_paused = true)]

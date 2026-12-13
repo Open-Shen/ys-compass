@@ -10,7 +10,7 @@ use open_shen_install::{detect, paths};
 use tracing::debug;
 
 use super::voice::{audio_lang_text, parse_audio_lang};
-use super::{GameError, Version, VoicePack, config_ini};
+use super::{GameError, Version, VoicePack, config_ini, starts_with_plain};
 use crate::hyp::Region;
 
 const CONFIG_INI: &str = "config.ini";
@@ -912,7 +912,7 @@ fn refuse_reserved(folder: &Path, home: Option<&Path>) -> Result<(), GameError> 
     // Both canonical, so another spelling or a link to the same folder still matches.
     let canonical = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     let home = home.and_then(|home| dunce::canonicalize(home).ok());
-    if folder.parent().is_none() || home.is_some_and(|home| home.starts_with(&canonical)) {
+    if folder.parent().is_none() || home.is_some_and(|home| starts_with_plain(&home, &canonical)) {
         return Err(GameError::RefusedFolder(folder.to_path_buf()));
     }
 
@@ -1326,8 +1326,9 @@ impl LinkWalk<'_> {
             return skip(GameError::Link(link.to_path_buf()));
         }
 
-        let overlaps =
-            |claimed: &PathBuf| claimed.starts_with(&target) || target.starts_with(claimed);
+        let overlaps = |claimed: &PathBuf| {
+            starts_with_plain(claimed, &target) || starts_with_plain(&target, claimed)
+        };
         if self.others.reach().iter().any(overlaps) {
             return skip(GameError::Shared(link.to_path_buf()));
         }
@@ -1366,10 +1367,9 @@ impl LinkWalk<'_> {
         };
 
         let inside = target.is_dir()
-            && !self
-                .claimed
-                .iter()
-                .any(|claimed| claimed.starts_with(&target) || target.starts_with(claimed));
+            && !self.claimed.iter().any(|claimed| {
+                starts_with_plain(claimed, &target) || starts_with_plain(&target, claimed)
+            });
         if inside {
             self.claimed.push(target.clone());
         }
@@ -1404,7 +1404,11 @@ pub fn is_linked(folder: &Path) -> bool {
 /// Refuses deleting `folder` when it holds what another listed install uses.
 pub fn refuse_listed(folder: &Path, others: &OtherInstalls) -> Result<(), GameError> {
     let real = dunce::canonicalize(folder)?;
-    if others.reach().iter().any(|used| used.starts_with(&real)) {
+    if others
+        .reach()
+        .iter()
+        .any(|used| starts_with_plain(used, &real))
+    {
         return Err(GameError::Shared(folder.to_path_buf()));
     }
 

@@ -20,6 +20,7 @@ pub use install::{
 };
 #[cfg(windows)]
 pub use launch::launch_elevated;
+pub(crate) use launch::starts_with_plain;
 #[cfg(any(windows, test))]
 pub use launch::without_verbatim_prefix;
 pub use launch::{GameState, LaunchSpec, watch_game};
