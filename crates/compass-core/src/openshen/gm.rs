@@ -20,8 +20,6 @@ use crate::hyp::Region;
 const GM_DIR: &str = "gm";
 const GM_FILE: &str = "gm_overlay.dll";
 const LAUNCH_DIR: &str = "launch";
-const MANIFEST_TIMEOUT: Duration = Duration::from_secs(10);
-const MANIFEST_LIMIT: u64 = 64 * 1024;
 /// How long a launch with no kept panel waits for one before starting without it.
 const LAUNCH_WAIT: Duration = Duration::from_secs(15);
 
@@ -215,21 +213,8 @@ fn download_latest(
     Ok(())
 }
 
-/// Through ureq, as the installer's own manifests are, so both see the same proxy.
 fn fetch_manifest() -> Result<Manifest, GmError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .timeout_global(Some(MANIFEST_TIMEOUT))
-        .user_agent(autopatch::user_agent())
-        .build()
-        .into();
-    let body = agent
-        .get(manifest_url(DEFAULT_AUTOPATCH))
-        .call()?
-        .body_mut()
-        .with_config()
-        .limit(MANIFEST_LIMIT)
-        .read_to_vec()?;
+    let body = autopatch::fetch_body(&manifest_url(DEFAULT_AUTOPATCH))?;
 
     parse_manifest(&body)
 }

@@ -2,10 +2,14 @@
 
 use std::ops::ControlFlow;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use open_shen_install::config::DEFAULT_AUTOPATCH;
 use open_shen_install::net::{self, Manifest, Stream};
 use tokio::task::JoinError;
+
+const MANIFEST_TIMEOUT: Duration = Duration::from_secs(10);
+const MANIFEST_LIMIT: u64 = 64 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AutopatchError {
@@ -78,7 +82,25 @@ pub(crate) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(job).await
 }
 
-pub(crate) fn user_agent() -> String {
+/// Through ureq, as the installer's own manifests are, so both see the same proxy.
+pub(crate) fn fetch_body(url: &str) -> Result<Vec<u8>, ureq::Error> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(true)
+        .timeout_global(Some(MANIFEST_TIMEOUT))
+        .user_agent(user_agent())
+        .build()
+        .into();
+
+    agent
+        .get(url)
+        .call()?
+        .body_mut()
+        .with_config()
+        .limit(MANIFEST_LIMIT)
+        .read_to_vec()
+}
+
+fn user_agent() -> String {
     format!(
         "ys-compass/{} ({}-{})",
         env!("CARGO_PKG_VERSION"),
