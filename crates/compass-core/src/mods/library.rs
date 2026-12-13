@@ -262,15 +262,15 @@ impl ModLibrary {
         enabled: &[ModId],
     ) -> Result<Mod, ModsError> {
         fs::create_dir_all(&self.root)?;
-        let canonical = fs::canonicalize(source)?;
-        if fs::canonicalize(&self.root)?.starts_with(&canonical) {
+        let canonical = dunce::canonicalize(source)?;
+        if dunce::canonicalize(&self.root)?.starts_with(&canonical) {
             return Err(ModsError::SourceHoldsLibrary(source.to_path_buf()));
         }
 
         if source.is_dir() {
             let overlapped = game_dirs
                 .iter()
-                .filter_map(|game| fs::canonicalize(game).ok())
+                .filter_map(|game| dunce::canonicalize(game).ok())
                 .find(|game| canonical.starts_with(game) || game.starts_with(&canonical));
             if let Some(game) = overlapped {
                 return Err(ModsError::SourceOverlapsGame(game));

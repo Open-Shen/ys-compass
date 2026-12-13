@@ -1,5 +1,6 @@
 //! Which running processes are an install's game.
 
+#[cfg(not(windows))]
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -93,7 +94,7 @@ fn on_wine_drive(arg: &str, prefix: Option<&Path>, folder: &Path) -> bool {
 
     let root = prefix.and_then(|prefix| {
         let link = format!("{}:", drive.to_ascii_lowercase());
-        fs::canonicalize(prefix.join("dosdevices").join(link)).ok()
+        dunce::canonicalize(prefix.join("dosdevices").join(link)).ok()
     });
     let mut wanted: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
     let mut compared: Vec<String> = normal_names(folder).collect();
@@ -170,7 +171,7 @@ fn ends_with_ignoring_case(text: &str, suffix: &str) -> bool {
 
 /// Resolves the path's folder, so a link inside the folder can't move the file elsewhere.
 fn inside(path: &Path, folder: &Path) -> bool {
-    let resolved = match (path.parent().map(fs::canonicalize), path.file_name()) {
+    let resolved = match (path.parent().map(dunce::canonicalize), path.file_name()) {
         (Some(Ok(parent)), Some(file)) => parent.join(file),
         _ => path.to_path_buf(),
     };

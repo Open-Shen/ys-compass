@@ -1048,6 +1048,7 @@ dependencies = [
  "anyhow",
  "compass-core",
  "dirs 6.0.0",
+ "dunce",
  "gpui-kit",
  "image",
  "interprocess",
@@ -1074,6 +1075,7 @@ name = "compass-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dunce",
  "fischl",
  "getrandom 0.3.4",
  "if-addrs",

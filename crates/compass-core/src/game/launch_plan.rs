@@ -376,7 +376,7 @@ fn place(
 fn refuse_linked_plugins(game: &Install) -> Result<(), LaunchFilesError> {
     let data = game.data_dir();
     let plugins = data.join("Plugins");
-    if fs::canonicalize(&plugins).is_ok_and(|real| !real.starts_with(game.folder())) {
+    if dunce::canonicalize(&plugins).is_ok_and(|real| !real.starts_with(game.folder())) {
         let link = if data.is_symlink() { data } else { plugins };
         return Err(LaunchFilesError::PatchThroughLink(link));
     }
