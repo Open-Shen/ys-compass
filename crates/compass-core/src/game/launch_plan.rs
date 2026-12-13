@@ -1041,7 +1041,6 @@ mod tests {
     #[test]
     fn hosted_without_a_good_address_is_refused() {
         let mut hosted = install(ServerMode::Hosted);
-        hosted.hosted_address = None;
         let missing = launch_plan(&hosted, &[], LOCAL);
         hosted.hosted_address = Some("ftp://play.example.org".to_owned());
         let schemed = launch_plan(&hosted, &[], LOCAL);

@@ -2396,6 +2396,7 @@ pub(crate) fn add_install(
         name: tf("installs.default_name", &[("region", &region_name(region))]),
         folder,
         region: Lenient::Known(region),
+        hosted_address: Some(hosted::DEFAULT_ADDRESS.to_owned()),
         voice_packs: voice_packs.into_iter().map(Lenient::Known).collect(),
         ..Install::default()
     };
@@ -2930,6 +2931,23 @@ mod tests {
             shown_install(&settings).map(|install| &install.id),
             Some(&added.id),
             "the new one shows"
+        );
+    }
+
+    #[test]
+    fn a_new_install_starts_on_open_shens_server() {
+        let mut settings = Settings::default();
+
+        add_install(
+            &mut settings,
+            PathBuf::from("/a"),
+            Region::Global,
+            Vec::new(),
+        );
+
+        assert_eq!(
+            settings.installs[0].hosted_address.as_deref(),
+            Some("https://openshen.net")
         );
     }
 

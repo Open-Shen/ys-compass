@@ -14,6 +14,9 @@ use tracing::debug;
 use super::socials::{self, ServerSocial};
 use super::{DEFAULT_HTTP_PORT, Scheme, ServerAddress};
 
+/// Open Shen's demo server, saved as the address box would save it.
+pub const DEFAULT_ADDRESS: &str = "https://openshen.net";
+
 /// The patch's `FETCH_DEADLINE`.
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(3);
 /// The patch's `MAX_BODY_LEN`.

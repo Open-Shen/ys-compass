@@ -243,9 +243,6 @@ pub struct Install {
     pub extra: toml::Table,
 }
 
-/// Open Shen's demo server, saved as the address box would save it.
-const OPEN_SHEN_HOSTED: &str = "https://openshen.net";
-
 impl Default for Install {
     fn default() -> Self {
         Self {
@@ -254,7 +251,7 @@ impl Default for Install {
             folder: PathBuf::new(),
             region: Lenient::Known(Region::Global),
             server_mode: Lenient::default(),
-            hosted_address: Some(OPEN_SHEN_HOSTED.to_owned()),
+            hosted_address: None,
             gm_overlay: false,
             version_hold: false,
             launch_args: Vec::new(),
@@ -919,20 +916,6 @@ mod tests {
             empty,
             Some(Settings::default()),
             "an empty file is all defaults"
-        );
-    }
-
-    #[test]
-    fn an_install_without_a_hosted_address_gets_open_shens() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(SETTINGS_FILE);
-        fs::write(&path, "[[installs]]\nid = \"global-1\"\n").unwrap();
-
-        let settings = Settings::load(&path).unwrap().unwrap();
-
-        assert_eq!(
-            settings.installs[0].hosted_address.as_deref(),
-            Some("https://openshen.net")
         );
     }
 
