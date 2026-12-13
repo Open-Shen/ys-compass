@@ -7,7 +7,7 @@ use compass_core::game::Version;
 use compass_core::openshen::local::ServerFile;
 use compass_core::openshen::update::{self, Check, Match, Part, Throttle, Verdict, Why};
 use compass_core::openshen::{Edition, ServerMode, gm, swap};
-use compass_core::settings::Lenient;
+use compass_core::settings::{Install, Lenient};
 use gpui_kit::{App, Context, Entity, EventEmitter, Task};
 use tracing::{debug, info, warn};
 
@@ -15,6 +15,9 @@ use super::server::{Fetch, ServerPage};
 use crate::games::{self, Games};
 use crate::runtime::{self, RuntimeTask};
 use crate::store::SettingsStore;
+
+/// What a host with no game keeps: there's no client to patch.
+const SERVER_PARTS: [Part; 2] = [Part::Server, Part::Resources];
 
 /// No release of `part` names the game's version, so its latest stands in.
 pub(crate) struct NoFit {
@@ -59,27 +62,22 @@ impl OpenShenUpdates {
         updates
     }
 
-    /// Checks every kept file, unless checks are off, no install uses Open Shen or it's too soon.
+    /// Checks every kept file, unless checks are off, only Official is in use or it's too soon.
     pub(crate) fn check(&mut self, why: Why, cx: &mut Context<'_, Self>) {
         let settings = self.store.read(cx).settings();
-        // Not the shown install: it may be Official.
-        let folders: Vec<PathBuf> = settings
-            .installs
-            .iter()
-            .filter(|install| {
-                matches!(install.server_mode, Lenient::Known(mode) if mode != ServerMode::Official)
-            })
-            .map(|install| install.folder.clone())
-            .collect();
-
-        let wanted = settings.launcher.check_for_updates && !folders.is_empty();
-        if !wanted || self.check.is_some() || !self.throttle.take(Instant::now(), why) {
+        if !settings.launcher.check_for_updates {
+            return;
+        }
+        let Some((parts, folders)) = to_check(&settings.installs) else {
+            return;
+        };
+        if self.check.is_some() || !self.throttle.take(Instant::now(), why) {
             return;
         }
         debug!("checking the kept Open Shen files, {why:?}");
 
         let data_dir = self.store.read(cx).data_dir().to_owned();
-        let run = runtime::spawn(cx, check_all(data_dir, folders));
+        let run = runtime::spawn(cx, check_all(data_dir, folders, parts));
 
         self.check = Some(cx.spawn(async move |this, cx| {
             let checked = run.await;
@@ -220,12 +218,31 @@ impl OpenShenUpdates {
     }
 }
 
-/// Reads the game version of each install in `folders`, then checks each part kept in `data_dir`.
+/// The parts to check and the folders to read the game version from, none to skip the check.
+fn to_check(installs: &[Install]) -> Option<(&'static [Part], Vec<PathBuf>)> {
+    if installs.is_empty() {
+        return Some((&SERVER_PARTS, Vec::new()));
+    }
+
+    // Not the shown install: it may be Official.
+    let folders: Vec<PathBuf> = installs
+        .iter()
+        .filter(|install| {
+            matches!(install.server_mode, Lenient::Known(mode) if mode != ServerMode::Official)
+        })
+        .map(|install| install.folder.clone())
+        .collect();
+
+    (!folders.is_empty()).then_some((&Part::ALL, folders))
+}
+
+/// Reads the game version of each install in `folders`, then checks each of `parts` kept.
 ///
 /// Installs on different game versions leave the shared client patch to each launch.
 async fn check_all(
     data_dir: PathBuf,
     folders: Vec<PathBuf>,
+    parts: &'static [Part],
 ) -> (Option<Version>, Vec<(Part, Check)>) {
     let read = tokio::task::spawn_blocking(move || {
         let mut versions: Vec<Version> = folders
@@ -242,7 +259,7 @@ async fn check_all(
     let mixed = versions.len() > 1;
 
     let mut checks = Vec::new();
-    for part in Part::ALL {
+    for &part in parts {
         if mixed && matches!(part, Part::Client(_)) {
             let games: Vec<String> = versions.iter().map(ToString::to_string).collect();
             info!(
@@ -260,4 +277,48 @@ async fn check_all(
     }
 
     (game, checks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn install(folder: &str, server_mode: ServerMode) -> Install {
+        Install {
+            folder: PathBuf::from(folder),
+            server_mode: Lenient::Known(server_mode),
+            ..Install::default()
+        }
+    }
+
+    #[test]
+    fn with_no_installs_only_the_server_files_are_checked_with_no_game() {
+        let (parts, folders) = to_check(&[]).expect("a server-only host still updates");
+
+        assert_eq!(parts, [Part::Server, Part::Resources]);
+        assert!(folders.is_empty(), "no game to read");
+    }
+
+    #[test]
+    fn installs_all_on_official_skip_the_check() {
+        let official = [install("/games/global", ServerMode::Official)];
+
+        assert!(to_check(&official).is_none());
+    }
+
+    #[test]
+    fn open_shen_installs_check_every_part_against_their_own_folders() {
+        let installs = [
+            install("/games/global", ServerMode::Official),
+            install("/games/global-2", ServerMode::Hosted),
+            install("/games/cn", ServerMode::Offline),
+        ];
+        let (parts, folders) = to_check(&installs).expect("Open Shen in use");
+
+        assert_eq!(parts, Part::ALL);
+        assert_eq!(
+            folders,
+            [PathBuf::from("/games/global-2"), PathBuf::from("/games/cn")]
+        );
+    }
 }
