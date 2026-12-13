@@ -84,7 +84,7 @@ pub struct Launcher {
     /// The region whose install the launcher shows.
     ///
     /// Unknown when the file has none, so the launcher can pick a region with an install.
-    #[serde(default = "unsaved_region")]
+    #[serde(default = "unsaved_region", skip_serializing_if = "is_unsaved_region")]
     pub region: Lenient<Region>,
     /// The install the launcher shows, or none while a new one is being added.
     pub install: Option<InstallId>,
@@ -176,6 +176,10 @@ impl Default for BackgroundSettings {
 
 fn unsaved_region() -> Lenient<Region> {
     Lenient::Unknown(toml::Value::String(String::new()))
+}
+
+fn is_unsaved_region(region: &Lenient<Region>) -> bool {
+    *region == unsaved_region()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1208,6 +1212,17 @@ mod tests {
             Lenient::Known(Region::Global),
             "first start"
         );
+    }
+
+    #[test]
+    fn an_unsaved_shown_region_stays_out_of_the_file_and_reloads_unsaved() {
+        let fresh = toml::from_str::<Settings>("[launcher]\n").unwrap();
+        let text = toml::to_string(&fresh).unwrap();
+        let saved: toml::Table = text.parse().unwrap();
+        let reloaded = toml::from_str::<Settings>(&text).unwrap();
+
+        assert!(saved["launcher"].get("region").is_none(), "{text}");
+        assert_eq!(reloaded.launcher.region.known(), None, "still unsaved");
     }
 
     #[test]
