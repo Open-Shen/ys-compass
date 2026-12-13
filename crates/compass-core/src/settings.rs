@@ -357,7 +357,7 @@ where
 }
 
 impl Settings {
-    /// Reads the settings file.
+    /// Reads the settings file, writing back a `[server]` table it lacks.
     ///
     /// `None` when it doesn't exist yet.
     pub fn load(path: &Path) -> Result<Option<Self>, SettingsError> {
@@ -367,18 +367,25 @@ impl Settings {
             Err(source) => return Err(SettingsError::Io { path: path.to_owned(), source }),
         };
 
-        toml::from_str(&text)
-            .map(|mut settings: Self| {
-                // Before dunce, Windows folders were saved verbatim, as `\\?\C:\...`.
-                for install in &mut settings.installs {
-                    install.folder = dunce::simplified(&install.folder).to_path_buf();
-                }
-                Some(settings)
-            })
-            .map_err(|source| SettingsError::Parse {
-                path: path.to_owned(),
-                source: Box::new(source),
-            })
+        let mut settings: Self = toml::from_str(&text).map_err(|source| SettingsError::Parse {
+            path: path.to_owned(),
+            source: Box::new(source),
+        })?;
+
+        // Before dunce, Windows folders were saved verbatim, as `\\?\C:\...`.
+        for install in &mut settings.installs {
+            install.folder = dunce::simplified(&install.folder).to_path_buf();
+        }
+
+        // Its default draws a new admin token on every load until one is saved.
+        let lacks_server = text
+            .parse::<toml::Table>()
+            .is_ok_and(|table| !table.contains_key("server"));
+        if lacks_server && let Err(error) = settings.save(path) {
+            warn!("couldn't save the new [server] table: {error}");
+        }
+
+        Ok(Some(settings))
     }
 
     /// Writes the settings to a temp file beside `path`, then renames it over `path`.
@@ -969,6 +976,19 @@ mod tests {
 
         assert_eq!(missing, None, "no file is the first start");
         assert_eq!(empty, defaults, "an empty file is all defaults");
+    }
+
+    #[test]
+    fn a_file_without_the_server_table_keeps_one_admin_token_across_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, "[launcher]\nlanguage = \"ja-jp\"\n").unwrap();
+
+        let first = Settings::load(&path).unwrap().unwrap();
+        let second = Settings::load(&path).unwrap().unwrap();
+
+        assert_eq!(first.server.admin_token, second.server.admin_token);
+        assert_eq!(second.launcher.language, "ja-jp", "the rest kept");
     }
 
     #[test]

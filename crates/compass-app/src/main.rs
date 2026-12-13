@@ -146,7 +146,7 @@ fn load_settings(path: &Path) -> Result<Settings> {
             games::settle_install(&mut settings);
             return Ok(settings);
         }
-        Ok(None) => return Ok(first_start_settings()),
+        Ok(None) => return Ok(saved(first_start_settings(), path)),
         Err(error) => error,
     };
 
@@ -164,7 +164,16 @@ fn load_settings(path: &Path) -> Result<Settings> {
     );
     fs::rename(path, &kept).context("keep the broken settings file")?;
 
-    Ok(Settings::default())
+    Ok(saved(Settings::default(), path))
+}
+
+/// Writes fresh defaults at once, or the `[server]` admin token changes every start until a save.
+fn saved(settings: Settings, path: &Path) -> Settings {
+    if let Err(error) = settings.save(path) {
+        warn!("couldn't save the first settings: {error}");
+    }
+
+    settings
 }
 
 fn first_start_settings() -> Settings {
