@@ -643,7 +643,6 @@
   "update.check_refused": "업데이트를 확인하지 못했습니다: {reason}",
   "update.current_version": "현재 버전:",
   "update.done": "버전이 {version}(으)로 업데이트되었어요!",
-  "update.download": "업데이트 다운로드",
   "update.download_failed": "업데이트를 다운로드하지 못했습니다.",
   "update.download_refused": "업데이트를 다운로드하지 못했습니다: {reason}",
   "update.downloading": "업데이트 다운로드 중",

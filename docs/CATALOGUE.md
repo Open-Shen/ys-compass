@@ -392,8 +392,11 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** with a game started from Compass, a job running, or the Local server up,
     Update Now is disabled and the reason shows under it; stopping that enables it again. A game
     started during the download makes the swap refuse, and the game keeps running.
-  - [ ] **In-app (Linux):** from the AppImage while autopatch has no `linux-x86-appimage` platform,
-    the dialog offers Download Update, which opens the GitHub release page and replaces nothing.
+  - [ ] **In-app (Linux):** from an AppImage older than the newest release that has the updater
+    (no released AppImage has one yet, so a build with its version lowered), press Update Now;
+    Compass downloads the new AppImage, swaps it in over the `$APPIMAGE` file and restarts into it.
+    The new AppImage stays executable, and after the next check no `.new` or `.old` copy is left
+    beside it.
   - [ ] **In-app (Linux):** with the binary's folder read-only, Update Now says the folder can't be
     written to and the running binary is untouched.
   - [ ] **In-app (Linux):** turn off Automatically Check for Updates; a restart checks nothing. App

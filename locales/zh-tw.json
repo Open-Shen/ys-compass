@@ -643,7 +643,6 @@
   "update.check_refused": "無法檢查更新：{reason}",
   "update.current_version": "目前版本：",
   "update.done": "版本已更新至 {version}！",
-  "update.download": "下載更新",
   "update.download_failed": "無法下載更新。",
   "update.download_refused": "無法下載更新：{reason}",
   "update.downloading": "正在下載更新",

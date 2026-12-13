@@ -242,15 +242,11 @@ What runs, and the file an update replaces (`compass_core::self_update::running`
 |---|---|---|---|
 | Windows exe | `current_exe()` | `windows-x86` (`Stream::Compass`) | rename the running exe aside, rename the new one in |
 | Linux binary | `current_exe()` | `linux-x86` (`Stream::Compass`) | same; the running inode lives on |
-| Linux AppImage (`$APPIMAGE` set, `current_exe()` inside `$APPDIR`) | `$APPIMAGE`, never the read-only mount | `linux-x86-appimage` (`008` item 28) | same, on the AppImage file |
+| Linux AppImage (`$APPIMAGE` set, `current_exe()` inside `$APPDIR`) | `$APPIMAGE`, never the read-only mount | `linux-x86-appimage` (`Stream::CompassAppImage`) | same, on the AppImage file |
 
 An `$APPIMAGE` without a matching `$APPDIR` leaked from another AppImage app that started the bare
 binary, so that runs as the Linux binary. Anything else (another OS or arch) has no stream, and the
-updater stays off. The AppImage's
-manifest and download URLs are built in Compass, as the GM panel's were, until the installer's
-`Stream` can name them (`008` item 29). While autopatch answers 404 for that platform, the check
-falls back on the `linux-x86` manifest and offers Download Update, which opens the GitHub release
-page, instead of Update Now.
+updater stays off.
 
 - Versions: `semver`, never strings. An update is offered only when the manifest's `latest`
   parses, is listed in `versions`, and is greater than `CARGO_PKG_VERSION`
@@ -282,7 +278,7 @@ page, instead of Update Now.
   or while the Local server runs. The same rule is checked again after the download, right before
   the swap; a refusal there discards the download. It's checked once more after "Version has been
   updated", right before the exit; a refusal there rolls the swap back and takes back the restart.
-  A running game is never stopped. Download Update (the release page) is never gated.
+  A running game is never stopped.
 - UI: an automatic check that finds a new version opens Collapse's "Update is Available!" dialog
   once per version per session (Current Version, New Version, Update Now, Remind Me Later) and
   adds an inbox row. Update Now turns the dialog into the download's progress with Cancel, then
@@ -291,9 +287,9 @@ page, instead of Update Now.
   pressed after the last chunk still counts as a cancel. An automatic check that finds the
   version already offered keeps the reason.
 
-Unit tests (`compass-core`): the run mode and platform for each OS, arch, `$APPIMAGE` and
-`$APPDIR`, a leaked pair included; `newer`
-for newer, equal, older, pre-release and two-digit versions and a bad `latest`; the AppImage URLs;
-the swap's file names; a swap that keeps the old file and the old permissions; a failed swap that
-leaves the old file in place; a roll back; the clean up; a discard that keeps the only download. The gate is three `if`s and gets in-app checks only. In-app checks:
-APP-11.
+Unit tests (`compass-core`): the run mode and platform for each OS, arch, `$APPIMAGE` and `$APPDIR`,
+a leaked pair included; the stream each package updates from; `newer` for newer, equal, older,
+pre-release and two-digit versions and a bad `latest`; the swap's file names; a swap that keeps the
+old file and the old permissions; a failed swap that leaves the old file in place; a roll back; the
+clean up; a discard that keeps the only download. The gate is three `if`s and gets in-app checks
+only. In-app checks: APP-11.

@@ -643,7 +643,6 @@
   "update.check_refused": "更新を確認できませんでした：{reason}",
   "update.current_version": "現在のバージョン:",
   "update.done": "バージョンが {version} に更新されました！",
-  "update.download": "更新をダウンロード",
   "update.download_failed": "アップデートをダウンロードできませんでした。",
   "update.download_refused": "アップデートをダウンロードできませんでした：{reason}",
   "update.downloading": "アップデートのダウンロード中",

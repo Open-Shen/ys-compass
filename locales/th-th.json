@@ -643,7 +643,6 @@
   "update.check_refused": "ไม่สามารถตรวจสอบอัปเดตได้: {reason}",
   "update.current_version": "เวอร์ชันปัจจุบัน:",
   "update.done": "เวอร์ชันได้รับการอัปเดตเป็น {version}!",
-  "update.download": "ดาวน์โหลดอัปเดต",
   "update.download_failed": "ไม่สามารถดาวน์โหลดอัปเดตได้",
   "update.download_refused": "ไม่สามารถดาวน์โหลดอัปเดตได้: {reason}",
   "update.downloading": "กำลังดาวน์โหลดอัปเดต",

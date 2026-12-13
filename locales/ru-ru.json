@@ -643,7 +643,6 @@
   "update.check_refused": "Не удалось проверить обновления: {reason}",
   "update.current_version": "Текущая версия:",
   "update.done": "Версия была обновлена до {version}!",
-  "update.download": "Загрузить обновление",
   "update.download_failed": "Не удалось скачать обновление.",
   "update.download_refused": "Не удалось скачать обновление: {reason}",
   "update.downloading": "Загрузка обновления",
