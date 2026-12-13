@@ -67,6 +67,9 @@ When none answers, the status line and the launch both name the three origins tr
 http is a downgrade path, taken for a bare host only: a scheme or port the user typed is used as
 typed, with no fallback.
 
+A new install starts with `https://openshen.net` saved; an install from older settings, or one
+whose address was cleared, keeps no address.
+
 ### Socials
 
 Home's social rail shows the server's own links in Hosted and Local server, never HoYoverse's, and
