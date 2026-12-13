@@ -13,6 +13,9 @@ Each file is named after: `<NUM>_<SUMMARY>.md`. `NUM` is an increasing three-dig
 - Take the next unused `NUM`: list this folder right before creating the file, never guess.
 - If two files end up with the same `NUM` after a merge, the one merged later is renumbered.
 - Never renumber, rename or delete another agent's file.
+- Name no path on your own machine (a home folder, another checkout), not even in a verbatim
+  brief: write it repo-relative or name the repo. `.githooks/pre-push` and CI refuse a plan file
+  that does; run `git config core.hooksPath .githooks` once per clone.
 
 ## File Content
 
