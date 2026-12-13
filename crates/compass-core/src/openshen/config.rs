@@ -53,10 +53,10 @@ pub fn open_shen_toml(
         AdminToken::Env,
     )?)
 }
-/// Writes `contents` unless the file was edited since Compass or the installer wrote it.
-/// Writes `contents` unless the file on disk is neither Compass's last version nor the installer's.
+
+/// Writes `contents` unless the file holds edits neither Compass nor the installer made.
 ///
-/// A missing file is always written. `last_sha256` is the hash a previous call returned.
+/// `last_sha256` is the hash a previous call returned.
 /// Store the new hash right away, or the next call takes Compass's own file as hand-edited.
 pub fn write_guarded(
     path: &Path,
