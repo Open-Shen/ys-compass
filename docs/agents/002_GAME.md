@@ -349,7 +349,7 @@ Decisions beyond the sections above:
 Users link parts of a game folder elsewhere: the data folder or `Persistent` moved to another
 drive and linked back, a tool's folder linked in beside the game, or the whole game folder a link.
 Compass follows these instead of refusing them, except where a job would then write or delete
-somewhere it mustn't. What each writer does with a link, from the vendored fischl and Compass:
+somewhere it mustn't. What each writer does with a link, from fischl and Compass:
 
 | Writer | How it writes | A file link | A folder link on the path |
 |---|---|---|---|
