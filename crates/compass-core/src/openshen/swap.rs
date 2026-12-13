@@ -153,7 +153,12 @@ async fn refresh(
 
     let picked = update::pick(&listing, game, Fit::Game);
     if picked.matched == Match::Latest {
-        warn!("no client patch release names game {game:?}, so its latest stands in");
+        match game {
+            Some(game) => {
+                warn!("no client patch release names game {game}, so its latest stands in")
+            }
+            None => warn!("the game version is unreadable, so the client patch takes its latest"),
+        }
     }
 
     let kept = path.clone();

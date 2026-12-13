@@ -244,7 +244,11 @@ async fn check_all(
     let mut checks = Vec::new();
     for part in Part::ALL {
         if mixed && matches!(part, Part::Client(_)) {
-            info!("the installs run games {versions:?}, so {part:?} waits for a launch");
+            let games: Vec<String> = versions.iter().map(ToString::to_string).collect();
+            info!(
+                "the installs run games {}, so {part:?} waits for a launch",
+                games.join(", ")
+            );
             continue;
         }
 
