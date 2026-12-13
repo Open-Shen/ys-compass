@@ -4,10 +4,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use open_shen_install::locations::reg::{self, Value};
 use serde_json::Map;
 
 use super::install::write_replacing;
-use super::{GameError, Install, VoicePack, user_reg};
+use super::{GameError, Install, VoicePack};
 use crate::hyp::{Language, Region};
 
 const GENERAL_DATA: &str = "GENERAL_DATA_h2389025596";
@@ -67,13 +68,6 @@ pub struct GameSettings {
     pub resolution: Option<Resolution>,
 }
 
-/// A registry value as the game stores it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Value {
-    Binary(Vec<u8>),
-    Dword(u32),
-}
-
 impl Install {
     /// Reads the settings from the registry, or from the prefix's `user.reg` when one is given.
     pub fn read_settings(&self, wine_prefix: Option<&Path>) -> Result<GameSettings, GameError> {
@@ -83,11 +77,11 @@ impl Install {
         };
 
         let text = read_user_reg(prefix)?;
-        if !user_reg::has_key(&text, key) {
+        if !reg::has_key(&text, key) {
             return Err(GameError::NoSettings);
         }
 
-        Ok(decode(|name| user_reg::read_value(&text, key, name)))
+        Ok(decode(|name| reg::read_value(&text, key, name)))
     }
 
     /// Writes the change's `Some` fields, refusing while the game runs.
@@ -104,13 +98,13 @@ impl Install {
         };
 
         let mut text = read_user_reg(prefix)?;
-        if !user_reg::has_key(&text, key) {
+        if !reg::has_key(&text, key) {
             return Err(GameError::NoSettings);
         }
 
-        let writes = encode(|name| user_reg::read_value(&text, key, name), change)?;
+        let writes = encode(|name| reg::read_value(&text, key, name), change)?;
         for (name, value) in writes {
-            text = user_reg::set_value(&text, key, name, &value).ok_or(GameError::NoSettings)?;
+            text = reg::set_value(&text, key, name, &value).ok_or(GameError::NoSettings)?;
         }
 
         // Checked again, since the game or Wine may have started while we read.
@@ -202,7 +196,7 @@ fn encode(
     if text.is_some() || voice.is_some() {
         let mut blob = match value(GENERAL_DATA) {
             Some(Value::Binary(blob)) => blob,
-            Some(Value::Dword(_)) => return Err(GameError::SettingsUnreadable(GENERAL_DATA)),
+            Some(_) => return Err(GameError::SettingsUnreadable(GENERAL_DATA)),
             None => return Err(GameError::NoSettings),
         };
         for (key, number) in [(TEXT_LANGUAGE, text), (VOICE_LANGUAGE, voice)] {
@@ -327,6 +321,7 @@ mod registry {
                     bytes: Cow::Owned(number.to_le_bytes().to_vec()),
                     vtype: RegType::REG_DWORD,
                 },
+                _ => unreachable!("`encode` writes only binary and DWORD values"),
             };
             key.set_raw_value(name, &raw)?;
         }
@@ -357,7 +352,7 @@ mod tests {
     const GENSHIN: &str = settings_key(Region::Global);
 
     fn stored(name: &str) -> Option<Value> {
-        user_reg::read_value(FIXTURE, GENSHIN, name)
+        reg::read_value(FIXTURE, GENSHIN, name)
     }
 
     fn blob(json: &str) -> impl Fn(&str) -> Option<Value> {
@@ -446,13 +441,10 @@ mod tests {
 
         let mut text = FIXTURE.to_owned();
         for (name, value) in encode(stored, &change).expect("encodes") {
-            text = user_reg::set_value(&text, GENSHIN, name, &value).expect("key");
+            text = reg::set_value(&text, GENSHIN, name, &value).expect("key");
         }
 
-        assert_eq!(
-            decode(|name| user_reg::read_value(&text, GENSHIN, name)),
-            change
-        );
+        assert_eq!(decode(|name| reg::read_value(&text, GENSHIN, name)), change);
         for unchanged in ["\"HDD_h193457325\"=dword:00000000", "\"z:\"=\"hd\""] {
             assert!(text.contains(unchanged), "{unchanged}");
         }
