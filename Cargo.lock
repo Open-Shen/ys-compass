@@ -1856,7 +1856,6 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 [[package]]
 name = "fischl"
 version = "2.0.0"
-source = "git+https://github.com/TwintailTeam/fischl-rs.git?rev=1c5570ffdeb61ac1a2b3e2cc102623ce1fb8f910#1c5570ffdeb61ac1a2b3e2cc102623ce1fb8f910"
 dependencies = [
  "hdiffpatch-rs",
  "prost",
