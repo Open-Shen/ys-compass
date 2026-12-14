@@ -338,6 +338,9 @@ impl GameModule for Sophon {
                     };
                     if let Err(error) = installed.unwrap_or_else(|error| Err(error.into())) {
                         let _ = tokio::fs::remove_file(&output).await;
+                        if ctx.verify(md5, ctx.options.game_path.join(&file.name)).await.unwrap_or(false) {
+                            return ctx.progress.credit_install(chunk.patch_length);
+                        }
                         return ctx.fail(&file.name, &chunk.patch_name, error);
                     }
 
@@ -352,6 +355,9 @@ impl GameModule for Sophon {
                         ctx.verified.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(file.name.clone());
                     } else {
                         let _ = tokio::fs::remove_file(&output).await;
+                        if ctx.verify(md5, ctx.options.game_path.join(&file.name)).await.unwrap_or(false) {
+                            return ctx.progress.credit_install(chunk.patch_length);
+                        }
                         ctx.fail(&file.name, &chunk.patch_name, "md5 mismatch after patching");
                     }
                 }
