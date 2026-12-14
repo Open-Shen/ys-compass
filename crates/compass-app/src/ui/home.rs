@@ -1227,7 +1227,10 @@ impl Home {
             screenshots: installed.and(self.screenshots.clone()),
             can_repair: matches!(
                 state,
-                PlayState::Play { .. } | PlayState::NeedsRunner | PlayState::Unreleased { .. }
+                PlayState::Resume
+                    | PlayState::Play { .. }
+                    | PlayState::NeedsRunner
+                    | PlayState::Unreleased { .. }
             ),
             busy: matches!(
                 state,

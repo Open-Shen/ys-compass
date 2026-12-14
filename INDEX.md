@@ -35,3 +35,5 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 - `scripts/check-local-paths.sh`: Fails when a plan file in `docs/agents/` names a path on
   someone's machine; the pre-push hook and CI run it.
 - `themes/`: Kit `ThemeSet` files: `theme.json` and the high-contrast `theme-contrast.json`.
+- `vendor/fischl/`: fischl v2 at `1c5570f` with the Sophon patch fixes upstream hasn't taken;
+  `VENDORED.md` lists them.

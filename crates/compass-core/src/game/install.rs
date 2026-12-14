@@ -247,7 +247,7 @@ impl Install {
 
     /// The `game_version` in `config.ini`, or else the executable's, written back to it.
     ///
-    /// `None` while a job is unfinished, so the next update repairs.
+    /// `None` while a job is unfinished, so the next update resumes or repairs.
     pub fn installed_version(&self) -> Result<Option<Version>, GameError> {
         if let Some(version) = self.finished_version()? {
             return Ok(Some(version));

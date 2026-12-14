@@ -305,14 +305,15 @@ Decisions beyond the sections above:
   fischl deletes `.patching` after any patch that isn't preloaded. Every other manifest downloads
   its diff as usual. Compass deletes `.patching` once the whole update succeeds. A preloaded
   manifest that fails isn't retried without the preload: fischl has already moved the files it
-  could patch, and patching them again fails, so the next Update repairs.
+  could patch, so the next Update resumes the preloaded patch instead.
 - A patch writes `.compass_patching` at the folder root before it starts, holding the target
   tag, the source version and the id of each manifest it has finished, and removes it after
   `config.ini` has the new version. While it exists the installed version reads as unknown. A
-  cancelled patch leaves it as it is: fischl stops a cancel before it moves any files, so the
-  next Update patches only the unfinished manifests when the marker's source is still
-  `config.ini`'s version and its tag is still live. Any other failure, or any mismatch, empties
-  the marker and the next Update repairs. A repair writes an empty marker before it starts, since
+  stopped patch, cancelled or failed, leaves it as it is, so the next Update patches only the
+  unfinished manifests when the marker's source is still `config.ini`'s version and its tag is
+  still live or the preload's. A rerun counts a file the game already holds at the target md5 as
+  done (`vendor/fischl`, `008` item 34), so a failure after fischl moved some files resumes too.
+  Any mismatch makes the next Update repair. A repair writes an empty marker before it starts, since
   it overwrites files in place, and once it succeeds removes the marker and `.patching`, unless
   `.patching` holds a finished preload newer than the repaired build. An install writes one
   too, removed once `config.ini` has the version, so an install stopped after the game's
@@ -540,9 +541,22 @@ Design:
 - UI: Quick Settings' Game Installation group shows Install Preload only while a finished preload
   waits, the install is on the live version and isn't held (`early_preload`, tested). It opens
   Collapse's Error dialog with Cancel as the accent default; nothing changes for anyone who
-  doesn't press it. A failed early install offers no Retry (`offers_retry`, tested), since the
-  button and its dialog are the way back in.
-- Known limits: a failed (not cancelled) early install empties the marker, so Update repairs
-  back to the live version. A build HoYoverse reissues under the preload's tag isn't noticed once
+  doesn't press it. A failed early install offers no Retry (`offers_retry`, tested), since
+  Home's Resume button is the way back in.
+- Known limits: a build HoYoverse reissues under the preload's tag isn't noticed once
   installed; Repair fixes it after the release.
 - In-app only: the job against the real servers, the dialog and the blocked Start Game (GAME-17).
+
+[12-13-2026] Resuming a failed patch. An early install on an ntfs3 game folder failed halfway
+through fischl's move ("No such file or directory" on a staged file it had already moved), and
+Compass then emptied the marker, so Update offered a full repair back to the live version.
+Design:
+
+- fischl (`vendor/fischl`, `008` item 34): `move_all` reads a folder's whole listing before
+  renaming out of it, and a patch counts a file as done when patching fails but the game already
+  holds it at the target md5.
+- `Run::patch` keeps the marker's record on any failure, not only a cancel, so the main button
+  reads Resume and Update picks the patch up (preloaded manifests stay preloaded). For a patch
+  that keeps failing, Repair stays offered in Quick Settings and on the Game Repair page.
+- No unit test: the bug needs an ntfs3 mount, and `patch` needs HoYoverse's servers. In-app only
+  (GAME-17).
