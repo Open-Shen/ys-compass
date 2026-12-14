@@ -6,4 +6,8 @@ the revision YS Compass depended on before. It stays vendored until upstream tak
 Compass then goes back to a git dependency (`docs/agents/008_UPSTREAM.md` item 34).
 
 - Left out: `Cargo.lock` (the workspace lock covers it).
+- Changed (12-13-2026): `move_all` reads a folder's whole listing before renaming anything out
+  of it. On an ntfs3 mount, renaming during the listing lists an entry again, so a patch moved a
+  staged file twice and failed with "No such file or directory" halfway through the move.
+
 Nothing else differs from `1c5570f`.

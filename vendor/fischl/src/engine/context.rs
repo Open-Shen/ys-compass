@@ -119,8 +119,12 @@ pub(crate) async fn move_all(game: &Path, src: &Path, dst: &Path) -> Result<()> 
         if !to_key.is_empty() {
             manager.create_dir(&to_key).await?;
         }
-        let mut entries = tokio::fs::read_dir(&from).await?;
-        while let Some(entry) = entries.next_entry().await? {
+        let mut listing = tokio::fs::read_dir(&from).await?;
+        let mut entries = Vec::new();
+        while let Some(entry) = listing.next_entry().await? {
+            entries.push(entry);
+        }
+        for entry in entries {
             let name = entry.file_name().into_string().map_err(|name| FischlError::InvalidPath(from.join(name)))?;
             let (source, target) = (format!("{from_key}/{name}"), format!("{to_key}/{name}").trim_start_matches('/').to_owned());
             if entry.file_type().await?.is_dir() {
