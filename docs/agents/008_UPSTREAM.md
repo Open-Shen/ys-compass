@@ -47,6 +47,7 @@ files cite them.
 | 32 | Open Shen (server releases) | Put a `Game version: x.y.z` line in each server release's notes, as the client patch's have, so `/manifest/bin/<platform>` serves `game_version` | The server following the game version: with no release tagged, Compass takes the newest server for any game (`009`) | Open |
 | 33 | Open Shen installer | Write `<UserDir>/server/open-shen.toml` at install time so the server runs without Compass, from a shared `server_config` module (the generator, `ServerSettings`, `Method`, the region and host rules), and keep the written file's sha256 in its state | Compass dropping its own generator; Compass adopting the installer's file instead of keeping it as hand-edited (`004`, Config) | Done 12-13-2026 in installer v0.2.6 (ed45a0b): `server_config::open_shen_toml(.., AdminToken::Env)` is byte for byte Compass's, the installer's own file carries its token inline, and `State::server_config_sha256` holds its hash. Compass uses the module and takes a file with that hash as its own |
 | 34 | fischl | Make a Sophon patch survive its own move and a rerun: `move_all` (`engine/context.rs`) renames staged files out of a folder while still reading its listing, and an ntfs3 mount then lists an entry again, so the second rename fails with "No such file or directory" halfway through the move; and a rerun of `patch` (`games/sophon.rs`) fails on every file the first run already moved, since it patches from the game's copy, now the target version, instead of seeing it's done. Fix: read the whole listing before renaming, and count a file whose patch fails as done when the game already holds it with the target md5 | Patching, preloaded or not, on an ntfs3 game folder; resuming a failed patch instead of repairing (`002`) | Open: Compass vendors the fix in `vendor/fischl` (`VENDORED.md`) until upstream takes it |
+| 35 | fischl | Let `utils::get_disk_space` take a file: it measures the nearest existing ancestor, the file itself once it exists, and Windows' `GetDiskFreeSpaceExW` fails a file path with `ERROR_DIRECTORY`, so `AsyncDownloader::download`, which creates its file before the space check, returns `PathNotMounted` and every Sophon patch blob fails. Fix: take the nearest ancestor that is a folder | Preloading and patching on Windows (`002`) | Open: vendored in `vendor/fischl` (`VENDORED.md`), sent upstream as a pull request |
 
 ## Notes on the items
 
@@ -61,4 +62,4 @@ be: Compass takes the patched crate from `Open-Shen/gpui-pre-linux`.
 Item 20 is done: fischl merged pull requests #6 to #9, and `vendor/fischl` is gone.
 
 Item 34 brings `vendor/fischl` back, a copy of `1c5570f` with the two fixes, until fischl
-takes them.
+takes them. Item 35 rides in the same copy.

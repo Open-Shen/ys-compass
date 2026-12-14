@@ -12,5 +12,8 @@ Compass then goes back to a git dependency (`docs/agents/008_UPSTREAM.md` item 3
 - Changed (12-13-2026): a Sophon patch counts a file as done when patching it fails but the
   game folder already holds it with the target md5, so a rerun after a partial move finishes
   instead of failing on every file that was already moved.
+- Changed (12-14-2026): `get_disk_space` measures from the nearest existing folder, not the
+  path itself. Windows' `GetDiskFreeSpaceExW` rejects a file path, so a download into a file it
+  had just created read the drive as unmounted and every Sophon patch blob failed.
 
 Nothing else differs from `1c5570f`.
