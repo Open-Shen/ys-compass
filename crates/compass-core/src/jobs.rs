@@ -440,19 +440,10 @@ impl Run<'_> {
         for (index, manifest) in manifests.into_iter().enumerate() {
             let options = GameDownloadOptions { preloaded: preloaded(manifest), ..self.options() };
             let sophon = patch_sophon(manifest, from);
-            let ran = self
-                .run_manifest(sophon, options, Operation::Patch, index + 1, total)
-                .await;
-            if let Err(error) = ran {
-                // fischl stops a cancel before moving files, so only a cancel can resume.
-                if !matches!(error, JobError::Cancelled)
-                    && let Err(mark) = self.blocking(|install| Ok(install.mark_patching()?)).await
-                {
-                    tracing::warn!("couldn't leave the failed patch to a repair: {mark}");
-                }
 
-                return Err(error);
-            }
+            // Any failure resumes: a rerun accepts a moved file already at the target md5.
+            self.run_manifest(sophon, options, Operation::Patch, index + 1, total)
+                .await?;
 
             record.manifests.push(manifest.manifest.id.clone());
             self.record(&record).await?;
