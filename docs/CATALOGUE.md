@@ -427,6 +427,8 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** install with English, and cancel once the game's manifest (1 of 2)
     finishes; `.compass_patching` is in the folder, no `config.ini` is written, and Home shows
     Update, not Start Game.
+  - [ ] **In-app (Linux):** install into a game folder on an ntfs3 mount; it moves every staged
+    file into the game and `.downloading` is gone.
 - [ ] **GAME-2** Update: patches from a version in `diff_tags`, repairs from anything older.
   - [ ] **In-app (Windows):** update a previous-version install; it patches and `game_version`
     reads the live version, with every other `config.ini` key unchanged.
@@ -435,6 +437,8 @@ lists every check nobody has run yet.
     repairs to the live version.
   - [ ] **In-app (Linux):** cancel an update part way, then Update again; it patches only the
     manifests left instead of repairing.
+  - [ ] **In-app (Linux):** after an update that fails (not cancelled) once fischl has moved some
+    files, Home shows Resume, which finishes the patch without a full verify.
 - [ ] **GAME-3** Preload: stages the next version, then Update applies it without downloading.
   - [ ] **In-app (Windows):** preload while `pre_download` is up; once live, Update patches
     without a download and `.patching` is gone afterwards.
@@ -726,6 +730,10 @@ lists every check nobody has run yet.
     downloads only that blob again before any game file changes.
   - [ ] **In-app (Linux):** on a scratch copy with `GenshinImpact_Data/Plugins` linked out of the
     folder, Install Preload refuses with "… is a link" and changes nothing.
+  - [ ] **In-app (Linux):** on a game folder on an ntfs3 mount, Install Preload moves every
+    staged file into the game; `.patching` is gone and no "No such file or directory" fails it.
+  - [ ] **In-app (Linux):** after an early install that fails (not cancelled) once some files have
+    moved, Home shows Resume, which finishes it against the preload without a full verify.
   - [ ] **In-app (Windows):** the third and fourth checks.
 
 ### LINUX: runners and launching
