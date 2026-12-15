@@ -1332,6 +1332,22 @@ lists every check nobody has run yet.
   - [ ] **In-app (Linux):** start the server for a Local Server install, switch it to Official and
     open the Server page, then press Stop; once the server exits, Compass returns to the Launcher
     and the rail has no Server or Network.
+- [x] **OS-13** Manual parts: a client patch or GM panel placed by hand in Compass's data folder
+  stays, even when it's a release newer than the one picked, and is used for any game version;
+  the Mods page marks it manual. The server config accepts the game's `major.minor`.
+  - [ ] **In-app (Linux):** on a scratch 7.3.0 install in Hosted, put a hand-built
+    `client/patch/Astrolabe.dll` in the data folder and open Compass; the log says it's no release
+    we know, the file stays, and the Mods page's client patch row reads "Loaded for Hosted. Added
+    manually." Start Game; the hand-built patch is the one swapped in.
+  - [ ] **In-app (Windows):** same.
+  - [ ] **In-app (Linux):** on that 7.3.0 install, put a hand-built `gm/gm_overlay.dll` in the data
+    folder and open the Mods page; the GM panel row shows with "Installed Manually". Turn it on and
+    reopen Compass; the panel stays the hand-built file.
+  - [ ] **In-app (Windows):** same, then Start Game; the panel loads in game.
+  - [ ] **In-app (Linux):** with a GM panel Compass downloaded on a 7.3.0 install, open the Mods
+    page; the GM panel row stays hidden.
+  - [ ] **In-app (Windows):** on a 7.3.0 install in Local Server mode with a hand-placed 7.3 server
+    binary, press Start; `open-shen.toml` reads `accept_versions = ["7.3"]` and the game logs in.
 
 ### NET: network
 

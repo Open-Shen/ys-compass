@@ -22,7 +22,7 @@ use compass_core::jobs::{self, Job, JobError, JobProgress, Jobs};
 use compass_core::mods::{CompanionStart, ModLibrary, ModsError, Start, start_order};
 use compass_core::openshen::autopatch::AutopatchError;
 use compass_core::openshen::config::{self, WriteOutcome};
-use compass_core::openshen::gm::{self, GmError};
+use compass_core::openshen::gm::{self, GmError, Panel};
 use compass_core::openshen::local::{self, DownloadProgress, ServerFile, ServerPaths};
 use compass_core::openshen::offline::{self, Layout, OfflineError};
 use compass_core::openshen::swap::{self, KeptClient, fetch_client};
@@ -379,6 +379,9 @@ pub(crate) struct Games {
     runner_tasks: Option<(RuntimeTask<()>, Task<()>)>,
     gm_download: GmDownload,
     gm_tasks: Option<GmTasks>,
+    /// Was the kept GM panel placed by hand? Read off the UI thread.
+    gm_panel: Panel,
+    gm_reading: Option<Task<()>>,
 }
 
 impl EventEmitter<GamesEvent> for Games {}
@@ -416,6 +419,8 @@ impl Games {
             runner_tasks: None,
             gm_download,
             gm_tasks: None,
+            gm_panel: Panel::Release,
+            gm_reading: None,
         }
     }
 
@@ -545,6 +550,38 @@ impl Games {
         self.gm_download
     }
 
+    pub(crate) fn gm_panel(&self) -> Panel {
+        self.gm_panel
+    }
+
+    /// Reads again whether the kept GM panel was placed by hand, and whether one is kept.
+    pub(crate) fn read_gm_manual(&mut self, cx: &mut Context<'_, Self>) {
+        let data_dir = self.data_dir(cx).to_owned();
+        let read = runtime::spawn(cx, async move {
+            gm::settle_record(&data_dir).await;
+            let read = move || (gm::kept_panel(&data_dir), gm::gm_file(&data_dir).is_file());
+            tokio::task::spawn_blocking(read).await.unwrap_or_default()
+        });
+
+        self.gm_reading = Some(cx.spawn(async move |this, cx| {
+            let Ok((panel, kept)) = read.await else {
+                return;
+            };
+            this.update(cx, |games, cx| {
+                games.gm_panel = panel;
+                if games.gm_tasks.is_none() {
+                    games.gm_download = match (kept, games.gm_download) {
+                        (true, _) => GmDownload::Kept,
+                        (false, GmDownload::Failed) => GmDownload::Failed,
+                        (false, _) => GmDownload::Missing,
+                    };
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     /// Turns the install's GM panel on and fetches it, so the next launch finds it.
     pub(crate) fn enable_gm_overlay(&mut self, id: &InstallId, cx: &mut Context<'_, Self>) {
         self.change_install(id, |install| install.gm_overlay = true, cx);
@@ -630,6 +667,7 @@ impl Games {
                     Some(download) => games.gm_download = download,
                     None => games.fetch_gm(cx),
                 }
+                games.read_gm_manual(cx);
                 cx.notify();
             })
             .ok();
@@ -1680,7 +1718,15 @@ async fn run_launch(
         // Held until the game exits, so the Server page can't start or replace the server.
         let offline = match plan.edition {
             Some(Edition::Offline) => Some(
-                prepare_offline(&launched, &data_dir, &persist, &launch_step, &cancelled).await?,
+                prepare_offline(
+                    &launched,
+                    &others,
+                    &data_dir,
+                    &persist,
+                    &launch_step,
+                    &cancelled,
+                )
+                .await?,
             ),
             _ => None,
         };
@@ -1786,7 +1832,15 @@ async fn plan_and_fetch(
 
     plan.mods.kept_gm_overlay = Some(gm::gm_file(data_dir));
 
-    let gm_fits = plan.gm_overlay && gm::fits(install.region.known(), version);
+    let gm_panel = if plan.gm_overlay {
+        let data_dir = data_dir.to_owned();
+        tokio::task::spawn_blocking(move || gm::kept_panel(&data_dir))
+            .await
+            .unwrap_or_default()
+    } else {
+        Panel::Release
+    };
+    let gm_fits = plan.gm_overlay && gm::fits(install.region.known(), version, gm_panel);
     if gm_fits {
         gm_wanted.send(()).ok();
         if let Some(panel) = gm::for_launch(data_dir, &install.id.0, cancelled).await {
@@ -1800,6 +1854,7 @@ async fn plan_and_fetch(
 /// Readies the server the offline patch starts: its files, its config and, on Windows, HKLM.
 async fn prepare_offline(
     install: &Install,
+    others: &[PathBuf],
     data_dir: &Path,
     persist: &Persister,
     step: &watch::Sender<Option<LaunchStep>>,
@@ -1840,12 +1895,18 @@ async fn prepare_offline(
     reregister(&paths, Layout::of(data_dir), offline::Target::Offline(None)).await?;
 
     let (settings, persist) = (install.server.clone(), persist.clone());
+    let mut folders = others.to_vec();
+    folders.push(install.folder.clone());
     tokio::task::spawn_blocking(move || -> Result<(), OfflineError> {
         local::place_keys(&paths)?;
 
         // Read just now, so a write since Play (another launch, the Local server) counts.
         let last_sha256 = persist.server_config_sha256();
-        match offline::write_config(&paths, &settings, last_sha256.as_deref())? {
+        let games: Vec<Version> = folders
+            .iter()
+            .filter_map(|folder| game_version(folder))
+            .collect();
+        match offline::write_config(&paths, &settings, last_sha256.as_deref(), &games)? {
             WriteOutcome::Written { sha256 } => {
                 if !persist.save_server_config(sha256) {
                     warn!("couldn't save the hash of {}", paths.config().display());

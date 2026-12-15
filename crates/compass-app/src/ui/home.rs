@@ -8,9 +8,10 @@ use compass_core::game::{self, GameError, Hold, Version};
 use compass_core::hyp::{GameBranches, Language, Post, PostKind, Region, SocialLink, SocialMedia};
 use compass_core::jobs::JobProgress;
 use compass_core::network::Method;
+use compass_core::openshen::ServerMode;
+use compass_core::openshen::gm::{self, Panel};
 use compass_core::openshen::local::{DownloadProgress, ServerFile};
 use compass_core::openshen::socials::{Network, ServerSocial, web_link};
-use compass_core::openshen::{ServerMode, gm};
 use compass_core::settings::{Install, InstallId, Lenient};
 use gpui_kit::base::A11yDisabledExt as _;
 use gpui_kit::component::carousel::{Carousel, CarouselContent, CarouselItem, CarouselState};
@@ -1600,7 +1601,8 @@ fn custom_server(actions: &QuickActions, cx: &App) -> Vec<AnyElement> {
         return Vec::new();
     };
 
-    custom_server_rows(mode, install.region.known(), actions.version)
+    let gm_panel = actions.games.read(cx).gm_panel();
+    custom_server_rows(mode, install.region.known(), actions.version, gm_panel)
         .into_iter()
         .filter_map(|row| match row {
             ServerRow::GmUi => Some(gm_ui_switch(install, &actions.games, cx)),
@@ -1622,6 +1624,7 @@ fn custom_server_rows(
     mode: ServerMode,
     region: Option<&Region>,
     version: Option<Version>,
+    gm_panel: Panel,
 ) -> Vec<ServerRow> {
     let last = match mode {
         ServerMode::Official => return Vec::new(),
@@ -1629,7 +1632,7 @@ fn custom_server_rows(
         ServerMode::Hosted => Some(ServerRow::Address),
         ServerMode::LocalServer => Some(ServerRow::OpenToLan),
     };
-    let gm_ui = gm::fits(region, version).then_some(ServerRow::GmUi);
+    let gm_ui = gm::fits(region, version, gm_panel).then_some(ServerRow::GmUi);
 
     gm_ui.into_iter().chain(last).collect()
 }
@@ -1638,7 +1641,8 @@ fn custom_server_rows(
 fn gm_ui_switch(install: &Install, games: &Entity<Games>, cx: &App) -> AnyElement {
     let label = t("home.enable_gm_ui");
     let switch = mods::gm_switch("quick-gm-ui", label.clone(), install, games);
-    let caption = mods::gm_caption(games.read(cx).gm_download(), install);
+    let games = games.read(cx);
+    let caption = mods::gm_caption(games.gm_download(), install, games.gm_panel());
 
     v_flex()
         .gap(tokens::LABEL_GAP)
@@ -2691,7 +2695,17 @@ mod tests {
         ];
 
         for (mode, region, version, rows, case) in cases {
-            assert_eq!(custom_server_rows(mode, region, version), rows, "{case}");
+            assert_eq!(
+                custom_server_rows(mode, region, version, Panel::Release),
+                rows,
+                "{case}"
+            );
         }
+
+        assert_eq!(
+            custom_server_rows(LocalServer, global, version("7.3.0"), Panel::Manual),
+            [GmUi, OpenToLan],
+            "a manual panel on 7.3"
+        );
     }
 }

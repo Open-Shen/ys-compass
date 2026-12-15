@@ -103,7 +103,7 @@ impl OpenShenUpdates {
         let mut server_files = Vec::new();
         let mut editions = Vec::new();
         for (part, check) in checks {
-            if check.matched == Match::Latest {
+            if check.matched == Match::Latest && check.verdict != Verdict::Foreign {
                 self.report(part, game, cx);
             }
 

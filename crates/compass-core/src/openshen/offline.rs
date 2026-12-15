@@ -15,6 +15,7 @@ use tokio::time::{self, Instant};
 use super::ServerSettings;
 use super::config::{self, ConfigError, Listener, WriteOutcome};
 use super::local::{KeysError, LocalError, ServerPaths};
+use crate::game::Version;
 #[cfg(not(windows))]
 use crate::game::process::wineserver_running;
 use crate::network::Method;
@@ -146,8 +147,9 @@ pub fn write_config(
     paths: &ServerPaths,
     settings: &ServerSettings,
     last_sha256: Option<&str>,
+    games: &[Version],
 ) -> Result<WriteOutcome, OfflineError> {
-    let text = config::open_shen_toml(settings, &paths.resources, Method::LocalOnly)?;
+    let text = config::open_shen_toml(settings, &paths.resources, Method::LocalOnly, games)?;
     let kept = config::hand_edited(&paths.config(), &text, last_sha256)?;
     if let Some((listener, addr)) =
         config::busy_port(&paths.config(), kept.as_deref().unwrap_or(&text))
@@ -445,13 +447,13 @@ mod tests {
         let paths = layout_with_files(root.path());
         let settings = free_ports();
 
-        let first = write_config(&paths, &settings, None).unwrap();
+        let first = write_config(&paths, &settings, None, &[]).unwrap();
         let WriteOutcome::Written { sha256 } = &first else {
             panic!("a missing file is written: {first:?}");
         };
         let text = fs::read_to_string(paths.config()).unwrap();
         fs::write(paths.config(), "# mine\n").unwrap();
-        let edited = write_config(&paths, &settings, Some(sha256)).unwrap();
+        let edited = write_config(&paths, &settings, Some(sha256), &[]).unwrap();
 
         let http = format!("listen = \"127.0.0.1:{}\"", settings.http_port);
         assert!(text.contains(&http), "{text}");
@@ -471,15 +473,16 @@ mod tests {
             http_port: holder.local_addr().unwrap().port(),
             ..free.clone()
         };
-        let edited = config::open_shen_toml(&held, &paths.resources, Method::LocalOnly).unwrap();
+        let edited =
+            config::open_shen_toml(&held, &paths.resources, Method::LocalOnly, &[]).unwrap();
 
-        let generated = write_config(&paths, &held, None);
+        let generated = write_config(&paths, &held, None, &[]);
         let nothing_written = !paths.config().exists();
         fs::create_dir_all(&paths.working_dir).unwrap();
         fs::write(paths.config(), &edited).unwrap();
-        let hand_edited = write_config(&paths, &free, Some("an older hash"));
+        let hand_edited = write_config(&paths, &free, Some("an older hash"), &[]);
         drop(holder);
-        let freed = write_config(&paths, &free, Some("an older hash"));
+        let freed = write_config(&paths, &free, Some("an older hash"), &[]);
 
         let refused = |written: &Result<WriteOutcome, OfflineError>| match written {
             Err(OfflineError::PortBusy(Listener::Http, port)) => *port == held.http_port,

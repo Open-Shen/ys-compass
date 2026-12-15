@@ -14,9 +14,13 @@ use sha2::{Digest, Sha256};
 
 use super::stop::Os;
 use super::{DEFAULT_GAME_PORT, ServerSettings, to_hex};
+use crate::game::Version;
 use crate::network::{Method, Ports};
 #[cfg(unix)]
 use crate::settings::OWNER_ONLY;
+
+/// The installer's line for its `ACCEPT_VERSION`, which `open_shen_toml` swaps for the games'.
+const INSTALLER_ACCEPT: &str = "accept_versions = [\"7.2\"]";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -43,17 +47,30 @@ pub enum WriteOutcome {
 }
 
 /// The installer's `open-shen.toml`, with the admin token inline so it runs without Compass.
+///
+/// The region accepts every `major.minor` of `games`, or the installer's 7.2 with none.
 pub fn open_shen_toml(
     settings: &ServerSettings,
     resources: &Path,
     method: Method,
+    games: &[Version],
 ) -> Result<String, ConfigError> {
-    Ok(server_config::open_shen_toml(
-        settings,
-        resources,
-        method,
-        AdminToken::Inline,
-    )?)
+    let text = server_config::open_shen_toml(settings, resources, method, AdminToken::Inline)?;
+
+    let mut accepted: Vec<(u32, u32)> = games.iter().map(|game| (game.major, game.minor)).collect();
+    accepted.sort_unstable();
+    accepted.dedup();
+    if accepted.is_empty() {
+        return Ok(text);
+    }
+
+    let quoted: Vec<String> = accepted
+        .iter()
+        .map(|(major, minor)| format!("\"{major}.{minor}\""))
+        .collect();
+    let accept = format!("accept_versions = [{}]", quoted.join(", "));
+
+    Ok(text.replacen(INSTALLER_ACCEPT, &accept, 1))
 }
 
 /// Writes `contents` unless the file holds edits neither Compass nor the installer made.
@@ -102,11 +119,25 @@ fn is_own(
     last_sha256: Option<&str>,
     installer_sha256: Option<&str>,
 ) -> bool {
-    let older = contents.replacen(GRANT_ALL, "", 1);
+    let accepting_7_2 = with_installer_accept(contents);
+    let written = [contents, accepting_7_2.as_str()].into_iter().any(|text| {
+        sha256 == sha256_hex(text.as_bytes())
+            || sha256 == sha256_hex(text.replacen(GRANT_ALL, "", 1).as_bytes())
+    });
 
-    sha256 == sha256_hex(contents.as_bytes())
-        || sha256 == sha256_hex(older.as_bytes())
-        || [last_sha256, installer_sha256].contains(&Some(sha256))
+    written || [last_sha256, installer_sha256].contains(&Some(sha256))
+}
+
+/// `contents` with the installer's accept line put back, as an older Compass wrote it.
+fn with_installer_accept(contents: &str) -> String {
+    let mut text = contents.to_owned();
+    if let Some(start) = text.find("accept_versions = [")
+        && let Some(length) = text[start..].find(']')
+    {
+        text.replace_range(start..=start + length, INSTALLER_ACCEPT);
+    }
+
+    text
 }
 
 /// Writes a temp file beside `path` and renames it over, so a crash never leaves half a file.
@@ -253,7 +284,66 @@ mod tests {
     }
 
     fn generate(settings: &ServerSettings, resources: &str) -> String {
-        open_shen_toml(settings, Path::new(resources), Method::LocalOnly).expect("valid settings")
+        open_shen_toml(settings, Path::new(resources), Method::LocalOnly, &[])
+            .expect("valid settings")
+    }
+
+    fn for_games(games: &[&str]) -> String {
+        let games: Vec<Version> = games
+            .iter()
+            .map(|text| text.parse().expect("version"))
+            .collect();
+
+        open_shen_toml(&settings(), Path::new("res.zip"), Method::LocalOnly, &games)
+            .expect("valid settings")
+    }
+
+    fn accepted(games: &[&str]) -> Vec<String> {
+        let text = for_games(games);
+        let table: toml::Table = text.parse().expect("valid TOML");
+
+        table["dispatch"]["regions"]["local"]["accept_versions"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|version| version.as_str().expect("text").to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_region_accepts_every_games_major_minor_or_7_2_with_none_read() {
+        assert_eq!(accepted(&["7.3.0"]), ["7.3"], "7.3");
+        assert_eq!(accepted(&["7.2.5"]), ["7.2"], "7.2");
+        assert_eq!(
+            accepted(&["7.3.1", "7.2.0", "7.3.0"]),
+            ["7.2", "7.3"],
+            "two installs"
+        );
+        assert_eq!(accepted(&["8.10.1", "8.9.0"]), ["8.9", "8.10"], "by number");
+        assert_eq!(accepted(&[]), ["7.2"], "none read");
+    }
+
+    #[test]
+    fn a_file_written_to_accept_only_7_2_is_compasss_to_rewrite() {
+        let generated = for_games(&["7.3.0"]);
+        let older = generate(&settings(), "res.zip");
+        let own = |text: &str| is_own(&sha256_hex(text.as_bytes()), &generated, None, None);
+
+        assert!(own(&older), "7.2");
+        assert!(
+            own(&older.replacen(GRANT_ALL, "", 1)),
+            "7.2, before the grant"
+        );
+        assert!(
+            !own(&older.replacen("[node]", "[node]\n# mine", 1)),
+            "7.2, edited"
+        );
+    }
+
+    #[test]
+    fn the_installer_still_writes_the_accept_line_compass_replaces() {
+        let text = generate(&settings(), "res.zip");
+        assert_eq!(text.matches(INSTALLER_ACCEPT).count(), 1, "{text}");
     }
 
     #[test]
@@ -279,7 +369,8 @@ mod tests {
             ..settings()
         };
         let resources = r"C:\Users\Player\AppData\Roaming\Open Shen\resources.zip";
-        let text = open_shen_toml(&settings, Path::new(resources), Method::Frp).expect("valid");
+        let text =
+            open_shen_toml(&settings, Path::new(resources), Method::Frp, &[]).expect("valid");
         assert_eq!(
             text,
             include_str!("../../tests/fixtures/openshen/open-shen.advertised.toml")
