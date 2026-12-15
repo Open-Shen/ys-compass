@@ -1308,3 +1308,61 @@ body, and Compass shows it when autopatch says why it refused.
 
 Unit test: `only_a_refusal_with_a_body_carries_the_servers_reason` (a reason, no body, an error
 page, several lines, a cancel). The three places the text shows are in-app (OS-2).
+
+## Manual parts
+
+[12-15-2026] (01:15:00) Design for `feat/openshen-manual-parts`. The human's request of
+12-15-2026, relayed by the orchestrator: "Compass should be able to detect manually added newer
+versions", so a game version no release targets yet (7.3) runs on parts placed by hand. On a 7.3
+install three things blocked it: a hand-placed client patch or GM panel that autopatch lists could
+be downloaded over, `gm::fits` hid the GM panel off 7.2, and `open-shen.toml` always accepted
+7.2 only. Revised the same day after two adversarial reviews.
+
+A manual part is a file in Compass's own slot (`<data>/client/<edition>/Astrolabe.dll`,
+`<data>/gm/gm_overlay.dll`, the server binary, `resources.zip`) that Compass didn't download.
+Compass keeps it, uses it for any game version, and the Mods page says it's manual.
+
+- `update::verdict(manifest, picked, kept_sha256, fetched: Option<&[String]>)`, in order: the kept
+  file is `picked` (`Current`); it's in `fetched` (`Due`, even once delisted); it's no listed
+  release (`Foreign`); it's a release above `picked` (newer, or a pre-release) that `fetched`
+  lacks (`Foreign`). With no record (`None`: the server and the pack keep none), only a newer
+  pre-release is `Foreign`, so a newer stable server Compass downloaded for an unread game still
+  comes back down. Everything else is `Due`.
+- `swap::fetched(data_dir)`: the client record, `client/fetched.sha256`, which every download has
+  written since before 0.1.0. `swap::is_manual(data_dir, edition)`: a kept patch the record lacks.
+- `gm/fetched.sha256`, the GM panel's own record, written after each download. Every manifest read
+  leaves a record behind: a kept panel listed at or below `latest` is seeded as Compass's (older
+  builds only ever downloaded `latest`), anything else leaves it empty. `gm::settle_record` starts
+  it at launch when there's none: empty with no panel kept, from the manifest otherwise; offline
+  it stays absent. `gm::is_manual`: a kept panel a record lacks, never with no record, so a panel
+  an older Compass downloaded can't reach a 7.3 game.
+- The GM fetch takes `verdict` against the manifest's latest: no kept panel or `Due` downloads,
+  `Current` and `Foreign` keep the file. Before this, any kept panel that wasn't the latest was
+  replaced.
+- `gm::fits(region, version, manual)`: Global and either a 7.2.x game or a manual panel. The launch
+  reads `is_manual` itself; Home and the Mods page read `Games::gm_manual`, which
+  `read_gm_manual` sets at start, after each GM fetch and when the Mods page opens, along with
+  `GmDownload::Kept` or `Missing` from the disk.
+- `config::open_shen_toml(settings, resources, method, games: &[Version])`: the dispatch region's
+  `accept_versions` lists the sorted, deduped `major.minor` of every listed install's game (the
+  server matches that text), or the installer's `7.2` with none read. The Server page's Start and
+  Offline both read every install, so they write the same file and a server started for one
+  install accepts another's game. The installer generates the line, so Compass replaces it in the
+  text until item 36 of `008` lands; `is_own` also takes a file with that line back at 7.2 as
+  Compass's, and a test pins the line.
+- Mods page: the client patch row reads "Loaded for {mode}. Added manually." when the mode's
+  edition is manual, and the GM row and Quick Settings' caption "Installed Manually" for a manual
+  panel. The Open Shen update check doesn't post its "no release supports" notice for a part it
+  leaves as `Foreign`.
+
+Known limits: a hand-placed older listed release reads as manual but `verdict` replaces it on the
+next check. Not done: a settings pin (the hand-placed file is the pin), a version a manual DLL
+declares (the DLLs declare none; the pack's `client_version` would need a zip reader for one
+line), and a note on the Server page.
+
+Unit tests: `verdict` for a hand-placed and a fetched release above `picked`, a delisted fetched
+one, and no record; `fetched` and `is_manual` (recorded, unrecorded, none kept, other edition);
+the GM record's seeding, its creation on every manifest read and without one, `is_manual` with no
+record; `fits` for a manual panel on 7.3, a release on 7.3 and CN; `accept_versions` for one,
+several and no games; `is_own` for a 7.2 file; the installer's line still being there to replace.
+In-app: OS-13.
