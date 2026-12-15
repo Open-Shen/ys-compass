@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::{self, Instant};
 
 use super::ServerSettings;
-use super::config::{self, ConfigError, Listener, WriteOutcome};
+use super::config::{self, ConfigError, Listener, ServerBuild, WriteOutcome};
 use super::local::{KeysError, LocalError, ServerPaths};
 use crate::game::Version;
 #[cfg(not(windows))]
@@ -149,7 +149,8 @@ pub fn write_config(
     last_sha256: Option<&str>,
     games: &[Version],
 ) -> Result<WriteOutcome, OfflineError> {
-    let text = config::open_shen_toml(settings, &paths.resources, Method::LocalOnly, games)?;
+    let build = ServerBuild::of(&paths.binary);
+    let text = config::open_shen_toml(settings, &paths.resources, Method::LocalOnly, build, games)?;
     let kept = config::hand_edited(&paths.config(), &text, last_sha256)?;
     if let Some((listener, addr)) =
         config::busy_port(&paths.config(), kept.as_deref().unwrap_or(&text))
@@ -473,8 +474,9 @@ mod tests {
             http_port: holder.local_addr().unwrap().port(),
             ..free.clone()
         };
+        let (resources, build) = (&paths.resources, ServerBuild::of(&paths.binary));
         let edited =
-            config::open_shen_toml(&held, &paths.resources, Method::LocalOnly, &[]).unwrap();
+            config::open_shen_toml(&held, resources, Method::LocalOnly, build, &[]).unwrap();
 
         let generated = write_config(&paths, &held, None, &[]);
         let nothing_written = !paths.config().exists();

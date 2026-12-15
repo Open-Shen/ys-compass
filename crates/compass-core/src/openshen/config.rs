@@ -13,14 +13,55 @@ use open_shen_install::state;
 use sha2::{Digest, Sha256};
 
 use super::stop::Os;
-use super::{DEFAULT_GAME_PORT, ServerSettings, to_hex};
+use super::{DEFAULT_GAME_PORT, ServerSettings, to_hex, update};
 use crate::game::Version;
 use crate::network::{Method, Ports};
 #[cfg(unix)]
 use crate::settings::OWNER_ONLY;
 
-/// The installer's line for its `ACCEPT_VERSION`, which `open_shen_toml` swaps for the games'.
+/// The installer's line for its `ACCEPT_VERSION`, which a newer server's list replaces.
 const INSTALLER_ACCEPT: &str = "accept_versions = [\"7.2\"]";
+
+/// The games a server newer than 0.1.5 speaks, whatever the installs run.
+const NEWER_SERVER_ACCEPTS: [(u32, u32); 2] = [(7, 2), (7, 3)];
+
+/// The released servers 0.1.0 to 0.1.5, Linux then Windows: none has a 7.3 codec.
+const LEGACY_SERVERS: [&str; 12] = [
+    "7f9fb627c50829187d3e4a6c7e2acabb839745acd23754b381cb6a65b36b52b4",
+    "75d5be05ef1c0922f49140609436bc37b8227ec77cd73370e32db439330aa471",
+    "79d8e6257c3bfe8e05ea2655a3f5e4c38d5a6c431323c5c6dd012b29700a3955",
+    "7d81fec71c8e2148ba4b0183924d3f1228681ddf877cdf5196ea617d9254e249",
+    "19dc06b150ecd2fd6ceeb24708e741daede57100f5e57baab331fdaee1b7f90a",
+    "a236ceefb8d3514e25aaabaa08b1f469fa43e3032f105fafbb3000d25c23488a",
+    "b10e2dcbbfdc94e7650373c128a1e4b7cc53b6ed9aff57a9fa5ee9abe39a1af0",
+    "a04503f3af06ff8e62a795c8f2fbdf6876841035efa65c0b587db3bba44f08d5",
+    "fbcae3ed8a554cae7725f8a87b7622dd3e531d909674d7d77a1d28113ac0a61c",
+    "7d496385e9078cfd9bd6f40ed8a35341382f7bced7b666bb7368157aefad3dea",
+    "45f37e8e0f9a4cb6aceb22137800ea2e3c1da9a3ea8b95a96cb4378093a59476",
+    "0d2a4b9e34067a87752652be5abb513237f64a8a294ed889cdec51276fc92b12",
+];
+
+/// The kept server binary, which decides whether the region accepts 7.3.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerBuild {
+    /// A release up to 0.1.5, or a binary that's missing or can't be hashed.
+    Legacy,
+    /// A newer release, or a server placed by hand.
+    Newer,
+}
+
+impl ServerBuild {
+    pub fn of(binary: &Path) -> Self {
+        Self::from_sha256(update::kept_sha256(binary).as_deref())
+    }
+
+    fn from_sha256(sha256: Option<&str>) -> Self {
+        match sha256 {
+            Some(sha256) if !LEGACY_SERVERS.contains(&sha256) => Self::Newer,
+            _ => Self::Legacy,
+        }
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -48,21 +89,26 @@ pub enum WriteOutcome {
 
 /// The installer's `open-shen.toml`, with the admin token inline so it runs without Compass.
 ///
-/// The region accepts every `major.minor` of `games`, or the installer's 7.2 with none.
+/// A legacy server's region accepts the installer's 7.2 alone.
+/// A newer one's accepts 7.2, 7.3 and every `major.minor` of `games`.
 pub fn open_shen_toml(
     settings: &ServerSettings,
     resources: &Path,
     method: Method,
+    build: ServerBuild,
     games: &[Version],
 ) -> Result<String, ConfigError> {
     let text = server_config::open_shen_toml(settings, resources, method, AdminToken::Inline)?;
-
-    let mut accepted: Vec<(u32, u32)> = games.iter().map(|game| (game.major, game.minor)).collect();
-    accepted.sort_unstable();
-    accepted.dedup();
-    if accepted.is_empty() {
+    if build == ServerBuild::Legacy {
         return Ok(text);
     }
+
+    let mut accepted: Vec<(u32, u32)> = NEWER_SERVER_ACCEPTS
+        .into_iter()
+        .chain(games.iter().map(|game| (game.major, game.minor)))
+        .collect();
+    accepted.sort_unstable();
+    accepted.dedup();
 
     let quoted: Vec<String> = accepted
         .iter()
@@ -284,22 +330,29 @@ mod tests {
     }
 
     fn generate(settings: &ServerSettings, resources: &str) -> String {
-        open_shen_toml(settings, Path::new(resources), Method::LocalOnly, &[])
+        let (resources, method) = (Path::new(resources), Method::LocalOnly);
+        open_shen_toml(settings, resources, method, ServerBuild::Legacy, &[])
             .expect("valid settings")
     }
 
-    fn for_games(games: &[&str]) -> String {
+    fn for_games(build: ServerBuild, games: &[&str]) -> String {
         let games: Vec<Version> = games
             .iter()
             .map(|text| text.parse().expect("version"))
             .collect();
 
-        open_shen_toml(&settings(), Path::new("res.zip"), Method::LocalOnly, &games)
-            .expect("valid settings")
+        open_shen_toml(
+            &settings(),
+            Path::new("res.zip"),
+            Method::LocalOnly,
+            build,
+            &games,
+        )
+        .expect("valid settings")
     }
 
-    fn accepted(games: &[&str]) -> Vec<String> {
-        let text = for_games(games);
+    fn accepted(build: ServerBuild, games: &[&str]) -> Vec<String> {
+        let text = for_games(build, games);
         let table: toml::Table = text.parse().expect("valid TOML");
 
         table["dispatch"]["regions"]["local"]["accept_versions"]
@@ -311,24 +364,68 @@ mod tests {
     }
 
     #[test]
-    fn the_region_accepts_every_games_major_minor_or_7_2_with_none_read() {
-        assert_eq!(accepted(&["7.3.0"]), ["7.3"], "7.3");
-        assert_eq!(accepted(&["7.2.5"]), ["7.2"], "7.2");
+    fn a_newer_server_accepts_7_2_7_3_and_every_games_major_minor_a_legacy_one_7_2_alone() {
+        use ServerBuild::{Legacy, Newer};
+
+        assert_eq!(accepted(Newer, &[]), ["7.2", "7.3"], "none read");
         assert_eq!(
-            accepted(&["7.3.1", "7.2.0", "7.3.0"]),
-            ["7.2", "7.3"],
-            "two installs"
+            accepted(Newer, &["7.4.0", "7.2.5", "7.3.1", "7.3.0"]),
+            ["7.2", "7.3", "7.4"],
+            "7.2, 7.3 and 7.4 installs"
         );
-        assert_eq!(accepted(&["8.10.1", "8.9.0"]), ["8.9", "8.10"], "by number");
-        assert_eq!(accepted(&[]), ["7.2"], "none read");
+        assert_eq!(
+            accepted(Newer, &["8.10.1", "8.9.0"]),
+            ["7.2", "7.3", "8.9", "8.10"],
+            "by number"
+        );
+        assert_eq!(
+            accepted(Legacy, &["7.3.0"]),
+            ["7.2"],
+            "legacy, a 7.3 install"
+        );
+        assert_eq!(accepted(Legacy, &[]), ["7.2"], "legacy, none read");
     }
 
     #[test]
-    fn a_file_written_to_accept_only_7_2_is_compasss_to_rewrite() {
-        let generated = for_games(&["7.3.0"]);
+    fn a_server_binary_is_legacy_when_released_up_to_0_1_5_or_unhashed() {
+        let unknown = "ab".repeat(32);
+
+        for sha256 in LEGACY_SERVERS {
+            assert_eq!(
+                ServerBuild::from_sha256(Some(sha256)),
+                ServerBuild::Legacy,
+                "{sha256}"
+            );
+        }
+        assert_eq!(ServerBuild::from_sha256(Some(&unknown)), ServerBuild::Newer);
+        assert_eq!(ServerBuild::from_sha256(None), ServerBuild::Legacy);
+    }
+
+    #[test]
+    fn a_file_compass_wrote_for_either_server_build_is_its_own_to_rewrite() {
+        let generated = for_games(ServerBuild::Newer, &["7.3.0"]);
         let older = generate(&settings(), "res.zip");
         let own = |text: &str| is_own(&sha256_hex(text.as_bytes()), &generated, None, None);
+        let own_legacy = |text: &str| is_own(&sha256_hex(text.as_bytes()), &older, None, None);
+        let newer_sha256 = sha256_hex(generated.as_bytes());
 
+        assert!(own(&generated), "newer");
+        assert!(
+            own(&generated.replacen(GRANT_ALL, "", 1)),
+            "newer, before the grant"
+        );
+        assert!(
+            own_legacy(&older.replacen(GRANT_ALL, "", 1)),
+            "legacy, before the grant"
+        );
+        assert!(
+            !own_legacy(&generated),
+            "newer, judged for a legacy server with no stored hash"
+        );
+        assert!(
+            is_own(&newer_sha256, &older, Some(&newer_sha256), None),
+            "newer, judged for a legacy server by its stored hash"
+        );
         assert!(own(&older), "7.2");
         assert!(
             own(&older.replacen(GRANT_ALL, "", 1)),
@@ -369,8 +466,14 @@ mod tests {
             ..settings()
         };
         let resources = r"C:\Users\Player\AppData\Roaming\Open Shen\resources.zip";
-        let text =
-            open_shen_toml(&settings, Path::new(resources), Method::Frp, &[]).expect("valid");
+        let text = open_shen_toml(
+            &settings,
+            Path::new(resources),
+            Method::Frp,
+            ServerBuild::Legacy,
+            &[],
+        )
+        .expect("valid");
         assert_eq!(
             text,
             include_str!("../../tests/fixtures/openshen/open-shen.advertised.toml")

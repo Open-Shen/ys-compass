@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use compass_core::game::Version;
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::config::{
-    self, ADMIN_TOKEN_ENV, ConfigError, Listener, SettingsError, WriteOutcome,
+    self, ADMIN_TOKEN_ENV, ConfigError, Listener, ServerBuild, SettingsError, WriteOutcome,
 };
 use compass_core::openshen::local::{
     self, DownloadFailure, DownloadProgress, KeysError, LocalError, ServerFile, ServerPaths,
@@ -423,7 +423,10 @@ impl ServerPage {
         let settings = self.store.read(cx).settings();
         let server = settings.server_of(self.install.as_ref())?;
         let method = settings.network.get_or_default().method;
-        let text = config::open_shen_toml(server, &self.paths.resources, method, &[]).ok()?;
+        // Ports only, so the build doesn't matter, and hashing the binary would block the UI.
+        let build = ServerBuild::Legacy;
+        let text =
+            config::open_shen_toml(server, &self.paths.resources, method, build, &[]).ok()?;
 
         config::busy_port(&self.paths.config(), &text)
     }
@@ -1235,7 +1238,8 @@ fn prepare(
     games: &[Version],
 ) -> Result<Prepared, StartFailure> {
     let config_path = paths.config();
-    let generated = config::open_shen_toml(server, &paths.resources, method, games)
+    let build = ServerBuild::of(&paths.binary);
+    let generated = config::open_shen_toml(server, &paths.resources, method, build, games)
         .map_err(StartFailure::Config)?;
     let kept =
         config::hand_edited(&config_path, &generated, last_sha256).map_err(StartFailure::Config)?;
