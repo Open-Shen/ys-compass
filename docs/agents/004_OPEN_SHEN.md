@@ -258,8 +258,9 @@ reaches whatever answers on `localhost:8080`), and whether Wine's HKLM `Software
 
 The GM panel is `gm_overlay.dll` from the Open Shen Tools releases. Compass downloads it, places it
 at `<game>/mods/gm_overlay.dll`, and adds `mods/gm_overlay.dll` to the patch's `chainload` list in
-`config.toml`. The GM tools support only the Global 7.2 client (`OSRELWin7.2.0`), so its toggle on
-the Mods page (`006`) is shown only for Global 7.2 installs in an Open Shen mode. Autopatch serves it
+`config.toml`. The GM tools support only the Global client, 7.2 (`OSRELWin7.2.0`) and, after
+0.1.2, 7.3, so its toggle on the Mods page (`006`) is shown only for those installs in an Open
+Shen mode ("Manual parts" below). Autopatch serves it
 as the `gm` stream since 12-11-2026 (`008`, item 7); "GM panel download" below has the design.
 
 ## Core API
@@ -1334,21 +1335,22 @@ Compass keeps it, uses it for any game version, and the Mods page says it's manu
   leaves a record behind: a kept panel listed at or below `latest` is seeded as Compass's (older
   builds only ever downloaded `latest`), anything else leaves it empty. `gm::settle_record` starts
   it at launch when there's none: empty with no panel kept, from the manifest otherwise; offline
-  it stays absent. `gm::is_manual`: a kept panel a record lacks, never with no record, so a panel
-  an older Compass downloaded can't reach a 7.3 game.
+  it stays absent. `gm::kept_panel`: `Manual` for a kept panel a record lacks, never with no
+  record, so a panel an older Compass downloaded can't pass as manual on a 7.3 game.
 - The GM fetch takes `verdict` against the manifest's latest: no kept panel or `Due` downloads,
   `Current` and `Foreign` keep the file. Before this, any kept panel that wasn't the latest was
   replaced.
-- `gm::fits(region, version, manual)`: Global and either a 7.2.x game or a manual panel. The launch
-  reads `is_manual` itself; Home and the Mods page read `Games::gm_manual`, which
-  `read_gm_manual` sets at start, after each GM fetch and when the Mods page opens, along with
-  `GmDownload::Kept` or `Missing` from the disk.
-- `config::open_shen_toml(settings, resources, method, games: &[Version])`: the dispatch region's
-  `accept_versions` lists the sorted, deduped `major.minor` of every listed install's game (the
-  server matches that text), or the installer's `7.2` with none read. The Server page's Start and
-  Offline both read every install, so they write the same file and a server started for one
-  install accepts another's game. The installer generates the line, so Compass replaces it in the
-  text until item 36 of `008` lands; `is_own` also takes a file with that line back at 7.2 as
+- `gm::fits(region, version, panel: Panel)`: Global and either a 7.2.x game or a manual panel
+  (widened for 7.3 below). The launch judges its own copy with `panel_at` (below); Home and the
+  Mods page read `Games::gm_panel`, which `read_gm_manual` sets at start, after each GM fetch and
+  when the Mods page opens, along with `GmDownload::Kept` or `Missing` from the disk.
+- `config::open_shen_toml(settings, resources, method, build: ServerBuild, games: &[Version])`:
+  with a `Newer` server binary, the dispatch region's `accept_versions` lists "7.2", "7.3" and the
+  `major.minor` of every listed install's game, sorted and deduped (the server matches that text);
+  with a `Legacy` one it keeps the installer's `["7.2"]` ("7.3 releases" below). The Server page's
+  Start and Offline both read every install, so they write the same file and a server started for
+  one install accepts another's game. The installer generates the line, so Compass replaces it in
+  the text until item 36 of `008` lands; `is_own` also takes a file with that line back at 7.2 as
   Compass's, and a test pins the line.
 - Mods page: the client patch row reads "Loaded for {mode}. Added manually." when the mode's
   edition is manual, and the GM row and Quick Settings' caption "Installed Manually" for a manual
@@ -1366,3 +1368,59 @@ the GM record's seeding, its creation on every manifest read and without one, `i
 record; `fits` for a manual panel on 7.3, a release on 7.3 and CN; `accept_versions` for one,
 several and no games; `is_own` for a 7.2 file; the installer's line still being there to replace.
 In-app: OS-13.
+
+### 7.3 releases
+
+[12-15-2026] (19:10:00) The human approved 7.3 releases of every part, each keeping 7.2 support.
+The client patch needs nothing: a client release names one `game_version` ("7.3.0"), so a 7.2
+game keeps 0.1.2 and a 7.3 game picks the new one. Server releases name no game version, and
+0.1.0 to 0.1.5 have no 7.3 codec. One of them still starts with 7.3 listed, since its dispatch
+checks only the `major.minor` text, and lets a 7.3 client past dispatch to fail later at the gate;
+keeping `["7.2"]` for them stops that misleading failure at dispatch. The GM panel stream names
+no game version either, and its 0.1.0 to 0.1.2 builds load on 7.2 only. So:
+
+- `gm::Panel::Legacy`: a kept panel whose sha256 is one of those three builds', hard-coded in
+  `gm::LEGACY`. `panel_of` checks it before `Manual`, so a known 7.2-only build stays legacy even
+  when the record lacks it (a failed record write, an older Compass, a delisted release).
+- `gm::panel_at(data_dir, file)` judges any panel file against the record; `kept_panel` is it for
+  `gm_overlay.dll`. A file that's there but can't be hashed is `Legacy` (7.2 only); no file is
+  `Release`.
+- `gm::fits`: Global, and a manual panel on any version, a `Release` one on 7.2.x or 7.3.x, a
+  `Legacy` one on 7.2.x. With none kept the panel counts as `Release`, so after `for_launch` the
+  launch judges the launch copy it returned with `panel_at` (a fetch may have replaced the kept
+  file meanwhile) and starts without a panel that doesn't fit.
+- A kept legacy panel on a 7.3 install hides the GM row. The Open Shen update check fetches when
+  any install has the panel on or `Games::gm_panel` is `Legacy`, so a newer release replaces it
+  even with every switch off.
+- `config::ServerBuild`: `ServerBuild::of(binary)` hashes the kept server binary. A sha256 in
+  `config::LEGACY_SERVERS` (0.1.0 to 0.1.5, Linux and Windows), or a binary that's missing or
+  can't be hashed, is `Legacy`; anything else, a newer release or a hand-placed server, is
+  `Newer`. The Server page's `prepare` and Offline's `write_config` read it off the UI thread;
+  `port_taken` passes `Legacy`, since it reads only the ports.
+
+Known limits:
+
+- With no panel kept on 7.3 before a panel newer than 0.1.2 is out, the GM row shows, turning it
+  on downloads 0.1.2, then the row hides. The switch stays on with its row hidden, each update
+  check reads the manifest, and the panel turns itself on at the first launch after a newer
+  release lands.
+- With update checks off, a kept legacy panel stays.
+- Once the binary turns from `Newer` to `Legacy`, a file Compass wrote for the newer one counts as
+  its own only through the stored hash of that write.
+- A user who pins a hand-placed `Newer` server by editing the line back to `["7.2"]` gets it
+  rewritten, since that file matches the installer-accept form `is_own` takes as Compass's.
+- A Start racing a finishing background server update can hash the old binary and write
+  `["7.2"]`; the next Start corrects it.
+- A `Newer` server's list also takes every install's `major.minor`, so a future 7.4 install would
+  be let past dispatch by a server with no 7.4 codec.
+- At startup the update check can run before `read_gm_manual` sets `Games::gm_panel`, so a fetch
+  for a legacy panel alone waits for the next check.
+
+Unit tests: `panel_of` for every legacy panel with, without and missing from a record, a newer one
+recorded and unrecorded; `panel_at` for no file and an unhashable one; `fits` for each `Panel` on
+7.2, 7.3, 7.4, CN and an unread version; Home's rows for a released and a legacy panel on 7.3;
+`ServerBuild::from_sha256` for every listed, an unknown and no hash; `accept_versions` for
+`Legacy` with a 7.3 install and none, `Newer` with none and with 7.2, 7.3 and 7.4 installs;
+`is_own` for a `Newer` file with and without the grant, a `Legacy` one without it, a 7.2 file
+judged against `Newer` text, and a `Newer` file judged against `Legacy` text with and without its
+stored hash. In-app: OS-13.

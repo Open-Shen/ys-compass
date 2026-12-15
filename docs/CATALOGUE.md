@@ -1334,7 +1334,9 @@ lists every check nobody has run yet.
     and the rail has no Server or Network.
 - [x] **OS-13** Manual parts: a client patch or GM panel placed by hand in Compass's data folder
   stays, even when it's a release newer than the one picked, and is used for any game version;
-  the Mods page marks it manual. The server config accepts the game's `major.minor`.
+  the Mods page marks it manual. With a server newer than 0.1.5 the server config accepts 7.2,
+  7.3 and every game's `major.minor`, with an older one 7.2 alone. An autopatch GM panel newer
+  than 0.1.2 loads on 7.3 as well as 7.2.
   - [ ] **In-app (Linux):** on a scratch 7.3.0 install in Hosted, put a hand-built
     `client/patch/Astrolabe.dll` in the data folder and open Compass; the log says it's no release
     we know, the file stays, and the Mods page's client patch row reads "Loaded for Hosted. Added
@@ -1344,10 +1346,17 @@ lists every check nobody has run yet.
     folder and open the Mods page; the GM panel row shows with "Installed Manually". Turn it on and
     reopen Compass; the panel stays the hand-built file.
   - [ ] **In-app (Windows):** same, then Start Game; the panel loads in game.
-  - [ ] **In-app (Linux):** with a GM panel Compass downloaded on a 7.3.0 install, open the Mods
-    page; the GM panel row stays hidden.
+  - [ ] **In-app (Linux):** with the 0.1.2 GM panel kept on a 7.3.0 install, in Compass's record
+    or not, open the Mods page; the GM panel row stays hidden. Once autopatch lists a newer panel,
+    the next update check replaces it, even with every GM switch off, and the row shows.
+  - [ ] **In-app (Windows):** on a 7.3.0 Global install in an Open Shen mode, with a GM panel newer
+    than 0.1.2 from autopatch, open the Mods page; the GM panel row shows. Turn it on and Start
+    Game; the panel loads in game.
   - [ ] **In-app (Windows):** on a 7.3.0 install in Local Server mode with a hand-placed 7.3 server
-    binary, press Start; `open-shen.toml` reads `accept_versions = ["7.3"]` and the game logs in.
+    binary, press Start; `open-shen.toml` reads `accept_versions = ["7.2", "7.3"]` and the game
+    logs in.
+  - [ ] **In-app (Linux):** on a 7.3.0 install in Local Server mode with the released 0.1.5
+    server, press Start; `open-shen.toml` reads `accept_versions = ["7.2"]`.
 
 ### NET: network
 
