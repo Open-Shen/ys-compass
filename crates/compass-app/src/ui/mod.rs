@@ -67,6 +67,7 @@ pub(crate) fn run(store: SettingsStore, runtime: Runtime) {
                 cx.on_app_quit(Games::save_sessions).detach();
                 let mut games = Games::new(store.clone(), cx);
                 games.settle_leftovers(cx);
+                games.read_gm_manual(cx);
                 games
             });
             open_window(window_options(&store, cx), cx, |window, cx| {

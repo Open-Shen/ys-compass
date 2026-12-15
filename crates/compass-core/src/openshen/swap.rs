@@ -50,23 +50,27 @@ pub fn backup_root(data_dir: &Path, install_id: &str) -> PathBuf {
 
 /// The sha256 of every client patch Compass has fetched, kept or since replaced.
 pub fn known_clients(data_dir: &Path) -> Vec<String> {
-    let clients = data_dir.join(CLIENT_DIR);
-    let fetched = std::fs::read_to_string(clients.join(FETCHED)).unwrap_or_default();
-    let kept = std::fs::read_dir(&clients)
+    let kept = std::fs::read_dir(data_dir.join(CLIENT_DIR))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|edition| sha256_file(&edition.path().join(CLIENT_FILE)).ok());
 
-    let mut known: Vec<String> = fetched
-        .lines()
-        .map(|line| line.trim().to_ascii_lowercase())
-        .filter(|line| !line.is_empty())
-        .chain(kept)
-        .collect();
+    let mut known: Vec<String> = fetched(data_dir).into_iter().chain(kept).collect();
     known.sort();
     known.dedup();
     known
+}
+
+/// The sha256 of every client patch Compass downloaded.
+pub fn fetched(data_dir: &Path) -> Vec<String> {
+    update::read_record(&data_dir.join(CLIENT_DIR).join(FETCHED)).unwrap_or_default()
+}
+
+/// Is the kept patch of `edition` one Compass didn't download?
+pub fn is_manual(data_dir: &Path, edition: Edition) -> bool {
+    update::kept_sha256(&client_file(data_dir, edition))
+        .is_some_and(|kept| !fetched(data_dir).contains(&kept))
 }
 
 /// The kept patch, which no update replaces while a launch holds this.
@@ -160,13 +164,15 @@ async fn refresh(
         }
     }
 
-    let kept = path.clone();
-    let kept_sha256 = autopatch::blocking(move || update::kept_sha256(&kept)).await?;
-    let verdict = kept_sha256.map(|kept| update::verdict(&listing, picked.release, &kept));
+    let (kept, folder) = (path.clone(), data_dir.to_owned());
+    let hashed = autopatch::blocking(move || (update::kept_sha256(&kept), fetched(&folder)));
+    let (kept_sha256, fetched) = hashed.await?;
+    let verdict = kept_sha256
+        .map(|kept| update::verdict(&listing.manifest, picked.release, &kept, Some(&fetched)));
     match verdict {
         Some(Verdict::Current) => return Ok(path),
         Some(Verdict::Foreign) => {
-            info!("the kept client patch is no release we know, so it stays");
+            info!("the kept client patch isn't one Compass downloaded, so it stays");
             return Ok(path);
         }
         Some(Verdict::Due(_)) | None => {}
@@ -231,6 +237,27 @@ mod tests {
         let mut expected = vec!["abc123".to_owned(), "def456".to_owned(), kept_sha];
         expected.sort();
         assert_eq!(known, expected);
+    }
+
+    #[test]
+    fn a_kept_patch_is_manual_until_its_hash_is_recorded() {
+        let data = tempfile::tempdir().expect("temp dir");
+        assert!(!is_manual(data.path(), Edition::Patch), "none kept");
+
+        let kept = client_file(data.path(), Edition::Patch);
+        std::fs::create_dir_all(kept.parent().expect("edition folder")).expect("folder");
+        std::fs::write(&kept, b"a hand-placed client").expect("client");
+        assert!(is_manual(data.path(), Edition::Patch), "no record");
+
+        let offline = client_file(data.path(), Edition::Offline);
+        std::fs::create_dir_all(offline.parent().expect("edition folder")).expect("folder");
+        std::fs::write(&offline, b"another hand-placed client").expect("client");
+
+        let sha256 = sha256_file(&kept).expect("hash").to_ascii_uppercase();
+        let record = data.path().join(CLIENT_DIR).join(FETCHED);
+        std::fs::write(&record, format!("{sha256}\n")).expect("record");
+        assert!(!is_manual(data.path(), Edition::Patch), "recorded");
+        assert!(is_manual(data.path(), Edition::Offline), "other edition");
     }
 
     #[test]

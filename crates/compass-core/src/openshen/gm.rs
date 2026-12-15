@@ -6,7 +6,6 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
-use open_shen_install::astrolabe::sha256_file;
 use open_shen_install::config::{DEFAULT_AUTOPATCH, LATEST};
 use open_shen_install::net::{self, Download, Manifest, Release};
 use tokio::sync::{Mutex, watch};
@@ -14,11 +13,14 @@ use tokio::task::JoinError;
 use tracing::{info, warn};
 
 use super::autopatch::{self, AutopatchError};
+use super::update::{self, Verdict};
 use crate::game::Version;
 use crate::hyp::Region;
 
 const GM_DIR: &str = "gm";
 const GM_FILE: &str = "gm_overlay.dll";
+/// One sha256 per line, of every panel `fetch` downloaded.
+const FETCHED: &str = "fetched.sha256";
 const LAUNCH_DIR: &str = "launch";
 /// How long a launch with no kept panel waits for one before starting without it.
 const LAUNCH_WAIT: Duration = Duration::from_secs(15);
@@ -55,10 +57,107 @@ pub fn gm_file(data_dir: &Path) -> PathBuf {
     data_dir.join(GM_DIR).join(GM_FILE)
 }
 
-/// The panel is built against the Global 7.2 client and no other.
-pub fn fits(region: Option<&Region>, version: Option<Version>) -> bool {
-    region == Some(&Region::Global)
-        && version.is_some_and(|version| (version.major, version.minor) == (7, 2))
+/// Where the kept panel came from, which decides the game versions `fits` trusts it on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Panel {
+    /// Downloaded by Compass after 0.1.2, or none kept.
+    #[default]
+    Release,
+    /// Placed by hand.
+    Manual,
+    /// Downloaded by Compass, from 0.1.2 or older: built for the 7.2 client alone.
+    Legacy,
+}
+
+/// The sha256 of autopatch's 0.1.0, 0.1.1 and 0.1.2 panels, the ones 7.3 can't load.
+const LEGACY: [&str; 3] = [
+    "519bb1b0e2a87d180093ff740cdbe5adbe8c45404f1d0e684d5809a157789ec9",
+    "c0f2dd27795276ace4a3afc66d95f07c88fa87a4176dbe4802b63b4fdf5fc908",
+    "204b018c46f1dc77ff9b6e015c2f072edff83a3b1b66612277645b7af9caa2bf",
+];
+
+/// Autopatch's panels load on the Global 7.2 and 7.3 clients, its legacy ones on 7.2 alone.
+pub fn fits(region: Option<&Region>, version: Option<Version>, panel: Panel) -> bool {
+    let minor = version
+        .filter(|version| version.major == 7)
+        .map(|version| version.minor);
+    let loads = match panel {
+        Panel::Manual => true,
+        Panel::Release => matches!(minor, Some(2 | 3)),
+        Panel::Legacy => minor == Some(2),
+    };
+
+    region == Some(&Region::Global) && loads
+}
+
+pub fn kept_panel(data_dir: &Path) -> Panel {
+    panel_at(data_dir, &gm_file(data_dir))
+}
+
+/// Where the panel at `file` came from: never `Manual` with no record, `Legacy` if unhashable.
+pub fn panel_at(data_dir: &Path, file: &Path) -> Panel {
+    if matches!(file.try_exists(), Ok(false)) {
+        return Panel::Release;
+    }
+    let Some(sha256) = update::kept_sha256(file) else {
+        return Panel::Legacy;
+    };
+
+    panel_of(
+        &sha256,
+        update::read_record(&record_file(data_dir)).as_deref(),
+    )
+}
+
+fn panel_of(sha256: &str, recorded: Option<&[String]>) -> Panel {
+    if LEGACY.contains(&sha256) {
+        Panel::Legacy
+    } else if recorded.is_some_and(|recorded| !recorded.iter().any(|sha| sha == sha256)) {
+        Panel::Manual
+    } else {
+        Panel::Release
+    }
+}
+
+/// Starts the GM record if there's none, reading the manifest only when a panel is kept.
+pub async fn settle_record(data_dir: &Path) {
+    let data = data_dir.to_owned();
+    let unsettled = autopatch::blocking(move || {
+        let record = record_file(&data);
+        if record.exists() {
+            return false;
+        }
+        if gm_file(&data).is_file() {
+            return true;
+        }
+
+        remember(&record, None);
+        false
+    });
+    if !unsettled.await.unwrap_or(false) {
+        return;
+    }
+
+    let data = data_dir.to_owned();
+    let settled = one_at_a_time(&FETCHING, move || -> Result<(), GmError> {
+        // A fetch may have started it while we waited on the lock.
+        if record_file(&data).exists() {
+            return Ok(());
+        }
+
+        let (manifest, latest) = fetch_manifest()?;
+        settle(&data, &manifest, &latest);
+        Ok(())
+    })
+    .await
+    .unwrap_or_else(|error| Err(AutopatchError::from(error).into()));
+    if let Err(error) = settled {
+        warn!("can't tell yet whether the kept GM panel was placed by hand: {error}");
+    }
+}
+
+fn record_file(data_dir: &Path) -> PathBuf {
+    data_dir.join(GM_DIR).join(FETCHED)
 }
 
 /// No platform or edition key, like the resources stream.
@@ -82,8 +181,43 @@ fn parse_manifest(body: &[u8]) -> Result<Manifest, GmError> {
     Ok(manifest)
 }
 
-fn needs_download(kept_sha256: Option<&str>, latest: &Release) -> bool {
-    kept_sha256.is_none_or(|kept| !kept.eq_ignore_ascii_case(&latest.sha256))
+/// What a fetch does with the kept panel.
+#[derive(Debug, PartialEq, Eq)]
+struct Steps {
+    /// Record the kept panel as Compass's, since it predates the record.
+    seed: bool,
+    /// None with no panel kept.
+    verdict: Option<Verdict>,
+}
+
+fn steps(
+    manifest: &Manifest,
+    latest: &Release,
+    kept_sha256: Option<&str>,
+    recorded: Option<&[String]>,
+) -> Steps {
+    let Some(kept) = kept_sha256 else {
+        return Steps { seed: false, verdict: None };
+    };
+
+    // Newest first, so this skips the pre-releases above latest.
+    let listed = manifest
+        .versions
+        .iter()
+        .skip_while(|release| release.version != latest.version)
+        .any(|release| release.sha256.eq_ignore_ascii_case(kept));
+    let seed = recorded.is_none() && listed;
+    let seeded = [kept.to_owned()];
+    let fetched = if seed {
+        &seeded[..]
+    } else {
+        recorded.unwrap_or_default()
+    };
+
+    Steps {
+        seed,
+        verdict: Some(update::verdict(manifest, latest, kept, Some(fetched))),
+    }
 }
 
 /// Downloads the latest panel when the kept one isn't it, falling back on a kept one on failure.
@@ -92,8 +226,8 @@ pub async fn fetch(
     progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()> + Send + 'static,
 ) -> Result<PathBuf, GmError> {
     let path = gm_file(data_dir);
-    let kept = path.clone();
-    let fetched = one_at_a_time(&FETCHING, move || download_latest(&kept, progress))
+    let data = data_dir.to_owned();
+    let fetched = one_at_a_time(&FETCHING, move || download_latest(&data, progress))
         .await
         .unwrap_or_else(|error| Err(AutopatchError::from(error).into()));
 
@@ -190,33 +324,77 @@ fn or_kept(fetched: Result<(), GmError>, kept: PathBuf) -> Result<PathBuf, GmErr
 }
 
 fn download_latest(
-    path: &Path,
+    data_dir: &Path,
     progress: impl FnMut(u64, Option<u64>) -> ControlFlow<()>,
 ) -> Result<(), GmError> {
-    let manifest = fetch_manifest()?;
-    let latest = manifest
-        .release(LATEST)
-        .ok_or_else(|| GmError::NoRelease(manifest.latest.clone()))?;
-
-    let kept_sha = sha256_file(path).ok();
-    if !needs_download(kept_sha.as_deref(), latest) {
-        return Ok(());
+    let (manifest, latest) = fetch_manifest()?;
+    match settle(data_dir, &manifest, &latest) {
+        Some(Verdict::Current) => return Ok(()),
+        Some(Verdict::Foreign) => {
+            info!("the kept GM panel isn't one Compass downloaded, so it stays");
+            return Ok(());
+        }
+        Some(Verdict::Due(_)) | None => {}
     }
 
     info!("downloading the GM panel {}", latest.version);
     let planned = Download {
         url: download_url(DEFAULT_AUTOPATCH, &latest.version),
-        expect: Some(latest),
+        expect: Some(&latest),
     };
-    net::download(&planned, path, progress).map_err(AutopatchError::from)?;
+    net::download(&planned, &gm_file(data_dir), progress).map_err(AutopatchError::from)?;
+    remember(&record_file(data_dir), Some(&latest.sha256));
 
     Ok(())
 }
 
-fn fetch_manifest() -> Result<Manifest, GmError> {
-    let body = autopatch::fetch_body(&manifest_url(DEFAULT_AUTOPATCH))?;
+/// The manifest's verdict on the kept panel, after starting the record if there's none.
+fn settle(data_dir: &Path, manifest: &Manifest, latest: &Release) -> Option<Verdict> {
+    let record = record_file(data_dir);
+    let kept_sha = update::kept_sha256(&gm_file(data_dir));
+    let recorded = update::read_record(&record);
+    let steps = steps(manifest, latest, kept_sha.as_deref(), recorded.as_deref());
+    if recorded.is_none() {
+        remember(&record, kept_sha.as_deref().filter(|_| steps.seed));
+    }
 
-    parse_manifest(&body)
+    steps.verdict
+}
+
+/// Adds a panel to the record once it's in place, or with `None` only creates the record.
+fn remember(record: &Path, sha256: Option<&str>) {
+    use io::Write as _;
+
+    let appended = record
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| {
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(record)
+        })
+        .and_then(|mut file| match sha256 {
+            Some(sha256) => writeln!(file, "{}", sha256.to_ascii_lowercase()),
+            None => Ok(()),
+        });
+    if let Err(error) = appended {
+        warn!(
+            "can't write the GM panel record {}: {error}",
+            record.display()
+        );
+    }
+}
+
+fn fetch_manifest() -> Result<(Manifest, Release), GmError> {
+    let body = autopatch::fetch_body(&manifest_url(DEFAULT_AUTOPATCH))?;
+    let manifest = parse_manifest(&body)?;
+    let latest = manifest
+        .release(LATEST)
+        .cloned()
+        .ok_or_else(|| GmError::NoRelease(manifest.latest.clone()))?;
+
+    Ok((manifest, latest))
 }
 
 #[cfg(test)]
@@ -227,6 +405,15 @@ mod tests {
     const MANIFEST: &str = include_str!("../../tests/fixtures/openshen/manifest-gm.json");
 
     const SHA: &str = "519bb1b0e2a87d180093ff740cdbe5adbe8c45404f1d0e684d5809a157789ec9";
+
+    const LATEST_SHA: &str = "bb";
+    const OLDER: &str = "cc";
+    const PRE_RELEASE: &str = "aa";
+    /// Newest first, a pre-release above `latest`.
+    const TWO_RELEASES: &str = r#"{"schema":1,"latest":"0.2.0","versions":[
+        {"version":"0.3.0-beta.1","sha256":"aa","size":1},
+        {"version":"0.2.0","sha256":"bb","size":1},
+        {"version":"0.1.0","sha256":"cc","size":1}]}"#;
 
     #[test]
     fn the_captured_manifest_parses() {
@@ -277,40 +464,229 @@ mod tests {
     }
 
     #[test]
-    fn only_a_missing_or_different_kept_panel_is_downloaded() {
-        let latest = Release {
-            version: "0.1.0".to_owned(),
-            sha256: SHA.to_owned(),
-            size: 30_915_584,
-            released: None,
-        };
+    fn only_a_missing_panel_or_an_older_release_is_downloaded_over() {
+        let manifest = parse_manifest(TWO_RELEASES.as_bytes()).expect("manifest");
+        let latest = manifest.release(LATEST).expect("latest");
+        let ours = [OLDER.to_owned()];
+        let steps = |kept, recorded: Option<&[String]>| steps(&manifest, latest, kept, recorded);
+        let due = Some(Verdict::Due("0.2.0".to_owned()));
+        let upper = LATEST_SHA.to_ascii_uppercase();
 
-        assert!(needs_download(None, &latest), "none kept");
-        assert!(!needs_download(Some(SHA), &latest), "the same");
-        assert!(
-            !needs_download(Some(&SHA.to_ascii_uppercase()), &latest),
-            "the same, upper case"
+        assert_eq!(steps(None, Some(&ours)).verdict, None, "none kept");
+        assert_eq!(
+            steps(Some(&upper), Some(&ours)).verdict,
+            Some(Verdict::Current),
+            "the latest, upper case"
         );
-        assert!(needs_download(Some("0a1b2c"), &latest), "another release");
+        assert_eq!(steps(Some(OLDER), Some(&ours)).verdict, due, "an older one");
+        assert_eq!(
+            steps(Some("0a1b2c"), Some(&ours)).verdict,
+            Some(Verdict::Foreign),
+            "placed by hand"
+        );
+        assert_eq!(
+            steps(Some(PRE_RELEASE), Some(&ours)).verdict,
+            Some(Verdict::Foreign),
+            "a pre-release placed by hand"
+        );
     }
 
     #[test]
-    fn only_a_global_7_2_client_fits_the_panel() {
+    fn a_panel_listed_up_to_latest_kept_from_before_the_record_is_recorded_as_compasss() {
+        let manifest = parse_manifest(TWO_RELEASES.as_bytes()).expect("manifest");
+        let latest = manifest.release(LATEST).expect("latest");
+        let steps = |kept, recorded: Option<&[String]>| steps(&manifest, latest, kept, recorded);
+        let due = Some(Verdict::Due("0.2.0".to_owned()));
+
+        assert_eq!(
+            steps(Some(OLDER), None),
+            Steps { seed: true, verdict: due.clone() },
+            "an older release"
+        );
+        assert_eq!(
+            steps(Some(LATEST_SHA), None),
+            Steps { seed: true, verdict: Some(Verdict::Current) },
+            "the latest"
+        );
+        assert_eq!(
+            steps(Some(PRE_RELEASE), None),
+            Steps { seed: false, verdict: Some(Verdict::Foreign) },
+            "a pre-release above latest"
+        );
+        assert_eq!(
+            steps(Some("0a1b2c"), None),
+            Steps { seed: false, verdict: Some(Verdict::Foreign) },
+            "unlisted"
+        );
+        assert_eq!(
+            steps(Some(OLDER), Some(&[])),
+            Steps { seed: false, verdict: due },
+            "recorded nothing yet"
+        );
+        assert_eq!(
+            steps(None, None),
+            Steps { seed: false, verdict: None },
+            "none kept"
+        );
+    }
+
+    #[test]
+    fn a_read_manifest_always_leaves_a_record_behind() {
+        let manifest = parse_manifest(TWO_RELEASES.as_bytes()).expect("manifest");
+        let latest = manifest.release(LATEST).expect("latest");
+        let keep = |dir: &Path, panel: &[u8]| {
+            let kept = gm_file(dir);
+            fs::create_dir_all(kept.parent().expect("gm dir")).expect("gm dir");
+            fs::write(&kept, panel).expect("kept");
+            update::kept_sha256(&kept).expect("hash")
+        };
+
+        let none = tempfile::tempdir().expect("temp dir");
+        assert_eq!(settle(none.path(), &manifest, latest), None, "none kept");
+        assert_eq!(
+            update::read_record(&record_file(none.path())),
+            Some(Vec::new()),
+            "an empty record"
+        );
+
+        let hand = tempfile::tempdir().expect("temp dir");
+        keep(hand.path(), b"a hand-placed panel");
+        assert_eq!(
+            settle(hand.path(), &manifest, latest),
+            Some(Verdict::Foreign),
+            "placed by hand"
+        );
+        assert_eq!(kept_panel(hand.path()), Panel::Manual, "manual");
+
+        let listed = tempfile::tempdir().expect("temp dir");
+        let sha256 = keep(listed.path(), b"0.1.0");
+        let manifest = TWO_RELEASES.replace("\"cc\"", &format!("\"{sha256}\""));
+        let manifest = parse_manifest(manifest.as_bytes()).expect("manifest");
+        let latest = manifest.release(LATEST).expect("latest");
+        assert_eq!(
+            settle(listed.path(), &manifest, latest),
+            Some(Verdict::Due("0.2.0".to_owned())),
+            "an older release"
+        );
+        settle(listed.path(), &manifest, latest);
+        assert_eq!(
+            update::read_record(&record_file(listed.path())),
+            Some(vec![sha256]),
+            "seeded once"
+        );
+        assert_eq!(kept_panel(listed.path()), Panel::Release, "seeded");
+    }
+
+    #[tokio::test]
+    async fn with_no_panel_kept_the_record_starts_empty_without_the_manifest() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        settle_record(dir.path()).await;
+
+        assert_eq!(
+            update::read_record(&record_file(dir.path())),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_kept_panel_is_manual_once_a_record_lacks_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert_eq!(kept_panel(dir.path()), Panel::Release, "none kept");
+
+        let kept = gm_file(dir.path());
+        fs::create_dir_all(kept.parent().expect("gm dir")).expect("gm dir");
+        fs::write(&kept, b"a hand-placed panel").expect("kept");
+        assert_eq!(kept_panel(dir.path()), Panel::Release, "no record");
+
+        let record = record_file(dir.path());
+        remember(&record, Some("0a1b2c"));
+        assert_eq!(
+            kept_panel(dir.path()),
+            Panel::Manual,
+            "another panel recorded"
+        );
+
+        let sha256 = update::kept_sha256(&kept).expect("hash");
+        remember(&record, Some(&sha256.to_ascii_uppercase()));
+        assert_eq!(kept_panel(dir.path()), Panel::Release, "recorded");
+    }
+
+    #[test]
+    fn a_released_panel_fits_global_7_2_and_7_3_a_legacy_one_7_2_and_a_manual_one_any() {
         let version = |text: &str| Some(text.parse::<Version>().expect("version"));
+        let global = Some(&Region::Global);
         let cases = [
-            (Some(&Region::Global), version("7.2.0"), true, "7.2.0"),
-            (Some(&Region::Global), version("7.2.5"), true, "a 7.2 patch"),
-            (Some(&Region::Global), version("7.1.0"), false, "7.1.0"),
-            (Some(&Region::Global), version("7.3.0"), false, "7.3.0"),
-            (Some(&Region::Global), version("8.2.0"), false, "8.2.0"),
-            (Some(&Region::Global), None, false, "an unread version"),
-            (Some(&Region::Cn), version("7.2.0"), false, "cn"),
-            (None, version("7.2.0"), false, "an unread region"),
+            (global, version("7.2.0"), true, true, "7.2.0"),
+            (global, version("7.2.5"), true, true, "a 7.2 patch"),
+            (global, version("7.3.0"), true, false, "7.3.0"),
+            (global, version("7.3.5"), true, false, "a 7.3 patch"),
+            (global, version("7.1.0"), false, false, "7.1.0"),
+            (global, version("7.4.0"), false, false, "7.4.0"),
+            (global, version("8.3.0"), false, false, "8.3.0"),
+            (global, None, false, false, "an unread version"),
+            (Some(&Region::Cn), version("7.3.0"), false, false, "cn"),
+            (None, version("7.2.0"), false, false, "an unread region"),
         ];
 
-        for (region, version, fits_it, case) in cases {
-            assert_eq!(fits(region, version), fits_it, "{case}");
+        for (region, version, release, legacy, case) in cases {
+            assert_eq!(
+                fits(region, version, Panel::Release),
+                release,
+                "release, {case}"
+            );
+            assert_eq!(
+                fits(region, version, Panel::Legacy),
+                legacy,
+                "legacy, {case}"
+            );
+            assert_eq!(
+                fits(region, version, Panel::Manual),
+                region == global,
+                "manual, {case}"
+            );
         }
+    }
+
+    #[test]
+    fn a_panel_from_0_1_2_or_older_is_always_legacy_and_an_unrecorded_newer_one_manual() {
+        let recorded = |shas: &[&str]| shas.iter().map(|sha| (*sha).to_owned()).collect::<Vec<_>>();
+        let new = "ab".repeat(32);
+
+        for old in LEGACY {
+            assert_eq!(panel_of(old, None), Panel::Legacy, "{old}, no record");
+            assert_eq!(
+                panel_of(old, Some(&recorded(&[old]))),
+                Panel::Legacy,
+                "{old}, recorded"
+            );
+            assert_eq!(
+                panel_of(old, Some(&recorded(&[]))),
+                Panel::Legacy,
+                "{old}, missing from the record"
+            );
+            assert_eq!(
+                panel_of(&new, Some(&recorded(&[old]))),
+                Panel::Manual,
+                "newer, by hand beside {old}"
+            );
+        }
+        assert_eq!(panel_of(&new, None), Panel::Release, "newer, no record");
+        assert_eq!(
+            panel_of(&new, Some(&recorded(&[&new]))),
+            Panel::Release,
+            "newer, recorded"
+        );
+    }
+
+    #[test]
+    fn a_kept_panel_that_cant_be_hashed_is_legacy_and_none_kept_is_release() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = gm_file(dir.path());
+
+        assert_eq!(panel_at(dir.path(), &file), Panel::Release, "none kept");
+
+        fs::create_dir_all(&file).expect("a folder in the panel's place");
+        assert_eq!(panel_at(dir.path(), &file), Panel::Legacy, "unhashable");
     }
 
     #[test]

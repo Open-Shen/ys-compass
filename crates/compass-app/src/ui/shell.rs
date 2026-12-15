@@ -643,6 +643,7 @@ impl Shell {
                 .server
                 .update(cx, |server, cx| server.focus(window, cx)),
             Page::Network => self.open_shen.network.update(cx, NetworkPage::shown),
+            Page::Mods => self.open_shen.mods.update(cx, ModsPage::read_version),
             Page::Launcher => self.home_shown(cx),
             Page::GameSettings => self.game_settings_shown(cx),
             _ => {}
@@ -672,6 +673,9 @@ impl Shell {
                 }
                 if page == Page::GameSettings {
                     self.game_settings_shown(cx);
+                }
+                if page == Page::Mods {
+                    self.open_shen.mods.update(cx, ModsPage::read_version);
                 }
                 cx.notify();
                 return;

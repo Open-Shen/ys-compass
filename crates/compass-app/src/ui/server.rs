@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use compass_core::game::Version;
 use compass_core::network::{Method, Ports};
 use compass_core::openshen::config::{
-    self, ADMIN_TOKEN_ENV, ConfigError, Listener, SettingsError, WriteOutcome,
+    self, ADMIN_TOKEN_ENV, ConfigError, Listener, ServerBuild, SettingsError, WriteOutcome,
 };
 use compass_core::openshen::local::{
     self, DownloadFailure, DownloadProgress, KeysError, LocalError, ServerFile, ServerPaths,
@@ -423,7 +423,10 @@ impl ServerPage {
         let settings = self.store.read(cx).settings();
         let server = settings.server_of(self.install.as_ref())?;
         let method = settings.network.get_or_default().method;
-        let text = config::open_shen_toml(server, &self.paths.resources, method).ok()?;
+        // Ports only, so the build doesn't matter, and hashing the binary would block the UI.
+        let build = ServerBuild::Legacy;
+        let text =
+            config::open_shen_toml(server, &self.paths.resources, method, build, &[]).ok()?;
 
         config::busy_port(&self.paths.config(), &text)
     }
@@ -565,10 +568,15 @@ impl ServerPage {
         let settings = self.store.read(cx).settings();
         let last = settings.launcher.server_config_sha256.clone();
         let method = settings.network.get_or_default().method;
+        let folders = settings
+            .installs
+            .iter()
+            .map(|listed| listed.folder.clone())
+            .collect();
         self.phase = Phase::Idle;
         let started = install.clone();
         let task = cx.spawn(async move |page, cx| {
-            let launched = launch(&page, cx, paths, server, method, last).await;
+            let launched = launch(&page, cx, paths, server, method, last, folders).await;
             page.update(cx, |page, cx| page.launched(install, launched, cx))
                 .ok();
         });
@@ -1181,11 +1189,18 @@ async fn launch(
     server: ServerSettings,
     method: Method,
     last_sha256: Option<String>,
+    folders: Vec<PathBuf>,
 ) -> Result<(Prepared, Spawned), StartFailure> {
     let prepared = cx
         .background_spawn({
             let (paths, server) = (paths.clone(), server.clone());
-            async move { prepare(&paths, &server, method, last_sha256.as_deref()) }
+            async move {
+                let games: Vec<Version> = folders
+                    .iter()
+                    .filter_map(|folder| games::game_version(folder))
+                    .collect();
+                prepare(&paths, &server, method, last_sha256.as_deref(), &games)
+            }
         })
         .await?;
 
@@ -1220,10 +1235,12 @@ fn prepare(
     server: &ServerSettings,
     method: Method,
     last_sha256: Option<&str>,
+    games: &[Version],
 ) -> Result<Prepared, StartFailure> {
     let config_path = paths.config();
-    let generated =
-        config::open_shen_toml(server, &paths.resources, method).map_err(StartFailure::Config)?;
+    let build = ServerBuild::of(&paths.binary);
+    let generated = config::open_shen_toml(server, &paths.resources, method, build, games)
+        .map_err(StartFailure::Config)?;
     let kept =
         config::hand_edited(&config_path, &generated, last_sha256).map_err(StartFailure::Config)?;
 
@@ -1858,7 +1875,7 @@ mod tests {
             ..ServerSettings::default()
         };
 
-        let prepared = prepare(&paths, &server, Method::LocalOnly, None);
+        let prepared = prepare(&paths, &server, Method::LocalOnly, None, &[]);
 
         assert!(matches!(
             prepared,
@@ -1880,7 +1897,7 @@ mod tests {
             ..ServerSettings::default()
         };
 
-        let prepared = prepare(&paths, &server, Method::LocalOnly, None);
+        let prepared = prepare(&paths, &server, Method::LocalOnly, None, &[]);
 
         assert!(
             matches!(prepared, Err(StartFailure::PortBusy(Listener::Http, port)) if port == http_port),

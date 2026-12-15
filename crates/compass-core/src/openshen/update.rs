@@ -119,7 +119,7 @@ pub enum Verdict {
     Current,
     /// The release to download in its place.
     Due(String),
-    /// Matches no release, so it's a dev or hand-placed build we leave alone.
+    /// A dev or hand-placed build, which we leave alone.
     Foreign,
 }
 
@@ -197,14 +197,44 @@ pub fn pick(listing: &Listing, game: Option<Version>, fit: Fit) -> Picked<'_> {
 }
 
 /// Is the kept file `picked`, another release, or none at all?
-pub fn verdict(listing: &Listing, picked: &Release, kept_sha256: &str) -> Verdict {
+///
+/// A newer release `fetched` lacks stays `Foreign`; with no record, only a pre-release does.
+pub fn verdict(
+    manifest: &Manifest,
+    picked: &Release,
+    kept_sha256: &str,
+    fetched: Option<&[String]>,
+) -> Verdict {
     let is_kept = |release: &Release| release.sha256.eq_ignore_ascii_case(kept_sha256);
     if is_kept(picked) {
-        Verdict::Current
-    } else if listing.manifest.versions.iter().any(is_kept) {
-        Verdict::Due(picked.version.clone())
-    } else {
+        return Verdict::Current;
+    }
+
+    let due = Verdict::Due(picked.version.clone());
+    let ours = fetched.is_some_and(|fetched| {
+        fetched
+            .iter()
+            .any(|sha256| sha256.eq_ignore_ascii_case(kept_sha256))
+    });
+    if ours {
+        return due;
+    }
+
+    // Autopatch lists newest first.
+    let releases = &manifest.versions;
+    let Some(kept_at) = releases.iter().position(is_kept) else {
+        return Verdict::Foreign;
+    };
+    let newer = releases
+        .iter()
+        .position(|release| release.version == picked.version)
+        .is_some_and(|picked_at| kept_at < picked_at);
+    let hand_placed = fetched.is_some() || looks_pre_release(&releases[kept_at].version);
+
+    if newer && hand_placed {
         Verdict::Foreign
+    } else {
+        due
     }
 }
 
@@ -253,8 +283,9 @@ pub async fn check(
     data_dir: PathBuf,
     game: Option<Version>,
 ) -> Result<Option<Check>, AutopatchError> {
+    let folder = data_dir.clone();
     let kept = autopatch::blocking(move || {
-        let kept = part.kept_file(&data_dir);
+        let kept = part.kept_file(&folder);
         kept.is_file().then_some(kept)
     })
     .await?;
@@ -263,12 +294,24 @@ pub async fn check(
     };
 
     let listing = listing(part).await?;
-    let Some(kept_sha256) = autopatch::blocking(move || kept_sha256(&kept)).await? else {
+    let hashed = autopatch::blocking(move || {
+        let fetched = match part {
+            Part::Client(_) => Some(swap::fetched(&data_dir)),
+            Part::Server | Part::Resources => None,
+        };
+        kept_sha256(&kept).map(|sha256| (sha256, fetched))
+    });
+    let Some((kept_sha256, fetched)) = hashed.await? else {
         return Ok(None);
     };
 
     let picked = pick(&listing, game, part.fit());
-    let verdict = verdict(&listing, picked.release, &kept_sha256);
+    let verdict = verdict(
+        &listing.manifest,
+        picked.release,
+        &kept_sha256,
+        fetched.as_deref(),
+    );
 
     Ok(Some(Check { verdict, matched: picked.matched }))
 }
@@ -293,6 +336,18 @@ pub(crate) fn kept_sha256(path: &Path) -> Option<String> {
         .insert(path.to_owned(), (stamp, sha256.clone()));
 
     Some(sha256)
+}
+
+/// The sha256s listed one per line in `path`, lowercased, or `None` with no file.
+pub(crate) fn read_record(path: &Path) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(path).ok()?;
+
+    Some(
+        text.lines()
+            .map(|line| line.trim().to_ascii_lowercase())
+            .filter(|line| !line.is_empty())
+            .collect(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -375,7 +430,23 @@ mod tests {
 
     fn verdict_for(listing: &Listing, game: &str, kept_sha256: &str) -> Verdict {
         let picked = pick(listing, Some(version(game)), Fit::Game);
-        verdict(listing, picked.release, kept_sha256)
+        verdict(&listing.manifest, picked.release, kept_sha256, None)
+    }
+
+    fn fetched_verdict(
+        listing: &Listing,
+        game: &str,
+        kept_sha256: &str,
+        fetched: &[&str],
+    ) -> Verdict {
+        let picked = pick(listing, Some(version(game)), Fit::Game);
+        let fetched: Vec<String> = fetched.iter().map(|sha| (*sha).to_owned()).collect();
+        verdict(
+            &listing.manifest,
+            picked.release,
+            kept_sha256,
+            Some(&fetched),
+        )
     }
 
     #[test]
@@ -587,6 +658,81 @@ mod tests {
             verdict_for(&client, "7.2.0", "mine"),
             Verdict::Foreign,
             "unknown file"
+        );
+    }
+
+    #[test]
+    fn a_newer_release_placed_by_hand_stays_and_one_compass_fetched_is_due() {
+        let client = tagged(
+            "0.2.0",
+            &[
+                ("0.3.0-beta.1", Some("7.3.0")),
+                ("0.2.0", Some("7.2.0")),
+                ("0.1.0", Some("7.2.0")),
+            ],
+        );
+        let due = Verdict::Due("0.2.0".to_owned());
+
+        assert_eq!(
+            fetched_verdict(&client, "7.3.0", "0.3.0-beta.1", &[]),
+            Verdict::Foreign,
+            "placed by hand"
+        );
+        assert_eq!(
+            fetched_verdict(&client, "7.3.0", "0.3.0-BETA.1", &["0.2.0"]),
+            Verdict::Foreign,
+            "another fetched"
+        );
+        assert_eq!(
+            fetched_verdict(&client, "7.2.0", "0.3.0-beta.1", &["0.3.0-BETA.1"]),
+            due,
+            "fetched"
+        );
+        assert_eq!(
+            fetched_verdict(&client, "7.2.0", "0.1.0", &[]),
+            due,
+            "an older one placed by hand"
+        );
+        assert_eq!(
+            fetched_verdict(&client, "7.2.0", "gone", &["GONE"]),
+            due,
+            "a delisted one compass fetched"
+        );
+    }
+
+    #[test]
+    fn with_no_record_only_a_newer_pre_release_stays() {
+        let client = tagged(
+            "0.3.0",
+            &[
+                ("0.4.0-beta.1", Some("7.3.0")),
+                ("0.3.0", Some("7.3.0")),
+                ("0.2.0", Some("7.2.0")),
+            ],
+        );
+
+        assert_eq!(
+            verdict_for(&client, "7.2.0", "0.3.0"),
+            Verdict::Due("0.2.0".to_owned()),
+            "a newer stable release"
+        );
+        assert_eq!(
+            verdict_for(&client, "7.2.0", "0.4.0-beta.1"),
+            Verdict::Foreign,
+            "a newer pre-release"
+        );
+    }
+
+    #[test]
+    fn a_record_reads_one_lowercased_hash_per_line_and_none_without_a_file() {
+        let folder = tempfile::tempdir().expect("temp dir");
+        let path = folder.path().join("fetched.sha256");
+        assert_eq!(read_record(&path), None, "no file");
+
+        std::fs::write(&path, "ABC\n\n def \n").expect("record");
+        assert_eq!(
+            read_record(&path),
+            Some(vec!["abc".to_owned(), "def".to_owned()])
         );
     }
 
