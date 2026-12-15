@@ -379,7 +379,7 @@ pub(crate) struct Games {
     runner_tasks: Option<(RuntimeTask<()>, Task<()>)>,
     gm_download: GmDownload,
     gm_tasks: Option<GmTasks>,
-    /// Was the kept GM panel placed by hand? Read off the UI thread.
+    /// Where the kept GM panel came from (Compass, by hand, legacy). Read off the UI thread.
     gm_panel: Panel,
     gm_reading: Option<Task<()>>,
 }
@@ -554,7 +554,7 @@ impl Games {
         self.gm_panel
     }
 
-    /// Reads again whether the kept GM panel was placed by hand, and whether one is kept.
+    /// Reads again where the kept GM panel came from (by hand, legacy), and whether one is kept.
     pub(crate) fn read_gm_manual(&mut self, cx: &mut Context<'_, Self>) {
         let data_dir = self.data_dir(cx).to_owned();
         let read = runtime::spawn(cx, async move {
@@ -1844,7 +1844,18 @@ async fn plan_and_fetch(
     if gm_fits {
         gm_wanted.send(()).ok();
         if let Some(panel) = gm::for_launch(data_dir, &install.id.0, cancelled).await {
-            plan.mods.add_gm_overlay(panel);
+            // Judge the copy: `for_launch` may have fetched it, or a fetch replaced the kept one.
+            let (data_dir, copy) = (data_dir.to_owned(), panel.clone());
+            let loaded = tokio::task::spawn_blocking(move || gm::panel_at(&data_dir, &copy))
+                .await
+                .unwrap_or(Panel::Legacy);
+            if gm::fits(install.region.known(), version, loaded) {
+                plan.mods.add_gm_overlay(panel);
+            } else {
+                warn!(
+                    "starting without the GM panel, autopatch's doesn't load on this game version"
+                );
+            }
         }
     }
 

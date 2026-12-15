@@ -2707,5 +2707,15 @@ mod tests {
             [GmUi, OpenToLan],
             "a manual panel on 7.3"
         );
+        assert_eq!(
+            custom_server_rows(LocalServer, global, version("7.3.0"), Panel::Release),
+            [GmUi, OpenToLan],
+            "a released panel on 7.3"
+        );
+        assert_eq!(
+            custom_server_rows(LocalServer, global, version("7.3.0"), Panel::Legacy),
+            [OpenToLan],
+            "a legacy panel on 7.3"
+        );
     }
 }

@@ -4,9 +4,10 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use compass_core::game::Version;
+use compass_core::openshen::gm::{self, Panel};
 use compass_core::openshen::local::ServerFile;
 use compass_core::openshen::update::{self, Check, Match, Part, Throttle, Verdict, Why};
-use compass_core::openshen::{Edition, ServerMode, gm, swap};
+use compass_core::openshen::{Edition, ServerMode, swap};
 use compass_core::settings::{Install, Lenient};
 use gpui_kit::{App, Context, Entity, EventEmitter, Task};
 use tracing::{debug, info, warn};
@@ -190,14 +191,15 @@ impl OpenShenUpdates {
         }));
     }
 
-    /// Refreshes a kept GM panel some install has on, as its switch does.
+    /// Refreshes a kept GM panel some install has on, or a legacy one, whose switch 7.3 hides.
     fn update_gm(&self, cx: &mut App) {
         let store = self.store.read(cx);
         let wanted = store
             .settings()
             .installs
             .iter()
-            .any(|install| install.gm_overlay);
+            .any(|install| install.gm_overlay)
+            || self.games.read(cx).gm_panel() == Panel::Legacy;
         let kept = gm::gm_file(store.data_dir()).is_file();
         if !wanted || !kept || self.games_busy(cx) || self.games.read(cx).has_downloads() {
             return;

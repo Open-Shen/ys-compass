@@ -60,28 +60,59 @@ pub fn gm_file(data_dir: &Path) -> PathBuf {
 /// Where the kept panel came from, which decides the game versions `fits` trusts it on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Panel {
-    /// Downloaded by Compass, or none kept.
+    /// Downloaded by Compass after 0.1.2, or none kept.
     #[default]
     Release,
     /// Placed by hand.
     Manual,
+    /// Downloaded by Compass, from 0.1.2 or older: built for the 7.2 client alone.
+    Legacy,
 }
 
-/// Autopatch's panel is built against the Global 7.2 client; a manual one is trusted on any.
+/// The sha256 of autopatch's 0.1.0, 0.1.1 and 0.1.2 panels, the ones 7.3 can't load.
+const LEGACY: [&str; 3] = [
+    "519bb1b0e2a87d180093ff740cdbe5adbe8c45404f1d0e684d5809a157789ec9",
+    "c0f2dd27795276ace4a3afc66d95f07c88fa87a4176dbe4802b63b4fdf5fc908",
+    "204b018c46f1dc77ff9b6e015c2f072edff83a3b1b66612277645b7af9caa2bf",
+];
+
+/// Autopatch's panels load on the Global 7.2 and 7.3 clients, its legacy ones on 7.2 alone.
 pub fn fits(region: Option<&Region>, version: Option<Version>, panel: Panel) -> bool {
-    let released = version.is_some_and(|version| (version.major, version.minor) == (7, 2));
-
-    region == Some(&Region::Global) && (released || panel == Panel::Manual)
-}
-
-/// Is the kept panel one Compass didn't download? Never while there's no record.
-pub fn kept_panel(data_dir: &Path) -> Panel {
-    let Some(kept) = update::kept_sha256(&gm_file(data_dir)) else {
-        return Panel::Release;
+    let minor = version
+        .filter(|version| version.major == 7)
+        .map(|version| version.minor);
+    let loads = match panel {
+        Panel::Manual => true,
+        Panel::Release => matches!(minor, Some(2 | 3)),
+        Panel::Legacy => minor == Some(2),
     };
 
-    let recorded = update::read_record(&record_file(data_dir));
-    if recorded.is_some_and(|recorded| !recorded.contains(&kept)) {
+    region == Some(&Region::Global) && loads
+}
+
+pub fn kept_panel(data_dir: &Path) -> Panel {
+    panel_at(data_dir, &gm_file(data_dir))
+}
+
+/// Where the panel at `file` came from: never `Manual` with no record, `Legacy` if unhashable.
+pub fn panel_at(data_dir: &Path, file: &Path) -> Panel {
+    if matches!(file.try_exists(), Ok(false)) {
+        return Panel::Release;
+    }
+    let Some(sha256) = update::kept_sha256(file) else {
+        return Panel::Legacy;
+    };
+
+    panel_of(
+        &sha256,
+        update::read_record(&record_file(data_dir)).as_deref(),
+    )
+}
+
+fn panel_of(sha256: &str, recorded: Option<&[String]>) -> Panel {
+    if LEGACY.contains(&sha256) {
+        Panel::Legacy
+    } else if recorded.is_some_and(|recorded| !recorded.iter().any(|sha| sha == sha256)) {
         Panel::Manual
     } else {
         Panel::Release
@@ -581,40 +612,81 @@ mod tests {
     }
 
     #[test]
-    fn only_a_global_7_2_client_fits_a_released_panel_and_any_global_one_a_manual_one() {
+    fn a_released_panel_fits_global_7_2_and_7_3_a_legacy_one_7_2_and_a_manual_one_any() {
         let version = |text: &str| Some(text.parse::<Version>().expect("version"));
+        let global = Some(&Region::Global);
         let cases = [
-            (Some(&Region::Global), version("7.2.0"), true, "7.2.0"),
-            (Some(&Region::Global), version("7.2.5"), true, "a 7.2 patch"),
-            (Some(&Region::Global), version("7.1.0"), false, "7.1.0"),
-            (Some(&Region::Global), version("7.3.0"), false, "7.3.0"),
-            (Some(&Region::Global), version("8.2.0"), false, "8.2.0"),
-            (Some(&Region::Global), None, false, "an unread version"),
-            (Some(&Region::Cn), version("7.2.0"), false, "cn"),
-            (None, version("7.2.0"), false, "an unread region"),
+            (global, version("7.2.0"), true, true, "7.2.0"),
+            (global, version("7.2.5"), true, true, "a 7.2 patch"),
+            (global, version("7.3.0"), true, false, "7.3.0"),
+            (global, version("7.3.5"), true, false, "a 7.3 patch"),
+            (global, version("7.1.0"), false, false, "7.1.0"),
+            (global, version("7.4.0"), false, false, "7.4.0"),
+            (global, version("8.3.0"), false, false, "8.3.0"),
+            (global, None, false, false, "an unread version"),
+            (Some(&Region::Cn), version("7.3.0"), false, false, "cn"),
+            (None, version("7.2.0"), false, false, "an unread region"),
         ];
 
-        for (region, version, fits_it, case) in cases {
-            assert_eq!(fits(region, version, Panel::Release), fits_it, "{case}");
+        for (region, version, release, legacy, case) in cases {
+            assert_eq!(
+                fits(region, version, Panel::Release),
+                release,
+                "release, {case}"
+            );
+            assert_eq!(
+                fits(region, version, Panel::Legacy),
+                legacy,
+                "legacy, {case}"
+            );
+            assert_eq!(
+                fits(region, version, Panel::Manual),
+                region == global,
+                "manual, {case}"
+            );
         }
+    }
 
-        let global = Some(&Region::Global);
-        assert!(
-            fits(global, version("7.3.0"), Panel::Manual),
-            "manual on 7.3"
+    #[test]
+    fn a_panel_from_0_1_2_or_older_is_always_legacy_and_an_unrecorded_newer_one_manual() {
+        let recorded = |shas: &[&str]| shas.iter().map(|sha| (*sha).to_owned()).collect::<Vec<_>>();
+        let new = "ab".repeat(32);
+
+        for old in LEGACY {
+            assert_eq!(panel_of(old, None), Panel::Legacy, "{old}, no record");
+            assert_eq!(
+                panel_of(old, Some(&recorded(&[old]))),
+                Panel::Legacy,
+                "{old}, recorded"
+            );
+            assert_eq!(
+                panel_of(old, Some(&recorded(&[]))),
+                Panel::Legacy,
+                "{old}, missing from the record"
+            );
+            assert_eq!(
+                panel_of(&new, Some(&recorded(&[old]))),
+                Panel::Manual,
+                "newer, by hand beside {old}"
+            );
+        }
+        assert_eq!(panel_of(&new, None), Panel::Release, "newer, no record");
+        assert_eq!(
+            panel_of(&new, Some(&recorded(&[&new]))),
+            Panel::Release,
+            "newer, recorded"
         );
-        assert!(
-            fits(global, None, Panel::Manual),
-            "manual on an unread version"
-        );
-        assert!(
-            !fits(Some(&Region::Cn), version("7.3.0"), Panel::Manual),
-            "manual on cn"
-        );
-        assert!(
-            !fits(None, version("7.2.0"), Panel::Manual),
-            "manual in an unread region"
-        );
+    }
+
+    #[test]
+    fn a_kept_panel_that_cant_be_hashed_is_legacy_and_none_kept_is_release() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = gm_file(dir.path());
+
+        assert_eq!(panel_at(dir.path(), &file), Panel::Release, "none kept");
+
+        fs::create_dir_all(&file).expect("a folder in the panel's place");
+        assert_eq!(panel_at(dir.path(), &file), Panel::Legacy, "unhashable");
     }
 
     #[test]
