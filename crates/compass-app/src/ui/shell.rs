@@ -231,6 +231,8 @@ pub(crate) struct Shell {
     _show: Task<()>,
     _listener: RuntimeTask<()>,
     _prune: RuntimeTask<()>,
+    #[cfg(windows)]
+    _touch: Option<super::touch::Registration>,
 }
 
 impl Shell {
@@ -341,6 +343,8 @@ impl Shell {
             _show: show,
             _listener: listener,
             _prune: prune,
+            #[cfg(windows)]
+            _touch: super::touch::install(window, cx),
         };
         shell.sync_home(window, cx);
 

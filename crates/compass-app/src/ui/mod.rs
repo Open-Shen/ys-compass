@@ -24,6 +24,8 @@ mod server;
 mod shell;
 mod theme;
 pub(crate) mod tokens;
+#[cfg(any(windows, test))]
+mod touch;
 
 #[cfg(target_os = "linux")]
 use std::sync::Arc;
