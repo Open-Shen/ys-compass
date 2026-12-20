@@ -27,6 +27,7 @@ libc = "0.2"
 md-5 = "0.10"
 open-shen-install = { path = "../open-shen-installer/crates/open-shen-install" }
 polling = "3"
+raw-window-handle = "0.6"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls-vendored", "http2", "json"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }

@@ -413,6 +413,26 @@ lists every check nobody has run yet.
   - [ ] **In-app (Windows):** run an older release exe and press Update Now; the running exe is
     renamed to `.old`, the new one starts, and the next check deletes the `.old` file.
 
+- [ ] **APP-12** Windows touchscreen: one finger taps, scrolls and drags supported controls;
+  two fingers pan a scroll region without triggering the controls underneath.
+  - [ ] **In-app (Windows):** tap the navigation, a toggle, a combo option and a dialog button;
+    each action fires once, and sliding over those controls scrolls without activating them.
+  - [ ] **In-app (Windows):** scroll App Settings with one finger and release with momentum;
+    drag a scrollbar thumb and select text by holding and dragging in a text box.
+  - [ ] **In-app (Windows):** put two fingers on App Settings and pan vertically and horizontally;
+    scrolling stays with its starting region. Lift either finger, then the other; no button fires
+    and the next single-finger tap works. A third finger cancels the current scroll.
+  - [ ] **In-app (Windows):** while a touch is held, switch to another application, minimize
+    Compass, or let another window take capture; returning leaves no stuck touch or pressed
+    control, and a new tap and a new two-finger scroll work.
+  - [ ] **In-app (Windows):** repeat taps and scrolling at 100%, 150% and 200% display scaling,
+    then move the window between monitors with different scaling; touches target the visible
+    controls and the scroll threshold has the same logical size.
+  - [ ] **In-app (Windows):** drag the bare top band with a finger; the window moves. Touching
+    a band control operates it without moving the window.
+  - [ ] **In-app (Windows):** after touch input, use the mouse, a pen, a precision touchpad and
+    Tab/Enter; their existing clicks, drags, scrolling and focus behavior still work.
+
 ### GAME: installs and jobs
 
 - [ ] **GAME-1** Install: downloads the live build and the chosen voice packs into a new folder.

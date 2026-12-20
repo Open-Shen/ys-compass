@@ -26,6 +26,9 @@ YS Compass, a Genshin Impact and Open Shen launcher built with GPUI Kit.
 - `assets/icon/`: The app icon, `ys-compass.png` at 256 px, for the AppImage and the X11 window.
 - `assets/icons/`: The Fluent and Font Awesome SVG glyphs the UI uses, with their licences, and
   `caption/`, the minimize and close glyphs drawn for Compass.
+- `crates/compass-app/src/ui/touch.rs`: Windows touch input module and registration exports.
+- `crates/compass-app/src/ui/touch/`: Native Windows pointer delivery and contact tracking for
+  single-finger input and two-finger scrolling.
 - `docs/CATALOGUE.md`: Features and their in-app checks.
 - `docs/TRANSLATIONS.md`: Per-locale notes for the native review of the machine translations.
 - `docs/agents/`: Plan files: roadmap, architecture, game, Linux, Open Shen, network, mods, UI, upstream.
